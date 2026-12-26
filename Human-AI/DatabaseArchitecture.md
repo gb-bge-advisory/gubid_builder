@@ -2500,6 +2500,10 @@ disposal remain mandatory.
 Library 77 operation 33 coordinates these split-capable batches across both
 indexes under one operation budget; caller validation and disposal remain
 mandatory. The opt-in indexed wrappers invoke it on a validated private draft.
+`validate_rooted_bitmap_catalog_adjacency_gubid_draft` combines GUBID draft
+catalog validation, ownership and both index parity checks without SQLite.
+It is experimental, does not validate executable/library semantics, and
+does not authorize publication or a database switch.
 `stage_rooted_bitmap_indexed_create_edit_remove_gubid_draft` combines the
 explicit split-capable 79:19 graph phases and 77:33 index maintenance. Python
 packs operations, validates ownership and reserves index pages; initial and

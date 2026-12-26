@@ -6494,6 +6494,26 @@ class MultiBitmapTransactionTests(unittest.TestCase):
         self.assertEqual(sum(call.args[1:3] == (77, 12) for call in invoke.call_args_list), 2)
         self.assertEqual(result["edges"], 1)
         self.assertEqual(result["catalog"]["record_count"], 4)
+        validate_native = bitmap_directory.validate_rooted_bitmap_catalog_adjacency_gubid_draft
+        with patch("sqlite3.connect", side_effect=AssertionError("SQLite must not be used")):
+            self.assertEqual(validate_native(
+                runtime, ws, 22, 23, **validation, max_children=1, max_scanned_edges=1), result)
+        self.assertEqual(self.contents(ws, size), saved)
+        with self.assertRaises(ValueError):
+            validate_rooted_bitmap_catalog_adjacency(
+                runtime, ws, 22, 23, **validation, max_children=1, max_scanned_edges=1,
+                profile="library", _gubid_draft=True)
+        invalid_catalog = self.buffer(size)
+        self.assertEqual(self.call(6, 15, ws, 0, invalid_catalog, 0, size), (0, 0))
+        stage_rooted_bitmap_inline(
+            runtime, invalid_catalog, 2, edge["target_id"], b"bad",
+            **limits, other_pages=(22, 23, 24, 25), max_write_set_bytes=size,
+            max_staged_pages=28, max_value_bytes=256)
+        bad_catalog = self.contents(invalid_catalog, size)
+        for validator in (validate_rooted_bitmap_catalog_adjacency, validate_native):
+            with self.assertRaises((ValueError, NativeCatalogError)):
+                validator(runtime, invalid_catalog, 22, 23, **validation, max_children=1, max_scanned_edges=1)
+            self.assertEqual(self.contents(invalid_catalog, size), bad_catalog)
         empty = [self.buffer(0) for _ in range(4)]
         native_scratch = [self.buffer(), self.buffer(), self.buffer(), self.buffer(32),
                           self.buffer(88), self.buffer(56)]
@@ -6521,9 +6541,10 @@ class MultiBitmapTransactionTests(unittest.TestCase):
             self.assertNotEqual(self.call(77, 19, *invalid)[0], 0)
             self.assertEqual(self.contents(ws, size), saved)
         for overrides in ({"max_scanned_edges": 0}, {"max_children": 0}, {"other_pages": (24,)}):
-            with self.assertRaises((ValueError, NativeCatalogError)):
-                validate_rooted_bitmap_catalog_adjacency(
-                    runtime, ws, 22, 23, **(validation | {"max_children": 1, "max_scanned_edges": 1} | overrides))
+            for validator in (validate_rooted_bitmap_catalog_adjacency, validate_native):
+                with self.assertRaises((ValueError, NativeCatalogError)):
+                    validator(runtime, ws, 22, 23,
+                              **(validation | {"max_children": 1, "max_scanned_edges": 1} | overrides))
             self.assertEqual(self.contents(ws, size), saved)
         wrong_key = outgoing_key(edge["source_id"], edge["position"], edge["id"] + 1)
         wrong_leaf, _ = insert_leaf(empty_leaf(OUTGOING), wrong_key)
@@ -6531,9 +6552,9 @@ class MultiBitmapTransactionTests(unittest.TestCase):
             self.write(image, content)
             self.assertEqual(self.call(18, 5, ws, page_id, image)[0], 0)
         mismatched = self.contents(ws, size)
-        with self.assertRaises(NativeCatalogError):
-            validate_rooted_bitmap_catalog_adjacency(
-                runtime, ws, 22, 23, **validation, max_children=1, max_scanned_edges=1)
+        for validator in (validate_rooted_bitmap_catalog_adjacency, validate_native):
+            with self.assertRaises(NativeCatalogError):
+                validator(runtime, ws, 22, 23, **validation, max_children=1, max_scanned_edges=1)
         self.assertEqual(self.contents(ws, size), mismatched)
         for page_id, content in ((22, out_root), (24, out_leaf)):
             self.write(image, content)

@@ -238,6 +238,10 @@ autopilot inbox and question/answer file protocol.
   operation limit. Caller validation and failure-disposal requirements are
   unchanged. The opt-in indexed wrappers pass sorted native key buffers
   directly to this coordinator.
+  `validate_rooted_bitmap_catalog_adjacency_gubid_draft` validates the draft
+  catalog, ownership and both index trees without SQLite. It is experimental,
+  does not validate executable/library semantics and does not authorize
+  publication or a database switch.
   `validate_discovered_rooted_bitmap_catalog` separately validates records
   and, if a manifest exists, primary/index parity using a private version 2
   projection of the version 3 staged view. It needs capacity to stage page 1,

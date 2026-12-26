@@ -770,7 +770,7 @@ def validate_rooted_bitmap_catalog_adjacency(runtime, write_set, outgoing_root_p
                                              table_count, max_children, max_scanned_edges, profile="draft",
                                              other_pages=(), max_directory_pages, max_ranges, max_file_pages,
                                              max_owned_pages, max_value_bytes, max_records, max_total_bytes,
-                                             _discovered_write_set=None):
+                                             _discovered_write_set=None, _gubid_draft=False):
     """Validate a rooted catalog and both indexes against its own edge rows.
 
     The exclusive write-set/cache view and complete other reservations must
@@ -778,6 +778,8 @@ def validate_rooted_bitmap_catalog_adjacency(runtime, write_set, outgoing_root_p
     """
     if type(max_scanned_edges) is not int or not 0 <= max_scanned_edges < 2**63:
         raise ValueError("Invalid rooted graph edge scan limit")
+    if type(_gubid_draft) is not bool or (_gubid_draft and profile != "draft"):
+        raise ValueError("Native catalog validation only supports the draft profile")
     if (type(max_owned_pages) is not int or not 1 <= max_owned_pages < 2**63 or
             not isinstance(other_pages, (tuple, list)) or len(other_pages) > max_owned_pages):
         raise ValueError("Invalid bitmap directory reservations")
@@ -786,11 +788,11 @@ def validate_rooted_bitmap_catalog_adjacency(runtime, write_set, outgoing_root_p
     _, in_leaves = _read_rooted_bitmap_adjacency_tree_pages(
         runtime, write_set, incoming_root_page, max_children=max_children, max_file_pages=max_file_pages)
     reservations = (*other_pages, outgoing_root_page, *out_leaves, incoming_root_page, *in_leaves)
-    catalog = validate_rooted_bitmap_catalog(
-        runtime, write_set, table_count=table_count, profile=profile, other_pages=reservations,
-        max_directory_pages=max_directory_pages, max_ranges=max_ranges, max_file_pages=max_file_pages,
-        max_owned_pages=max_owned_pages, max_value_bytes=max_value_bytes, max_records=max_records,
-        max_total_bytes=max_total_bytes)
+    options = dict(table_count=table_count, other_pages=reservations, max_directory_pages=max_directory_pages,
+                   max_ranges=max_ranges, max_file_pages=max_file_pages, max_owned_pages=max_owned_pages,
+                   max_value_bytes=max_value_bytes, max_records=max_records, max_total_bytes=max_total_bytes)
+    catalog = (validate_rooted_bitmap_catalog_gubid_draft(runtime, write_set, **options) if _gubid_draft
+               else validate_rooted_bitmap_catalog(runtime, write_set, profile=profile, **options))
     with ExitStack() as resources:
         def buffer(length):
             handle = _invoke(runtime, 6, 10, length)
@@ -828,6 +830,23 @@ def validate_rooted_bitmap_catalog_adjacency(runtime, write_set, outgoing_root_p
         if _invoke(runtime, 68, 24, physical, record, buffer(count * 34)) != count:
             raise ValueError("Rooted edge view changed during containment validation")
     return {"catalog": catalog, "edges": count}
+
+
+def validate_rooted_bitmap_catalog_adjacency_gubid_draft(
+        runtime, write_set, outgoing_root_page, incoming_root_page, *, table_count, max_children,
+        max_scanned_edges, other_pages=(), max_directory_pages, max_ranges, max_file_pages,
+        max_owned_pages, max_value_bytes, max_records, max_total_bytes):
+    """Validate a draft catalog and both indexes without SQLite.
+
+    Requires a stable exclusive view and complete external reservations.
+    This does not validate executable/library semantics or authorize publication.
+    """
+    return validate_rooted_bitmap_catalog_adjacency(
+        runtime, write_set, outgoing_root_page, incoming_root_page, table_count=table_count,
+        max_children=max_children, max_scanned_edges=max_scanned_edges, other_pages=other_pages,
+        max_directory_pages=max_directory_pages, max_ranges=max_ranges, max_file_pages=max_file_pages,
+        max_owned_pages=max_owned_pages, max_value_bytes=max_value_bytes, max_records=max_records,
+        max_total_bytes=max_total_bytes, _gubid_draft=True)
 
 
 def _stage_legacy_root_projection(runtime, private):
