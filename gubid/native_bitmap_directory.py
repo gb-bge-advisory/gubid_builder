@@ -1316,6 +1316,43 @@ def _retire_owned_adjacency_leaf(runtime, write_set, root_page, key, child, owne
     return released
 
 
+def _claim_first_adjacency_leaf(runtime, write_set, root_page, key, ownership, *, max_children,
+                                other_pages, max_directory_pages, max_ranges, max_file_pages, max_owned_pages,
+                                max_write_set_bytes, max_staged_pages):
+    if type(max_write_set_bytes) is not int or not 1 <= max_write_set_bytes < 2**63:
+        raise ValueError("Invalid bitmap directory write-set byte limit")
+    if type(max_staged_pages) is not int or not 0 <= max_staged_pages < 2**63:
+        raise ValueError("Invalid bitmap directory staged-page limit")
+    size = _invoke(runtime, 6, 11, write_set)
+    if size > max_write_set_bytes:
+        raise ValueError("Bitmap directory write-set byte limit exceeded")
+    descriptors, _ = read_bitmap_directory(runtime, write_set, ownership["directory_head"],
+                                           max_pages=max_directory_pages, max_ranges=max_ranges)
+    with ExitStack() as resources:
+        def buffer(length):
+            handle = _invoke(runtime, 6, 10, length)
+            resources.callback(_invoke, runtime, 6, 17, handle)
+            return handle
+
+        private, query, sequence, descriptor, verify = (
+            buffer(length) for length in (size, len(key), len(descriptors), 32, 4096))
+        ids = _invoke(runtime, 7, 1, len(descriptors) // 32)
+        resources.callback(_invoke, runtime, 7, 10, ids)
+        scratch = [buffer(length) for length in
+                   (4096, 4096, len(key), len(key), len(key), 8, 4096, 4096, 16, 8192)]
+        _invoke(runtime, 6, 15, write_set, 0, private, 0, size)
+        runtime.write_buffer(query, key)
+        runtime.write_buffer(sequence, descriptors)
+        child = _invoke(runtime, 77, 28, private, root_page, query, max_children, max_staged_pages,
+                        sequence, descriptor, ids, verify, *scratch)
+        read_rooted_bitmap_adjacency_tree(
+            runtime, private, root_page, max_children=max_children, other_pages=other_pages,
+            max_directory_pages=max_directory_pages, max_ranges=max_ranges, max_file_pages=max_file_pages,
+            max_owned_pages=max_owned_pages)
+        _invoke(runtime, 6, 15, private, 0, write_set, 0, size)
+    return child
+
+
 def insert_rooted_bitmap_adjacency_key(runtime, write_set, root_page, key, *, max_children, other_pages=(),
                                        max_directory_pages, max_ranges, max_file_pages, max_owned_pages,
                                        max_write_set_bytes, max_staged_pages):
@@ -1324,42 +1361,36 @@ def insert_rooted_bitmap_adjacency_key(runtime, write_set, root_page, key, *, ma
     The root is caller-located and the caller must keep the exclusive view and
     reservations stable, coordinate primary edges and commit separately.
     """
-    from .adjacency_leaf import HEADER_SIZE, KEY_SIZES, PAGE_SIZE, empty_leaf, find_leaf, read_leaf
+    from .adjacency_leaf import HEADER_SIZE, KEY_SIZES, PAGE_SIZE, find_leaf, read_leaf
     from .adjacency_root import read_root, route_root
 
     limits = dict(max_children=max_children, other_pages=other_pages, max_directory_pages=max_directory_pages,
                   max_ranges=max_ranges, max_file_pages=max_file_pages, max_owned_pages=max_owned_pages)
-    root, leaves, _ = read_rooted_bitmap_adjacency_tree(runtime, write_set, root_page, **limits)
+    root, leaves, ownership = read_rooted_bitmap_adjacency_tree(runtime, write_set, root_page, **limits)
     kind, _ = read_root(root)
     child = route_root(root, key)
-    needs_child = child is None
-    if child is not None:
-        _, present = find_leaf(leaves[child], key)
-        needs_child = not present and len(read_leaf(leaves[child])[1]) == (PAGE_SIZE - HEADER_SIZE) // KEY_SIZES[kind]
-        if not needs_child:
-            inserted = _stage_owned_adjacency_leaf_edit(
-                runtime, write_set, root_page, key, max_children=max_children,
-                max_write_set_bytes=max_write_set_bytes, max_staged_pages=max_staged_pages, insert=True)
-            return bool(inserted), None
-    new_child = None
-    if needs_child:
-        new_child, = plan_rooted_bitmap_pages(
-            runtime, write_set, 1, other_pages=(*other_pages, root_page, *leaves),
-            max_directory_pages=max_directory_pages, max_ranges=max_ranges, max_file_pages=max_file_pages,
-            max_owned_pages=max_owned_pages, max_write_set_bytes=max_write_set_bytes,
-            max_staged_pages=max_staged_pages)
-    if child is not None:
-        root, leaves = _split_adjacency_leaf_for_insert(runtime, root, leaves, child, new_child, key)
-        inserted, used = True, new_child
-    else:
-        root, new_leaf = _edit_private_adjacency_leaf_endpoint(
-            runtime, root, empty_leaf(kind), key, new_child, create=True)
-        leaves = {new_child: new_leaf}
-        inserted, used = True, new_child
+    if child is None:
+        new_child = _claim_first_adjacency_leaf(
+            runtime, write_set, root_page, key, ownership, **limits,
+            max_write_set_bytes=max_write_set_bytes, max_staged_pages=max_staged_pages)
+        return True, new_child
+    _, present = find_leaf(leaves[child], key)
+    needs_child = not present and len(read_leaf(leaves[child])[1]) == (PAGE_SIZE - HEADER_SIZE) // KEY_SIZES[kind]
+    if not needs_child:
+        inserted = _stage_owned_adjacency_leaf_edit(
+            runtime, write_set, root_page, key, max_children=max_children,
+            max_write_set_bytes=max_write_set_bytes, max_staged_pages=max_staged_pages, insert=True)
+        return bool(inserted), None
+    new_child, = plan_rooted_bitmap_pages(
+        runtime, write_set, 1, other_pages=(*other_pages, root_page, *leaves),
+        max_directory_pages=max_directory_pages, max_ranges=max_ranges, max_file_pages=max_file_pages,
+        max_owned_pages=max_owned_pages, max_write_set_bytes=max_write_set_bytes,
+        max_staged_pages=max_staged_pages)
+    root, leaves = _split_adjacency_leaf_for_insert(runtime, root, leaves, child, new_child, key)
     stage_rooted_bitmap_adjacency_tree(
         runtime, write_set, root_page, root, leaves, **limits,
         max_write_set_bytes=max_write_set_bytes, max_staged_pages=max_staged_pages)
-    return inserted, used
+    return True, new_child
 
 
 def delete_rooted_bitmap_adjacency_key(runtime, write_set, root_page, key, *, max_children, other_pages=(),
