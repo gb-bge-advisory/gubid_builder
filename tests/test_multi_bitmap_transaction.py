@@ -770,8 +770,135 @@ class MultiBitmapTransactionTests(unittest.TestCase):
         bitmap_directory.validate_rooted_bitmap_catalog_gubid_draft(
             runtime, private, **{key: value for key, value in options.items()
                                  if key not in ("max_write_set_bytes", "max_staged_pages")})
+        logical = [{"op": "edge", "id": 1, "source": 0, "target": 25, "kind": 1, "position": 0},
+                   {"op": "constant", "id": 25, "value": "hello", "intention": "b" * 1000}]
+        wrapped = self.buffer(size)
+        self.assertEqual(self.call(6, 15, ws, 0, wrapped, 0, size), (0, 0))
+        initial_owned = validate_rooted_bitmap_directory(runtime, ws, **limits)["ordinary_pages"]
+        with patch("sqlite3.connect", side_effect=AssertionError("SQLite must not be used")):
+            for overrides in ({"auto_split_creations": 1}, {"auto_split_creations": True, "max_splits": -1},
+                              {"auto_split_creations": True, "allocate_overflow": True},
+                              {"auto_split_creations": True, "auto_compact_creations": True},
+                              {"auto_split_creations": True, "max_splits": 0},
+                              {"auto_split_creations": True, "max_splits": 1, "max_records": 2},
+                              {"auto_split_creations": True, "max_splits": 1, "max_owned_pages": initial_owned}):
+                with self.assertRaises((ValueError, NativeCatalogError)):
+                    bitmap_directory.stage_rooted_bitmap_create_batch_gubid_draft(
+                        runtime, wrapped, logical, **(options | overrides), max_operations=2)
+                self.assertEqual(self.contents(wrapped, size), saved)
+            dangling = [{"op": "edge", "id": 2, "source": 0, "target": 999, "kind": 1, "position": 0}]
+            with self.assertRaises((ValueError, NativeCatalogError)):
+                bitmap_directory.stage_rooted_bitmap_create_batch_gubid_draft(
+                    runtime, wrapped, dangling, **options, max_operations=1, auto_split_creations=True, max_splits=1)
+            self.assertEqual(self.contents(wrapped, size), saved)
+            self.assertEqual(bitmap_directory.stage_rooted_bitmap_create_batch_gubid_draft(
+                runtime, wrapped, logical, **options, max_operations=2, auto_split_creations=True, max_splits=1),
+                {"nodes": 1, "edges": 1})
+        with closing(bitmap_directory._iter_validated_rooted_catalog_records(
+                runtime, wrapped, range(1, table_count + 1), **scan)) as a, \
+             closing(bitmap_directory._iter_validated_rooted_catalog_records(
+                runtime, private, range(1, table_count + 1), **scan)) as b:
+            self.assertEqual(list(a), list(b))
+        self.assertEqual(validate_rooted_bitmap_directory(runtime, wrapped, **limits),
+                         validate_rooted_bitmap_directory(runtime, private, **limits))
+        mixed = [{"op": "edge", "id": -(2**63), "source": 0, "target": 50, "kind": 1, "position": -7},
+                 {"op": "node", "id": 50, "kind": int(NodeKind.BLOCK), "intention": ""},
+                 {"op": "integer", "id": 51, "value": -(2**63), "intention": "integer", "active": 0},
+                 {"op": "constant", "id": 52, "value": b"\x00\xff", "intention": "bytes"},
+                 {"op": "edge", "id": 0, "source": 0, "target": 52, "kind": 1, "position": 0}]
+        mixed_options = options | {"max_records": 12}
+        mixed_reference, mixed_wrapped = self.buffer(size), self.buffer(size)
+        for target_set in (mixed_reference, mixed_wrapped):
+            self.assertEqual(self.call(6, 15, ws, 0, target_set, 0, size), (0, 0))
+        self.assertEqual(bitmap_directory.stage_rooted_bitmap_create_batch(
+            runtime, mixed_reference, mixed, **mixed_options, max_operations=5), {"nodes": 3, "edges": 2})
+        with patch("sqlite3.connect", side_effect=AssertionError("SQLite must not be used")):
+            self.assertEqual(bitmap_directory.stage_rooted_bitmap_create_batch_gubid_draft(
+                runtime, mixed_wrapped, mixed, **mixed_options, max_operations=5,
+                auto_split_creations=True, max_splits=0), {"nodes": 3, "edges": 2})
+        with closing(bitmap_directory._iter_validated_rooted_catalog_records(
+                runtime, mixed_wrapped, range(1, table_count + 1), **(scan | {"max_records": 12}))) as a, \
+             closing(bitmap_directory._iter_validated_rooted_catalog_records(
+                runtime, mixed_reference, range(1, table_count + 1), **(scan | {"max_records": 12}))) as b:
+            self.assertEqual(list(a), list(b))
+        many = [{"op": "node", "id": key, "kind": int(NodeKind.BLOCK), "intention": "c" * 1000}
+                for key in (5, 15, 25, 35, 45)]
+        many_reference, many_wrapped = self.buffer(size), self.buffer(size)
+        for target_set in (many_reference, many_wrapped):
+            self.assertEqual(self.call(6, 15, ws, 0, target_set, 0, size), (0, 0))
+        many_records = [encode_catalog_row("raw_nodes", {
+            "id": item["id"], "kind": item["kind"], "intention": item["intention"], "activated": 1},
+            table_count=table_count) for item in many]
+        self.assertEqual(stage_rooted_bitmap_catalog_edits(
+            runtime, many_reference, [("put", *record) for record in many_records], **options,
+            max_edits=5, max_edit_bytes=sum(len(record[2]) for record in many_records)), [1] * 5)
+        with patch("sqlite3.connect", side_effect=AssertionError("SQLite must not be used")):
+            with self.assertRaises((ValueError, NativeCatalogError)):
+                bitmap_directory.stage_rooted_bitmap_create_batch_gubid_draft(
+                    runtime, many_wrapped, many, **options, max_operations=5,
+                    auto_split_creations=True, max_splits=1)
+            self.assertEqual(self.contents(many_wrapped, size), saved)
+            self.assertEqual(bitmap_directory.stage_rooted_bitmap_create_batch_gubid_draft(
+                runtime, many_wrapped, many, **options, max_operations=5,
+                auto_split_creations=True, max_splits=4), {"nodes": 5, "edges": 0})
+        with closing(bitmap_directory._iter_validated_rooted_catalog_records(
+                runtime, many_wrapped, range(1, table_count + 1), **scan)) as a, \
+             closing(bitmap_directory._iter_validated_rooted_catalog_records(
+                runtime, many_reference, range(1, table_count + 1), **scan)) as b:
+            self.assertEqual(list(a), list(b))
+        self.assertGreaterEqual(validate_rooted_bitmap_directory(runtime, many_wrapped, **limits)["ordinary_pages"],
+                                initial_owned + 2)
         self.assertEqual(self.contents(ws, size), saved)
         self.assertEqual(self.read_locked(file_id), before)
+
+    def test_gubid_inline_split_creation_nine_table_catalog(self):
+        runtime = NativeCatalogRuntime({**self.loaded, **self.runtimes})
+        pages, table_count = 29, 9
+        ranges = [(2, pages - 2, 2)]
+        _, _, file_id, cache = self.database(pages, ranges, releases={2: tuple(range(3, pages))})
+        blank = self.buffer()
+        self.assertEqual(self.call(6, 14, blank, 0, PAGE_SIZE, 0), (0, 0))
+        self.assertEqual(self.call(9, 6, file_id, 1, blank), (0, 0))
+        self.assertEqual(self.call(11, 4, cache, blank), (0, 0))
+        _, ws = self.call(18, 1, cache, pages - 2)
+        sequence, _, _ = self.work(ranges)
+        tables = tuple((index, index * 2 + 2, index * 2 + 3) for index in range(1, table_count + 1))
+        limits = dict(max_directory_pages=1, max_ranges=1, max_file_pages=pages, max_owned_pages=27)
+        size = self.call(6, 11, ws)[1]
+        edit_limits = limits | {"max_write_set_bytes": size, "max_staged_pages": pages - 2}
+        self.assertEqual(bootstrap_rooted_bitmap_directory(
+            runtime, ws, self.contents(sequence, 32), tables, (3,), **edit_limits), table_count)
+        metadata = encode_catalog_row(
+            "metadata", {"singleton": 1, "entry_function_id": None, "language_version": 22, "library_id": None},
+            table_count=table_count)[2]
+        self.assertEqual(stage_rooted_bitmap_inline(
+            runtime, ws, 1, 1, metadata, **edit_limits, max_value_bytes=100), 1)
+        options = edit_limits | {"table_count": table_count, "max_value_bytes": 100, "max_records": 8,
+                                 "max_total_bytes": 1000}
+        operations = [{"op": "edge", "id": -1, "source": 0, "target": 7, "kind": 1, "position": 0},
+                      {"op": "integer", "id": 7, "value": -123, "intention": "integer"},
+                      {"op": "constant", "id": 8, "value": "text", "intention": ""}]
+        reference, direct = self.buffer(size), self.buffer(size)
+        for target in (reference, direct):
+            self.assertEqual(self.call(6, 15, ws, 0, target, 0, size), (0, 0))
+        self.assertEqual(bitmap_directory.stage_rooted_bitmap_create_batch(
+            runtime, reference, operations, **options, max_operations=3), {"nodes": 2, "edges": 1})
+        with patch("sqlite3.connect", side_effect=AssertionError("SQLite must not be used")):
+            self.assertEqual(bitmap_directory.stage_rooted_bitmap_create_batch_gubid_draft(
+                runtime, direct, operations, **options, max_operations=3, auto_split_creations=True),
+                {"nodes": 2, "edges": 1})
+            saved = self.contents(direct, size)
+            with self.assertRaises(ValueError):
+                bitmap_directory.stage_rooted_bitmap_create_batch_gubid_draft(
+                    runtime, direct, [{"op": "constant", "id": 9, "value": b"x", "intention": ""}],
+                    **options, max_operations=1, auto_split_creations=True)
+            self.assertEqual(self.contents(direct, size), saved)
+        scan = dict(max_value_bytes=100, max_records=8, max_total_bytes=1000)
+        with closing(bitmap_directory._iter_validated_rooted_catalog_records(
+                runtime, reference, range(1, 10), **scan)) as a, \
+             closing(bitmap_directory._iter_validated_rooted_catalog_records(
+                runtime, direct, range(1, 10), **scan)) as b:
+            self.assertEqual(list(a), list(b))
 
     def test_inventory_and_rejections_preserve_inputs(self):
         records, before, file_id, _, trees = self.fixture()

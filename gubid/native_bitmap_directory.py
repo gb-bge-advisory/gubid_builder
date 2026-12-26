@@ -3990,21 +3990,34 @@ def stage_rooted_bitmap_create_batch_gubid_draft(runtime, write_set, operations,
                                                  max_directory_pages, max_ranges, max_file_pages, max_owned_pages,
                                                  max_write_set_bytes, max_staged_pages, max_value_bytes, max_records,
                                                  max_total_bytes, max_operations, auto_compact_creations=False,
-                                                 max_compactions=0, allocate_overflow=False):
+                                                 max_compactions=0, allocate_overflow=False,
+                                                 auto_split_creations=False, max_splits=0):
     """Experimentally stage a create batch without SQLite-backed validation.
 
     This unqualified draft path does not authorize publication or a database
-    switch. It has the same unindexed, private-copy and no-split restrictions
-    as the SQLite-backed create-batch interface. Optional automatic creation
-    compaction does not guarantee that the new records fit. Opt-in overflow
-    creation and optional target compaction are staged directly in GUBID.
+    switch. It is unindexed and stages a private copy. Optional automatic
+    creation compaction does not guarantee that new records fit. Opt-in
+    inline splitting uses a separate bounded path and cannot allocate overflow.
     """
     if type(auto_compact_creations) is not bool:
         raise ValueError("Invalid automatic graph compaction flag")
     if type(allocate_overflow) is not bool:
         raise ValueError("Invalid overflow allocation flag")
+    if type(auto_split_creations) is not bool:
+        raise ValueError("Invalid automatic graph splitting flag")
     if type(max_compactions) is not int or not 0 <= max_compactions < 2**63:
         raise ValueError("Invalid graph compaction limit")
+    if type(max_splits) is not int or not 0 <= max_splits < 2**63:
+        raise ValueError("Invalid graph split limit")
+    if auto_split_creations:
+        if auto_compact_creations or allocate_overflow:
+            raise ValueError("Inline split creation cannot be combined with creation compaction or overflow")
+        return _stage_rooted_bitmap_create_batch_inline_split_gubid(
+            runtime, write_set, operations, table_count=table_count, max_directory_pages=max_directory_pages,
+            max_ranges=max_ranges, max_file_pages=max_file_pages, max_owned_pages=max_owned_pages,
+            max_write_set_bytes=max_write_set_bytes, max_staged_pages=max_staged_pages,
+            max_value_bytes=max_value_bytes, max_records=max_records, max_total_bytes=max_total_bytes,
+            max_operations=max_operations, max_splits=max_splits)
     if auto_compact_creations and not allocate_overflow:
         result = stage_rooted_bitmap_create_edit_remove_gubid_draft(
             runtime, write_set, operations, [], [], table_count=table_count,
@@ -4021,6 +4034,87 @@ def stage_rooted_bitmap_create_batch_gubid_draft(runtime, write_set, operations,
         max_staged_pages=max_staged_pages, max_value_bytes=max_value_bytes, max_records=max_records,
         max_total_bytes=max_total_bytes, max_operations=max_operations, allocate_overflow=allocate_overflow,
         auto_compact_creations=auto_compact_creations, max_compactions=max_compactions)
+
+
+def _stage_rooted_bitmap_create_batch_inline_split_gubid(
+        runtime, write_set, operations, *, table_count, max_directory_pages, max_ranges, max_file_pages,
+        max_owned_pages, max_write_set_bytes, max_staged_pages, max_value_bytes, max_records, max_total_bytes,
+        max_operations, max_splits):
+    from .migration import _number, encode_catalog_row
+    from .spec import NodeKind
+
+    if type(table_count) is not int or table_count not in (9, 10):
+        raise ValueError("Invalid catalog table count")
+    if any(type(number) is not int or not 0 <= number < 2**63
+           for number in (max_staged_pages, max_value_bytes, max_records, max_total_bytes)):
+        raise ValueError("Invalid graph creation limits")
+    _, _, nodes, edges, physical_nodes = _pack_graph_creations(
+        operations, max_operations, max_value_bytes, table_count, max_total_bytes=max_total_bytes)
+    if physical_nodes + edges > max_records:
+        raise ValueError("Graph creation record limit exceeded")
+    if type(max_write_set_bytes) is not int or not 1 <= max_write_set_bytes < 2**63:
+        raise ValueError("Invalid bitmap directory write-set byte limit")
+    records = []
+    for operation in operations:
+        category = operation["op"]
+        if category == "edge":
+            continue
+        kind = (operation["kind"] if category == "node" else NodeKind.INTEGER_CONSTANT if category == "integer"
+                else NodeKind.TEXT_CONSTANT if isinstance(operation["value"], str) else NodeKind.BYTES_CONSTANT)
+        node_id = operation["id"]
+        records.append(encode_catalog_row("raw_nodes", {
+            "id": node_id, "kind": int(kind), "intention": operation["intention"],
+            "activated": operation.get("active", 1)}, table_count=table_count))
+        if category != "node":
+            table = ("integer_constants" if category == "integer" else
+                     "text_constants" if isinstance(operation["value"], str) else "bytes_constants")
+            records.append(encode_catalog_row(table, {"node_id": node_id, "value": operation["value"]},
+                                              table_count=table_count))
+    for operation in operations:
+        if operation["op"] == "edge":
+            records.append(encode_catalog_row("edges", {
+                "id": operation["id"], "source_id": operation["source"], "target_id": operation["target"],
+                "kind": operation["kind"], "position": operation["position"]}, table_count=table_count))
+    if len(records) != physical_nodes + edges:
+        raise ValueError("Graph creation count changed during encoding")
+    packed = bytearray()
+    for table, key, record in records:
+        if len(packed) > (2**63 - 1) - 24 - len(record):
+            raise ValueError("Graph creation stream exceeds limit")
+        packed.extend(_number(table) + _number(key) + _number(len(record)) + record)
+    size = _invoke(runtime, 6, 11, write_set)
+    if size > max_write_set_bytes:
+        raise ValueError("Bitmap directory write-set byte limit exceeded")
+    validation = dict(table_count=table_count, max_directory_pages=max_directory_pages, max_ranges=max_ranges,
+                      max_file_pages=max_file_pages, max_owned_pages=max_owned_pages,
+                      max_value_bytes=max_value_bytes, max_records=max_records, max_total_bytes=max_total_bytes)
+    with ExitStack() as resources:
+        def buffer(length):
+            handle = _invoke(runtime, 6, 10, length)
+            resources.callback(_invoke, runtime, 6, 17, handle)
+            return handle
+
+        private, directory, source = buffer(size), buffer(4096), buffer(len(packed))
+        _invoke(runtime, 6, 15, write_set, 0, private, 0, size)
+        validate_rooted_bitmap_catalog_gubid_draft(runtime, private, **validation)
+        _invoke(runtime, 18, 4, private, 1, directory)
+        descriptors, _ = read_bitmap_directory(
+            runtime, private, _invoke(runtime, 70, 8, directory), max_pages=max_directory_pages, max_ranges=max_ranges)
+        sequence, descriptor, verify = buffer(len(descriptors)), buffer(32), buffer(4096)
+        root, leaf, left, right, bitmap, target, work = (buffer(4096) for _ in range(7))
+        indexes, images, planned = buffer(16), buffer(8192), buffer(8)
+        ids = _invoke(runtime, 7, 1, len(descriptors) // 32)
+        resources.callback(_invoke, runtime, 7, 10, ids)
+        runtime.write_buffer(sequence, descriptors)
+        runtime.write_buffer(source, bytes(packed))
+        count = _invoke(runtime, 79, 4, private, directory, table_count, source, sequence, descriptor, ids, verify,
+                        root, leaf, left, right, bitmap, target, indexes, images, planned, max_staged_pages,
+                        work, physical_nodes + edges, max_total_bytes, max_splits)
+        if count != physical_nodes + edges:
+            raise ValueError("Graph creation count changed during staging")
+        validate_rooted_bitmap_catalog_gubid_draft(runtime, private, **validation)
+        _invoke(runtime, 6, 15, private, 0, write_set, 0, size)
+    return {"nodes": nodes, "edges": edges}
 
 
 def _pack_graph_creations(operations, max_operations, max_value_bytes, table_count, *, allocate_overflow=False,

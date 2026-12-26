@@ -4023,6 +4023,11 @@ constant and signed-edge inline records using operation 3. Record count,
 aggregate bytes, staged pages and leaf splits are bounded; the caller owns
 and validates the complete private graph draft. Overflow allocation, graph
 phase coordination, persistent indexes and publication remain outside it.
+The experimental logical create-batch wrapper can opt in with
+`auto_split_creations` and an explicit `max_splits` budget. Python encodes
+nodes before edges and validates the initial and final private graph; GUBID
+stages the physical stream. This mode is inline-only and cannot be combined
+with creation overflow allocation or separate creation-target precompaction.
 Operation 48 accepts packed 72-byte physical edge records, caller-validated
 roots and a staged-page budget. It rejects replacements, malformed records,
 aliases and overflowing limits. It does not establish ownership, endpoints,

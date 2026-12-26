@@ -942,6 +942,10 @@ Operation 4 applies a bounded stream of new physical node, constant and
 signed-edge inline records using that primitive. It enforces record, byte,
 split and staged-page limits; the caller owns the private draft and validates
 the complete graph, ownership and reservations.
+`stage_rooted_bitmap_create_batch_gubid_draft` can opt in to bounded inline
+creation splitting with `auto_split_creations` and `max_splits`. Python encodes
+the physical records and validates the initial and final private graph; this
+mode cannot be combined with creation overflow allocation or precompaction.
 Operations 246–248 separately stage new logical nodes and constants directly,
 and operation 249 composes them with edges. Callers validate ownership and
 semantics and discard failed private sets.
