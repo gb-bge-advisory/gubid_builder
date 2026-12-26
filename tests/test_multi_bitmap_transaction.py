@@ -4799,6 +4799,70 @@ class MultiBitmapTransactionTests(unittest.TestCase):
         self.assertNotEqual(self.call(77, 11, source, source)[0], 0)
         self.assertNotEqual(self.call(77, 11, source, self.buffer(39))[0], 0)
 
+    def test_gubid_diffs_ordered_primary_edge_pairs(self):
+        def pair(edge, source, target, position):
+            return outgoing_key(source, position, edge) + incoming_key(target, source, position, edge)
+
+        old = [pair(-(2**63), 0, 1, -3), pair(-1, 2, 3, 0), pair(1, 4, 5, 6),
+               pair(2**63 - 1, 0, 7, 9)]
+        new = [pair(-(2**63), 0, 1, -3), pair(-1, 2, 8, 0), pair(0, 2, 3, -1),
+               pair(1, 4, 5, 7)]
+        old_data, new_data = b"".join(old), b"".join(new)
+        old_buffer, new_buffer, summary = self.buffer(len(old_data)), self.buffer(len(new_data)), self.buffer(32)
+        self.write(old_buffer, old_data)
+        self.write(new_buffer, new_data)
+        args = [old_buffer, new_buffer, 4, 0, summary, *[self.buffer(0) for _ in range(4)]]
+        self.assertEqual(self.call(77, 20, *args), (0, 0))
+        expected = [old[2][:24] + old[3][:24], new[2][:24] + new[3][:24],
+                    old[1][24:] + old[2][24:] + old[3][24:],
+                    new[1][24:] + new[2][24:] + new[3][24:]]
+        expected_counts = (2, 2, 3, 3)
+        self.assertEqual(self.contents(summary, 32),
+                         b"".join(count.to_bytes(8, "little") for count in expected_counts))
+        args[3] = 1
+        args[5:] = [self.buffer(len(data)) for data in expected]
+        self.assertEqual(self.call(77, 20, *args), (0, 0))
+        for handle, data in zip(args[5:], expected):
+            self.assertEqual(self.contents(handle, len(data)), data)
+        self.assertEqual(self.contents(old_buffer, len(old_data)), old_data)
+        self.assertEqual(self.contents(new_buffer, len(new_data)), new_data)
+        for index, replacement in ((2, 3), (3, 2), (5, old_buffer), (6, self.buffer(47))):
+            invalid = args.copy()
+            invalid[index] = replacement
+            self.assertNotEqual(self.call(77, 20, *invalid)[0], 0)
+        for invalid_data in (old[1] + old[0], old[0] + old[0], old[0][:32] + bytes(24), old_data[:-1]):
+            invalid = args.copy()
+            invalid[0] = self.buffer(len(invalid_data))
+            self.write(invalid[0], invalid_data)
+            self.assertNotEqual(self.call(77, 20, *invalid)[0], 0)
+        empty = [self.buffer(0) for _ in range(6)]
+        self.assertEqual(self.call(77, 20, empty[0], empty[1], 0, 1, summary, *empty[2:]), (0, 0))
+        self.assertEqual(self.contents(summary, 32), bytes(32))
+        rng = random.Random(77320)
+        for _ in range(24):
+            left, right = [], []
+            for edge in range(-8, 9):
+                original = pair(edge, rng.randrange(3), rng.randrange(1, 5), rng.randrange(-4, 5))
+                if rng.randrange(2):
+                    left.append(original)
+                if rng.randrange(2):
+                    right.append(original if rng.randrange(2) else
+                                 pair(edge, rng.randrange(3), rng.randrange(1, 5), rng.randrange(-4, 5)))
+            streams = []
+            for start, end in ((0, 24), (24, 56)):
+                a = {item[start:end] for item in left}
+                b = {item[start:end] for item in right}
+                streams.extend((b"".join(sorted(a - b, key=lambda key: key[-8:])),
+                                b"".join(sorted(b - a, key=lambda key: key[-8:]))))
+            data = [b"".join(left), b"".join(right)]
+            sources = [self.buffer(len(item)) for item in data]
+            for handle, item in zip(sources, data):
+                self.write(handle, item)
+            outputs = [self.buffer(len(item)) for item in streams]
+            self.assertEqual(self.call(77, 20, *sources, 17, 1, summary, *outputs), (0, 0))
+            for handle, item in zip(outputs, streams):
+                self.assertEqual(self.contents(handle, len(item)), item)
+
     def test_validate_owned_adjacency_indexes_against_edges(self):
         _, before, file_id, cache, ws, runtime, _, _, limits, expected = self.rooted_overflow_fixture(20)
         limits["max_owned_pages"] = 12

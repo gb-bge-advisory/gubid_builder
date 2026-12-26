@@ -1206,6 +1206,127 @@ def build():
         result_intention=("Number of scanned edges. Pairs are ordered by signed edge ID; caller validates "
                           "catalog ownership and graph semantics and discards outputs on failure."),
         return_argument_intention="Number of physical edges scanned.")
+
+    def diff_catalog_index_pairs(block, args):
+        s = Steps(block)
+        state = s.declare(c(0), "Check the bounded pair streams and distinct output buffers.")
+        s.require(op("equal", op("less", a(args, 2), c(0)), c(0)), state, "bounds_exception")
+        s.require(op("equal", op("add", op("equal", a(args, 3), c(0)),
+                                op("equal", a(args, 3), c(1))), c(1)), state, "bounds_exception")
+        handles = tuple(a(args, index) for index in (0, 1, 4, 5, 6, 7, 8))
+        for index, first in enumerate(handles):
+            for second in handles[index + 1:]:
+                s.require(op("equal", op("equal", first, second), c(0)), state, "bounds_exception")
+        s.require(op("equal", g.native_call(6, 11, a(args, 4)), c(32)), state, "bounds_exception")
+        counts = []
+        for source in (0, 1):
+            length = s.declare(g.native_call(6, 11, a(args, source)), "Measure an encoded pair stream.")
+            s.require(op("equal", op("remainder", v(length), c(56)), c(0)), state, "bounds_exception")
+            count = s.declare(op("divide", v(length), c(56)), "Count the encoded pairs.")
+            s.require(op("equal", op("less", a(args, 2), v(count)), c(0)), state, "bounds_exception")
+            counts.append(count)
+            cursor = s.declare(c(0), "Validate pair consistency and strict edge-ID order.")
+            loop = s.loop(op("less", v(cursor), v(count)))
+            offset = loop.declare(op("multiply", v(cursor), c(56)), "Locate this pair.")
+            for byte in range(24):
+                loop.require(op("equal", g.native_call(6, 12, a(args, source), op("add", v(offset), c(byte))),
+                                g.native_call(6, 12, a(args, source), op("add", v(offset), c(32 + byte)))), state)
+            previous, _ = loop.branch(op("less", c(0), v(cursor)))
+            order = previous.declare(c(0), "Compare adjacent biased signed edge IDs.")
+            for byte in range(8):
+                undecided, _ = previous.branch(op("equal", v(order), c(0)))
+                left = undecided.declare(g.native_call(6, 12, a(args, source),
+                                          op("add", v(offset), c(byte - 40))), "Read the previous ID byte.")
+                right = undecided.declare(g.native_call(6, 12, a(args, source),
+                                           op("add", v(offset), c(16 + byte))), "Read the current ID byte.")
+                less, other = undecided.branch(op("less", v(left), v(right)))
+                less.edge(g.assign(order, c(-1)))
+                greater, _ = other.branch(op("less", v(right), v(left)))
+                greater.edge(g.assign(order, c(1)))
+            previous.require(op("equal", v(order), c(-1)), state)
+            loop.edge(g.assign(cursor, op("add", v(cursor), c(1))))
+        totals = [s.declare(c(0), "Count one index-key change stream.") for _ in range(4)]
+
+        def merge(steps, write):
+            old = steps.declare(c(0), "Track the next old edge.")
+            new = steps.declare(c(0), "Track the next new edge.")
+            active = op("add", op("less", v(old), v(counts[0])), op("less", v(new), v(counts[1])))
+            loop = steps.loop(op("less", c(0), active))
+            order = loop.declare(c(0), "Compare current signed edge IDs.")
+            old_available, no_old = loop.branch(op("less", v(old), v(counts[0])))
+            no_old.edge(g.assign(order, c(1)))
+            new_available, no_new = old_available.branch(op("less", v(new), v(counts[1])))
+            no_new.edge(g.assign(order, c(-1)))
+            for byte in range(8):
+                undecided, _ = new_available.branch(op("equal", v(order), c(0)))
+                left = undecided.declare(g.native_call(6, 12, a(args, 0),
+                    op("add", op("multiply", v(old), c(56)), c(16 + byte))), "Read the old edge ID byte.")
+                right = undecided.declare(g.native_call(6, 12, a(args, 1),
+                    op("add", op("multiply", v(new), c(56)), c(16 + byte))), "Read the new edge ID byte.")
+                less, other = undecided.branch(op("less", v(left), v(right)))
+                less.edge(g.assign(order, c(-1)))
+                greater, _ = other.branch(op("less", v(right), v(left)))
+                greater.edge(g.assign(order, c(1)))
+            old_only, not_old = loop.branch(op("equal", v(order), c(-1)))
+            new_only, both = not_old.branch(op("equal", v(order), c(1)))
+
+            def emit(target, stream, source, cursor, start, length):
+                if write:
+                    target.edge(g.native_call(6, 15, a(args, source),
+                                              op("add", op("multiply", v(cursor), c(56)), c(start)),
+                                              a(args, 5 + stream), op("multiply", v(totals[stream]), c(length)),
+                                              c(length)))
+                target.edge(g.assign(totals[stream], op("add", v(totals[stream]), c(1))))
+
+            for target, source, cursor, streams in ((old_only, 0, old, (0, 2)), (new_only, 1, new, (1, 3))):
+                for stream in streams:
+                    emit(target, stream, source, cursor, 0 if stream < 2 else 24, 24 if stream < 2 else 32)
+            old_only.edge(g.assign(old, op("add", v(old), c(1))))
+            new_only.edge(g.assign(new, op("add", v(new), c(1))))
+            for start, length, deleted, inserted in ((0, 24, 0, 1), (24, 32, 2, 3)):
+                different = both.declare(c(0), "Detect a changed adjacency key for this edge.")
+                for byte in range(length):
+                    left = g.native_call(6, 12, a(args, 0),
+                                         op("add", op("multiply", v(old), c(56)), c(start + byte)))
+                    right = g.native_call(6, 12, a(args, 1),
+                                          op("add", op("multiply", v(new), c(56)), c(start + byte)))
+                    changed, _ = both.branch(op("equal", op("equal", left, right), c(0)))
+                    changed.edge(g.assign(different, c(1)))
+                changed, _ = both.branch(op("equal", v(different), c(1)))
+                emit(changed, deleted, 0, old, start, length)
+                emit(changed, inserted, 1, new, start, length)
+            both.edge(g.assign(old, op("add", v(old), c(1))))
+            both.edge(g.assign(new, op("add", v(new), c(1))))
+
+        merge(s, False)
+        for index, length in enumerate((24, 24, 32, 32)):
+            expected = s.declare(c(0), "Require empty count outputs or exact collection capacity.")
+            collecting, _ = s.branch(op("equal", a(args, 3), c(1)))
+            collecting.edge(g.assign(expected, op("multiply", v(totals[index]), c(length))))
+            s.require(op("equal", g.native_call(6, 11, a(args, 5 + index)), v(expected)), state,
+                      "bounds_exception")
+            s.edge(call(9, 15, a(args, 4), c(index * 8), v(totals[index])))
+        collecting, _ = s.branch(op("equal", a(args, 3), c(1)))
+        for total in totals:
+            collecting.edge(g.assign(total, c(0)))
+        merge(collecting, True)
+        return c(0), s.position
+
+    g.function(
+        20, ("int64",) * 9, "int64", "Compare ordered primary-edge pairs and collect adjacency key changes.",
+        diff_catalog_index_pairs,
+        parameter_intentions=("Distinct old 56-byte key pairs, strictly ordered by signed edge ID.",
+                              "Distinct new 56-byte key pairs, strictly ordered by signed edge ID.",
+                              "Nonnegative maximum pair count for each input.",
+                              "Zero to count changes, one to collect.",
+                              "Distinct 32-byte output receiving four little-endian change counts.",
+                              "Distinct empty count-mode buffer or exact 24-byte-per-key outgoing deletions.",
+                              "Distinct empty count-mode buffer or exact 24-byte-per-key outgoing insertions.",
+                              "Distinct empty count-mode buffer or exact 32-byte-per-key incoming deletions.",
+                              "Distinct empty count-mode buffer or exact 32-byte-per-key incoming insertions."),
+        result_intention=("Zero after counting or collecting changes in edge-ID order. Caller ensures key validity "
+                          "and discards all output on failure; no index edits or publication are performed."),
+        return_argument_intention="Zero after successful comparison.")
     document = g.document()
     document["metadata"][0]["library_id"] = 77
     return document
