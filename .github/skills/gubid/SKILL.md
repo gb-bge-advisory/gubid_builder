@@ -164,7 +164,9 @@ autopilot inbox and question/answer file protocol.
   separate ownership validation; `read_bitmap_directory_gubid` invokes it
   for both passes. Experimental GUBID draft validation uses that reader and
   77:18 for reservation loading before full ownership validation; standard
-  catalog validation retains the Python reader.
+  catalog validation retains the Python reader. The three-phase GUBID draft
+  and its indexed coordinator also use the GUBID-backed reader when preparing
+  descriptors; Python still validates ownership and handles projections.
   Library 77 operation 3 returns an inclusive lower-bound key from a staged
   tree after full validation; it is a low-level building block, not yet used
   directly by graph edge pagination. Operation 4 returns bounded packed key

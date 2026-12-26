@@ -24,7 +24,9 @@ The GUBID-backed bitmap-directory reader uses 77:34 scoped native workspaces
 for both bounded collection passes; Python still allocates the exact outputs
 and checks the counts. Experimental GUBID draft validation also uses this
 reader and 77:18 for reservation loading before the full ownership check;
-the standard validation path retains the Python directory reader.
+three-phase GUBID draft staging and indexed descriptor preparation also use
+the GUBID-backed reader. The standard validation path retains the Python
+directory reader, and Python still coordinates ownership and projections.
 Eligible inserts and deletes in existing nonempty index leaves now use GUBID
 batch staging. Full-leaf split and insertion also use GUBID on private pages;
 first-leaf creation and last-key removal now do as well. GUBID also validates

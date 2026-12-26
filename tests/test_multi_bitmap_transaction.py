@@ -1911,6 +1911,8 @@ class MultiBitmapTransactionTests(unittest.TestCase):
         wrapped_split_reclaim = self.buffer(size)
         self.assertEqual(self.call(6, 15, split_base, 0, wrapped_split_reclaim, 0, size), (0, 0))
         with patch("sqlite3.connect", side_effect=AssertionError("SQLite must not be used")), \
+             patch.object(bitmap_directory, "read_bitmap_directory",
+                          side_effect=AssertionError("Python directory reader must not be used")), \
              patch.object(bitmap_directory, "_invoke", wraps=bitmap_directory._invoke) as native:
             result = bitmap_directory.stage_rooted_bitmap_create_edit_remove_gubid_draft(
                 runtime, wrapped_split_reclaim, triple_creations, split_updates, split_removals,
@@ -1920,6 +1922,7 @@ class MultiBitmapTransactionTests(unittest.TestCase):
         self.assertEqual((result["created_nodes"], result["updates"], result["removed_nodes"],
                           result["removed_edges"]), (1, 1, 1, 1))
         self.assertEqual(sum(call.args[1:3] == (79, 21) for call in native.call_args_list), 1)
+        self.assertGreaterEqual(sum(call.args[1:3] == (77, 34) for call in native.call_args_list), 6)
         with closing(bitmap_directory._iter_validated_rooted_catalog_records(
                 runtime, wrapped_split_reclaim, range(1, 11), **overflow_scan)) as a, \
              closing(bitmap_directory._iter_validated_rooted_catalog_records(

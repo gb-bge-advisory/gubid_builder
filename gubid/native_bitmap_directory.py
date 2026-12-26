@@ -5771,7 +5771,8 @@ def stage_rooted_bitmap_create_edit_remove_gubid_draft(
         raise ValueError("Bitmap directory write-set byte limit exceeded")
     validation = dict(table_count=table_count, other_pages=_reserved_pages, max_directory_pages=max_directory_pages,
                       max_ranges=max_ranges, max_file_pages=max_file_pages, max_owned_pages=max_owned_pages,
-                      max_value_bytes=max_value_bytes, max_records=max_records, max_total_bytes=max_total_bytes)
+                      max_value_bytes=max_value_bytes, max_records=max_records, max_total_bytes=max_total_bytes,
+                      _gubid_directory=True)
     if auto_split_creations:
         if type(max_staged_pages) is not int or not 0 <= max_staged_pages < 2**63:
             raise ValueError("Invalid bitmap directory staged-page limit")
@@ -5790,7 +5791,7 @@ def stage_rooted_bitmap_create_edit_remove_gubid_draft(
             for handle, data in ((source, packed_physical), (update_source, packed_updates),
                                  (removal_source, packed_removals)):
                 runtime.write_buffer(handle, bytes(data))
-            descriptors, _ = read_bitmap_directory(
+            descriptors, _ = read_bitmap_directory_gubid(
                 runtime, private, _invoke(runtime, 70, 8, directory),
                 max_pages=max_directory_pages, max_ranges=max_ranges)
             sequence = buffer(len(descriptors))
@@ -5876,7 +5877,7 @@ def stage_rooted_bitmap_create_edit_remove_gubid_draft(
                                  (removal_source, packed_removals), (selected, packed_compactions), (targets, ordered)):
                 runtime.write_buffer(handle, bytes(data))
             head = _invoke(runtime, 70, 8, directory)
-            descriptors, _ = read_bitmap_directory(
+            descriptors, _ = read_bitmap_directory_gubid(
                 runtime, private, head, max_pages=max_directory_pages, max_ranges=max_ranges)
             sequence = buffer(len(descriptors))
             runtime.write_buffer(sequence, descriptors)
@@ -5933,7 +5934,7 @@ def stage_rooted_bitmap_create_edit_remove_gubid_draft(
             operation = {83: 104, 85: 105, 87: 106, 90: 107, 91: 108}[operation]
         if reclaim_overflow or allocate_overflow or reclaim_removed_overflow:
             head = _invoke(runtime, 70, 8, directory)
-            descriptors, _ = read_bitmap_directory(
+            descriptors, _ = read_bitmap_directory_gubid(
                 runtime, private, head, max_pages=max_directory_pages, max_ranges=max_ranges)
             sequence = buffer(len(descriptors))
             runtime.write_buffer(sequence, descriptors)
@@ -6393,7 +6394,7 @@ def _stage_rooted_bitmap_indexed_graph_batch(runtime, write_set, outgoing_root_p
 
                 directory, summary = buffer(4096), buffer(32)
                 _invoke(runtime, 18, 4, private, 1, directory)
-                descriptors, _ = read_bitmap_directory(
+                descriptors, _ = read_bitmap_directory_gubid(
                     runtime, private, _invoke(runtime, 70, 8, directory),
                     max_pages=max_directory_pages, max_ranges=max_ranges)
                 sequence = buffer(len(descriptors))
