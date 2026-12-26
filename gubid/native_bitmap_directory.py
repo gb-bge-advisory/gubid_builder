@@ -5114,7 +5114,8 @@ def stage_rooted_bitmap_create_edit_remove_gubid_draft(
         max_total_bytes, max_operations, max_intention_bytes, max_constant_bytes, compactions=(), max_compactions=0,
         auto_compact_creations=False, auto_compact_updates=False, max_update_compactions=0,
         reclaim_replaced_inline=False, reclaim_overflow=False, allocate_overflow=False,
-        reclaim_removed_overflow=False, allocate_creation_overflow=False):
+        reclaim_removed_overflow=False, allocate_creation_overflow=False,
+        auto_split_creations=False, max_creation_splits=0):
     """Stage explicit creations, updates and removals in three valid draft phases.
 
     Creation stages nodes before edges, followed by updates and then removals.
@@ -5126,7 +5127,9 @@ def stage_rooted_bitmap_create_edit_remove_gubid_draft(
     reclamation; removal-chain reclamation has its own default-off flag.
     Creation overflow allocation has a separate default-off flag. In that
     mode one GUBID operation compacts selected targets and stages and validates
-    all three phases. This path cannot split or publish.
+    all three phases. Opt-in inline creation splitting uses Python to compose
+    the separate creation and update/removal stages on an outer private copy.
+    Update and removal phases cannot split; none of these paths publish.
     """
     from .migration import LEAF_HEADER, PAGE_SIZE, ROUTING_CAPACITY, _number
 
@@ -5136,6 +5139,10 @@ def stage_rooted_bitmap_create_edit_remove_gubid_draft(
         raise ValueError("Invalid graph compaction limit")
     if type(auto_compact_creations) is not bool:
         raise ValueError("Invalid automatic graph compaction flag")
+    if type(auto_split_creations) is not bool:
+        raise ValueError("Invalid automatic graph splitting flag")
+    if type(max_creation_splits) is not int or not 0 <= max_creation_splits < 2**63:
+        raise ValueError("Invalid graph split limit")
     if type(auto_compact_updates) is not bool:
         raise ValueError("Invalid automatic graph update compaction flag")
     if type(reclaim_replaced_inline) is not bool:
@@ -5154,6 +5161,8 @@ def stage_rooted_bitmap_create_edit_remove_gubid_draft(
         raise ValueError("Graph compaction limit exceeded")
     if auto_compact_creations and compactions:
         raise ValueError("Choose explicit or automatic graph compactions")
+    if auto_split_creations and (auto_compact_creations or compactions or allocate_creation_overflow):
+        raise ValueError("Inline split creation cannot be combined with creation compaction or overflow")
     if len(compactions) > (2**63 - 1) // 16:
         raise ValueError("Graph compaction stream exceeds limit")
     packed_compactions = bytearray()
@@ -5176,6 +5185,9 @@ def stage_rooted_bitmap_create_edit_remove_gubid_draft(
         if auto_compact_creations:
             packed_creations, _, _ = _pack_ordered_graph_creations(
                 creations, max_operations, max_value_bytes, table_count, allocate_overflow=True)
+    elif auto_split_creations:
+        _, _, node_count, edge_count, _ = _pack_graph_creations(
+            creations, max_operations, max_value_bytes, table_count)
     else:
         packed_creations, node_count, edge_count = _pack_ordered_graph_creations(
             creations, max_operations, max_value_bytes, table_count)
@@ -5192,6 +5204,30 @@ def stage_rooted_bitmap_create_edit_remove_gubid_draft(
     validation = dict(table_count=table_count, other_pages=(), max_directory_pages=max_directory_pages,
                       max_ranges=max_ranges, max_file_pages=max_file_pages, max_owned_pages=max_owned_pages,
                       max_value_bytes=max_value_bytes, max_records=max_records, max_total_bytes=max_total_bytes)
+    if auto_split_creations:
+        common = dict(table_count=table_count, max_directory_pages=max_directory_pages, max_ranges=max_ranges,
+                      max_file_pages=max_file_pages, max_owned_pages=max_owned_pages,
+                      max_write_set_bytes=max_write_set_bytes, max_staged_pages=max_staged_pages,
+                      max_value_bytes=max_value_bytes, max_records=max_records, max_total_bytes=max_total_bytes,
+                      max_operations=max_operations)
+        with ExitStack() as resources:
+            private = _invoke(runtime, 6, 10, size)
+            resources.callback(_invoke, runtime, 6, 17, private)
+            _invoke(runtime, 6, 15, write_set, 0, private, 0, size)
+            created = stage_rooted_bitmap_create_batch_gubid_draft(
+                runtime, private, creations, **common, auto_split_creations=True, max_splits=max_creation_splits)
+            changed = stage_rooted_bitmap_updates_and_removals_gubid_draft(
+                runtime, private, updates, removals, **common, max_intention_bytes=max_intention_bytes,
+                max_constant_bytes=max_constant_bytes, auto_compact_updates=auto_compact_updates,
+                max_compactions=max_update_compactions, reclaim_replaced_inline=reclaim_replaced_inline,
+                reclaim_overflow=reclaim_overflow, allocate_overflow=allocate_overflow,
+                reclaim_removed_overflow=reclaim_removed_overflow)
+            if created != {"nodes": node_count, "edges": edge_count}:
+                raise ValueError("Graph creation count changed during staging")
+            _invoke(runtime, 6, 15, private, 0, write_set, 0, size)
+            return {"created_nodes": created["nodes"], "created_edges": created["edges"],
+                    "updates": changed["updates"], "removed_nodes": changed["nodes"],
+                    "removed_edges": changed["edges"], "removed_bindings": changed["bindings"]}
     if allocate_creation_overflow:
         if type(max_staged_pages) is not int or not 0 <= max_staged_pages < 2**63:
             raise ValueError("Invalid bitmap directory staged-page limit")

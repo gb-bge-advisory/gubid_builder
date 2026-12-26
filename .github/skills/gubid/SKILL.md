@@ -946,6 +946,10 @@ the complete graph, ownership and reservations.
 creation splitting with `auto_split_creations` and `max_splits`. Python encodes
 the physical records and validates the initial and final private graph; this
 mode cannot be combined with creation overflow allocation or precompaction.
+The experimental three-phase wrapper also offers this inline creation mode
+through `auto_split_creations` and `max_creation_splits`; Python composes it
+with the existing update/removal stages on an outer private copy. Those later
+phases cannot split, and failed drafts must be discarded.
 Operations 246–248 separately stage new logical nodes and constants directly,
 and operation 249 composes them with edges. Callers validate ownership and
 semantics and discard failed private sets.

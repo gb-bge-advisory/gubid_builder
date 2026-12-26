@@ -4028,6 +4028,11 @@ The experimental logical create-batch wrapper can opt in with
 nodes before edges and validates the initial and final private graph; GUBID
 stages the physical stream. This mode is inline-only and cannot be combined
 with creation overflow allocation or separate creation-target precompaction.
+The three-phase draft wrapper can separately opt in to inline creation splits
+with `max_creation_splits`; Python composes the validated creation phase with
+the existing GUBID update/removal stages on an outer private copy. Update and
+removal splitting, creation overflow in this mode and publication remain
+unsupported.
 Operation 48 accepts packed 72-byte physical edge records, caller-validated
 roots and a staged-page budget. It rejects replacements, malformed records,
 aliases and overflowing limits. It does not establish ownership, endpoints,
