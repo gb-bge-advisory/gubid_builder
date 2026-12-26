@@ -4956,7 +4956,7 @@ def stage_rooted_bitmap_create_edit_remove_gubid_draft(
         max_total_bytes, max_operations, max_intention_bytes, max_constant_bytes, compactions=(), max_compactions=0,
         auto_compact_creations=False, auto_compact_updates=False, max_update_compactions=0,
         reclaim_replaced_inline=False, reclaim_overflow=False, allocate_overflow=False,
-        reclaim_removed_overflow=False):
+        reclaim_removed_overflow=False, allocate_creation_overflow=False):
     """Stage explicit creations, updates and removals in three valid draft phases.
 
     Creation stages nodes before edges, followed by updates and then removals.
@@ -4966,7 +4966,9 @@ def stage_rooted_bitmap_create_edit_remove_gubid_draft(
     auto_compact_updates can select update targets after creation independently.
     Updates can opt into overflow allocation independently of replacement-chain
     reclamation; removal-chain reclamation has its own default-off flag.
-    Creation must fit inline. This path cannot split or publish.
+    Creation overflow allocation has a separate default-off flag. In that
+    mode Python composes the GUBID creation and update/removal phases on an
+    outer private copy. This path cannot split or publish.
     """
     from .migration import LEAF_HEADER, PAGE_SIZE, ROUTING_CAPACITY, _number
 
@@ -4984,6 +4986,8 @@ def stage_rooted_bitmap_create_edit_remove_gubid_draft(
         raise ValueError("Invalid overflow reclamation flag")
     if type(allocate_overflow) is not bool:
         raise ValueError("Invalid overflow allocation flag")
+    if type(allocate_creation_overflow) is not bool:
+        raise ValueError("Invalid creation overflow allocation flag")
     if type(reclaim_removed_overflow) is not bool:
         raise ValueError("Invalid removed overflow reclamation flag")
     if type(max_update_compactions) is not int or not 0 <= max_update_compactions < 2**63:
@@ -5002,8 +5006,17 @@ def stage_rooted_bitmap_create_edit_remove_gubid_draft(
         if type(table) is not int or not 1 <= table <= table_count:
             raise ValueError("Invalid graph compaction table")
         packed_compactions.extend(_number(table) + _number(key, positive=True))
-    packed_creations, node_count, edge_count = _pack_ordered_graph_creations(
-        creations, max_operations, max_value_bytes, table_count)
+    if allocate_creation_overflow:
+        if any(type(number) is not int or not 0 <= number < 2**63
+               for number in (max_value_bytes, max_total_bytes)):
+            raise ValueError("Invalid graph record byte limit")
+        _, _, node_count, edge_count, _ = _pack_graph_creations(
+            creations, max_operations, max_value_bytes, table_count, allocate_overflow=True,
+            max_total_bytes=max_total_bytes)
+        packed_creations = None
+    else:
+        packed_creations, node_count, edge_count = _pack_ordered_graph_creations(
+            creations, max_operations, max_value_bytes, table_count)
     packed_updates = _pack_property_updates(updates, max_operations, max_intention_bytes, max_constant_bytes,
                                             allow_edges=True)
     packed_removals = _pack_graph_removals(removals, max_operations)
@@ -5017,6 +5030,36 @@ def stage_rooted_bitmap_create_edit_remove_gubid_draft(
     validation = dict(table_count=table_count, other_pages=(), max_directory_pages=max_directory_pages,
                       max_ranges=max_ranges, max_file_pages=max_file_pages, max_owned_pages=max_owned_pages,
                       max_value_bytes=max_value_bytes, max_records=max_records, max_total_bytes=max_total_bytes)
+    if allocate_creation_overflow:
+        limits = {key: value for key, value in validation.items() if key != "other_pages"}
+        limits.update(max_write_set_bytes=max_write_set_bytes, max_staged_pages=max_staged_pages)
+        with ExitStack() as resources:
+            private = _invoke(runtime, 6, 10, size)
+            resources.callback(_invoke, runtime, 6, 17, private)
+            _invoke(runtime, 6, 15, write_set, 0, private, 0, size)
+            if compactions:
+                _rooted_catalog_tables(runtime, private, **validation)
+                _validate_rooted_catalog_gubid(runtime, private, table_count=table_count, max_records=max_records,
+                                               max_value_bytes=max_value_bytes, max_total_bytes=max_total_bytes)
+                directory = _invoke(runtime, 6, 10, PAGE_SIZE)
+                resources.callback(_invoke, runtime, 6, 17, directory)
+                _invoke(runtime, 18, 4, private, 1, directory)
+                for table, key in compactions:
+                    _invoke(runtime, 68, 84, private, directory, table, key, max_staged_pages)
+            created = stage_rooted_bitmap_create_batch_gubid_draft(
+                runtime, private, creations, **limits, max_operations=len(creations),
+                auto_compact_creations=auto_compact_creations, max_compactions=max_compactions,
+                allocate_overflow=True)
+            edited = stage_rooted_bitmap_updates_and_removals_gubid_draft(
+                runtime, private, updates, removals, **limits, max_operations=max_operations - len(creations),
+                max_intention_bytes=max_intention_bytes, max_constant_bytes=max_constant_bytes,
+                auto_compact_updates=auto_compact_updates, max_compactions=max_update_compactions,
+                reclaim_replaced_inline=reclaim_replaced_inline, reclaim_overflow=reclaim_overflow,
+                allocate_overflow=allocate_overflow, reclaim_removed_overflow=reclaim_removed_overflow)
+            _invoke(runtime, 6, 15, private, 0, write_set, 0, size)
+            return {"created_nodes": created["nodes"], "created_edges": created["edges"],
+                    "updates": edited["updates"], "removed_nodes": edited["nodes"],
+                    "removed_edges": edited["edges"], "removed_bindings": edited["bindings"]}
     with ExitStack() as resources:
         def buffer(length):
             handle = _invoke(runtime, 6, 10, length)

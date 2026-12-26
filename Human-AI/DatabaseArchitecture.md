@@ -3973,9 +3973,12 @@ The standalone GUBID-draft creation wrapper also offers default-off
 initial/final draft validation directly in GUBID; Python checks ownership
 before and after the private draft. After validating the initial draft,
 optional operation 251 compacts bounded creation-target leaves before
-operation 250 on that same private copy. This
-does not guarantee fit, extend the three-phase creation path, split leaves,
-maintain indexes or publish.
+operation 250 on that same private copy. Optional `allocate_creation_overflow`
+on the three-phase wrapper independently enables oversized creations: Python
+composes the GUBID creation and update/removal phases on an outer private copy,
+with separately checked phase and compaction limits. The extra private copies
+cost memory; neither path guarantees fit, splits leaves, maintains indexes or
+publishes.
 Operations 246–248 separately stage packed non-constant, integer, text or byte
 logical nodes directly in GUBID, allocating overflow pages for oversized
 intentions and text/byte values. The caller must validate ownership and graph

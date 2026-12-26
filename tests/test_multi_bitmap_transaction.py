@@ -199,7 +199,7 @@ class MultiBitmapTransactionTests(unittest.TestCase):
         operations = [{"op": "edge", "id": 1, "source": 0, "target": node_id, "kind": 1, "position": 0},
                       {"op": "constant", "id": node_id, "value": value, "intention": intention}]
         options = limits | {"table_count": table_count, "max_write_set_bytes": size,
-                            "max_staged_pages": 23 if table_count == 9 else 28,
+                            "max_staged_pages": limits["max_file_pages"] - 2,
                             "max_value_bytes": len(constant[2]), "max_records": 4,
                             "max_total_bytes": 40 + len(node[2]) + len(constant[2]) + len(edge[2]),
                             "max_operations": 2}
@@ -465,6 +465,54 @@ class MultiBitmapTransactionTests(unittest.TestCase):
                 self.assertEqual(list(a), list(b))
             self.assertEqual(validate_rooted_bitmap_directory(runtime, reference, **limits),
                              validate_rooted_bitmap_directory(runtime, target, **limits))
+        phase_updates = [{"op": "intention", "node": node_id, "value": "j" * 3977}]
+        phase_removals = [{"op": "remove_edge", "id": 1}, {"op": "remove_node", "node": node_id}]
+        phase_options = options | {"max_operations": 5, "max_intention_bytes": 3977, "max_constant_bytes": 0}
+        phase_reference = self.buffer(size)
+        self.assertEqual(self.call(6, 15, reference, 0, phase_reference, 0, size), (0, 0))
+        for batch in (phase_updates, phase_removals):
+            stage_rooted_bitmap_graph_batch(
+                runtime, phase_reference, {"format": "gubid-graph-batch", "version": 1, "operations": batch},
+                **({key: value for key, value in options.items() if key != "max_operations"}
+                   | {"max_owned_pages": limits["max_owned_pages"] + 1}),
+                max_operations=len(batch), max_touched_rows=6, max_edits=6, max_edit_bytes=options["max_value_bytes"])
+        modes = ({}, {"auto_compact_creations": True, "max_compactions": 3},
+                 {"compactions": [(2, node_id)], "max_compactions": 1},
+                 {"auto_compact_updates": True, "max_update_compactions": 1},
+                 {"auto_compact_creations": True, "max_compactions": 3,
+                  "auto_compact_updates": True, "max_update_compactions": 1})
+        for mode, compact in product(modes, (False, True)):
+            target = self.buffer(size)
+            self.assertEqual(self.call(6, 15, seed, 0, target, 0, size), (0, 0))
+            flags = dict(allocate_creation_overflow=True, allocate_overflow=True, reclaim_overflow=True,
+                         reclaim_removed_overflow=True, reclaim_replaced_inline=compact, **mode)
+            with patch("sqlite3.connect", side_effect=AssertionError("SQLite must not be used")):
+                if not mode and not compact:
+                    for bad_flags in ({"allocate_creation_overflow": False}, {"allocate_creation_overflow": 1},
+                                      {"allocate_overflow": False}, {"reclaim_overflow": False},
+                                      {"reclaim_removed_overflow": False}):
+                        with self.assertRaises(ValueError):
+                            bitmap_directory.stage_rooted_bitmap_create_edit_remove_gubid_draft(
+                                runtime, target, operations, phase_updates, phase_removals,
+                                **phase_options, **(flags | bad_flags))
+                        self.assertEqual(self.contents(target, size), before)
+                    with self.assertRaises(ValueError):
+                        bitmap_directory.stage_rooted_bitmap_create_edit_remove_gubid_draft(
+                            runtime, target, operations, phase_updates,
+                            phase_removals + [{"op": "remove_node", "node": node_id + 100}],
+                            **(phase_options | {"max_operations": 6}), **flags)
+                    self.assertEqual(self.contents(target, size), before)
+                self.assertEqual(bitmap_directory.stage_rooted_bitmap_create_edit_remove_gubid_draft(
+                    runtime, target, operations, phase_updates, phase_removals, **phase_options, **flags),
+                    {"created_nodes": 1, "created_edges": 1, "updates": 1,
+                     "removed_nodes": 1, "removed_edges": 1, "removed_bindings": 0})
+            with closing(bitmap_directory._iter_validated_rooted_catalog_records(
+                    runtime, phase_reference, range(1, table_count + 1), **scan)) as a, \
+                 closing(bitmap_directory._iter_validated_rooted_catalog_records(
+                    runtime, target, range(1, table_count + 1), **scan)) as b:
+                self.assertEqual(list(a), list(b))
+            self.assertEqual(validate_rooted_bitmap_directory(runtime, phase_reference, **limits),
+                             validate_rooted_bitmap_directory(runtime, target, **limits))
         for operation, record_kind in (
                 ({"op": "node", "id": node_id, "kind": int(NodeKind.BLOCK), "intention": intention},
                  NodeKind.BLOCK),
@@ -484,7 +532,7 @@ class MultiBitmapTransactionTests(unittest.TestCase):
 
     def test_overflow_logical_creation(self):
         runtime = NativeCatalogRuntime({**self.loaded, **self.runtimes})
-        for table_count, pages, owned in ((9, 25, 21), (10, 30, 25)):
+        for table_count, pages, owned in ((9, 29, 21), (10, 30, 25)):
             with self.subTest(table_count=table_count):
                 ranges = [(2, pages - 2, 2)]
                 _, _, file_id, cache = self.database(

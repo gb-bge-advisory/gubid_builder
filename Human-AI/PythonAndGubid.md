@@ -123,7 +123,9 @@ operation 251 compacts creation targets before direct overflow graph creation;
 these are not yet complete graph
 mutations or index updates.
 The standalone creation wrapper can opt in to direct GUBID overflow creation
-with optional target compaction; the three-phase creation path remains inline-only.
+with optional target compaction. The three-phase wrapper can independently
+opt in to overflow creation through Python composition of GUBID phases on an
+outer private copy; this is not yet a single GUBID three-phase operation.
 The library registry is in
 [`gubid/stdlib.py`](../gubid/stdlib.py); detailed contracts and limitations
 are in [DatabaseArchitecture.md](DatabaseArchitecture.md). These are
