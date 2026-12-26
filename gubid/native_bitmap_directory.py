@@ -6207,8 +6207,11 @@ def stage_rooted_bitmap_indexed_graph_batch(runtime, write_set, outgoing_root_pa
                 raise ValueError("Rooted edge changes changed during collection")
             results = []
             for output, count, length in zip(outputs, counts, lengths):
+                workspace = buffer(count * length)
+                if _invoke(runtime, 77, 21, output, workspace, length, max_scanned_edges) != count:
+                    raise ValueError("Rooted edge changes changed during sorting")
                 data = runtime.read_buffer(output, count * length)
-                results.append(sorted(data[offset:offset + length] for offset in range(0, len(data), length)))
+                results.append([data[offset:offset + length] for offset in range(0, len(data), length)])
             return results
 
     before = keys(write_set)

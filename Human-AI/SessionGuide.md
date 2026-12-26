@@ -35,8 +35,8 @@ enabled, or 79:19 when constant-update splitting is additionally enabled.
 Python still packs inputs and validates ownership
 around a private copy; this does not maintain indexes or publish.
 Indexed graph staging uses GUBID 77:19 to collect primary edge key pairs
-before and after mutation and 77:20 to find key changes; Python still sorts
-and stages index edits.
+before and after mutation, 77:20 to find key changes and 77:21 to sort
+them; Python still stages index edits.
 Neither helper enables ordinary catalog operations on `GUBIDD03`.
 Free-page planning, directory-page batch claims and directory/tree retirement
 use GUBID library 64 on a private write set; Python still validates ownership
@@ -48,8 +48,8 @@ node and edge fields and node overflow pages on private write sets. Rooted
 catalog edit preflight validates canonical records in GUBID; final catalog validation and graph batch
 coordination remain Python/SQLite, not a direct GUBID graph-batch interface.
 The newest pinned Windows launcher
-`Windows-Validation/20261226-gubid-indexed-edge-pair-differences/validate.ps1` includes
-GUBID indexed edge-pair collection and differences and earlier work; it validates the commit that
+`Windows-Validation/20261226-gubid-indexed-edge-key-sorting/validate.ps1` includes
+GUBID indexed edge-pair collection, differences and sorting and earlier work; it validates the commit that
 introduces the launcher.
 Native Windows snapshot `3957eb5` failed one
 knowledge-graph source-file check because the minimal snapshot omitted referenced

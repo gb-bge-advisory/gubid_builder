@@ -2442,10 +2442,11 @@ counting or collecting outgoing/incoming deletions and insertions. It checks
 pair-field agreement and ordering; callers establish key validity and discard
 outputs on failure. It does not stage index edits or publish.
 Indexed graph staging uses it to compare the collected pairs; Python still
-sorts and stages index mutations.
+stages index mutations.
 Library 77 operation 21 sorts bounded packed 24- or 32-byte keys in unsigned
 lexicographic order using a distinct equally sized workspace. Callers validate
 key semantics and discard both buffers on failure.
+Indexed graph staging uses it to order changes before applying index edits.
 Caller-supplied logical rows are still packed in Python. Library 77 operation
 11 sorts those rows and operation 10 encodes their key pairs using library 71.
 Operation 10 accepts fixed 40-byte rows in supplied order: two 63-bit
