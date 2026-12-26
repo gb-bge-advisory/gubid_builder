@@ -2084,6 +2084,52 @@ class MultiBitmapTransactionTests(unittest.TestCase):
                     runtime, triple_reference, range(1, 11), **constant_overflow_scan)) as b:
                 self.assertEqual(list(a), list(b))
             validate_rooted_bitmap_directory(runtime, triple_actual, **limits)
+            indexed_base, indexed_actual = self.buffer(size), self.buffer(size)
+            self.assertEqual(self.call(6, 15, base, 0, indexed_base, 0, size), (0, 0))
+            roots = build_rooted_bitmap_adjacency_indexes(
+                runtime, indexed_base, **constant_overflow_options, max_children=2, max_scanned_edges=2)
+            self.assertEqual(self.call(6, 15, indexed_base, 0, indexed_actual, 0, size), (0, 0))
+            indexed_saved = self.contents(indexed_base, size)
+            indexed_joint_options = constant_overflow_options | {
+                "max_children": 2, "max_scanned_edges": 2, "max_operations": 6 + len(removals),
+                "max_intention_bytes": 7000, "max_constant_bytes": 7032,
+                "max_creation_splits": 2, "max_node_splits": 2, "max_constant_splits": 2,
+                "allocate_update_overflow": allocate, "reclaim_update_overflow": reclaim,
+                "reclaim_removed_overflow": allocate and reclaim}
+            indexed_joint = bitmap_directory.stage_rooted_bitmap_indexed_create_edit_remove_gubid_draft
+            for limit in ("max_node_splits", "max_constant_splits"):
+                with self.assertRaises((ValueError, NativeCatalogError)):
+                    indexed_joint(runtime, indexed_actual, roots["outgoing_root"], roots["incoming_root"],
+                                  creations, node_replacements + constant_replacements + other_updates, removals,
+                                  **(indexed_joint_options | {limit: 0}))
+                self.assertEqual(self.contents(indexed_actual, size), indexed_saved)
+            if allocate and reclaim:
+                for failing in ((80, 10), (80, 2)):
+                    invoke_indexed_joint = bitmap_directory._invoke
+
+                    def fail_indexed_joint(call, library, selected, *values):
+                        result = invoke_indexed_joint(call, library, selected, *values)
+                        if (library, selected) == failing:
+                            raise RuntimeError("injected indexed joint failure")
+                        return result
+
+                    with patch.object(bitmap_directory, "_invoke", side_effect=fail_indexed_joint):
+                        with self.assertRaisesRegex(RuntimeError, "injected indexed joint"):
+                            indexed_joint(runtime, indexed_actual, roots["outgoing_root"], roots["incoming_root"],
+                                          creations, node_replacements + constant_replacements + other_updates,
+                                          removals, **indexed_joint_options)
+                    self.assertEqual(self.contents(indexed_actual, size), indexed_saved)
+            with patch.object(bitmap_directory, "_invoke", wraps=bitmap_directory._invoke) as native:
+                indexed_result = indexed_joint(
+                    runtime, indexed_actual, roots["outgoing_root"], roots["incoming_root"], creations,
+                    node_replacements + constant_replacements + other_updates, removals, **indexed_joint_options)
+            self.assertEqual((indexed_result["outgoing_changes"], indexed_result["incoming_changes"]), (1, 1))
+            self.assertEqual(sum(call.args[1:3] == (80, 10) for call in native.call_args_list), 1)
+            with closing(bitmap_directory._iter_validated_rooted_catalog_records(
+                    runtime, indexed_actual, range(1, 11), **constant_overflow_scan)) as a, \
+                 closing(bitmap_directory._iter_validated_rooted_catalog_records(
+                    runtime, triple_reference, range(1, 11), **constant_overflow_scan)) as b:
+                self.assertEqual(list(a), list(b))
         large_options = overflow_options | {"max_value_bytes": 6000, "max_total_bytes": 24000}
         large_scan = overflow_scan | {"max_value_bytes": 6000, "max_total_bytes": 24000}
         for node, reclaim, operation in ((20, False, 33), (1000000, True, 34)):
@@ -2754,7 +2800,7 @@ class MultiBitmapTransactionTests(unittest.TestCase):
             "max_operations": 5, "max_constant_bytes": 4061,
             "allocate_update_overflow": True, "reclaim_update_overflow": True}
         indexed_stage = bitmap_directory.stage_rooted_bitmap_indexed_create_edit_remove_gubid_draft
-        for overrides in ({"max_constant_splits": 1}, {"max_node_splits": 0}, {"max_operations": 4}):
+        for overrides in ({"max_node_splits": 0}, {"max_operations": 4}):
             with self.assertRaises((ValueError, NativeCatalogError)):
                 indexed_stage(runtime, indexed_combined, indexed_roots["outgoing_root"],
                               indexed_roots["incoming_root"], triple_creations, split_updates + constant_updates,
@@ -3465,7 +3511,7 @@ class MultiBitmapTransactionTests(unittest.TestCase):
         self.assertEqual(json.loads((base.ROOT / "gubid/data/stdlib/indexed-graph-coordinator.json").read_text()),
                          indexed_coordinator)
         self.assertEqual([item["external_id"] for item in read_library(self.loaded[80]._name)["exports"]],
-                         list(range(1, 10)))
+                         list(range(1, 11)))
         for exported in indexed_coordinator["public_functions"]:
             signature = inspect_function(self.root / "indexed-graph-coordinator.sqlite",
                                          exported["node_id"])["functions"][0]["signature"]
@@ -15470,7 +15516,7 @@ class MultiBitmapTransactionTests(unittest.TestCase):
         overflow_before = self.contents(overflow_draft, size)
         overflow_stage = bitmap_directory.stage_discoverable_rooted_bitmap_create_edit_remove_gubid_draft
         for overrides in ({"allocate_update_overflow": 1},
-                          {"allocate_update_overflow": True, "max_node_splits": 1, "max_constant_splits": 1}):
+                          {"allocate_update_overflow": True, "max_node_splits": 1, "max_constant_splits": -1}):
             with self.assertRaises(ValueError):
                 overflow_stage(runtime, overflow_draft, overflow_creations, overflow_updates, overflow_removals,
                                **(overflow_limits | overrides))
@@ -15514,6 +15560,19 @@ class MultiBitmapTransactionTests(unittest.TestCase):
         self.assertEqual(sum(call.args[1:3] == (80, 9) for call in native.call_args_list), 1)
         with CatalogSnapshot(overflow_sqlite, multi_bitmap=True) as snapshot:
             self.assertEqual(compare(runtime, snapshot, split_overflow_draft, **overflow_snapshot_limits)["edges"], 1)
+        joint_overflow_draft = self.buffer(size)
+        self.assertEqual(self.call(6, 15, phased, 0, joint_overflow_draft, 0, size), (0, 0))
+        with patch("sqlite3.connect", side_effect=AssertionError("SQLite must not be used")), \
+             patch.object(bitmap_directory, "_invoke", wraps=bitmap_directory._invoke) as native:
+            joint_overflow_result = overflow_stage(
+                runtime, joint_overflow_draft, overflow_creations, overflow_updates, overflow_removals,
+                **(overflow_limits | {"max_node_splits": 1, "max_constant_splits": 1}),
+                allocate_update_overflow=True, reclaim_update_overflow=True, reclaim_removed_overflow=True)
+        self.assertEqual((joint_overflow_result["outgoing_changes"],
+                          joint_overflow_result["incoming_changes"]), (2, 2))
+        self.assertEqual(sum(call.args[1:3] == (80, 10) for call in native.call_args_list), 1)
+        with CatalogSnapshot(overflow_sqlite, multi_bitmap=True) as snapshot:
+            self.assertEqual(compare(runtime, snapshot, joint_overflow_draft, **overflow_snapshot_limits)["edges"], 1)
         before_reclaim = validate_native(runtime, overflow_draft, table_count=9,
                                          **overflow_snapshot_limits)["metadata"]["ownership"]["ordinary_pages"]
         removed_overflow = self.buffer(size)

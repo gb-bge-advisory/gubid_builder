@@ -4308,7 +4308,7 @@ and discard failed private drafts. The standalone constant-update draft uses
 these operations. Operations 79:42–44 combine node and constant splits with
 allocation, reclamation, or both in the unindexed graph-update draft.
 Operations 79:45–46 add removals and creations for unindexed multi-phase
-drafts; indexed integration remains separate.
+drafts; 80:10 collects edge-pair snapshots around 79:46 for indexed drafts.
 Library 80 operation 6 collects pre- and post-phase edge pairs around 79:21.
 The caller supplies exact-sized buffers, validates ownership and parity, and
 discards failed drafts; indexed wrappers pass its pairs to 80:2 for staging.
