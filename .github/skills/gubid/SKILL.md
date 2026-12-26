@@ -1158,8 +1158,8 @@ buffers to 80:2 for index maintenance on private copies. Python packs inputs,
 sizes the output, validates ownership and reserves both indexes; experimental
 GUBID draft validation and index parity checks run without SQLite. Every graph
 phase must be valid. Opt-in update overflow allocation and reclamation use
-80:5 and 79:8 instead; `allocate_update_overflow` and
-`reclaim_update_overflow` require zero node/constant update split limits.
+80:5 and 79:8 when update split limits are zero. With inline node splitting,
+80:7 and 79:26 support constant overflow modes with constant splitting disabled.
 Removal reclamation can be combined with split-capable inline updates using
 80:6, or uses 80:5 when both update split limits are zero.
 Publication is separate.

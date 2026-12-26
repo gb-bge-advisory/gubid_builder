@@ -2533,8 +2533,8 @@ and post-phase edge pairs, passing both outputs to 80:2 index maintenance.
 Python packs operations, sizes the output, validates ownership and reserves index pages; experimental
 GUBID draft validation and index parity checks run without SQLite. Each graph
 phase must be valid. Optional update overflow allocation and replacement-chain
-reclamation use 80:5 and 79:8, requiring zero node and constant update split
-limits. Removal-chain reclamation can instead use 80:6 with split-capable
+reclamation use 80:5 and 79:8 with zero update split limits, or 80:7 and 79:26
+with inline node splitting and constant splitting disabled. Removal-chain reclamation can use 80:6 with split-capable
 inline updates. Publication remains separate.
 Library 80:2 combines 77:23 key differences and 77:33 dual-index staging with
 scoped native workspaces. It is a low-level private-draft operation;
@@ -4286,6 +4286,8 @@ Library 80 operation 6 collects pre- and post-phase edge pairs around 79:21.
 The caller supplies exact-sized buffers, validates ownership and parity, and
 discards failed drafts; indexed wrappers pass its pairs to 80:2 for staging.
 Neither operation publishes.
+Library 80 operation 7 similarly collects edge pairs around 79:26; indexed
+wrappers use it for node splits with constant overflow modes.
 Operation 48 accepts packed 72-byte physical edge records, caller-validated
 roots and a staged-page budget. It rejects replacements, malformed records,
 aliases and overflowing limits. It does not establish ownership, endpoints,

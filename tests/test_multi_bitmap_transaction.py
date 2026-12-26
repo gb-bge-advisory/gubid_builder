@@ -2080,6 +2080,21 @@ class MultiBitmapTransactionTests(unittest.TestCase):
                 runtime, combined_reference, range(1, 11), **overflow_scan)) as b:
             self.assertEqual(list(a), list(b))
         validate_rooted_bitmap_directory(runtime, combined_triple, **limits)
+        paired_combined, paired_before, paired_after = self.buffer(size), self.buffer(56), self.buffer(0)
+        self.assertEqual(self.call(6, 15, split_base, 0, paired_combined, 0, size), (0, 0))
+        combined_pair_args = [paired_combined, *combined_triple_args[1:], 1, paired_before, paired_after]
+        for index, value in ((25, -1), (25, 0), (26, triple_source), (27, paired_before),
+                             (26, self.buffer(0)), (27, self.buffer(56))):
+            failed = self.buffer(size)
+            self.assertEqual(self.call(6, 15, split_base, 0, failed, 0, size), (0, 0))
+            invalid = combined_pair_args.copy()
+            invalid[0], invalid[index] = failed, value
+            self.assertNotEqual(self.call(80, 7, *invalid)[0], 0)
+            self.assertEqual(self.contents(split_base, size), base_before)
+        self.assertEqual(self.call(80, 7, *combined_pair_args), (0, 5))
+        self.assertEqual(self.contents(paired_before, 56),
+                         outgoing_key(0, 0, -1) + incoming_key(1000000, 0, 0, -1))
+        self.assertEqual(self.contents(paired_combined, size), self.contents(combined_triple, size))
         triple_wrapped_overflow = self.buffer(size)
         self.assertEqual(self.call(6, 15, split_base, 0, triple_wrapped_overflow, 0, size), (0, 0))
         combined_triple_options = overflow_options | {
@@ -2206,6 +2221,71 @@ class MultiBitmapTransactionTests(unittest.TestCase):
             "max_intention_bytes": 3000, "max_constant_bytes": 0, "max_creation_splits": 2,
             "max_node_splits": 2, "max_constant_splits": 0, "reclaim_removed_overflow": True}
         indexed_before = self.contents(indexed_split, size)
+        indexed_combined = self.buffer(size)
+        self.assertEqual(self.call(6, 15, indexed_split, 0, indexed_combined, 0, size), (0, 0))
+        indexed_combined_options = indexed_options | {
+            "max_operations": 5, "max_constant_bytes": 4061,
+            "allocate_update_overflow": True, "reclaim_update_overflow": True}
+        indexed_stage = bitmap_directory.stage_rooted_bitmap_indexed_create_edit_remove_gubid_draft
+        for overrides in ({"max_constant_splits": 1}, {"max_node_splits": 0}, {"max_operations": 4}):
+            with self.assertRaises((ValueError, NativeCatalogError)):
+                indexed_stage(runtime, indexed_combined, indexed_roots["outgoing_root"],
+                              indexed_roots["incoming_root"], triple_creations, split_updates + constant_updates,
+                              split_removals, **(indexed_combined_options | overrides))
+            self.assertEqual(self.contents(indexed_combined, size), indexed_before)
+        for failed_operation in ((80, 7), (80, 2)):
+            def fail_indexed_overflow(call, library, operation, *values):
+                result = underlying(call, library, operation, *values)
+                if (library, operation) == failed_operation:
+                    raise RuntimeError("injected indexed overflow failure")
+                return result
+
+            with patch.object(bitmap_directory, "_invoke", side_effect=fail_indexed_overflow):
+                with self.assertRaisesRegex(RuntimeError, "injected indexed overflow"):
+                    indexed_stage(runtime, indexed_combined, indexed_roots["outgoing_root"],
+                                  indexed_roots["incoming_root"], triple_creations,
+                                  split_updates + constant_updates, split_removals, **indexed_combined_options)
+            self.assertEqual(self.contents(indexed_combined, size), indexed_before)
+        with patch("sqlite3.connect", side_effect=AssertionError("SQLite must not be used")), \
+             patch.object(bitmap_directory, "_invoke", wraps=bitmap_directory._invoke) as native:
+            indexed_combined_result = indexed_stage(
+                runtime, indexed_combined, indexed_roots["outgoing_root"], indexed_roots["incoming_root"],
+                triple_creations, split_updates + constant_updates, split_removals, **indexed_combined_options)
+        self.assertEqual((indexed_combined_result["graph"]["created_nodes"],
+                          indexed_combined_result["graph"]["updates"],
+                          indexed_combined_result["graph"]["removed_nodes"],
+                          indexed_combined_result["graph"]["removed_edges"]), (1, 2, 1, 1))
+        self.assertEqual((indexed_combined_result["outgoing_changes"],
+                          indexed_combined_result["incoming_changes"]), (1, 1))
+        self.assertEqual(sum(call.args[1:3] == (80, 7) for call in native.call_args_list), 1)
+        self.assertEqual(sum(call.args[1:3] == (80, 2) for call in native.call_args_list), 1)
+        with closing(bitmap_directory._iter_validated_rooted_catalog_records(
+                runtime, indexed_combined, range(1, 11), **overflow_scan)) as a, \
+             closing(bitmap_directory._iter_validated_rooted_catalog_records(
+                runtime, combined_reference, range(1, 11), **overflow_scan)) as b:
+            self.assertEqual(list(a), list(b))
+        inline_indexed = self.buffer(size)
+        self.assertEqual(self.call(6, 15, inline_base, 0, inline_indexed, 0, size), (0, 0))
+        inline_roots = build_rooted_bitmap_adjacency_indexes(
+            runtime, inline_indexed, **overflow_options, max_children=2, max_scanned_edges=2)
+        for base, roots, values, allocate, reclaim in (
+                (inline_indexed, inline_roots, constant_updates, True, False),
+                (indexed_split, indexed_roots, short_constant, False, True)):
+            actual = self.buffer(size)
+            self.assertEqual(self.call(6, 15, base, 0, actual, 0, size), (0, 0))
+            with patch.object(bitmap_directory, "_invoke", wraps=bitmap_directory._invoke) as native:
+                result = indexed_stage(
+                    runtime, actual, roots["outgoing_root"], roots["incoming_root"], triple_creations,
+                    split_updates + values, split_removals,
+                    **(indexed_combined_options | {"allocate_update_overflow": allocate,
+                                                  "reclaim_update_overflow": reclaim}))
+            self.assertEqual((result["outgoing_changes"], result["incoming_changes"]), (1, 1))
+            self.assertEqual(sum(call.args[1:3] == (80, 7) for call in native.call_args_list), 1)
+            with closing(bitmap_directory._iter_validated_rooted_catalog_records(
+                    runtime, actual, range(1, 11), **overflow_scan)) as a, \
+                 closing(bitmap_directory._iter_validated_rooted_catalog_records(
+                    runtime, combined_reference, range(1, 11), **overflow_scan)) as b:
+                self.assertEqual(list(a), list(b))
         with self.assertRaises((ValueError, NativeCatalogError)):
             bitmap_directory.stage_rooted_bitmap_indexed_create_edit_remove_gubid_draft(
                 runtime, indexed_split, indexed_roots["outgoing_root"], indexed_roots["incoming_root"],
@@ -2784,7 +2864,7 @@ class MultiBitmapTransactionTests(unittest.TestCase):
         self.assertEqual(json.loads((base.ROOT / "gubid/data/stdlib/graph-phase-coordinator.json").read_text()),
                          coordinator)
         self.assertEqual([item["external_id"] for item in read_library(self.loaded[79]._name)["exports"]],
-                         list(range(1, 22)))
+                         list(range(1, 27)))
         for exported in coordinator["public_functions"]:
             signature = inspect_function(self.root / "graph-phase-coordinator.sqlite",
                                          exported["node_id"])["functions"][0]["signature"]
@@ -2794,7 +2874,7 @@ class MultiBitmapTransactionTests(unittest.TestCase):
         self.assertEqual(json.loads((base.ROOT / "gubid/data/stdlib/indexed-graph-coordinator.json").read_text()),
                          indexed_coordinator)
         self.assertEqual([item["external_id"] for item in read_library(self.loaded[80]._name)["exports"]],
-                         [1, 2, 3, 4, 5, 6])
+                         list(range(1, 8)))
         for exported in indexed_coordinator["public_functions"]:
             signature = inspect_function(self.root / "indexed-graph-coordinator.sqlite",
                                          exported["node_id"])["functions"][0]["signature"]
@@ -14755,6 +14835,29 @@ class MultiBitmapTransactionTests(unittest.TestCase):
         apply_batch(phase_sqlite, phase_document)
         with CatalogSnapshot(phase_sqlite, multi_bitmap=True) as snapshot:
             self.assertEqual(compare(runtime, snapshot, phased, **snapshot_limits)["edges"], 1)
+        discovered_combined = self.buffer(size)
+        self.assertEqual(self.call(6, 15, phased, 0, discovered_combined, 0, size), (0, 0))
+        discovered_updates = [{"op": "intention", "node": node_id, "value": "changed"},
+                              {"op": "constant", "node": node_id, "value": 8},
+                              {"op": "update_edge", "id": edge_id, "position": -2}]
+        discovered_options = phase_limits | {"max_operations": 3, "max_intention_bytes": 7,
+                                              "max_constant_bytes": 24, "max_constant_splits": 0}
+        with patch("sqlite3.connect", side_effect=AssertionError("SQLite must not be used")), \
+             patch.object(bitmap_directory, "_invoke", wraps=bitmap_directory._invoke) as native:
+            discovered_result = bitmap_directory.stage_discoverable_rooted_bitmap_create_edit_remove_gubid_draft(
+                runtime, discovered_combined, [], discovered_updates, [], **discovered_options,
+                allocate_update_overflow=True, reclaim_update_overflow=True)
+        self.assertEqual(discovered_result["graph"]["updates"], 3)
+        self.assertEqual((discovered_result["outgoing_changes"], discovered_result["incoming_changes"]), (2, 2))
+        self.assertEqual(sum(call.args[1:3] == (80, 7) for call in native.call_args_list), 1)
+        self.assertEqual(sum(call.args[1:3] == (80, 2) for call in native.call_args_list), 1)
+        discovered_sqlite = self.root / "discovered-index-split-overflow-reference.sqlite"
+        initialize(discovered_sqlite)
+        apply_batch(discovered_sqlite, phase_document)
+        apply_batch(discovered_sqlite, {"format": "gubid-graph-batch", "version": 1,
+                                       "operations": discovered_updates})
+        with CatalogSnapshot(discovered_sqlite, multi_bitmap=True) as snapshot:
+            self.assertEqual(compare(runtime, snapshot, discovered_combined, **snapshot_limits)["edges"], 1)
         overflow_sqlite = self.root / "discovered-index-overflow-reference.sqlite"
         initialize(overflow_sqlite)
         apply_batch(overflow_sqlite, phase_document)

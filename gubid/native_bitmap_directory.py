@@ -5732,7 +5732,8 @@ def stage_rooted_bitmap_create_edit_remove_gubid_draft(
     if auto_split_constant_updates and not auto_split_node_updates:
         raise ValueError("Split constant updates require split node update mode")
     if _pair_output is not None and (not auto_split_creations or
-                                     (auto_split_node_updates and not auto_split_constant_updates)):
+                                     (auto_split_node_updates and not auto_split_constant_updates and
+                                      not (allocate_overflow or reclaim_overflow or reclaim_removed_overflow))):
         raise ValueError("Index pair collection requires split graph phases")
     if type(auto_compact_updates) is not bool:
         raise ValueError("Invalid automatic graph update compaction flag")
@@ -5861,14 +5862,19 @@ def stage_rooted_bitmap_create_edit_remove_gubid_draft(
                 else:
                     overflow_mode = int(allocate_overflow) + 2 * int(reclaim_overflow)
                     coordinated = overflow_mode or reclaim_removed_overflow
-                    count = _invoke(runtime, 79, 26 if coordinated else 14,
-                                    private, directory, table_count, source, node_source,
-                                    update_source, removal_source, max_operations, max_value_bytes, max_staged_pages,
-                                    max_records, max_total_bytes, ROUTING_CAPACITY * (PAGE_SIZE - LEAF_HEADER),
-                                    totals, summary, max_intention_bytes, max_constant_bytes, sequence,
-                                    max_owned_pages, max_creation_splits, max_node_splits, created,
-                                    *((max_owned_pages, overflow_mode, int(reclaim_removed_overflow))
-                                      if coordinated else ()))
+                    arguments = (private, directory, table_count, source, node_source, update_source, removal_source,
+                                 max_operations, max_value_bytes, max_staged_pages, max_records, max_total_bytes,
+                                 ROUTING_CAPACITY * (PAGE_SIZE - LEAF_HEADER), totals, summary,
+                                 max_intention_bytes, max_constant_bytes, sequence,
+                                 max_owned_pages, max_creation_splits, max_node_splits, created)
+                    extra = ((max_owned_pages, overflow_mode, int(reclaim_removed_overflow)) if coordinated else ())
+                    if _pair_output is None:
+                        count = _invoke(runtime, 79, 26 if coordinated else 14, *arguments, *extra)
+                    else:
+                        pair_limit, before_pairs, after_pairs = _pair_output(
+                            edge_count, sum(item["op"] == "remove_edge" for item in removals))
+                        count = _invoke(runtime, 80, 7, *arguments, *extra,
+                                        pair_limit, before_pairs, after_pairs)
             else:
                 arguments = (private, directory, table_count, source, update_source, removal_source,
                              max_operations, max_value_bytes, max_staged_pages, max_records, max_total_bytes,
@@ -6526,9 +6532,10 @@ def stage_rooted_bitmap_indexed_create_edit_remove_gubid_draft(
     Every graph phase must leave a valid draft. Index parity is checked before
     and after all phases; indexes are transiently stale only on private copies.
     Caller keeps the exclusive view and complete external reservations stable.
-    Update overflow allocation and reclamation are separately opt-in and
-    cannot be combined with node or constant update leaf splitting. Removal
-    reclamation can be combined with split-capable inline updates.
+    Update overflow allocation and reclamation are separately opt-in. They
+    can be combined with inline node splitting for constant updates when
+    constant splitting is disabled. Removal reclamation can be combined with
+    split-capable inline updates.
     This does not publish; discard the original after a final-copy failure.
     """
     if any(type(flag) is not bool for flag in
@@ -6537,8 +6544,9 @@ def stage_rooted_bitmap_indexed_create_edit_remove_gubid_draft(
     split_updates = max_node_splits != 0 or max_constant_splits != 0
     update_overflow_mode = allocate_update_overflow or reclaim_update_overflow
     overflow_mode = update_overflow_mode or (reclaim_removed_overflow and not split_updates)
-    if update_overflow_mode and split_updates:
-        raise ValueError("Update overflow mode cannot be combined with update leaf splitting")
+    if update_overflow_mode and max_constant_splits != 0:
+        raise ValueError("Update overflow mode cannot be combined with constant update leaf splitting")
+    split_node_overflow = update_overflow_mode and max_node_splits != 0
 
     def stage_primary(private, reservations, pair_output):
         outcome = stage_rooted_bitmap_create_edit_remove_gubid_draft(
@@ -6548,7 +6556,7 @@ def stage_rooted_bitmap_indexed_create_edit_remove_gubid_draft(
             max_staged_pages=max_staged_pages, max_value_bytes=max_value_bytes, max_records=max_records,
             max_total_bytes=max_total_bytes, max_operations=max_operations, max_intention_bytes=max_intention_bytes,
             max_constant_bytes=max_constant_bytes, auto_split_creations=True, max_creation_splits=max_creation_splits,
-            auto_split_node_updates=not overflow_mode, max_node_splits=max_node_splits,
+            auto_split_node_updates=split_node_overflow or not overflow_mode, max_node_splits=max_node_splits,
             auto_split_constant_updates=not overflow_mode, max_constant_splits=max_constant_splits,
             allocate_creation_overflow=allocate_creation_overflow, allocate_overflow=allocate_update_overflow,
             reclaim_overflow=reclaim_update_overflow, reclaim_removed_overflow=reclaim_removed_overflow,
