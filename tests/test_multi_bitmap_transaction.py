@@ -6251,6 +6251,19 @@ class MultiBitmapTransactionTests(unittest.TestCase):
             stage_rooted_bitmap_indexed_graph_batch(
                 runtime, ws, 22, 23, update, **indexed_limits, batch_existing_index_leaves=True)
         self.assertEqual(self.contents(ws, size), saved)
+        retirement = {"format": "gubid-graph-batch", "version": 1,
+                      "operations": [{"op": "remove_edge", "id": edge["id"]}]}
+        retired, retirement_reference = self.buffer(size), self.buffer(size)
+        for draft in (retired, retirement_reference):
+            self.assertEqual(self.call(6, 15, ws, 0, draft, 0, size), (0, 0))
+        with patch.object(bitmap_directory, "_invoke", wraps=bitmap_directory._invoke) as native:
+            retirement_result = stage_rooted_bitmap_indexed_graph_batch(
+                runtime, retired, 22, 23, retirement, **indexed_limits, batch_existing_index_leaves=True)
+        self.assertEqual(sum(call.args[1:3] == (77, 27) for call in native.call_args_list), 1)
+        self.assertEqual(retirement_result, stage_rooted_bitmap_indexed_graph_batch(
+            runtime, retirement_reference, 22, 23, retirement, **indexed_limits))
+        self.assertEqual(self.contents(retired, size), self.contents(retirement_reference, size))
+        self.assertEqual(self.contents(ws, size), saved)
         invoke = bitmap_directory._invoke
         scans = []
 
@@ -6345,7 +6358,7 @@ class MultiBitmapTransactionTests(unittest.TestCase):
         batch_calls = []
 
         def fail_batch(call, library, operation, *args):
-            if (library, operation) == (77, 24):
+            if (library, operation) == (77, 27):
                 batch_calls.append(1)
                 invoke(call, library, operation, *args)
                 raise RuntimeError("injected index batch failure")
@@ -6360,10 +6373,10 @@ class MultiBitmapTransactionTests(unittest.TestCase):
         with patch.object(bitmap_directory, "_invoke", wraps=bitmap_directory._invoke) as native:
             batch_result = stage_rooted_bitmap_indexed_graph_batch(
                 runtime, batch_target, 22, 23, batch_edit, **many_limits, batch_existing_index_leaves=True)
-        self.assertEqual(sum(call.args[1:3] == (77, 24) for call in native.call_args_list), 1)
+        self.assertEqual(sum(call.args[1:3] == (77, 27) for call in native.call_args_list), 1)
         sorted_handles = next(call.args[8:12] for call in native.call_args_list
                               if call.args[1:3] == (77, 23) and call.args[6] == 1)
-        batched_handles = next(call.args[6:10] for call in native.call_args_list if call.args[1:3] == (77, 24))
+        batched_handles = next(call.args[6:10] for call in native.call_args_list if call.args[1:3] == (77, 27))
         self.assertEqual(batched_handles, sorted_handles)
         self.assertEqual(batch_result, stage_rooted_bitmap_indexed_graph_batch(
             runtime, batch_reference, 22, 23, batch_edit, **many_limits))
@@ -13515,7 +13528,7 @@ class MultiBitmapTransactionTests(unittest.TestCase):
                 invoke, calls = bitmap_directory._invoke, []
 
                 def fail_batch(call, library, operation, *args):
-                    if (library, operation) == (77, 24):
+                    if (library, operation) == (77, 27):
                         calls.append(1)
                         invoke(call, library, operation, *args)
                         raise RuntimeError("injected discovered index batch failure")
@@ -13531,7 +13544,7 @@ class MultiBitmapTransactionTests(unittest.TestCase):
             with patch.object(bitmap_directory, "_invoke", wraps=bitmap_directory._invoke) as native:
                 actual = bitmap_directory.stage_discoverable_rooted_bitmap_graph_batch(
                     runtime, ws, document, **graph_limits, batch_existing_index_leaves=True)
-            self.assertEqual(sum(call.args[1:3] == (77, 24) for call in native.call_args_list), 1)
+            self.assertEqual(sum(call.args[1:3] == (77, 27) for call in native.call_args_list), 1)
             self.assertEqual(actual["graph"], expected)
             verify_edges()
         destination = self.root / "discovered-index-export.sqlite"

@@ -2455,7 +2455,7 @@ Explicit-root and discovered indexed graph wrappers and their apply variants
 offer it as an opt-in restricted mode. Default staging remains unchanged and
 supports allocation, splits and leaf retirement; platform publication rules
 are unchanged. Batch mode hands the sorted native key buffers directly to
-operation 24 without copying keys through Python.
+operation 27 without copying keys through Python.
 Library 77 operation 23 combines ordered-pair differencing and lexicographic
 key sorting in a two-pass interface. Callers validate input keys and discard
 outputs and workspaces on failure; it does not edit indexes or publish.
@@ -2465,7 +2465,6 @@ adjacency indexes under one operation budget. The caller validates ownership
 and graph/index parity and discards the private write set after failure; the
 split, allocation, last-key and publication restrictions of operation 22
 remain.
-The opt-in indexed graph wrappers invoke operation 24.
 Library 77 operation 25 removes a sole adjacency key, stages the updated root
 and releases its leaf through the bitmap allocator. The caller validates
 ownership, complete reservations and graph/index parity and discards the
@@ -2477,7 +2476,8 @@ split; callers validate ownership and graph/index parity and discard failed
 private drafts.
 Library 77 operation 27 coordinates retirement-aware batches for both indexes
 under one operation limit, with the same insertion restrictions and caller
-validation and failure-disposal duties.
+validation and failure-disposal duties. The opt-in indexed graph wrappers
+invoke it on a validated private draft.
 Caller-supplied logical rows are still packed in Python. Library 77 operation
 11 sorts those rows and operation 10 encodes their key pairs using library 71.
 Operation 10 accepts fixed 40-byte rows in supplied order: two 63-bit

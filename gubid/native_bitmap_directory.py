@@ -6189,8 +6189,8 @@ def stage_rooted_bitmap_indexed_graph_batch(runtime, write_set, outgoing_root_pa
     Validate initial and final graph/index parity. The exclusive view and all
     reservations must stay stable; publication and recovery remain separate.
     An unexpected failure during the final copy requires discarding the
-    original write set. The optional GUBID batch mode rejects edits requiring
-    a leaf split, allocation or last-key removal.
+    original write set. The optional GUBID batch mode supports leaf retirement
+    but rejects insertions requiring a leaf split or allocation.
     """
     if type(batch_existing_index_leaves) is not bool:
         raise ValueError("Invalid existing-leaf index batch flag")
@@ -6289,8 +6289,19 @@ def stage_rooted_bitmap_indexed_graph_batch(runtime, write_set, outgoing_root_pa
 
                     scratch = [buffer(length) for length in
                                (4096, 4096, 24, 24, 24, 24, 32, 32, 32, 32, 16, 8192, 8, 4096)]
-                    if _invoke(runtime, 77, 24, private, outgoing_root_page, incoming_root_page,
-                               *streams, count, max_children, max_staged_pages, *scratch) != count:
+                    directory = buffer(4096)
+                    _invoke(runtime, 18, 4, private, 1, directory)
+                    descriptors, _ = read_bitmap_directory(
+                        runtime, private, _invoke(runtime, 70, 8, directory),
+                        max_pages=max_directory_pages, max_ranges=max_ranges)
+                    sequence, descriptor = buffer(len(descriptors)), buffer(32)
+                    runtime.write_buffer(sequence, descriptors)
+                    ids = _invoke(runtime, 7, 1, len(descriptors) // 32)
+                    batch.callback(_invoke, runtime, 7, 10, ids)
+                    retirement = [buffer(length) for length in (4096, 24, 32, 4096, 4096, 8, 4096)]
+                    if _invoke(runtime, 77, 27, private, outgoing_root_page, incoming_root_page,
+                               *streams, count, max_children, max_staged_pages, *scratch,
+                               sequence, descriptor, ids, *retirement) != count:
                         raise ValueError("Adjacency batch edit count changed during staging")
         else:
             for root_page, other_root, deleted_keys, inserted_keys in (
@@ -6329,8 +6340,8 @@ def stage_discoverable_rooted_bitmap_graph_batch(runtime, write_set, document, *
 
     Requires a stable exclusive view and complete external reservations.
     Publication is separate; discard the original after an unexpected final
-    copy failure. Optional existing-leaf batching has the same split and
-    last-key restrictions as the explicit-root wrapper.
+    copy failure. Optional existing-leaf batching has the same insertion
+    restrictions as the explicit-root wrapper.
     """
     limits = dict(other_pages=other_pages, max_directory_pages=max_directory_pages, max_ranges=max_ranges,
                   max_file_pages=max_file_pages, max_owned_pages=max_owned_pages)
