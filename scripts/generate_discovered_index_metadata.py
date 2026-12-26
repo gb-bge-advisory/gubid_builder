@@ -1312,7 +1312,7 @@ def build():
         merge(collecting, True)
         return c(0), s.position
 
-    g.function(
+    diff_pairs_function, diff_pairs_args = g.function(
         20, ("int64",) * 9, "int64", "Compare ordered primary-edge pairs and collect adjacency key changes.",
         diff_catalog_index_pairs,
         parameter_intentions=("Distinct old 56-byte key pairs, strictly ordered by signed edge ID.",
@@ -1391,7 +1391,7 @@ def build():
         double_width.edge(g.assign(width, op("add", v(width), v(width))))
         return v(count), s.position
 
-    g.function(
+    sort_keys_function, sort_keys_args = g.function(
         21, ("int64",) * 4, "int64", "Sort fixed-width adjacency keys in unsigned lexicographic order.",
         sort_adjacency_keys,
         parameter_intentions=("Mutable packed 24-byte or 32-byte keys.",
@@ -1460,6 +1460,45 @@ def build():
                           "allocation or final-key removal. Caller validates ownership, graph and index parity "
                           "and discards the private write set and outputs after failure; no publication."),
         return_argument_intention="Number of successfully staged key edits.")
+
+    def sorted_catalog_index_differences(block, args):
+        s = Steps(block)
+        state = s.declare(c(0), "Check the distinct pair, output and sort buffers.")
+        handles = tuple(a(args, index) for index in (0, 1, *range(4, 13)))
+        for index, first in enumerate(handles):
+            for second in handles[index + 1:]:
+                s.require(op("equal", op("equal", first, second), c(0)), state, "bounds_exception")
+        for output, scratch in zip(range(5, 9), range(9, 13)):
+            s.require(op("equal", g.native_call(6, 11, a(args, output)),
+                         g.native_call(6, 11, a(args, scratch))), state, "bounds_exception")
+        s.edge(g.call(diff_pairs_function, diff_pairs_args, tuple(a(args, index) for index in range(9))))
+        for output, scratch, length in zip(range(5, 9), range(9, 13), (24, 24, 32, 32)):
+            count = s.declare(call(9, 14, a(args, 4), c((output - 5) * 8)), "Read the key count.")
+            if_collect, _ = s.branch(op("equal", a(args, 3), c(1)))
+            if_collect.require(op("equal", g.call(sort_keys_function, sort_keys_args,
+                                                  (a(args, output), a(args, scratch), c(length), a(args, 2))),
+                                        v(count)), state)
+        return c(0), s.position
+
+    g.function(
+        23, ("int64",) * 13, "int64", "Count or collect sorted adjacency key changes from edge pairs.",
+        sorted_catalog_index_differences,
+        parameter_intentions=("Distinct old 56-byte key pairs ordered by signed edge ID.",
+                              "Distinct new 56-byte key pairs ordered by signed edge ID.",
+                              "Nonnegative maximum pair count for each input.",
+                              "Zero to count changes, one to collect and sort.",
+                              "Distinct 32-byte output receiving four little-endian change counts.",
+                              "Distinct empty count-mode buffer or exact outgoing deletion output.",
+                              "Distinct empty count-mode buffer or exact outgoing insertion output.",
+                              "Distinct empty count-mode buffer or exact incoming deletion output.",
+                              "Distinct empty count-mode buffer or exact incoming insertion output.",
+                              "Distinct workspace equal in size to the outgoing deletion output.",
+                              "Distinct workspace equal in size to the outgoing insertion output.",
+                              "Distinct workspace equal in size to the incoming deletion output.",
+                              "Distinct workspace equal in size to the incoming insertion output."),
+        result_intention=("Zero after counting or collecting changes in unsigned key order. Caller ensures key "
+                          "validity and discards outputs and scratch on failure; no index edits or publication."),
+        return_argument_intention="Zero after successful comparison and sorting.")
     document = g.document()
     document["metadata"][0]["library_id"] = 77
     return document

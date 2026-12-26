@@ -4926,6 +4926,39 @@ class MultiBitmapTransactionTests(unittest.TestCase):
             for handle, item in zip(outputs, streams):
                 self.assertEqual(self.contents(handle, len(item)), item)
 
+    def test_gubid_collects_sorted_adjacency_key_differences(self):
+        def pair(edge, source, target, position):
+            return outgoing_key(source, position, edge) + incoming_key(target, source, position, edge)
+
+        old = [pair(-3, 5, 2, 9), pair(-1, 0, 3, 1), pair(1, 6, 4, -1), pair(3, 2, 5, 2)]
+        new = [pair(-3, 5, 2, 9), pair(-1, 0, 7, 1), pair(0, 1, 3, -1), pair(1, 6, 4, 8)]
+        sources = [self.buffer(len(items) * 56) for items in (old, new)]
+        for handle, items in zip(sources, (old, new)):
+            self.write(handle, b"".join(items))
+        summary = self.buffer(32)
+        args = [*sources, 4, 0, summary, *[self.buffer(0) for _ in range(8)]]
+        self.assertEqual(self.call(77, 23, *args), (0, 0))
+        expected = []
+        for start, end in ((0, 24), (24, 56)):
+            left, right = {item[start:end] for item in old}, {item[start:end] for item in new}
+            expected.extend((b"".join(sorted(left - right)), b"".join(sorted(right - left))))
+        self.assertEqual(self.contents(summary, 32),
+                         b"".join((len(data) // width).to_bytes(8, "little")
+                                  for data, width in zip(expected, (24, 24, 32, 32))))
+        outputs = [self.buffer(len(data)) for data in expected]
+        scratch = [self.buffer(len(data)) for data in expected]
+        args[3], args[5:] = 1, [*outputs, *scratch]
+        self.assertEqual(self.call(77, 23, *args), (0, 0))
+        for handle, data in zip(outputs, expected):
+            self.assertEqual(self.contents(handle, len(data)), data)
+        for index, replacement in ((2, 3), (3, 2), (9, outputs[0]), (10, self.buffer(1)),
+                                   (12, scratch[2])):
+            invalid = args.copy()
+            invalid[index] = replacement
+            self.assertNotEqual(self.call(77, 23, *invalid)[0], 0)
+        self.assertEqual(self.contents(sources[0], len(old) * 56), b"".join(old))
+        self.assertEqual(self.contents(sources[1], len(new) * 56), b"".join(new))
+
     def test_gubid_sorts_packed_adjacency_keys(self):
         rng = random.Random(7721)
         for width in (24, 32):

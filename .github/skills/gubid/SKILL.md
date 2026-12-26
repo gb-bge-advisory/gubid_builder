@@ -198,6 +198,9 @@ autopilot inbox and question/answer file protocol.
   variants offer this as an opt-in restricted mode; defaults continue to
   support allocation, splits and retirement. In batch mode the sorted native
   key buffers are passed directly to operation 22.
+  Operation 23 combines ordered pair differencing and lexicographic sorting
+  into a bounded two-pass interface. Callers establish key validity and
+  discard outputs and workspaces after failure.
   `validate_discovered_rooted_bitmap_catalog` separately validates records
   and, if a manifest exists, primary/index parity using a private version 2
   projection of the version 3 staged view. It needs capacity to stage page 1,
