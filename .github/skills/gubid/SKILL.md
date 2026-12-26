@@ -1020,6 +1020,10 @@ constant updates with a shared split budget. It rejects overflow-backed old
 constants and oversized new records. Callers validate ownership and graph
 semantics and discard failed private drafts; indexes and publication remain
 unsupported.
+`stage_rooted_bitmap_constant_updates_gubid_draft` offers this with
+`auto_split_updates` and `max_splits`, validating the draft and ownership
+on a private copy. Overflow allocation and reclamation cannot be combined
+with this mode.
 Operations 246–248 separately stage new logical nodes and constants directly,
 and operation 249 composes them with edges. Callers validate ownership and
 semantics and discard failed private sets.

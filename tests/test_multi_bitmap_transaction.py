@@ -1180,6 +1180,28 @@ class MultiBitmapTransactionTests(unittest.TestCase):
             const_base, self.buffer(0), 0, 0, 0)
         self.assertEqual(self.call(79, 16, *const_empty), (0, 0))
         self.assertEqual(self.contents(const_base, size), const_saved)
+        const_wrapped = self.buffer(size)
+        self.assertEqual(self.call(6, 15, const_base, 0, const_wrapped, 0, size), (0, 0))
+        const_wrapper = bitmap_directory.stage_rooted_bitmap_constant_updates_gubid_draft
+        const_options = double_options | {"max_operations": 4, "max_update_bytes": 2079,
+                                          "auto_split_updates": True, "max_splits": 1}
+        const_owned = validate_rooted_bitmap_directory(runtime, const_base, **limits)["ordinary_pages"]
+        for overrides in ({"auto_split_updates": 1}, {"max_splits": -1}, {"max_splits": 0},
+                          {"allocate_overflow": True}, {"reclaim_overflow": True},
+                          {"max_owned_pages": const_owned}, {"max_update_bytes": 2078}):
+            with self.assertRaises((ValueError, NativeCatalogError)):
+                const_wrapper(runtime, const_wrapped, constant_updates, **(const_options | overrides))
+            self.assertEqual(self.contents(const_wrapped, size), const_saved)
+        with self.assertRaises((ValueError, NativeCatalogError)):
+            const_wrapper(runtime, const_wrapped,
+                          constant_updates + [{"op": "constant", "node": 999, "value": 1}],
+                          **(const_options | {"max_operations": 5, "max_update_bytes": 2103}))
+        self.assertEqual(self.contents(const_wrapped, size), const_saved)
+        with patch("sqlite3.connect", side_effect=AssertionError("SQLite must not be used")), \
+             patch.object(bitmap_directory, "_invoke", wraps=bitmap_directory._invoke) as native:
+            self.assertEqual(const_wrapper(runtime, const_wrapped, constant_updates, **const_options), {"updates": 4})
+            self.assertEqual(sum(call.args[1:3] == (79, 16) for call in native.call_args_list), 1)
+        self.assertEqual(self.contents(const_wrapped, size), self.contents(const_private, size))
         self.assertEqual(self.call(6, 15, double_base, 0, double_private, 0, size), (0, 0))
         new_constant = [{"op": "constant", "id": 43, "value": "t" * 1000, "intention": ""}]
         creation_data, _, _, _ = bitmap_directory._pack_graph_physical_split_creations(
@@ -1451,6 +1473,10 @@ class MultiBitmapTransactionTests(unittest.TestCase):
             overflow_constant_target, overflow_constant_source, 1)
         rejected_constant_args[20], rejected_constant_args[22] = 32, 4061
         self.assertNotEqual(self.call(79, 16, *rejected_constant_args)[0], 0)
+        self.assertEqual(self.contents(overflow_constant_target, size), overflow_constant_before)
+        with self.assertRaises((ValueError, NativeCatalogError)):
+            const_wrapper(runtime, overflow_constant_target, [{"op": "constant", "node": 25, "value": "00"}],
+                          **(const_options | {"max_value_bytes": 4061}))
         self.assertEqual(self.contents(overflow_constant_target, size), overflow_constant_before)
         bitmap_directory.validate_rooted_bitmap_catalog_gubid_draft(
             runtime, overflow_private, **{key: value for key, value in overflow_options.items()
@@ -1726,6 +1752,22 @@ class MultiBitmapTransactionTests(unittest.TestCase):
             {"updates": 2})
         with closing(bitmap_directory._iter_validated_rooted_catalog_records(
                 runtime, const_target, range(1, 10), **scan)) as a, \
+             closing(bitmap_directory._iter_validated_rooted_catalog_records(
+                runtime, const_reference, range(1, 10), **scan)) as b:
+            self.assertEqual(list(a), list(b))
+        const_wrapped = self.buffer(size)
+        self.assertEqual(self.call(6, 15, direct, 0, const_wrapped, 0, size), (0, 0))
+        self.assertEqual(bitmap_directory.stage_rooted_bitmap_constant_updates_gubid_draft(
+            runtime, const_wrapped, [], **options, max_operations=0, max_update_bytes=0,
+            auto_split_updates=True), {"updates": 0})
+        self.assertEqual(self.contents(const_wrapped, size), self.contents(direct, size))
+        with patch.object(bitmap_directory, "_invoke", wraps=bitmap_directory._invoke) as native:
+            self.assertEqual(bitmap_directory.stage_rooted_bitmap_constant_updates_gubid_draft(
+                runtime, const_wrapped, const_updates, **options, max_operations=2, max_update_bytes=43,
+                auto_split_updates=True), {"updates": 2})
+            self.assertEqual(sum(call.args[1:3] == (79, 16) for call in native.call_args_list), 1)
+        with closing(bitmap_directory._iter_validated_rooted_catalog_records(
+                runtime, const_wrapped, range(1, 10), **scan)) as a, \
              closing(bitmap_directory._iter_validated_rooted_catalog_records(
                 runtime, const_reference, range(1, 10), **scan)) as b:
             self.assertEqual(list(a), list(b))

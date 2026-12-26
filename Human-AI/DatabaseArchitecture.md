@@ -4115,6 +4115,10 @@ constant updates and stages inline records with a shared split budget. Existing
 overflow-backed constants and oversized replacements are rejected. The caller
 checks ownership and graph semantics and discards a failed private draft;
 indexed updates and publication remain separate.
+The experimental constant-update wrapper enables this with
+`auto_split_updates` and `max_splits`, validating the draft and ownership on
+a private copy. Update overflow allocation and reclamation are incompatible
+with this mode.
 Operation 48 accepts packed 72-byte physical edge records, caller-validated
 roots and a staged-page budget. It rejects replacements, malformed records,
 aliases and overflowing limits. It does not establish ownership, endpoints,

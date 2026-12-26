@@ -44,8 +44,8 @@ node and edge fields and node overflow pages on private write sets. Rooted
 catalog edit preflight validates canonical records in GUBID; final catalog validation and graph batch
 coordination remain Python/SQLite, not a direct GUBID graph-batch interface.
 The newest pinned Windows launcher
-`Windows-Validation/20261226-gubid-multi-tree-replacements/validate.ps1` includes
-multi-tree physical replacements and earlier work; it validates the commit that
+`Windows-Validation/20261226-gubid-split-constant-updates/validate.ps1` includes
+split-capable logical constant updates and earlier work; it validates the commit that
 introduces the launcher.
 Native Windows snapshot `3957eb5` failed one
 knowledge-graph source-file check because the minimal snapshot omitted referenced
