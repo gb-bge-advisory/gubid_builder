@@ -950,6 +950,9 @@ The experimental three-phase wrapper also offers this inline creation mode
 through `auto_split_creations` and `max_creation_splits`; Python composes it
 with the existing update/removal stages on an outer private copy. Those later
 phases cannot split, and failed drafts must be discarded.
+Library 79 operation 5 probes whether a new leaf envelope fits directly,
+after compaction, or not at all without staging the write set. It rejects
+existing keys and does not establish ownership or allocate overflow pages.
 Operations 246–248 separately stage new logical nodes and constants directly,
 and operation 249 composes them with edges. Callers validate ownership and
 semantics and discard failed private sets.

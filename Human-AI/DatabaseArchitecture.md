@@ -4033,6 +4033,10 @@ with `max_creation_splits`; Python composes the validated creation phase with
 the existing GUBID update/removal stages on an outer private copy. Update and
 removal splitting, creation overflow in this mode and publication remain
 unsupported.
+Library 79 operation 5 probes whether a proposed new envelope fits directly,
+after compaction or not at all, using only scratch pages and leaving the write
+set unstaged. It rejects existing keys and is a building block for planning
+overflow insertion before allocating pages.
 Operation 48 accepts packed 72-byte physical edge records, caller-validated
 roots and a staged-page budget. It rejects replacements, malformed records,
 aliases and overflowing limits. It does not establish ownership, endpoints,

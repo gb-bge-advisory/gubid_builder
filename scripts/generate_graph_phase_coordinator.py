@@ -78,7 +78,8 @@ def build():
         return_argument_intention="Number of staged graph operations.")
 
     split_imports = {}
-    for library, operation, count in ((9, 14, 2), (18, 3, 1), (18, 9, 1), (64, 9, 4), (68, 38, 6),
+    for library, operation, count in ((9, 14, 2), (13, 2, 2), (13, 5, 6), (13, 8, 2), (14, 3, 2),
+                                      (18, 3, 1), (18, 4, 3), (18, 9, 1), (64, 9, 4), (68, 38, 6),
                                       (70, 4, 2),
                                       (68, 41, 16), (68, 86, 10)):
         function = g.node(K.EXTERNAL_FUNCTION, f"Call storage library {library}:{operation}.")
@@ -317,6 +318,62 @@ def build():
                           "validates the complete graph and discards private set and scratch on failure. "
                           "No overflow allocation, indexes or publication."),
         return_argument_intention="The number of newly staged physical records.")
+
+    def probe_insert(block, args):
+        s = Steps(block)
+        state = s.declare(c(0), "Check the proposed envelope and distinct scratch buffers.")
+        s.require(g.binary("less", c(0), a(args, 1)), state)
+        s.require(g.binary("less", c(0), a(args, 2)), state)
+        s.require(le(c(0), a(args, 3)), state)
+        s.require(le(a(args, 3), c(4064)), state)
+        cache = s.declare(call(18, 9, a(args, 0)), "Borrow the active write set's cache.")
+        handles = (a(args, 0), v(cache), *(a(args, index) for index in range(4, 8)))
+        for index, first in enumerate(handles):
+            for second in handles[index + 1:]:
+                s.require(eq(eq(first, second), c(0)), state)
+        for index in (4, 5, 6):
+            s.require(eq(g.native_call(6, 11, a(args, index)), c(4096)), state)
+        s.require(eq(g.native_call(6, 11, a(args, 7)), a(args, 3)), state)
+        s.edge(call(18, 4, a(args, 0), a(args, 1), a(args, 4)))
+        child = s.declare(call(14, 3, a(args, 4), a(args, 2)), "Locate the target leaf.")
+        s.edge(call(18, 4, a(args, 0), v(child), a(args, 5)))
+        s.require(eq(call(13, 2, a(args, 5), a(args, 2)), c(-1)), state)
+
+        def attempt():
+            trial, clauses, clause = (g.node(K.TRY_CATCH_FINALLY), g.node(K.CATCH_LIST), g.node(K.CATCH))
+            g.edge(trial, call(13, 5, a(args, 5), a(args, 2), a(args, 7), c(0), a(args, 3), a(args, 6)), 1, 0)
+            g.edge(trial, clauses, 1, 1)
+            g.edge(trial, c(0), 1, 2)
+            g.edge(clauses, clause, 1, 0)
+            g.edge(clause, BUILTINS["bounds_exception"], 2, 0)
+            g.edge(clause, c(-1), 1, 1)
+            return trial
+
+        result = s.declare(attempt(), "Probe insertion without changing the write set.")
+        outcome = s.declare(c(1), "Report direct fit.")
+        compact, _ = s.branch(eq(v(result), c(-1)))
+        compact.edge(call(18, 4, a(args, 0), v(child), a(args, 5)))
+        compact.edge(call(13, 8, a(args, 5), a(args, 6)))
+        compact.edge(g.assign(result, attempt()))
+        compact.edge(g.assign(outcome, c(2)))
+        no_fit, _ = compact.branch(eq(v(result), c(-1)))
+        no_fit.edge(g.assign(outcome, c(0)))
+        fits, _ = s.branch(g.binary("less", c(0), v(outcome)))
+        fits.require(eq(v(result), c(1)), state)
+        return v(outcome), s.position
+
+    g.function(
+        5, ("int64",) * 8, "int64", "Probe a new leaf entry without staging changes.", probe_insert,
+        parameter_intentions=("Active write set bound to a stable exclusively locked cache.",
+                              "Caller-validated tree root page ID.", "Positive new record key.",
+                              "Envelope byte length from zero through 4064.",
+                              "Distinct 4096-byte root scratch.", "Distinct 4096-byte leaf scratch.",
+                              "Distinct 4096-byte leaf workspace.",
+                              "Distinct scratch envelope buffer of the specified length."),
+        result_intention=("One if the insertion fits directly, two if it fits after leaf compaction, "
+                          "or zero if it does not fit. Rejects existing keys. The write set is not staged; "
+                          "caller proves ownership, mapping and reservations."),
+        return_argument_intention="Fit status: direct one, compacted two, or no fit zero.")
     document = g.document()
     document["metadata"][0]["library_id"] = 79
     return document

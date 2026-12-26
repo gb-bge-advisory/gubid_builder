@@ -1009,7 +1009,8 @@ class MultiBitmapTransactionTests(unittest.TestCase):
         coordinator = generate_graph_phase_coordinator()
         self.assertEqual(json.loads((base.ROOT / "gubid/data/stdlib/graph-phase-coordinator.json").read_text()),
                          coordinator)
-        self.assertEqual([item["external_id"] for item in read_library(self.loaded[79]._name)["exports"]], [1, 2, 3, 4])
+        self.assertEqual([item["external_id"] for item in read_library(self.loaded[79]._name)["exports"]],
+                         [1, 2, 3, 4, 5])
         for exported in coordinator["public_functions"]:
             signature = inspect_function(self.root / "graph-phase-coordinator.sqlite",
                                          exported["node_id"])["functions"][0]["signature"]
@@ -12360,6 +12361,10 @@ class MultiBitmapTransactionTests(unittest.TestCase):
         for key in (10, 20, 30):
             self.assertEqual(stage_rooted_bitmap_inline(runtime, ws, 1, key, b"a" * 1275, **edit_limits), 1)
         saved = self.contents(ws, size)
+        probe_root, probe_leaf, probe_work, probe_envelope = self.buffer(), self.buffer(), self.buffer(), self.buffer(32)
+        self.assertEqual(self.call(79, 5, ws, 2, 35, 32, probe_root, probe_leaf, probe_work, probe_envelope),
+                         (0, 0))
+        self.assertEqual(self.contents(ws, size), saved)
         with self.assertRaises((ValueError, NativeCatalogError)):
             stage_rooted_bitmap_overflow_auto_split(
                 runtime, ws, 1, 35, b"overflow", **(edit_limits | {"max_owned_pages": 6}))
@@ -12435,6 +12440,10 @@ class MultiBitmapTransactionTests(unittest.TestCase):
                 bitmap, target, indexes, images, planned, 10, work, envelope, 0]
         for target_set in (private, reference):
             self.assertEqual(self.call(6, 15, ws, 0, target_set, 0, size), (0, 0))
+        initial = self.contents(private, size)
+        probe = [private, 2, 25, 1032, root, leaf, work, envelope]
+        self.assertEqual(self.call(79, 5, *probe), (0, 1))
+        self.assertEqual(self.contents(private, size), initial)
         self.assertEqual(self.call(79, 3, *args), (0, 0))
         self.assertEqual(stage_rooted_bitmap_inline_auto(runtime, reference, 1, 25, b"b" * 1000,
                                                          **edit_limits), (1, 0))
@@ -12448,6 +12457,10 @@ class MultiBitmapTransactionTests(unittest.TestCase):
             self.assertEqual(self.call(6, 15, ws, 0, target_set, 0, size), (0, 0))
             self.assertEqual(delete_rooted_bitmap_value(
                 runtime, target_set, 1, 20, **{k: v for k, v in edit_limits.items() if k != "max_value_bytes"}), 1)
+        probe[0] = fragmented
+        fragmented_before = self.contents(fragmented, size)
+        self.assertEqual(self.call(79, 5, *probe), (0, 2))
+        self.assertEqual(self.contents(fragmented, size), fragmented_before)
         with self.assertRaises((ValueError, NativeCatalogError)):
             stage_rooted_bitmap_inline(runtime, compacted, 1, 25, b"b" * 1000, **edit_limits)
         compact_args = args.copy()
@@ -12458,6 +12471,13 @@ class MultiBitmapTransactionTests(unittest.TestCase):
         self.assertEqual(self.contents(fragmented, size), self.contents(compacted, size))
         for target_set in (private, reference):
             self.assertEqual(self.call(6, 15, ws, 0, target_set, 0, size), (0, 0))
+        probe[0] = private
+        self.assertEqual(self.call(79, 5, *probe), (0, 0))
+        for index, replacement in ((1, 0), (2, 10), (2, 0), (3, 4065), (4, leaf), (7, root)):
+            invalid = probe.copy()
+            invalid[index] = replacement
+            self.assertNotEqual(self.call(79, 5, *invalid)[0], 0)
+            self.assertEqual(self.contents(private, size), saved)
         for index, replacement in ((1, 0), (2, 0), (3, root), (8, leaf), (16, sequence),
                                    (17, -1), (18, target), (19, self.buffer(1031)), (15, self.buffer(8191))):
             invalid = args.copy()
@@ -13731,12 +13751,14 @@ class MultiBitmapTransactionTests(unittest.TestCase):
             "extern int64_t gubid_lib_79_fn_2(" + ", ".join(["int64_t"] * 18 + ["int64_t *"]) + ");\n"
             "extern int64_t gubid_lib_79_fn_3(" + ", ".join(["int64_t"] * 21 + ["int64_t *"]) + ");\n"
             "extern int64_t gubid_lib_79_fn_4(" + ", ".join(["int64_t"] * 22 + ["int64_t *"]) + ");\n"
+            "extern int64_t gubid_lib_79_fn_5(" + ", ".join(["int64_t"] * 8 + ["int64_t *"]) + ");\n"
             "int main(void) { int64_t result = -1; "
             "return gubid_lib_68_fn_1(0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, "
             "&result) == 0 || gubid_lib_79_fn_1(" + ", ".join(["0"] * 30 + ["&result"]) + ") == 0 || "
             "gubid_lib_79_fn_2(" + ", ".join(["0"] * 18 + ["&result"]) + ") == 0 || "
             "gubid_lib_79_fn_3(" + ", ".join(["0"] * 21 + ["&result"]) + ") == 0 || "
-            "gubid_lib_79_fn_4(" + ", ".join(["0"] * 22 + ["&result"]) + ") == 0; }\n")
+            "gubid_lib_79_fn_4(" + ", ".join(["0"] * 22 + ["&result"]) + ") == 0 || "
+            "gubid_lib_79_fn_5(" + ", ".join(["0"] * 8 + ["&result"]) + ") == 0; }\n")
         subprocess.run([base.CC, str(source), "-Wl,--start-group", *archives,
                         "-Wl,--end-group", "-o", str(executable)], check=True)
         subprocess.run([str(executable)], check=True)
