@@ -6688,7 +6688,12 @@ class MultiBitmapTransactionTests(unittest.TestCase):
         self.assertEqual(phased_result, {"graph": {"created_nodes": 0, "created_edges": 1, "updates": 1,
                                                     "removed_nodes": 0, "removed_edges": 1, "removed_bindings": 0},
                                          "outgoing_changes": 2, "incoming_changes": 2})
-        self.assertEqual(sum(call.args[1:3] == (79, 19) for call in native.call_args_list), 1)
+        coordinator_calls = [call for call in native.call_args_list if call.args[1:3] == (80, 1)]
+        self.assertEqual(len(coordinator_calls), 1)
+        pair_output = coordinator_calls[0].args[-1]
+        diff_calls = [call for call in native.call_args_list if call.args[1:3] == (77, 23)]
+        self.assertEqual(len(diff_calls), 2)
+        self.assertTrue(all(call.args[4] == pair_output for call in diff_calls))
         self.assertEqual(sum(call.args[1:3] == (77, 33) for call in native.call_args_list), 1)
         equivalent = {"format": "gubid-graph-batch", "version": 1, "operations": [
             {"op": "edge", "source": 0, "target": edge["target_id"], "kind": 1, "position": 9},
@@ -6706,7 +6711,7 @@ class MultiBitmapTransactionTests(unittest.TestCase):
                     runtime, ws, 22, 23, creations, updates, removals, **(phased_limits | overrides))
             self.assertEqual(self.contents(ws, size), saved)
         invoke = bitmap_directory._invoke
-        for library_operation in ((79, 19), (77, 33)):
+        for library_operation in ((80, 1), (77, 33)):
             failed = self.buffer(size)
             self.assertEqual(self.call(6, 15, ws, 0, failed, 0, size), (0, 0))
 
@@ -14058,6 +14063,11 @@ class MultiBitmapTransactionTests(unittest.TestCase):
                         if name not in ("max_touched_rows", "max_edits", "max_edit_bytes")}
         phase_limits |= {"max_intention_bytes": 0, "max_constant_bytes": 0, "max_creation_splits": 1,
                          "max_node_splits": 1, "max_constant_splits": 1}
+        saved = self.contents(phased, size)
+        with self.assertRaises((ValueError, NativeCatalogError)):
+            bitmap_directory.stage_discoverable_rooted_bitmap_create_edit_remove_gubid_draft(
+                runtime, phased, creations, [], [], **(phase_limits | {"max_scanned_edges": 0}))
+        self.assertEqual(self.contents(phased, size), saved)
         with patch("sqlite3.connect", side_effect=AssertionError("SQLite must not be used")), \
              patch.object(bitmap_directory, "_invoke", wraps=bitmap_directory._invoke) as native:
             result = bitmap_directory.stage_discoverable_rooted_bitmap_create_edit_remove_gubid_draft(
@@ -14065,7 +14075,7 @@ class MultiBitmapTransactionTests(unittest.TestCase):
         self.assertEqual(result["graph"]["created_nodes"], 1)
         self.assertEqual(result["graph"]["created_edges"], 1)
         self.assertEqual((result["outgoing_changes"], result["incoming_changes"]), (1, 1))
-        self.assertEqual(sum(call.args[1:3] == (79, 19) for call in native.call_args_list), 1)
+        self.assertEqual(sum(call.args[1:3] == (80, 1) for call in native.call_args_list), 1)
         self.assertEqual(sum(call.args[1:3] == (77, 33) for call in native.call_args_list), 1)
         phase_sqlite = self.root / "discovered-index-phase-reference.sqlite"
         initialize(phase_sqlite)
@@ -14102,7 +14112,7 @@ class MultiBitmapTransactionTests(unittest.TestCase):
             self.assertEqual(compare(runtime, snapshot, phased, **snapshot_limits)["edges"], 0)
         original = self.contents(ws, size)
         invoke = bitmap_directory._invoke
-        for library_operation in ((79, 19), (77, 33)):
+        for library_operation in ((80, 1), (77, 33)):
             failed = self.buffer(size)
             self.assertEqual(self.call(6, 15, ws, 0, failed, 0, size), (0, 0))
 

@@ -5644,7 +5644,7 @@ def stage_rooted_bitmap_create_edit_remove_gubid_draft(
         reclaim_removed_overflow=False, allocate_creation_overflow=False,
         auto_split_creations=False, max_creation_splits=0,
         auto_split_node_updates=False, max_node_splits=0,
-        auto_split_constant_updates=False, max_constant_splits=0, _reserved_pages=()):
+        auto_split_constant_updates=False, max_constant_splits=0, _reserved_pages=(), _pair_output=None):
     """Stage explicit creations, updates and removals in three valid draft phases.
 
     Creation stages nodes before edges, followed by updates and then removals.
@@ -5686,6 +5686,8 @@ def stage_rooted_bitmap_create_edit_remove_gubid_draft(
         raise ValueError("Invalid constant update split limit")
     if auto_split_constant_updates and not auto_split_node_updates:
         raise ValueError("Split constant updates require split node update mode")
+    if _pair_output is not None and not auto_split_constant_updates:
+        raise ValueError("Index pair collection requires split graph phases")
     if type(auto_compact_updates) is not bool:
         raise ValueError("Invalid automatic graph update compaction flag")
     if type(reclaim_replaced_inline) is not bool:
@@ -5794,12 +5796,17 @@ def stage_rooted_bitmap_create_edit_remove_gubid_draft(
                 if auto_split_constant_updates:
                     constant_source = buffer(len(packed_constants))
                     runtime.write_buffer(constant_source, bytes(packed_constants))
-                    count = _invoke(runtime, 79, 19, private, directory, table_count, source, node_source,
-                                    constant_source, update_source, removal_source, max_operations, max_value_bytes,
-                                    max_staged_pages, max_records, max_total_bytes,
-                                    ROUTING_CAPACITY * (PAGE_SIZE - LEAF_HEADER), totals, summary,
-                                    max_intention_bytes, max_constant_bytes, sequence, max_owned_pages,
-                                    max_creation_splits, max_node_splits, max_constant_splits, created)
+                    arguments = (private, directory, table_count, source, node_source, constant_source,
+                                 update_source, removal_source, max_operations, max_value_bytes, max_staged_pages,
+                                 max_records, max_total_bytes, ROUTING_CAPACITY * (PAGE_SIZE - LEAF_HEADER),
+                                 totals, summary, max_intention_bytes, max_constant_bytes, sequence, max_owned_pages,
+                                 max_creation_splits, max_node_splits, max_constant_splits, created)
+                    if _pair_output is None:
+                        count = _invoke(runtime, 79, 19, *arguments)
+                    else:
+                        pair_limit, pairs = _pair_output(
+                            edge_count, sum(item["op"] == "remove_edge" for item in removals))
+                        count = _invoke(runtime, 80, 1, *arguments, pair_limit, pairs)
                 else:
                     count = _invoke(runtime, 79, 14, private, directory, table_count, source, node_source,
                                     update_source, removal_source, max_operations, max_value_bytes, max_staged_pages,
@@ -6238,7 +6245,7 @@ def stage_rooted_bitmap_indexed_graph_batch(runtime, write_set, outgoing_root_pa
     original write set. The optional GUBID batch mode supports first-leaf
     allocation, full-leaf splits and last-leaf retirement.
     """
-    def stage_primary(private, reservations):
+    def stage_primary(private, reservations, pair_output):
         return stage_rooted_bitmap_graph_batch(
             runtime, private, document, table_count=table_count, other_pages=reservations,
             max_directory_pages=max_directory_pages, max_ranges=max_ranges, max_file_pages=max_file_pages,
@@ -6342,8 +6349,23 @@ def _stage_rooted_bitmap_indexed_graph_batch(runtime, write_set, outgoing_root_p
         _, in_leaves = _read_rooted_bitmap_adjacency_tree_pages(
             runtime, private, incoming_root_page, max_children=max_children, max_file_pages=max_file_pages)
         reservations = (*other_pages, outgoing_root_page, *out_leaves, incoming_root_page, *in_leaves)
-        graph = stage_primary(private, reservations)
-        streams, counts = changes(before, keys(private, resources), resources)
+        collected = []
+
+        def pair_output(created, removed):
+            before_size = _invoke(runtime, 6, 11, before)
+            if before_size % 56:
+                raise ValueError("Invalid rooted edge pair stream")
+            count = before_size // 56 + created - removed
+            if not 0 <= count <= min(max_scanned_edges, (2**63 - 1) // 72):
+                raise ValueError("Rooted edge scan output exceeds limit")
+            pairs = _invoke(runtime, 6, 10, count * 56)
+            resources.callback(_invoke, runtime, 6, 17, pairs)
+            collected.append(pairs)
+            return max_scanned_edges, pairs
+
+        graph = stage_primary(private, reservations, pair_output if gubid_draft else None)
+        after = collected[0] if gubid_draft else keys(private, resources)
+        streams, counts = changes(before, after, resources)
         if batch_existing_index_leaves:
             count = sum(counts)
             if count >= 2**63:
@@ -6414,7 +6436,7 @@ def stage_rooted_bitmap_indexed_create_edit_remove_gubid_draft(
     Caller keeps the exclusive view and complete external reservations stable.
     This does not publish; discard the original after a final-copy failure.
     """
-    def stage_primary(private, reservations):
+    def stage_primary(private, reservations, pair_output):
         outcome = stage_rooted_bitmap_create_edit_remove_gubid_draft(
             runtime, private, creations, updates, removals, table_count=table_count,
             max_directory_pages=max_directory_pages, max_ranges=max_ranges, max_file_pages=max_file_pages,
@@ -6424,7 +6446,8 @@ def stage_rooted_bitmap_indexed_create_edit_remove_gubid_draft(
             max_constant_bytes=max_constant_bytes, auto_split_creations=True, max_creation_splits=max_creation_splits,
             auto_split_node_updates=True, max_node_splits=max_node_splits,
             auto_split_constant_updates=True, max_constant_splits=max_constant_splits,
-            allocate_creation_overflow=allocate_creation_overflow, _reserved_pages=reservations)
+            allocate_creation_overflow=allocate_creation_overflow, _reserved_pages=reservations,
+            _pair_output=pair_output)
         return {"graph": outcome}
 
     return _stage_rooted_bitmap_indexed_graph_batch(

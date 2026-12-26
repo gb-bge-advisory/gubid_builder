@@ -41,9 +41,10 @@ catalog and index validation runs without SQLite. Publication is separate.
 Explicit-root and discovered draft validators do not authorize a switch.
 Experimental library 80:1 stages the three graph phases and collects their
 post-phase adjacency key pairs on a private write set, using scoped native
-workspaces and an exactly sized caller-provided pair buffer. It does not yet
-edit indexes or publish; callers validate ownership, reservations and parity
-and discard the private set and outputs after failure.
+workspaces and an exactly sized caller-provided pair buffer. The explicit-root
+and discovered indexed draft wrappers pass that buffer directly to 77:23,
+then update indexes with 77:33. Python still packs inputs, sizes the output
+and validates ownership, reservations and parity; publication is separate.
 Indexed graph staging uses GUBID 77:19 to collect primary edge key pairs
 before and after mutation and 77:23 to find and sort key changes; Python
 still stages index edits by default.
@@ -71,8 +72,8 @@ node and edge fields and node overflow pages on private write sets. Rooted
 catalog edit preflight validates canonical records in GUBID; final catalog validation and graph batch
 coordination remain Python/SQLite, not a direct GUBID graph-batch interface.
 The newest pinned Windows launcher
-`Windows-Validation/20261226-gubid-sqlite-free-indexed-drafts/validate.ps1`
-includes SQLite-free indexed draft validation and earlier work; it validates
+`Windows-Validation/20261226-gubid-indexed-graph-coordinator/validate.ps1`
+includes GUBID indexed graph phase coordination and earlier work; it validates
 the commit that introduces the launcher.
 Native Windows snapshot `3957eb5` failed one
 knowledge-graph source-file check because the minimal snapshot omitted referenced

@@ -10,7 +10,7 @@ from .stdlib import ROOT, SOURCE_LIBRARIES, import_source
 
 NATIVE_CATALOG_LIBRARIES = (9, 10, 11, 18, 25, 44, 45, 48, 49, 51, 52, 53, 57, 58)
 ROOTED_CATALOG_LIBRARIES = (7, 9, 10, 11, 13, 14, 18, 20, 21, 23, 25, 60, 61, 62, 64, 66, 67, 68,
-                            69, 70, 75, 76, 77, 78, 79)
+                            69, 70, 75, 76, 77, 78, 79, 80)
 
 
 def _source_order(libraries=NATIVE_CATALOG_LIBRARIES):

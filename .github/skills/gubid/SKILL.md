@@ -1113,9 +1113,10 @@ and publication remain unsupported.
 The three-phase wrapper invokes operation 19 when creation, node update and
 constant update splitting are enabled, validating ownership around a private
 copy.
-`stage_rooted_bitmap_indexed_create_edit_remove_gubid_draft` combines these
-explicit three phases with 77:33 index maintenance on private copies. Python
-packs inputs, validates ownership and reserves both indexes; experimental
+`stage_rooted_bitmap_indexed_create_edit_remove_gubid_draft` uses 80:1 to
+stage these phases and collect post-phase index key pairs, then passes that
+buffer to 77:23 and 77:33 for index maintenance on private copies. Python
+packs inputs, sizes the output, validates ownership and reserves both indexes; experimental
 GUBID draft validation and index parity checks run without SQLite. Every graph
 phase must be valid; update overflow modes and publication remain unsupported.
 `stage_discoverable_rooted_bitmap_create_edit_remove_gubid_draft` applies the

@@ -2504,9 +2504,10 @@ mandatory. The opt-in indexed wrappers invoke it on a validated private draft.
 catalog validation, ownership and both index parity checks without SQLite.
 It is experimental, does not validate executable/library semantics, and
 does not authorize publication or a database switch.
-`stage_rooted_bitmap_indexed_create_edit_remove_gubid_draft` combines the
-explicit split-capable 79:19 graph phases and 77:33 index maintenance. Python
-packs operations, validates ownership and reserves index pages; experimental
+`stage_rooted_bitmap_indexed_create_edit_remove_gubid_draft` uses 80:1 to
+coordinate the split-capable 79:19 graph phases and 77:19 post-phase edge-pair
+collection, passing its exact-sized output to 77:23 and 77:33 index maintenance.
+Python packs operations, sizes the output, validates ownership and reserves index pages; experimental
 GUBID draft validation and index parity checks run without SQLite. Each graph
 phase must be valid; update overflow modes and publication remain unsupported.
 `stage_discoverable_rooted_bitmap_create_edit_remove_gubid_draft` extends this
