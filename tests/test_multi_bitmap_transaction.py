@@ -1811,6 +1811,73 @@ class MultiBitmapTransactionTests(unittest.TestCase):
             self.buffer(length) for length in (len(split_nodes), len(split_removal_data), 0, 0))
         self.write(split_nodes_source, bytes(split_nodes))
         self.write(split_removal_source, bytes(split_removal_data))
+        constant_updates = [{"op": "constant", "node": 1000000, "value": "ab" * 4000}]
+        constant_data = bitmap_directory._pack_property_updates(constant_updates, 1, 0, 4061, allow_edges=True)
+        constant_stream = self.buffer(len(constant_data))
+        self.write(constant_stream, constant_data)
+        split_overflow, split_overflow_reference = self.buffer(size), self.buffer(size)
+        for target_set in (split_overflow, split_overflow_reference):
+            self.assertEqual(self.call(6, 15, split_base, 0, target_set, 0, size), (0, 0))
+        base_before = self.contents(split_base, size)
+        split_overflow_args = [split_overflow, directory, table_count, split_nodes_source, constant_stream,
+                               2, 4061, pages - 2, 10, 16000, ROUTING_CAPACITY * (PAGE_SIZE - LEAF_HEADER),
+                               self.buffer(16), 3000, 4061, sequence, 2, 2]
+        for index, value in ((5, 1), (13, 4015), (15, 0), (16, -1), (16, 0)):
+            failed = self.buffer(size)
+            self.assertEqual(self.call(6, 15, split_base, 0, failed, 0, size), (0, 0))
+            invalid = split_overflow_args.copy()
+            invalid[0], invalid[index] = failed, value
+            self.assertNotEqual(self.call(79, 22, *invalid)[0], 0)
+            self.assertEqual(self.contents(split_base, size), base_before)
+        bitmap_directory.stage_rooted_bitmap_node_updates_gubid_draft(
+            runtime, split_overflow_reference, split_updates, **overflow_options, max_operations=1,
+            max_update_bytes=3000, auto_split_updates=True, max_splits=2)
+        bitmap_directory.stage_rooted_bitmap_constant_updates_gubid_draft(
+            runtime, split_overflow_reference, constant_updates, **overflow_options, max_operations=1,
+            max_update_bytes=4061, allocate_overflow=True, reclaim_overflow=True)
+        self.assertEqual(self.call(79, 22, *split_overflow_args), (0, 2))
+        with closing(bitmap_directory._iter_validated_rooted_catalog_records(
+                runtime, split_overflow, range(1, 11), **overflow_scan)) as a, \
+             closing(bitmap_directory._iter_validated_rooted_catalog_records(
+                runtime, split_overflow_reference, range(1, 11), **overflow_scan)) as b:
+            self.assertEqual(list(a), list(b))
+        validate_rooted_bitmap_directory(runtime, split_overflow, **limits)
+        wrapped_overflow = self.buffer(size)
+        self.assertEqual(self.call(6, 15, split_base, 0, wrapped_overflow, 0, size), (0, 0))
+        combined_updates = split_updates + constant_updates
+        combined_options = overflow_options | {
+            "max_operations": 2, "max_intention_bytes": 3000, "max_constant_bytes": 4061,
+            "auto_split_node_updates": True, "max_node_splits": 2,
+            "allocate_overflow": True, "reclaim_overflow": True}
+        for overrides in ({"max_node_splits": 0}, {"allocate_overflow": False}, {"reclaim_overflow": False},
+                          {"auto_split_constant_updates": True}, {"max_constant_splits": 1}):
+            with self.assertRaises((ValueError, NativeCatalogError)):
+                bitmap_directory.stage_rooted_bitmap_graph_updates_gubid_draft(
+                    runtime, wrapped_overflow, combined_updates, **(combined_options | overrides))
+            self.assertEqual(self.contents(wrapped_overflow, size), base_before)
+        underlying = bitmap_directory._invoke
+
+        def fail_split_overflow(call, library, operation, *values):
+            result = underlying(call, library, operation, *values)
+            if (library, operation) == (79, 22):
+                raise RuntimeError("injected split overflow failure")
+            return result
+
+        with patch.object(bitmap_directory, "_invoke", side_effect=fail_split_overflow):
+            with self.assertRaisesRegex(RuntimeError, "injected split overflow"):
+                bitmap_directory.stage_rooted_bitmap_graph_updates_gubid_draft(
+                    runtime, wrapped_overflow, combined_updates, **combined_options)
+        self.assertEqual(self.contents(wrapped_overflow, size), base_before)
+        with patch("sqlite3.connect", side_effect=AssertionError("SQLite must not be used")), \
+             patch.object(bitmap_directory, "_invoke", wraps=bitmap_directory._invoke) as native:
+            self.assertEqual(bitmap_directory.stage_rooted_bitmap_graph_updates_gubid_draft(
+                runtime, wrapped_overflow, combined_updates, **combined_options), {"updates": 2})
+        self.assertEqual(sum(call.args[1:3] == (79, 22) for call in native.call_args_list), 1)
+        with closing(bitmap_directory._iter_validated_rooted_catalog_records(
+                runtime, wrapped_overflow, range(1, 11), **overflow_scan)) as a, \
+             closing(bitmap_directory._iter_validated_rooted_catalog_records(
+                runtime, split_overflow_reference, range(1, 11), **overflow_scan)) as b:
+            self.assertEqual(list(a), list(b))
         split_reclaim, split_reference = self.buffer(size), self.buffer(size)
         for target_set in (split_reclaim, split_reference):
             self.assertEqual(self.call(6, 15, split_base, 0, target_set, 0, size), (0, 0))

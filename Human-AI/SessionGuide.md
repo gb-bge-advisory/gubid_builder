@@ -51,6 +51,9 @@ removed-overflow reclamation; 79:21 adds split-capable creations before those
 phases, and 80:6 adds edge-pair snapshots. The unindexed update/removal wrapper
 uses 79:20, and the unindexed and indexed three-phase wrappers use 79:21 and
 80:6 respectively for split updates with removal reclamation.
+Library 79:22 combines inline node splitting with overflow allocation and
+reclamation for constant updates; the update-only graph draft supports this
+combination when constant splitting is disabled.
 The experimental explicit-root and discovered indexed three-phase wrappers
 coordinate graph phases and index maintenance on private copies, checking
 initial and final parity. Update overflow allocation and replacement-chain
@@ -94,8 +97,8 @@ node and edge fields and node overflow pages on private write sets. Rooted
 catalog edit preflight validates canonical records in GUBID; final catalog validation and graph batch
 coordination remain Python/SQLite, not a direct GUBID graph-batch interface.
 The newest pinned Windows launcher
-`Windows-Validation/20261226-gubid-combined-directory-ownership/validate.ps1`
-includes combined directory and ownership validation and earlier work; it validates
+`Windows-Validation/20261226-gubid-split-constant-overflow/validate.ps1`
+includes scoped index discovery, split-node/constant-overflow updates and earlier work; it validates
 the commit that introduces the launcher.
 Native Windows snapshot `3957eb5` failed one
 knowledge-graph source-file check because the minimal snapshot omitted referenced

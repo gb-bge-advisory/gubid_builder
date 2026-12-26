@@ -1141,6 +1141,9 @@ Operation 21 adds split-capable inline/overflow creations before operation 20,
 with independent split and overflow limits. The unindexed three-phase
 wrapper invokes it when split node and constant updates and removal
 reclamation are enabled; callers still require ownership validation.
+Operation 22 combines inline node splitting with constant overflow allocation
+and reclamation; the update-only graph draft supports this combination.
+Constant splitting, indexed changes and publication remain unsupported.
 Library 80:6 collects exact-sized pre/post edge-pair snapshots around 79:21;
 it does not maintain indexes or publish.
 `stage_rooted_bitmap_indexed_create_edit_remove_gubid_draft` uses 80:4 for

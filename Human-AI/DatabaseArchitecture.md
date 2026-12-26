@@ -4266,6 +4266,13 @@ Library 79 operation 21 adds split-capable inline/overflow creations before
 operation 20, under a shared operation budget and independent split and
 overflow limits. The unindexed three-phase wrapper uses it for split updates
 with removal-chain reclamation.
+Library 79 operation 22 stages split-capable inline node updates before other
+graph updates that may allocate and reclaim constant overflow chains. The
+streams exclude node updates from the latter phase; constants cannot split.
+The caller validates ownership and mapping and discards the private draft and
+outputs on failure. The update-only graph draft supports this combination
+when constant splitting is disabled. Indexed updates and publication remain
+separate.
 Library 80 operation 6 collects pre- and post-phase edge pairs around 79:21.
 The caller supplies exact-sized buffers, validates ownership and parity, and
 discards failed drafts; indexed wrappers pass its pairs to 80:2 for staging.
