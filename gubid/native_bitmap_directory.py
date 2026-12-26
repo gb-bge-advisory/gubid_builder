@@ -5560,7 +5560,8 @@ def stage_rooted_bitmap_updates_and_removals_gubid_draft(
         raise ValueError("Bitmap directory write-set byte limit exceeded")
     validation = dict(table_count=table_count, other_pages=(), max_directory_pages=max_directory_pages,
                       max_ranges=max_ranges, max_file_pages=max_file_pages, max_owned_pages=max_owned_pages,
-                      max_value_bytes=max_value_bytes, max_records=max_records, max_total_bytes=max_total_bytes)
+                      max_value_bytes=max_value_bytes, max_records=max_records, max_total_bytes=max_total_bytes,
+                      _gubid_directory=True)
     with ExitStack() as resources:
         def buffer(length):
             handle = _invoke(runtime, 6, 10, length)
@@ -5577,7 +5578,7 @@ def stage_rooted_bitmap_updates_and_removals_gubid_draft(
         if auto_split_node_updates:
             node_source = buffer(len(packed_nodes))
             runtime.write_buffer(node_source, bytes(packed_nodes))
-            descriptors, _ = read_bitmap_directory(
+            descriptors, _ = read_bitmap_directory_gubid(
                 runtime, private, _invoke(runtime, 70, 8, directory),
                 max_pages=max_directory_pages, max_ranges=max_ranges)
             sequence = buffer(len(descriptors))
@@ -5599,7 +5600,7 @@ def stage_rooted_bitmap_updates_and_removals_gubid_draft(
                                 max_intention_bytes, max_constant_bytes, sequence, max_node_splits)
         elif reclaim_overflow or allocate_overflow or reclaim_removed_overflow:
             head = _invoke(runtime, 70, 8, directory)
-            descriptors, _ = read_bitmap_directory(
+            descriptors, _ = read_bitmap_directory_gubid(
                 runtime, private, head, max_pages=max_directory_pages, max_ranges=max_ranges)
             sequence = buffer(len(descriptors))
             runtime.write_buffer(sequence, descriptors)

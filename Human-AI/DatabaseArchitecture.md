@@ -2369,10 +2369,10 @@ contract and the caller's independent ownership and stable-view obligations;
 `read_bitmap_directory_gubid` invokes it for both passes. Experimental GUBID
 draft validation uses that reader and operation 18 for reservation loading
 before the full ownership check; standard catalog validation retains the
-Python directory reader. Three-phase GUBID draft staging uses the GUBID-backed
-reader for its ownership checks and descriptor preparation, as does its
-indexed coordinator when preparing index staging. Python still handles
-ownership orchestration and discovered-format projections.
+Python directory reader. Update/removal and three-phase GUBID draft staging
+use the GUBID-backed reader for ownership checks and descriptor preparation,
+as does the indexed coordinator when preparing index staging. Python still
+handles ownership orchestration and discovered-format projections.
 
 Library 77 operation 18 validates packed ordinary page IDs against the file
 page count and transfers them to an exactly sized numeric vector. The

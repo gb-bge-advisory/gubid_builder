@@ -1857,11 +1857,14 @@ class MultiBitmapTransactionTests(unittest.TestCase):
                                **update_reclaim_options)
         self.assertEqual(self.contents(wrapped_update_reclaim, size), split_base_saved)
         with patch("sqlite3.connect", side_effect=AssertionError("SQLite must not be used")), \
+             patch.object(bitmap_directory, "read_bitmap_directory",
+                          side_effect=AssertionError("Python directory reader must not be used")), \
              patch.object(bitmap_directory, "_invoke", wraps=bitmap_directory._invoke) as native:
             result = update_reclaim(runtime, wrapped_update_reclaim, split_updates, split_removals,
                                     **update_reclaim_options)
         self.assertEqual(result, {"updates": 1, "nodes": 1, "edges": 1, "bindings": 0})
         self.assertEqual(sum(call.args[1:3] == (79, 20) for call in native.call_args_list), 1)
+        self.assertGreaterEqual(sum(call.args[1:3] == (77, 34) for call in native.call_args_list), 6)
         with closing(bitmap_directory._iter_validated_rooted_catalog_records(
                 runtime, wrapped_update_reclaim, range(1, 11), **overflow_scan)) as a, \
              closing(bitmap_directory._iter_validated_rooted_catalog_records(
