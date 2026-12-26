@@ -264,6 +264,22 @@ class MultiBitmapTransactionTests(unittest.TestCase):
              closing(bitmap_directory._iter_validated_rooted_catalog_records(
                 runtime, phased_draft, range(1, table_count + 1), **scan)) as b:
             self.assertEqual(list(a), list(b))
+        coordinated = self.buffer(size)
+        self.assertEqual(self.call(6, 15, seed, 0, coordinated, 0, size), (0, 0))
+        coordinated_args = phased_args.copy()
+        coordinated_args[0] = coordinated
+        coordinated_args += [self.buffer(0), self.buffer(0), 0, 0]
+        for index, replacement in ((25, graph_nodes), (26, directory), (27, -1), (27, 3), (28, -1)):
+            invalid = coordinated_args.copy()
+            invalid[index] = replacement
+            self.assertNotEqual(self.call(68, 253, *invalid)[0], 0)
+            self.assertEqual(self.contents(coordinated, size), before)
+        self.assertEqual(self.call(68, 253, *coordinated_args), (0, 2))
+        with closing(bitmap_directory._iter_validated_rooted_catalog_records(
+                runtime, reference, range(1, table_count + 1), **scan)) as a, \
+             closing(bitmap_directory._iter_validated_rooted_catalog_records(
+                runtime, coordinated, range(1, table_count + 1), **scan)) as b:
+            self.assertEqual(list(a), list(b))
         if table_count == 9:
             for flags in product((0, 1), repeat=5):
                 if not any(flags):
@@ -656,7 +672,7 @@ class MultiBitmapTransactionTests(unittest.TestCase):
             signature = next(function["signature"] for function in functions if function["node_id"] == item["node_id"])
             self.assertTrue(all(argument["intention"] for argument in signature["parameters"]))
             self.assertTrue(signature["returns"][0]["intention"])
-        expected_exports = list(range(1, 253))
+        expected_exports = list(range(1, 254))
         self.assertEqual(json.loads(self.transaction_manifests["shared"].read_text())["exports"], expected_exports)
         intentions = read_library(self.loaded[68]._name)
         self.assertEqual([item["external_id"] for item in intentions["exports"]], expected_exports)

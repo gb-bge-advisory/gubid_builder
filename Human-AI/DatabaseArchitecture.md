@@ -3976,8 +3976,9 @@ optional operation 251 compacts bounded creation-target leaves before
 operation 250 on that same private copy. Optional `allocate_creation_overflow`
 on the three-phase wrapper independently enables oversized creations. Operation
 252 composes creation, updates and removals in GUBID with runtime-selected
-update and removal flags; each phase validates separately. Selected or
-automatic creation-target compaction remains a separate bounded step.
+update and removal flags; each phase validates separately. Operation 253
+coordinates selected or automatic bounded creation-target compaction and
+operation 252 in one call.
 Neither path guarantees fit, splits leaves, maintains indexes or publishes.
 Operations 246–248 separately stage packed non-constant, integer, text or byte
 logical nodes directly in GUBID, allocating overflow pages for oversized
@@ -3993,6 +3994,9 @@ Operation 252 counts bounded logical creations, validates their physical
 record count and invokes existing update and removal operations after creation.
 Its caller validates ownership and mapping and discards the private set and
 outputs on failure.
+Operation 253 validates the initial draft before compaction and requires its
+caller to keep automatic-compaction targets consistent with the creation
+streams; the Python wrapper constructs them from the same operations.
 Operation 48 accepts packed 72-byte physical edge records, caller-validated
 roots and a staged-page budget. It rejects replacements, malformed records,
 aliases and overflowing limits. It does not establish ownership, endpoints,

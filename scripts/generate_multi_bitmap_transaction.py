@@ -243,6 +243,7 @@
 246-250: direct overflow-backed node and graph creation with draft validation.
 251: compact bounded creation targets.
 252: overflow-backed creation, updates and removals with runtime-selected modes.
+253: compact creation targets and stage overflow-aware graph phases.
 
 Tree_ids has exactly the count from library 67:1; other_ids is the caller's
 complete list of other reserved ordinary pages. Inventory has tree_ids plus
@@ -7449,7 +7450,7 @@ def build():
                           "validates ownership and complete mapping and discards the private set and output on "
                           "failure. No split, indexed changes or publication."),
         return_argument_intention="Number of newly staged physical records.")
-    g.function(
+    compact_creation_targets_fn, compact_creation_targets_args = g.function(
         251, ("int64",) * 17, "int64", "Compact bounded logical creation targets.",
         lambda block, args: compact_creation_leaves_and_plan(block, args, compact_only=True),
         parameter_intentions=("Disposable private active write set bound to a stable exclusively locked cache.",
@@ -7556,7 +7557,7 @@ def build():
         s.require(eq(v(removed), v(removals)), state)
         return op("add", v(creations), op("add", v(updated), v(removed))), s.position
 
-    g.function(
+    allocated_graph_phases_fn, allocated_graph_phases_args = g.function(
         252, ("int64",) * 25, "int64", "Stage overflow-aware graph creation, updates and removals.",
         allocated_create_update_remove,
         parameter_intentions=creation_group_intentions + allocated_descriptor_intentions + (
@@ -7567,6 +7568,82 @@ def build():
         result_intention=("Total logical operations. Creations may allocate overflow; each graph phase validates "
                           "independently. Caller proves ownership and descriptor mapping and discards the private "
                           "set and outputs on failure. No splitting, indexes or publication."),
+        return_argument_intention="Number of staged graph operations.")
+
+    def compact_allocated_graph_phases(block, args):
+        s = Steps(block)
+        state = s.declare(c(0), "Check limits and distinct buffers before compaction.")
+        for index in (7, 8, 9, 10, 11, 12, 15, 16, 18, 28):
+            s.require(le(c(0), a(args, index)), state)
+        for index in range(19, 24):
+            s.require(eq(op("add", eq(a(args, index), c(0)), eq(a(args, index), c(1))), c(1)), state)
+        s.require(le(c(0), a(args, 27)), state)
+        s.require(le(a(args, 27), c(2)), state)
+        cache = s.declare(call(18, 9, a(args, 0)), "Borrow the active write set's cache.")
+        handles = (a(args, 0), v(cache), a(args, 1),
+                   *(a(args, i) for i in (3, 4, 5, 6, 13, 14, 17, 25, 26)))
+        for index, first in enumerate(handles):
+            for second in handles[index + 1:]:
+                s.require(eq(eq(first, second), c(0)), state)
+        s.require(le(call(18, 3, a(args, 0)), a(args, 9)), state)
+        compact, none = s.branch(op("less", c(0), a(args, 27)))
+        none.require(eq(g.native_call(6, 11, a(args, 25)), c(0)), state)
+        none.require(eq(g.native_call(6, 11, a(args, 26)), c(0)), state)
+        compact.edge(g.call(draft_scoped_function, draft_scoped_args,
+                            (a(args, 0), a(args, 1), a(args, 2), a(args, 10),
+                             a(args, 8), a(args, 11), a(args, 12), a(args, 13))))
+        selected, automatic = compact.branch(eq(a(args, 27), c(1)))
+        selected.require(eq(g.native_call(6, 11, a(args, 26)), c(0)), state)
+        length = selected.declare(g.native_call(6, 11, a(args, 25)), "Measure selected targets.")
+        count = selected.declare(op("divide", v(length), c(16)), "Count complete target pairs.")
+        selected.require(eq(op("multiply", v(count), c(16)), v(length)), state)
+        selected.require(le(v(count), a(args, 28)), state)
+        index = selected.declare(c(0), "Track the next selected target.")
+        loop = selected.loop(op("less", v(index), v(count)))
+        offset = op("multiply", v(index), c(16))
+        table = loop.declare(call(9, 14, a(args, 25), offset), "Read the target table.")
+        key = loop.declare(call(9, 14, a(args, 25), op("add", offset, c(8))), "Read the target key.")
+        loop.require(op("less", c(0), v(table)), state)
+        loop.require(le(v(table), a(args, 2)), state)
+        loop.require(op("less", c(0), v(key)), state)
+        loop.edge(g.call(compact_leaf_fn, compact_leaf_args,
+                         (a(args, 0), a(args, 1), v(table), v(key), a(args, 9))))
+        loop.edge(g.assign(index, op("add", v(index), c(1))))
+        automatic.require(eq(g.native_call(6, 11, a(args, 25)), c(0)), state)
+        first = automatic.declare(g.native_call(6, 10, c(0)), "Allocate the first empty reserved buffer.")
+        body, release_first = Steps(g.node(K.BLOCK)), Steps(g.node(K.BLOCK))
+        second = body.declare(g.native_call(6, 10, c(0)), "Allocate the second empty reserved buffer.")
+        work, release_second = Steps(g.node(K.BLOCK)), Steps(g.node(K.BLOCK))
+        work.edge(g.call(compact_creation_targets_fn, compact_creation_targets_args,
+                         (a(args, 0), a(args, 1), a(args, 2), a(args, 26), v(first), v(second),
+                          a(args, 7), a(args, 8), a(args, 9), c(0), c(0), c(0), a(args, 13),
+                          a(args, 14), c(0), c(0), a(args, 28))))
+        release_second.edge(g.native_call(6, 17, v(second)))
+        body.edge(g.call(BUILTINS["scoped_cleanup"],
+                         (BUILTINS["scoped_body_argument"], BUILTINS["scoped_finally_argument"]),
+                         (work.block, release_second.block)))
+        release_first.edge(g.native_call(6, 17, v(first)))
+        automatic.edge(g.call(BUILTINS["scoped_cleanup"],
+                              (BUILTINS["scoped_body_argument"], BUILTINS["scoped_finally_argument"]),
+                              (body.block, release_first.block)))
+        return g.call(allocated_graph_phases_fn, allocated_graph_phases_args,
+                      tuple(a(args, i) for i in range(25))), s.position
+
+    g.function(
+        253, ("int64",) * 29, "int64", "Compact creation targets and stage overflow-aware graph phases.",
+        compact_allocated_graph_phases,
+        parameter_intentions=creation_group_intentions + allocated_descriptor_intentions + (
+            "Zero or one to compact update targets.", "Zero or one to allocate overflow during updates.",
+            "Zero or one to retire replaced overflow chains.", "Zero or one to compact replacements.",
+            "Zero or one to retire removed overflow chains.",
+            "Nonnegative update-target compaction limit, including duplicates.",
+            "Distinct packed selected table/key pairs, empty unless mode is one.",
+            "Distinct ordered creation stream, empty unless mode is two; caller proves it matches node and edge streams.",
+            "Compaction mode: zero none, one selected targets, two creation targets.",
+            "Nonnegative creation-target compaction limit, including duplicates."),
+        result_intention=("Total logical operations, excluding compactions. Caller validates ownership and mapping, "
+                          "keeps inputs consistent and discards private set and outputs on failure. Compaction "
+                          "does not guarantee fit. No splitting, indexes or publication."),
         return_argument_intention="Number of staged graph operations.")
 
     document = g.document()
