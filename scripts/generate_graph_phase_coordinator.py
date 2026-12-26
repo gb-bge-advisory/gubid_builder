@@ -637,6 +637,69 @@ def build():
                           "semantics. Caller proves ownership, mapping and reservations and discards private set "
                           "and outputs on failure. No update/removal splitting, indexes or publication."),
         return_argument_intention="The number of staged logical graph operations.")
+
+    function = g.node(K.EXTERNAL_FUNCTION, "Call storage library 68:92.")
+    prototype, arguments = g.prototype(("int64",) * 10, "int64")
+    g.edge(function, prototype, 1, 0)
+    g.imports.append({"local_node_id": function, "library_id": 68, "external_id": 92,
+                      "source": 0, "bundle_version": None})
+    split_imports[68, 92] = function, arguments
+
+    def replace_inline(block, args):
+        s = Steps(block)
+        state = s.declare(c(0), "Check the replacement limits and distinct byte handles.")
+        s.require(g.binary("less", c(0), a(args, 1)), state)
+        s.require(g.binary("less", c(0), a(args, 2)), state)
+        s.require(le(c(0), a(args, 17)), state)
+        cache = s.declare(call(18, 9, a(args, 0)), "Borrow the active write set's cache.")
+        handles = (a(args, 0), v(cache), *(a(args, index) for index in
+                   (3, 4, 5, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 18, 19)))
+        for index, first in enumerate(handles):
+            for second in handles[index + 1:]:
+                s.require(eq(eq(first, second), c(0)), state)
+        s.edge(g.native_call(6, 11, a(args, 4)))
+        for index, size in ((5, 32), (7, 4096), (8, 4096), (9, 4096), (10, 4096), (11, 4096),
+                            (12, 4096), (13, 4096), (14, 16), (15, 8192), (16, 8), (18, 4096)):
+            s.require(eq(g.native_call(6, 11, a(args, index)), c(size)), state)
+        length = s.declare(g.native_call(6, 11, a(args, 3)), "Measure the inline replacement.")
+        s.require(le(v(length), c(4008)), state)
+        s.require(eq(g.native_call(6, 11, a(args, 19)), g.binary("add", v(length), c(32))), state)
+        s.edge(call(18, 4, a(args, 0), a(args, 1), a(args, 8)))
+        child = s.declare(call(14, 3, a(args, 8), a(args, 2)), "Locate the existing key.")
+        s.edge(call(18, 4, a(args, 0), v(child), a(args, 9)))
+        s.require(le(c(0), call(13, 2, a(args, 9), a(args, 2))), state)
+        replacement_args = tuple(a(args, index) for index in (0, 1, 2, 3, 8, 9, 18, 19, 20, 17))
+        result = s.declare(call(68, 92, *replacement_args), "Try replacement with leaf compaction.")
+        page = s.declare(c(0), "Return zero when no split is needed.")
+        retry, _ = s.branch(eq(v(result), c(-1)))
+        retry.edge(g.assign(page, g.call(split_function, split_arguments,
+                   (a(args, 0), a(args, 1), a(args, 2), g.binary("add", v(length), c(32)),
+                    *(a(args, index) for index in range(4, 18))))))
+        retry.edge(g.assign(result, call(68, 92, *replacement_args)))
+        s.require(eq(v(result), c(0)), state)
+        return v(page), s.position
+
+    g.function(
+        9, ("int64",) * 21, "int64", "Replace an inline record with bounded automatic splitting.",
+        replace_inline,
+        parameter_intentions=("Disposable private active write set bound to a stable exclusively locked cache.",
+                              "Caller-validated tree root page ID.", "Positive existing record key.",
+                              "Distinct inline record byte buffer, at most 4008 bytes.",
+                              "Distinct complete caller-validated bitmap descriptor sequence.",
+                              "Distinct 32-byte descriptor scratch.", "Numeric vector for bitmap IDs.",
+                              "Distinct 4096-byte verification scratch.", "Distinct 4096-byte root scratch.",
+                              "Distinct 4096-byte leaf scratch.", "Distinct 4096-byte left leaf scratch.",
+                              "Distinct 4096-byte right leaf scratch.", "Distinct 4096-byte bitmap scratch.",
+                              "Distinct 4096-byte target scratch.", "Distinct 16-byte index batch scratch.",
+                              "Distinct 8192-byte image batch scratch.", "Distinct 8-byte planned-page scratch.",
+                              "Nonnegative maximum staged pages.", "Distinct 4096-byte leaf workspace.",
+                              "Distinct envelope buffer exactly 32 bytes longer than the record.",
+                              "Catalog table ID for record checks, or zero for an untyped value."),
+        result_intention=("Zero if no split was needed, otherwise the new leaf page ID. The split planner may "
+                          "conservatively reject a possible fit. Caller proves ownership, mapping and "
+                          "reservations, coordinates old overflow reclamation, validates graph semantics and "
+                          "discards the private set and scratch on failure. No indexes or publication."),
+        return_argument_intention="New leaf page ID, or zero when no split was needed.")
     document = g.document()
     document["metadata"][0]["library_id"] = 79
     return document

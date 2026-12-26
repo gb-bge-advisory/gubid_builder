@@ -4048,6 +4048,11 @@ physical creation and the independently validated update/removal phases in
 one GUBID call. It counts logical creations from physical node and signed-edge
 records and requires each constant-kind node to be followed by its matching
 constant; callers still prove ownership and discard failed private drafts.
+Library 79 operation 9 stages one existing inline replacement, compacting and
+retrying after a bounded split when needed. Its pivot planner is conservative
+and may reject feasible replacements. Ownership, old overflow reclamation,
+graph validation and disposal of a failed draft remain caller duties; this
+primitive does not update indexes, coordinate graph updates or publish.
 Operation 48 accepts packed 72-byte physical edge records, caller-validated
 roots and a staged-page budget. It rejects replacements, malformed records,
 aliases and overflowing limits. It does not establish ownership, endpoints,

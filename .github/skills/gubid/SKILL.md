@@ -964,6 +964,10 @@ creations and invokes the validated update/removal phases in one GUBID call.
 Its physical stream requires each constant-kind node to be immediately
 followed by its matching constant. The split-phase wrapper invokes operation
 8 directly, retaining Python encoding and pre/post ownership checks.
+Operation 9 replaces one existing inline record with compact-and-split retry.
+Its conservative pivot planner can reject feasible replacements; callers
+coordinate old overflow reclamation, ownership and graph validation, and
+discard the private draft on failure. It does not update indexes or publish.
 Operations 246–248 separately stage new logical nodes and constants directly,
 and operation 249 composes them with edges. Callers validate ownership and
 semantics and discard failed private sets.

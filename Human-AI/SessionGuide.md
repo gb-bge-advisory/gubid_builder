@@ -28,6 +28,10 @@ and 71 sort and encode their keys in a batch; library 68 scans staged edge
 trees and extracts fields from physical records. GUBID also collects and
 sorts directory roots for ownership checks. Python still coordinates ownership, allocation, staging and
 graph edits.
+The experimental unindexed three-phase draft wrapper now uses GUBID library
+79:8 for split-capable inline/overflow creations followed by validated
+updates and removals. Python still packs inputs and validates ownership
+around a private copy; this does not maintain indexes or publish.
 Neither helper enables ordinary catalog operations on `GUBIDD03`.
 Free-page planning, directory-page batch claims and directory/tree retirement
 use GUBID library 64 on a private write set; Python still validates ownership
@@ -39,16 +43,17 @@ node and edge fields and node overflow pages on private write sets. Rooted
 catalog edit preflight validates canonical records in GUBID; final catalog validation and graph batch
 coordination remain Python/SQLite, not a direct GUBID graph-batch interface.
 The newest pinned Windows launcher
-`Windows-Validation/20261224-gubid-partial-edge-updates/validate.ps1` includes
-experimental GUBID partial edge updates, graph removals and earlier work.
+`Windows-Validation/20261226-gubid-split-phase-integration/validate.ps1`
+includes the split graph-phase wrapper and earlier work; it is pinned to
+snapshot `a0c7c49`.
 Native Windows snapshot `3957eb5` failed one
 knowledge-graph source-file check because the minimal snapshot omitted referenced
 documents. Native Windows snapshot `a079882` passed 950 tests with 131 skipped,
 including the snapshot fix. Native Windows snapshot `d6741c1` later passed
 953 tests with 131 skipped; snapshot `84ee387` passed 986 tests with 131
 skipped; snapshot `be73809` passed 990 tests with 131 skipped.
-Native validation of the newer partial-edge-updates
-snapshot is pending. POSIX-only publication and recovery remain
+Native Windows snapshot `6ba6343` passed 1,006 tests with 131 skips.
+Native validation of newer snapshots remains pending. POSIX-only publication and recovery remain
 skipped or unsupported on Windows.
 Native Windows snapshot `0176b5c` passed 943 tests with 130 skipped, including
 the fix for six earlier SQLite cleanup failures.
