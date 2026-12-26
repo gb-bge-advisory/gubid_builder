@@ -3997,7 +3997,7 @@ def stage_rooted_bitmap_create_batch_gubid_draft(runtime, write_set, operations,
     This unqualified draft path does not authorize publication or a database
     switch. It is unindexed and stages a private copy. Optional automatic
     creation compaction does not guarantee that new records fit. Opt-in
-    inline splitting uses a separate bounded path and cannot allocate overflow.
+    splitting uses a separate bounded path, with optional overflow allocation.
     """
     if type(auto_compact_creations) is not bool:
         raise ValueError("Invalid automatic graph compaction flag")
@@ -4010,14 +4010,14 @@ def stage_rooted_bitmap_create_batch_gubid_draft(runtime, write_set, operations,
     if type(max_splits) is not int or not 0 <= max_splits < 2**63:
         raise ValueError("Invalid graph split limit")
     if auto_split_creations:
-        if auto_compact_creations or allocate_overflow:
-            raise ValueError("Inline split creation cannot be combined with creation compaction or overflow")
-        return _stage_rooted_bitmap_create_batch_inline_split_gubid(
+        if auto_compact_creations:
+            raise ValueError("Split creation cannot be combined with creation precompaction")
+        return _stage_rooted_bitmap_create_batch_split_gubid(
             runtime, write_set, operations, table_count=table_count, max_directory_pages=max_directory_pages,
             max_ranges=max_ranges, max_file_pages=max_file_pages, max_owned_pages=max_owned_pages,
             max_write_set_bytes=max_write_set_bytes, max_staged_pages=max_staged_pages,
             max_value_bytes=max_value_bytes, max_records=max_records, max_total_bytes=max_total_bytes,
-            max_operations=max_operations, max_splits=max_splits)
+            max_operations=max_operations, max_splits=max_splits, allocate_overflow=allocate_overflow)
     if auto_compact_creations and not allocate_overflow:
         result = stage_rooted_bitmap_create_edit_remove_gubid_draft(
             runtime, write_set, operations, [], [], table_count=table_count,
@@ -4036,10 +4036,10 @@ def stage_rooted_bitmap_create_batch_gubid_draft(runtime, write_set, operations,
         auto_compact_creations=auto_compact_creations, max_compactions=max_compactions)
 
 
-def _stage_rooted_bitmap_create_batch_inline_split_gubid(
+def _stage_rooted_bitmap_create_batch_split_gubid(
         runtime, write_set, operations, *, table_count, max_directory_pages, max_ranges, max_file_pages,
         max_owned_pages, max_write_set_bytes, max_staged_pages, max_value_bytes, max_records, max_total_bytes,
-        max_operations, max_splits):
+        max_operations, max_splits, allocate_overflow):
     from .migration import _number, encode_catalog_row
     from .spec import NodeKind
 
@@ -4049,7 +4049,8 @@ def _stage_rooted_bitmap_create_batch_inline_split_gubid(
            for number in (max_staged_pages, max_value_bytes, max_records, max_total_bytes)):
         raise ValueError("Invalid graph creation limits")
     _, _, nodes, edges, physical_nodes = _pack_graph_creations(
-        operations, max_operations, max_value_bytes, table_count, max_total_bytes=max_total_bytes)
+        operations, max_operations, max_value_bytes, table_count, allocate_overflow=allocate_overflow,
+        max_total_bytes=max_total_bytes)
     if physical_nodes + edges > max_records:
         raise ValueError("Graph creation record limit exceeded")
     if type(max_write_set_bytes) is not int or not 1 <= max_write_set_bytes < 2**63:
@@ -4107,9 +4108,11 @@ def _stage_rooted_bitmap_create_batch_inline_split_gubid(
         resources.callback(_invoke, runtime, 7, 10, ids)
         runtime.write_buffer(sequence, descriptors)
         runtime.write_buffer(source, bytes(packed))
-        count = _invoke(runtime, 79, 4, private, directory, table_count, source, sequence, descriptor, ids, verify,
+        count = _invoke(runtime, 79, 7 if allocate_overflow else 4,
+                        private, directory, table_count, source, sequence, descriptor, ids, verify,
                         root, leaf, left, right, bitmap, target, indexes, images, planned, max_staged_pages,
-                        work, physical_nodes + edges, max_total_bytes, max_splits)
+                        work, physical_nodes + edges, max_total_bytes, max_splits,
+                        *((max_owned_pages,) if allocate_overflow else ()))
         if count != physical_nodes + edges:
             raise ValueError("Graph creation count changed during staging")
         validate_rooted_bitmap_catalog_gubid_draft(runtime, private, **validation)
@@ -5127,7 +5130,7 @@ def stage_rooted_bitmap_create_edit_remove_gubid_draft(
     reclamation; removal-chain reclamation has its own default-off flag.
     Creation overflow allocation has a separate default-off flag. In that
     mode one GUBID operation compacts selected targets and stages and validates
-    all three phases. Opt-in inline creation splitting uses Python to compose
+    all three phases. Opt-in creation splitting uses Python to compose
     the separate creation and update/removal stages on an outer private copy.
     Update and removal phases cannot split; none of these paths publish.
     """
@@ -5161,8 +5164,8 @@ def stage_rooted_bitmap_create_edit_remove_gubid_draft(
         raise ValueError("Graph compaction limit exceeded")
     if auto_compact_creations and compactions:
         raise ValueError("Choose explicit or automatic graph compactions")
-    if auto_split_creations and (auto_compact_creations or compactions or allocate_creation_overflow):
-        raise ValueError("Inline split creation cannot be combined with creation compaction or overflow")
+    if auto_split_creations and (auto_compact_creations or compactions):
+        raise ValueError("Split creation cannot be combined with creation precompaction")
     if len(compactions) > (2**63 - 1) // 16:
         raise ValueError("Graph compaction stream exceeds limit")
     packed_compactions = bytearray()
@@ -5215,7 +5218,8 @@ def stage_rooted_bitmap_create_edit_remove_gubid_draft(
             resources.callback(_invoke, runtime, 6, 17, private)
             _invoke(runtime, 6, 15, write_set, 0, private, 0, size)
             created = stage_rooted_bitmap_create_batch_gubid_draft(
-                runtime, private, creations, **common, auto_split_creations=True, max_splits=max_creation_splits)
+                runtime, private, creations, **common, auto_split_creations=True, max_splits=max_creation_splits,
+                allocate_overflow=allocate_creation_overflow)
             changed = stage_rooted_bitmap_updates_and_removals_gubid_draft(
                 runtime, private, updates, removals, **common, max_intention_bytes=max_intention_bytes,
                 max_constant_bytes=max_constant_bytes, auto_compact_updates=auto_compact_updates,

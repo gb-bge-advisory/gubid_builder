@@ -777,7 +777,6 @@ class MultiBitmapTransactionTests(unittest.TestCase):
         initial_owned = validate_rooted_bitmap_directory(runtime, ws, **limits)["ordinary_pages"]
         with patch("sqlite3.connect", side_effect=AssertionError("SQLite must not be used")):
             for overrides in ({"auto_split_creations": 1}, {"auto_split_creations": True, "max_splits": -1},
-                              {"auto_split_creations": True, "allocate_overflow": True},
                               {"auto_split_creations": True, "auto_compact_creations": True},
                               {"auto_split_creations": True, "max_splits": 0},
                               {"auto_split_creations": True, "max_splits": 1, "max_records": 2},
@@ -863,7 +862,7 @@ class MultiBitmapTransactionTests(unittest.TestCase):
         self.assertEqual(self.call(6, 15, ws, 0, phase_target, 0, size), (0, 0))
         with patch("sqlite3.connect", side_effect=AssertionError("SQLite must not be used")):
             for overrides in ({"auto_split_creations": 1}, {"max_creation_splits": -1},
-                              {"auto_compact_creations": True}, {"allocate_creation_overflow": True},
+                              {"auto_compact_creations": True},
                               {"compactions": [(2, 25)], "max_compactions": 1}, {"max_creation_splits": 0},
                               {"max_operations": 4}):
                 with self.assertRaises((ValueError, NativeCatalogError)):
@@ -936,6 +935,57 @@ class MultiBitmapTransactionTests(unittest.TestCase):
         bitmap_directory.validate_rooted_bitmap_catalog_gubid_draft(
             runtime, overflow_private, **{key: value for key, value in overflow_options.items()
                                           if key not in ("max_write_set_bytes", "max_staged_pages")})
+        overflow_logical = [
+            {"op": "edge", "id": -1, "source": 0, "target": 25, "kind": 1, "position": 0},
+            {"op": "constant", "id": 25, "value": b"\x00\xff" * 2022 + b"x", "intention": "n" * 3977},
+        ]
+        overflow_wrapped = self.buffer(size)
+        self.assertEqual(self.call(6, 15, dense, 0, overflow_wrapped, 0, size), (0, 0))
+        with patch("sqlite3.connect", side_effect=AssertionError("SQLite must not be used")):
+            for overrides in ({"allocate_overflow": False, "max_splits": 1},
+                              {"allocate_overflow": True, "max_splits": 0}):
+                with self.assertRaises((ValueError, NativeCatalogError)):
+                    bitmap_directory.stage_rooted_bitmap_create_batch_gubid_draft(
+                        runtime, overflow_wrapped, overflow_logical, **overflow_options, max_operations=2,
+                        auto_split_creations=True, **overrides)
+                self.assertEqual(self.contents(overflow_wrapped, size), dense_before)
+            self.assertEqual(bitmap_directory.stage_rooted_bitmap_create_batch_gubid_draft(
+                runtime, overflow_wrapped, overflow_logical, **overflow_options, max_operations=2,
+                auto_split_creations=True, allocate_overflow=True, max_splits=1), {"nodes": 1, "edges": 1})
+        with closing(bitmap_directory._iter_validated_rooted_catalog_records(
+                runtime, overflow_wrapped, range(1, 11), **overflow_scan)) as a, \
+             closing(bitmap_directory._iter_validated_rooted_catalog_records(
+                runtime, overflow_reference, range(1, 11), **overflow_scan)) as b:
+            self.assertEqual(list(a), list(b))
+        overflow_phase_reference, overflow_phase = self.buffer(size), self.buffer(size)
+        self.assertEqual(self.call(6, 15, overflow_reference, 0, overflow_phase_reference, 0, size), (0, 0))
+        self.assertEqual(self.call(6, 15, dense, 0, overflow_phase, 0, size), (0, 0))
+        overflow_updates = [{"op": "activation", "node": 25, "value": 0}]
+        overflow_removals = [{"op": "remove_edge", "id": -1}]
+        for batch in (overflow_updates, overflow_removals):
+            stage_rooted_bitmap_graph_batch(
+                runtime, overflow_phase_reference, {"format": "gubid-graph-batch", "version": 1,
+                                                     "operations": batch},
+                **overflow_options, max_operations=4, max_touched_rows=4, max_edits=4, max_edit_bytes=16000)
+        with patch("sqlite3.connect", side_effect=AssertionError("SQLite must not be used")):
+            phase_options = dict(max_operations=4, max_intention_bytes=0, max_constant_bytes=0,
+                                 auto_split_creations=True, max_creation_splits=1, allocate_creation_overflow=True,
+                                 allocate_overflow=True, reclaim_overflow=True, reclaim_removed_overflow=True)
+            with self.assertRaises((ValueError, NativeCatalogError)):
+                bitmap_directory.stage_rooted_bitmap_create_edit_remove_gubid_draft(
+                    runtime, overflow_phase, overflow_logical, overflow_updates,
+                    [{"op": "remove_edge", "id": 999}], **overflow_options, **phase_options)
+            self.assertEqual(self.contents(overflow_phase, size), dense_before)
+            self.assertEqual(bitmap_directory.stage_rooted_bitmap_create_edit_remove_gubid_draft(
+                runtime, overflow_phase, overflow_logical, overflow_updates, overflow_removals,
+                **overflow_options, **phase_options),
+                {"created_nodes": 1, "created_edges": 1, "updates": 1,
+                 "removed_nodes": 0, "removed_edges": 1, "removed_bindings": 0})
+        with closing(bitmap_directory._iter_validated_rooted_catalog_records(
+                runtime, overflow_phase, range(1, 11), **overflow_scan)) as a, \
+             closing(bitmap_directory._iter_validated_rooted_catalog_records(
+                runtime, overflow_phase_reference, range(1, 11), **overflow_scan)) as b:
+            self.assertEqual(list(a), list(b))
         self.assertEqual(self.contents(dense, size), dense_before)
         self.assertEqual(self.contents(ws, size), saved)
         self.assertEqual(self.read_locked(file_id), before)
@@ -1009,6 +1059,30 @@ class MultiBitmapTransactionTests(unittest.TestCase):
                      closing(bitmap_directory._iter_validated_rooted_catalog_records(
                         runtime, target, range(1, 10), **scan)) as b:
                     self.assertEqual(list(a), list(b))
+        large_options = options | {"max_value_bytes": 4061, "max_total_bytes": 10000}
+        large_records = [
+            encode_catalog_row("raw_nodes", {"id": 9, "kind": int(NodeKind.TEXT_CONSTANT),
+                                             "intention": "i" * 3977, "activated": 1}),
+            encode_catalog_row("text_constants", {"node_id": 9, "value": "v" * 4045}),
+        ]
+        large_reference, large_direct = self.buffer(size), self.buffer(size)
+        for target in (large_reference, large_direct):
+            self.assertEqual(self.call(6, 15, ws, 0, target, 0, size), (0, 0))
+        self.assertEqual(stage_rooted_bitmap_catalog_edits(
+            runtime, large_reference, [("put", *record) for record in large_records], **large_options,
+            max_edits=2, max_edit_bytes=sum(len(record[2]) for record in large_records)), [1, 1])
+        with patch("sqlite3.connect", side_effect=AssertionError("SQLite must not be used")):
+            self.assertEqual(bitmap_directory.stage_rooted_bitmap_create_batch_gubid_draft(
+                runtime, large_direct, [{"op": "constant", "id": 9, "value": "v" * 4045,
+                                         "intention": "i" * 3977}],
+                **large_options, max_operations=1, auto_split_creations=True, allocate_overflow=True),
+                {"nodes": 1, "edges": 0})
+        large_scan = scan | {"max_value_bytes": 4061, "max_total_bytes": 10000}
+        with closing(bitmap_directory._iter_validated_rooted_catalog_records(
+                runtime, large_reference, range(1, 10), **large_scan)) as a, \
+             closing(bitmap_directory._iter_validated_rooted_catalog_records(
+                runtime, large_direct, range(1, 10), **large_scan)) as b:
+            self.assertEqual(list(a), list(b))
 
     def test_inventory_and_rejections_preserve_inputs(self):
         records, before, file_id, _, trees = self.fixture()
