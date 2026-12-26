@@ -1803,6 +1803,55 @@ class MultiBitmapTransactionTests(unittest.TestCase):
                 runtime, integrated_reference, range(1, table_count + 1), **large_binding_scan)) as b:
             self.assertEqual(list(a), list(b))
         validate_rooted_bitmap_directory(runtime, integrated_binding, **limits)
+        indexed_binding_seed, indexed_binding_draft, indexed_binding_reference = (
+            self.buffer(size) for _ in range(3))
+        self.assertEqual(self.call(6, 15, binding_seed, 0, indexed_binding_seed, 0, size), (0, 0))
+        binding_roots = build_rooted_bitmap_adjacency_indexes(
+            runtime, indexed_binding_seed, **large_binding_options, max_children=2, max_scanned_edges=2)
+        self.assertEqual(self.call(6, 15, indexed_binding_seed, 0, indexed_binding_draft, 0, size), (0, 0))
+        indexed_binding_before = self.contents(indexed_binding_seed, size)
+        self.assertEqual(self.call(6, 15, integrated_reference, 0, indexed_binding_reference, 0, size), (0, 0))
+        extra_creations = [
+            {"op": "node", "id": 202, "kind": int(NodeKind.FUNCTION_DEFINITION), "intention": ""},
+            {"op": "edge", "id": -1, "source": 0, "target": 202, "kind": 1, "position": 0}]
+        bitmap_directory.stage_rooted_bitmap_create_batch_gubid_draft(
+            runtime, indexed_binding_reference, extra_creations, **large_binding_options, max_operations=2,
+            auto_split_creations=True, max_splits=2)
+        indexed_binding_stage = bitmap_directory.stage_rooted_bitmap_indexed_create_edit_remove_gubid_draft
+        indexed_binding_options = large_binding_options | {
+            "max_children": 2, "max_scanned_edges": 2, "max_operations": 65, "max_intention_bytes": 5000,
+            "max_constant_bytes": 0, "max_creation_splits": 2, "max_node_splits": 0, "max_constant_splits": 0,
+            "allocate_update_overflow": True, "reclaim_update_overflow": True, "binding_inserts": phase_bindings,
+            "max_binding_splits": 2}
+        for failure in ((80, 11), (80, 2)):
+            invoke_indexed_binding = bitmap_directory._invoke
+
+            def fail_indexed_binding(call, library, selected, *values):
+                result = invoke_indexed_binding(call, library, selected, *values)
+                if (library, selected) == failure:
+                    raise RuntimeError("injected indexed binding phase failure")
+                return result
+
+            with patch.object(bitmap_directory, "_invoke", side_effect=fail_indexed_binding):
+                with self.assertRaisesRegex(RuntimeError, "injected indexed binding phase"):
+                    indexed_binding_stage(
+                        runtime, indexed_binding_draft, binding_roots["outgoing_root"], binding_roots["incoming_root"],
+                        phase_nodes + extra_creations, integrated_updates, [], **indexed_binding_options)
+            self.assertEqual(self.contents(indexed_binding_draft, size), indexed_binding_before)
+        with patch("sqlite3.connect", side_effect=AssertionError("SQLite must not be used")), \
+             patch.object(bitmap_directory, "_invoke", wraps=bitmap_directory._invoke) as native:
+            indexed_binding_result = indexed_binding_stage(
+                runtime, indexed_binding_draft, binding_roots["outgoing_root"], binding_roots["incoming_root"],
+                phase_nodes + extra_creations, integrated_updates, [], **indexed_binding_options)
+        self.assertEqual(indexed_binding_result["graph"]["created_bindings"], len(phase_bindings))
+        self.assertEqual((indexed_binding_result["outgoing_changes"],
+                          indexed_binding_result["incoming_changes"]), (1, 1))
+        self.assertEqual(sum(call.args[1:3] == (80, 11) for call in native.call_args_list), 1)
+        with closing(bitmap_directory._iter_validated_rooted_catalog_records(
+                runtime, indexed_binding_draft, range(1, table_count + 1), **large_binding_scan)) as a, \
+             closing(bitmap_directory._iter_validated_rooted_catalog_records(
+                runtime, indexed_binding_reference, range(1, table_count + 1), **large_binding_scan)) as b:
+            self.assertEqual(list(a), list(b))
         self.assertEqual(self.call(79, 4, *args), (0, 3))
         self.assertEqual(stage_rooted_bitmap_catalog_edits(
             runtime, reference, [("put", *record) for record in records], **options,
@@ -15745,6 +15794,58 @@ class MultiBitmapTransactionTests(unittest.TestCase):
         apply_batch(phase_sqlite, phase_document)
         with CatalogSnapshot(phase_sqlite, multi_bitmap=True) as snapshot:
             self.assertEqual(compare(runtime, snapshot, phased, **snapshot_limits)["edges"], 1)
+        binding_sqlite = self.root / "discovered-index-binding-reference.sqlite"
+        initialize(binding_sqlite)
+        apply_batch(binding_sqlite, phase_document)
+        binding_document = {"format": "gubid-graph-batch", "version": 1, "operations": [
+            {"op": "library_id", "value": 123},
+            {"op": "node", "as": "function", "kind": int(NodeKind.FUNCTION_DEFINITION), "intention": "binding"},
+            {"op": "edge", "source": 0, "target": "function", "kind": 1, "position": 10},
+            {"op": "export", "node": "function", "external_id": 42}]}
+        binding_result = apply_batch(binding_sqlite, binding_document)
+        function_id, binding_edge = binding_result["aliases"]["function"], binding_result["edges"][0]
+        binding_creations = [
+            {"op": "node", "id": function_id, "kind": int(NodeKind.FUNCTION_DEFINITION), "intention": "binding"},
+            {"op": "edge", "id": binding_edge, "source": 0, "target": function_id, "kind": 1, "position": 10}]
+        binding_updates = [{"op": "library_id", "value": 123}]
+        binding_record = encode_catalog_row(
+            "public_functions", {"node_id": function_id, "external_id": 42}, table_count=9)
+        indexed_binding, binding_before = self.buffer(size), self.contents(phased, size)
+        self.assertEqual(self.call(6, 15, phased, 0, indexed_binding, 0, size), (0, 0))
+        binding_stage = bitmap_directory.stage_discoverable_rooted_bitmap_create_edit_remove_gubid_draft
+        binding_phase_limits = phase_limits | {"max_operations": 4, "max_node_splits": 0,
+                                                "max_constant_splits": 0, "binding_inserts": [binding_record],
+                                                "max_binding_splits": 0}
+        for overrides in ({"max_operations": 3}, {"max_binding_splits": True},
+                          {"binding_inserts": [binding_record, binding_record]}):
+            with self.assertRaises((ValueError, NativeCatalogError)):
+                binding_stage(runtime, indexed_binding, binding_creations, binding_updates, [],
+                              **(binding_phase_limits | overrides))
+            self.assertEqual(self.contents(indexed_binding, size), binding_before)
+        invoke_binding_phase = bitmap_directory._invoke
+        for failure in ((80, 11), (80, 2)):
+            def fail_binding_phase(call, library, selected, *values):
+                result = invoke_binding_phase(call, library, selected, *values)
+                if (library, selected) == failure:
+                    raise RuntimeError("injected indexed binding failure")
+                return result
+
+            with patch.object(bitmap_directory, "_invoke", side_effect=fail_binding_phase):
+                with self.assertRaisesRegex(RuntimeError, "injected indexed binding"):
+                    binding_stage(runtime, indexed_binding, binding_creations, binding_updates, [],
+                                  **binding_phase_limits)
+            self.assertEqual(self.contents(indexed_binding, size), binding_before)
+        with patch("sqlite3.connect", side_effect=AssertionError("SQLite must not be used")), \
+             patch.object(bitmap_directory, "_invoke", wraps=bitmap_directory._invoke) as native:
+            indexed_binding_result = binding_stage(
+                runtime, indexed_binding, binding_creations, binding_updates, [], **binding_phase_limits)
+        self.assertEqual(indexed_binding_result["graph"]["created_bindings"], 1)
+        self.assertEqual((indexed_binding_result["outgoing_changes"],
+                          indexed_binding_result["incoming_changes"]), (1, 1))
+        self.assertEqual(sum(call.args[1:3] == (80, 11) for call in native.call_args_list), 1)
+        self.assertEqual(sum(call.args[1:3] == (80, 2) for call in native.call_args_list), 1)
+        with CatalogSnapshot(binding_sqlite, multi_bitmap=True) as snapshot:
+            self.assertEqual(compare(runtime, snapshot, indexed_binding, **snapshot_limits)["edges"], 2)
         discovered_combined = self.buffer(size)
         self.assertEqual(self.call(6, 15, phased, 0, discovered_combined, 0, size), (0, 0))
         discovered_updates = [{"op": "intention", "node": node_id, "value": "changed"},

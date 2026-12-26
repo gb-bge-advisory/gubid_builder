@@ -4317,12 +4317,13 @@ validates the draft before and after insertion. It does not publish or validate
 executable/library semantics.
 Low-level 79:48 coordinates validated graph phases followed by binding
 insertion with an independent binding split limit and a shared operation
-limit. Callers discard failed drafts and outputs; indexed integration and
-publication remain separate. The unindexed three-phase draft wrapper supports
+limit. Callers discard failed drafts and outputs; publication remains separate.
+The unindexed three-phase draft wrapper supports
 physical binding inserts when creation, node and constant split modes are enabled.
 Low-level 80:11 collects exact pre/post edge-pair snapshots around 79:48;
 callers validate parity and discard failed drafts and outputs. It does not
-itself maintain indexes or publish.
+itself maintain indexes or publish. Explicit-root and discovered indexed
+draft wrappers use 80:11 and 80:2 for index staging.
 Library 80 operation 6 collects pre- and post-phase edge pairs around 79:21.
 The caller supplies exact-sized buffers, validates ownership and parity, and
 discards failed drafts; indexed wrappers pass its pairs to 80:2 for staging.

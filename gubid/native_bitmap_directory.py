@@ -5801,7 +5801,7 @@ def stage_rooted_bitmap_create_edit_remove_gubid_draft(
     overflow and removal reclamation can be selected independently. Other
     update and removal phases cannot split; none of these paths publish.
     Optional physical binding inserts run after the graph phases with their
-    own split limit. This requires all three split modes and is unindexed.
+    own split limit. This requires all three split modes.
     The private reservation argument is for
     internal coordinators that validate and maintain external indexes.
     """
@@ -5828,8 +5828,8 @@ def stage_rooted_bitmap_create_edit_remove_gubid_draft(
     if type(max_binding_splits) is not int or not 0 <= max_binding_splits < 2**63:
         raise ValueError("Invalid binding split limit")
     if binding_inserts is not None and (not auto_split_creations or not auto_split_node_updates or
-                                        not auto_split_constant_updates or _pair_output is not None):
-        raise ValueError("Binding inserts require unindexed split graph phases")
+                                        not auto_split_constant_updates):
+        raise ValueError("Binding inserts require split graph phases")
     if auto_split_constant_updates and not auto_split_node_updates:
         raise ValueError("Split constant updates require split node update mode")
     if _pair_output is not None and (not auto_split_creations or
@@ -5961,8 +5961,14 @@ def stage_rooted_bitmap_create_edit_remove_gubid_draft(
                     if packed_bindings is not None:
                         binding_source = buffer(len(packed_bindings))
                         runtime.write_buffer(binding_source, bytes(packed_bindings))
-                        count = _invoke(runtime, 79, 48, *arguments, max_owned_pages, overflow_mode,
-                                        int(reclaim_removed_overflow), binding_source, max_binding_splits)
+                        binding_arguments = (*arguments, max_owned_pages, overflow_mode,
+                                             int(reclaim_removed_overflow), binding_source, max_binding_splits)
+                        if _pair_output is None:
+                            count = _invoke(runtime, 79, 48, *binding_arguments)
+                        else:
+                            pair_limit, before_pairs, after_pairs = _pair_output(
+                                edge_count, sum(item["op"] == "remove_edge" for item in removals))
+                            count = _invoke(runtime, 80, 11, *binding_arguments, pair_limit, before_pairs, after_pairs)
                     elif _pair_output is None:
                         operation = 46 if coordinated else 21 if reclaim_removed_overflow else 19
                         count = _invoke(runtime, 79, operation, *arguments, *extra)
@@ -6643,7 +6649,8 @@ def stage_rooted_bitmap_indexed_create_edit_remove_gubid_draft(
         max_file_pages, max_owned_pages, max_write_set_bytes, max_staged_pages, max_value_bytes, max_records,
         max_total_bytes, max_operations, max_intention_bytes, max_constant_bytes, max_creation_splits,
         max_node_splits, max_constant_splits, allocate_creation_overflow=False,
-        allocate_update_overflow=False, reclaim_update_overflow=False, reclaim_removed_overflow=False):
+        allocate_update_overflow=False, reclaim_update_overflow=False, reclaim_removed_overflow=False,
+        binding_inserts=None, max_binding_splits=0):
     """Stage explicit GUBID graph phases and both indexes on one private draft.
 
     Every graph phase must leave a valid draft. Index parity is checked before
@@ -6651,7 +6658,8 @@ def stage_rooted_bitmap_indexed_create_edit_remove_gubid_draft(
     Caller keeps the exclusive view and complete external reservations stable.
     Update overflow allocation and reclamation are separately opt-in and can
     be combined with node and constant splitting. Removal reclamation is
-    separately selectable.
+    separately selectable. Optional physical binding inserts are included in
+    the shared operation limit and have a separate split limit.
     This does not publish; discard the original after a final-copy failure.
     """
     if any(type(flag) is not bool for flag in
@@ -6660,7 +6668,7 @@ def stage_rooted_bitmap_indexed_create_edit_remove_gubid_draft(
     split_updates = max_node_splits != 0 or max_constant_splits != 0
     update_overflow_mode = allocate_update_overflow or reclaim_update_overflow
     overflow_mode = update_overflow_mode or (reclaim_removed_overflow and not split_updates)
-    split_node_overflow = update_overflow_mode and split_updates
+    split_node_overflow = binding_inserts is not None or (update_overflow_mode and split_updates)
 
     def stage_primary(private, reservations, pair_output):
         outcome = stage_rooted_bitmap_create_edit_remove_gubid_draft(
@@ -6671,10 +6679,12 @@ def stage_rooted_bitmap_indexed_create_edit_remove_gubid_draft(
             max_total_bytes=max_total_bytes, max_operations=max_operations, max_intention_bytes=max_intention_bytes,
             max_constant_bytes=max_constant_bytes, auto_split_creations=True, max_creation_splits=max_creation_splits,
             auto_split_node_updates=split_node_overflow or not overflow_mode, max_node_splits=max_node_splits,
-            auto_split_constant_updates=not overflow_mode or (update_overflow_mode and max_constant_splits != 0),
+            auto_split_constant_updates=(binding_inserts is not None or not overflow_mode or
+                                         (update_overflow_mode and max_constant_splits != 0)),
             max_constant_splits=max_constant_splits,
             allocate_creation_overflow=allocate_creation_overflow, allocate_overflow=allocate_update_overflow,
             reclaim_overflow=reclaim_update_overflow, reclaim_removed_overflow=reclaim_removed_overflow,
+            binding_inserts=binding_inserts, max_binding_splits=max_binding_splits,
             _reserved_pages=reservations,
             _pair_output=pair_output)
         return {"graph": outcome}
@@ -6764,7 +6774,7 @@ def stage_discoverable_rooted_bitmap_create_edit_remove_gubid_draft(
         max_staged_pages, max_value_bytes, max_records, max_total_bytes, max_operations, max_intention_bytes,
         max_constant_bytes, max_creation_splits, max_node_splits, max_constant_splits,
         allocate_creation_overflow=False, allocate_update_overflow=False, reclaim_update_overflow=False,
-        reclaim_removed_overflow=False):
+        reclaim_removed_overflow=False, binding_inserts=None, max_binding_splits=0):
     """Stage explicit GUBID graph phases and discovered indexes on a private draft.
 
     Requires a stable exclusive view, complete external reservations and valid
@@ -6783,7 +6793,8 @@ def stage_discoverable_rooted_bitmap_create_edit_remove_gubid_draft(
             max_creation_splits=max_creation_splits, max_node_splits=max_node_splits,
             max_constant_splits=max_constant_splits, allocate_creation_overflow=allocate_creation_overflow,
             allocate_update_overflow=allocate_update_overflow, reclaim_update_overflow=reclaim_update_overflow,
-            reclaim_removed_overflow=reclaim_removed_overflow)
+            reclaim_removed_overflow=reclaim_removed_overflow, binding_inserts=binding_inserts,
+            max_binding_splits=max_binding_splits)
 
     return _stage_discoverable_rooted_bitmap_graph_batch(
         runtime, write_set, stage_projected, lambda: "draft",
