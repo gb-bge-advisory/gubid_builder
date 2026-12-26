@@ -4028,10 +4028,10 @@ The experimental logical create-batch wrapper can opt in with
 nodes before edges and validates the initial and final private graph; GUBID
 stages the physical stream. Overflow allocation is separately opt-in, while
 separate creation-target precompaction cannot be combined with this mode.
-The three-phase draft wrapper can separately opt in to inline creation splits
-with `max_creation_splits`; Python composes the validated creation phase with
-the existing GUBID update/removal stages on an outer private copy. Update and
-removal splitting and publication remain unsupported.
+The three-phase draft wrapper can separately opt in to creation splits
+with `max_creation_splits`; the split-capable GUBID coordinator stages all
+three phases on a private copy. Python encodes records and checks ownership
+before and after; update/removal splitting and publication remain unsupported.
 Library 79 operation 5 probes whether a proposed new envelope fits directly,
 after compaction or not at all, using only scratch pages and leaving the write
 set unstaged. It rejects existing keys and is a building block for planning

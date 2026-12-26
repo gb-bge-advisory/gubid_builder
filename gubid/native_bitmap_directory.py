@@ -4036,25 +4036,21 @@ def stage_rooted_bitmap_create_batch_gubid_draft(runtime, write_set, operations,
         auto_compact_creations=auto_compact_creations, max_compactions=max_compactions)
 
 
-def _stage_rooted_bitmap_create_batch_split_gubid(
-        runtime, write_set, operations, *, table_count, max_directory_pages, max_ranges, max_file_pages,
-        max_owned_pages, max_write_set_bytes, max_staged_pages, max_value_bytes, max_records, max_total_bytes,
-        max_operations, max_splits, allocate_overflow):
+def _pack_graph_physical_split_creations(operations, *, table_count, max_value_bytes, max_records,
+                                         max_total_bytes, max_operations, allocate_overflow):
     from .migration import _number, encode_catalog_row
     from .spec import NodeKind
 
     if type(table_count) is not int or table_count not in (9, 10):
         raise ValueError("Invalid catalog table count")
     if any(type(number) is not int or not 0 <= number < 2**63
-           for number in (max_staged_pages, max_value_bytes, max_records, max_total_bytes)):
+           for number in (max_value_bytes, max_records, max_total_bytes)):
         raise ValueError("Invalid graph creation limits")
     _, _, nodes, edges, physical_nodes = _pack_graph_creations(
         operations, max_operations, max_value_bytes, table_count, allocate_overflow=allocate_overflow,
         max_total_bytes=max_total_bytes)
     if physical_nodes + edges > max_records:
         raise ValueError("Graph creation record limit exceeded")
-    if type(max_write_set_bytes) is not int or not 1 <= max_write_set_bytes < 2**63:
-        raise ValueError("Invalid bitmap directory write-set byte limit")
     records = []
     for operation in operations:
         category = operation["op"]
@@ -4083,6 +4079,20 @@ def _stage_rooted_bitmap_create_batch_split_gubid(
         if len(packed) > (2**63 - 1) - 24 - len(record):
             raise ValueError("Graph creation stream exceeds limit")
         packed.extend(_number(table) + _number(key) + _number(len(record)) + record)
+    return packed, nodes, edges, physical_nodes
+
+
+def _stage_rooted_bitmap_create_batch_split_gubid(
+        runtime, write_set, operations, *, table_count, max_directory_pages, max_ranges, max_file_pages,
+        max_owned_pages, max_write_set_bytes, max_staged_pages, max_value_bytes, max_records, max_total_bytes,
+        max_operations, max_splits, allocate_overflow):
+    packed, nodes, edges, physical_nodes = _pack_graph_physical_split_creations(
+        operations, table_count=table_count, max_value_bytes=max_value_bytes, max_records=max_records,
+        max_total_bytes=max_total_bytes, max_operations=max_operations, allocate_overflow=allocate_overflow)
+    if type(max_staged_pages) is not int or not 0 <= max_staged_pages < 2**63:
+        raise ValueError("Invalid graph creation limits")
+    if type(max_write_set_bytes) is not int or not 1 <= max_write_set_bytes < 2**63:
+        raise ValueError("Invalid bitmap directory write-set byte limit")
     size = _invoke(runtime, 6, 11, write_set)
     if size > max_write_set_bytes:
         raise ValueError("Bitmap directory write-set byte limit exceeded")
@@ -5130,8 +5140,8 @@ def stage_rooted_bitmap_create_edit_remove_gubid_draft(
     reclamation; removal-chain reclamation has its own default-off flag.
     Creation overflow allocation has a separate default-off flag. In that
     mode one GUBID operation compacts selected targets and stages and validates
-    all three phases. Opt-in creation splitting uses Python to compose
-    the separate creation and update/removal stages on an outer private copy.
+    all three phases. Opt-in creation splitting uses a separate GUBID
+    coordinator for the three phases on a private copy.
     Update and removal phases cannot split; none of these paths publish.
     """
     from .migration import LEAF_HEADER, PAGE_SIZE, ROUTING_CAPACITY, _number
@@ -5176,7 +5186,12 @@ def stage_rooted_bitmap_create_edit_remove_gubid_draft(
         if type(table) is not int or not 1 <= table <= table_count:
             raise ValueError("Invalid graph compaction table")
         packed_compactions.extend(_number(table) + _number(key, positive=True))
-    if allocate_creation_overflow:
+    if auto_split_creations:
+        packed_physical, node_count, edge_count, _ = _pack_graph_physical_split_creations(
+            creations, table_count=table_count, max_value_bytes=max_value_bytes, max_records=max_records,
+            max_total_bytes=max_total_bytes, max_operations=max_operations,
+            allocate_overflow=allocate_creation_overflow)
+    elif allocate_creation_overflow:
         if any(type(number) is not int or not 0 <= number < 2**63
                for number in (max_value_bytes, max_total_bytes)):
             raise ValueError("Invalid graph record byte limit")
@@ -5188,9 +5203,6 @@ def stage_rooted_bitmap_create_edit_remove_gubid_draft(
         if auto_compact_creations:
             packed_creations, _, _ = _pack_ordered_graph_creations(
                 creations, max_operations, max_value_bytes, table_count, allocate_overflow=True)
-    elif auto_split_creations:
-        _, _, node_count, edge_count, _ = _pack_graph_creations(
-            creations, max_operations, max_value_bytes, table_count)
     else:
         packed_creations, node_count, edge_count = _pack_ordered_graph_creations(
             creations, max_operations, max_value_bytes, table_count)
@@ -5208,30 +5220,53 @@ def stage_rooted_bitmap_create_edit_remove_gubid_draft(
                       max_ranges=max_ranges, max_file_pages=max_file_pages, max_owned_pages=max_owned_pages,
                       max_value_bytes=max_value_bytes, max_records=max_records, max_total_bytes=max_total_bytes)
     if auto_split_creations:
-        common = dict(table_count=table_count, max_directory_pages=max_directory_pages, max_ranges=max_ranges,
-                      max_file_pages=max_file_pages, max_owned_pages=max_owned_pages,
-                      max_write_set_bytes=max_write_set_bytes, max_staged_pages=max_staged_pages,
-                      max_value_bytes=max_value_bytes, max_records=max_records, max_total_bytes=max_total_bytes,
-                      max_operations=max_operations)
+        if type(max_staged_pages) is not int or not 0 <= max_staged_pages < 2**63:
+            raise ValueError("Invalid bitmap directory staged-page limit")
         with ExitStack() as resources:
-            private = _invoke(runtime, 6, 10, size)
-            resources.callback(_invoke, runtime, 6, 17, private)
+            def buffer(length):
+                handle = _invoke(runtime, 6, 10, length)
+                resources.callback(_invoke, runtime, 6, 17, handle)
+                return handle
+
+            private, directory, source, update_source, removal_source, totals, summary, created = (
+                buffer(length) for length in (size, PAGE_SIZE, len(packed_physical), len(packed_updates),
+                                              len(packed_removals), 16, 16, 16))
             _invoke(runtime, 6, 15, write_set, 0, private, 0, size)
-            created = stage_rooted_bitmap_create_batch_gubid_draft(
-                runtime, private, creations, **common, auto_split_creations=True, max_splits=max_creation_splits,
-                allocate_overflow=allocate_creation_overflow)
-            changed = stage_rooted_bitmap_updates_and_removals_gubid_draft(
-                runtime, private, updates, removals, **common, max_intention_bytes=max_intention_bytes,
-                max_constant_bytes=max_constant_bytes, auto_compact_updates=auto_compact_updates,
-                max_compactions=max_update_compactions, reclaim_replaced_inline=reclaim_replaced_inline,
-                reclaim_overflow=reclaim_overflow, allocate_overflow=allocate_overflow,
-                reclaim_removed_overflow=reclaim_removed_overflow)
-            if created != {"nodes": node_count, "edges": edge_count}:
-                raise ValueError("Graph creation count changed during staging")
+            _rooted_catalog_tables(runtime, private, **validation)
+            _invoke(runtime, 18, 4, private, 1, directory)
+            for handle, data in ((source, packed_physical), (update_source, packed_updates),
+                                 (removal_source, packed_removals)):
+                runtime.write_buffer(handle, bytes(data))
+            descriptors, _ = read_bitmap_directory(
+                runtime, private, _invoke(runtime, 70, 8, directory),
+                max_pages=max_directory_pages, max_ranges=max_ranges)
+            sequence = buffer(len(descriptors))
+            runtime.write_buffer(sequence, descriptors)
+            count = _invoke(runtime, 79, 8, private, directory, table_count, source, update_source, removal_source,
+                            max_operations, max_value_bytes, max_staged_pages, max_records, max_total_bytes,
+                            ROUTING_CAPACITY * (PAGE_SIZE - LEAF_HEADER), totals, summary,
+                            max_intention_bytes, max_constant_bytes, sequence, max_owned_pages,
+                            int(auto_compact_updates), int(allocate_overflow), int(reclaim_overflow),
+                            int(reclaim_replaced_inline), int(reclaim_removed_overflow), max_update_compactions,
+                            max_creation_splits, created)
+            creation_data, removal_data = runtime.read_buffer(created, 16), runtime.read_buffer(summary, 16)
+            created_nodes, created_edges = (int.from_bytes(creation_data[offset:offset + 8], "little")
+                                            for offset in (0, 8))
+            removed_nodes, removed_edges = (int.from_bytes(removal_data[offset:offset + 8], "little")
+                                            for offset in (0, 8))
+            outcome = {"created_nodes": created_nodes, "created_edges": created_edges, "updates": len(updates),
+                       "removed_nodes": removed_nodes, "removed_edges": removed_edges,
+                       "removed_bindings": len(removals) - removed_nodes - removed_edges}
+            expected = {"created_nodes": node_count, "created_edges": edge_count, "updates": len(updates),
+                        "removed_nodes": sum(item["op"] == "remove_node" for item in removals),
+                        "removed_edges": sum(item["op"] == "remove_edge" for item in removals),
+                        "removed_bindings": sum(item["op"] in ("remove_export", "remove_import")
+                                                for item in removals)}
+            if count != len(creations) + len(updates) + len(removals) or outcome != expected:
+                raise ValueError("Graph phase counts changed during staging")
+            _rooted_catalog_tables(runtime, private, **validation)
             _invoke(runtime, 6, 15, private, 0, write_set, 0, size)
-            return {"created_nodes": created["nodes"], "created_edges": created["edges"],
-                    "updates": changed["updates"], "removed_nodes": changed["nodes"],
-                    "removed_edges": changed["edges"], "removed_bindings": changed["bindings"]}
+            return outcome
     if allocate_creation_overflow:
         if type(max_staged_pages) is not int or not 0 <= max_staged_pages < 2**63:
             raise ValueError("Invalid bitmap directory staged-page limit")

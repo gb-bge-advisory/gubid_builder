@@ -946,10 +946,10 @@ the complete graph, ownership and reservations.
 creation splitting with `auto_split_creations` and `max_splits`. Python encodes
 the physical records and validates the initial and final private graph; this
 mode can separately opt in to overflow allocation but not precompaction.
-The experimental three-phase wrapper also offers this inline creation mode
-through `auto_split_creations` and `max_creation_splits`; Python composes it
-with the existing update/removal stages on an outer private copy. Those later
-phases cannot split, and failed drafts must be discarded.
+The experimental three-phase wrapper also offers this creation mode through
+`auto_split_creations` and `max_creation_splits`; GUBID coordinates it with
+update/removal stages on a private copy. Those later phases cannot split, and
+failed drafts must be discarded.
 Library 79 operation 5 probes whether a new leaf envelope fits directly,
 after compaction, or not at all without staging the write set. It rejects
 existing keys and does not establish ownership or allocate overflow pages.
@@ -962,8 +962,8 @@ overall split budgets. The caller validates and owns the complete draft.
 Operation 8 validates the initial graph, stages split-capable physical
 creations and invokes the validated update/removal phases in one GUBID call.
 Its physical stream requires each constant-kind node to be immediately
-followed by its matching constant. Python has not yet switched the
-split-phase wrapper to this operation.
+followed by its matching constant. The split-phase wrapper invokes operation
+8 directly, retaining Python encoding and pre/post ownership checks.
 Operations 246–248 separately stage new logical nodes and constants directly,
 and operation 249 composes them with edges. Callers validate ownership and
 semantics and discard failed private sets.

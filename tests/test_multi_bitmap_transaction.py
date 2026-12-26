@@ -976,11 +976,13 @@ class MultiBitmapTransactionTests(unittest.TestCase):
                     runtime, overflow_phase, overflow_logical, overflow_updates,
                     [{"op": "remove_edge", "id": 999}], **overflow_options, **phase_options)
             self.assertEqual(self.contents(overflow_phase, size), dense_before)
-            self.assertEqual(bitmap_directory.stage_rooted_bitmap_create_edit_remove_gubid_draft(
-                runtime, overflow_phase, overflow_logical, overflow_updates, overflow_removals,
-                **overflow_options, **phase_options),
-                {"created_nodes": 1, "created_edges": 1, "updates": 1,
-                 "removed_nodes": 0, "removed_edges": 1, "removed_bindings": 0})
+            with patch.object(bitmap_directory, "_invoke", wraps=bitmap_directory._invoke) as native:
+                self.assertEqual(bitmap_directory.stage_rooted_bitmap_create_edit_remove_gubid_draft(
+                    runtime, overflow_phase, overflow_logical, overflow_updates, overflow_removals,
+                    **overflow_options, **phase_options),
+                    {"created_nodes": 1, "created_edges": 1, "updates": 1,
+                     "removed_nodes": 0, "removed_edges": 1, "removed_bindings": 0})
+                self.assertEqual(sum(call.args[1:3] == (79, 8) for call in native.call_args_list), 1)
         with closing(bitmap_directory._iter_validated_rooted_catalog_records(
                 runtime, overflow_phase, range(1, 11), **overflow_scan)) as a, \
              closing(bitmap_directory._iter_validated_rooted_catalog_records(
@@ -1124,16 +1126,27 @@ class MultiBitmapTransactionTests(unittest.TestCase):
                 **options, max_operations=5, max_touched_rows=5, max_edits=5, max_edit_bytes=1000)
         with patch("sqlite3.connect", side_effect=AssertionError("SQLite must not be used")):
             for target, mode in ((phased_direct, {"auto_split_creations": True}), (phased_default, {})):
-                self.assertEqual(bitmap_directory.stage_rooted_bitmap_create_edit_remove_gubid_draft(
-                    runtime, target, operations, updates, removals, **options, max_operations=5,
-                    max_intention_bytes=0, max_constant_bytes=0, **mode),
-                    {"created_nodes": 2, "created_edges": 1, "updates": 1,
-                     "removed_nodes": 0, "removed_edges": 1, "removed_bindings": 0})
+                with patch.object(bitmap_directory, "_invoke", wraps=bitmap_directory._invoke) as native:
+                    self.assertEqual(bitmap_directory.stage_rooted_bitmap_create_edit_remove_gubid_draft(
+                        runtime, target, operations, updates, removals, **options, max_operations=5,
+                        max_intention_bytes=0, max_constant_bytes=0, **mode),
+                        {"created_nodes": 2, "created_edges": 1, "updates": 1,
+                         "removed_nodes": 0, "removed_edges": 1, "removed_bindings": 0})
+                    self.assertEqual(sum(call.args[1:3] == (79, 8) for call in native.call_args_list), int(bool(mode)))
                 with closing(bitmap_directory._iter_validated_rooted_catalog_records(
                         runtime, phased_reference, range(1, 10), **scan)) as a, \
                      closing(bitmap_directory._iter_validated_rooted_catalog_records(
                         runtime, target, range(1, 10), **scan)) as b:
                     self.assertEqual(list(a), list(b))
+            empty_target = self.buffer(size)
+            self.assertEqual(self.call(6, 15, ws, 0, empty_target, 0, size), (0, 0))
+            before_empty = self.contents(empty_target, size)
+            self.assertEqual(bitmap_directory.stage_rooted_bitmap_create_edit_remove_gubid_draft(
+                runtime, empty_target, [], [], [], **options, max_operations=0,
+                max_intention_bytes=0, max_constant_bytes=0, auto_split_creations=True),
+                {"created_nodes": 0, "created_edges": 0, "updates": 0,
+                 "removed_nodes": 0, "removed_edges": 0, "removed_bindings": 0})
+            self.assertEqual(self.contents(empty_target, size), before_empty)
         large_options = options | {"max_value_bytes": 4061, "max_total_bytes": 10000}
         large_records = [
             encode_catalog_row("raw_nodes", {"id": 9, "kind": int(NodeKind.TEXT_CONSTANT),
