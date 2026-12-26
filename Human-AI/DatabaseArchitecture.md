@@ -4107,6 +4107,9 @@ across catalog trees, validating each record and sharing one leaf-split budget.
 The caller coordinates old overflow reclamation, validates ownership and graph
 semantics, and discards a failed private draft. Indexes and publication remain
 outside the operation.
+The experimental catalog replacement wrapper invokes operation 15 on a private
+copy with pre/post ownership and draft-graph validation. It rejects missing
+or overflow-backed old values and does not maintain indexes or publish.
 Operation 48 accepts packed 72-byte physical edge records, caller-validated
 roots and a staged-page budget. It rejects replacements, malformed records,
 aliases and overflowing limits. It does not establish ownership, endpoints,

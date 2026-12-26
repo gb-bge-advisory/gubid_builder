@@ -1012,6 +1012,9 @@ Operation 15 stages an ordered physical replacement stream across catalog
 trees with a shared split budget, validating each record for the catalog
 version. The caller coordinates old overflow reclamation and validates
 ownership, graph semantics and indexes; failed private drafts are discarded.
+`stage_rooted_bitmap_catalog_replacements_gubid_draft` adds private-copy
+ownership and draft-graph checks, and rejects missing and overflow-backed
+old values. It remains unindexed and non-publishing.
 Operations 246–248 separately stage new logical nodes and constants directly,
 and operation 249 composes them with edges. Callers validate ownership and
 semantics and discard failed private sets.

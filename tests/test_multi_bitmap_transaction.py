@@ -1080,6 +1080,40 @@ class MultiBitmapTransactionTests(unittest.TestCase):
         bitmap_directory.validate_rooted_bitmap_catalog_gubid_draft(
             runtime, double_replaced, **(limits | {"table_count": table_count, "max_value_bytes": 2032,
                                                   "max_records": 20, "max_total_bytes": 15000}))
+        catalog_wrapper = bitmap_directory.stage_rooted_bitmap_catalog_replacements_gubid_draft
+        catalog_target = self.buffer(size)
+        self.assertEqual(self.call(6, 15, double_base, 0, catalog_target, 0, size), (0, 0))
+        catalog_records = [(2, 20, node_record), (5, 41, constant_record)]
+        catalog_options = double_options | {"max_edits": 2, "max_edit_bytes": len(node_record) + len(constant_record),
+                                            "max_splits": 2}
+        owned_before = validate_rooted_bitmap_directory(runtime, double_base, **limits)["ordinary_pages"]
+        dangling_metadata = encode_catalog_row(
+            "metadata", {"singleton": 1, "entry_function_id": 999, "language_version": 22, "library_id": None},
+            table_count=table_count)[2]
+        for records, overrides in (
+                (catalog_records, {"max_splits": 1}), (catalog_records, {"max_edits": 1}),
+                (catalog_records, {"max_edit_bytes": len(node_record) + len(constant_record) - 1}),
+                (catalog_records, {"max_owned_pages": owned_before}), ([(2, 999, node_record)], {}),
+                ([(1, 1, dangling_metadata)], {}), ([(2, 20, node_record[:-1] + b"\xff")], {}),
+                ([(11, 20, node_record)], {})):
+            with self.assertRaises((ValueError, NativeCatalogError)):
+                catalog_wrapper(runtime, catalog_target, records, **(catalog_options | overrides))
+            self.assertEqual(self.contents(catalog_target, size), double_saved)
+        self.assertEqual(catalog_wrapper(runtime, catalog_target, [], **(catalog_options | {
+            "max_edits": 0, "max_edit_bytes": 0, "max_splits": 0})), 0)
+        self.assertEqual(self.contents(catalog_target, size), double_saved)
+        with patch("sqlite3.connect", side_effect=AssertionError("SQLite must not be used")), \
+             patch.object(bitmap_directory, "_invoke", wraps=bitmap_directory._invoke) as native:
+            self.assertEqual(catalog_wrapper(runtime, catalog_target, catalog_records, **catalog_options), 2)
+            self.assertEqual(sum(call.args[1:3] == (79, 15) for call in native.call_args_list), 1)
+        self.assertEqual(self.contents(catalog_target, size), self.contents(double_replaced, size))
+        inline_node = encode_catalog_row("raw_nodes", {
+            "id": 40, "kind": int(NodeKind.BLOCK), "intention": "inline", "activated": 1},
+            table_count=table_count)[2]
+        with self.assertRaises((ValueError, NativeCatalogError)):
+            catalog_wrapper(runtime, overflow_node, [(2, 40, inline_node)],
+                            **(catalog_options | {"max_value_bytes": 4061}))
+        self.assertEqual(self.contents(overflow_node, size), overflow_saved)
         self.assertEqual(self.call(6, 15, double_base, 0, double_private, 0, size), (0, 0))
         new_constant = [{"op": "constant", "id": 43, "value": "t" * 1000, "intention": ""}]
         creation_data, _, _, _ = bitmap_directory._pack_graph_physical_split_creations(
@@ -1587,6 +1621,15 @@ class MultiBitmapTransactionTests(unittest.TestCase):
              closing(bitmap_directory._iter_validated_rooted_catalog_records(
                 runtime, node_split, range(1, 10), **scan)) as b:
             self.assertEqual(list(a), list(b))
+        wrapper_target = self.buffer(size)
+        self.assertEqual(self.call(6, 15, direct, 0, wrapper_target, 0, size), (0, 0))
+        catalog_wrapper = bitmap_directory.stage_rooted_bitmap_catalog_replacements_gubid_draft
+        physical_options = options | {"max_edits": 1, "max_edit_bytes": len(node_record), "max_splits": 0}
+        with self.assertRaises((ValueError, NativeCatalogError)):
+            catalog_wrapper(runtime, wrapper_target, [(2, 7, invalid_node)], **physical_options)
+        self.assertEqual(self.contents(wrapper_target, size), self.contents(direct, size))
+        self.assertEqual(catalog_wrapper(runtime, wrapper_target, [(2, 7, node_record)], **physical_options), 1)
+        self.assertEqual(self.contents(wrapper_target, size), self.contents(physical_target, size))
         graph_default, graph_split = self.buffer(size), self.buffer(size)
         for target in (graph_default, graph_split):
             self.assertEqual(self.call(6, 15, direct, 0, target, 0, size), (0, 0))
