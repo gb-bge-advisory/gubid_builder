@@ -2495,6 +2495,9 @@ insertion, including planning and claiming the lowest free page. Callers
 validate ownership, reservations and graph/index parity and discard failed
 private drafts. The rooted insertion wrapper invokes it on a validated private
 copy; it does not publish or resize the file.
+Library 77 operation 32 extends one-index batches with full-leaf splits,
+first-leaf allocation and last-leaf retirement. Caller validation and failure
+disposal remain mandatory; dual-index and wrapper integration are pending.
 Caller-supplied logical rows are still packed in Python. Library 77 operation
 11 sorts those rows and operation 10 encodes their key pairs using library 71.
 Operation 10 accepts fixed 40-byte rows in supplied order: two 63-bit

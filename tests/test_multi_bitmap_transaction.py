@@ -4875,6 +4875,27 @@ class MultiBitmapTransactionTests(unittest.TestCase):
                         max_write_set_bytes=size, max_staged_pages=20), (True, 10))
                 self.assertEqual(sum(call.args[1:3] == (77, 31) for call in native.call_args_list), 1)
                 self.assertEqual(self.contents(wrapped, size), self.contents(reference, size))
+                batched = self.buffer(size)
+                self.assertEqual(self.call(6, 15, ws, 0, batched, 0, size), (0, 0))
+                width = self.call(6, 11, query)[1]
+                batch_scratch = [self.buffer(), self.buffer(), *[self.buffer(width) for _ in range(4)],
+                                 self.buffer(16), self.buffer(8192), self.buffer(8), self.buffer(),
+                                 sequence, descriptor, ids, self.buffer(), self.buffer(width),
+                                 self.buffer(), self.buffer(), self.buffer(8), self.buffer(), self.buffer(0),
+                                 self.buffer()]
+                batch_args = [batched, 4, self.buffer(0), query, 1, 2, 20, width, *batch_scratch]
+                self.assertEqual(self.call(77, 32, *batch_args), (0, 1))
+                self.assertEqual(self.contents(batched, size), self.contents(reference, size))
+                failed_batch = self.buffer(size)
+                self.assertEqual(self.call(6, 15, ws, 0, failed_batch, 0, size), (0, 0))
+                invalid = batch_args.copy()
+                invalid[0], invalid[5] = failed_batch, 1
+                self.assertNotEqual(self.call(77, 32, *invalid)[0], 0)
+                self.assertEqual(self.contents(failed_batch, size), saved)
+                duplicate_stream = self.buffer(2 * width)
+                self.write(duplicate_stream, key(position) + key(position))
+                invalid[3], invalid[4], invalid[5] = duplicate_stream, 2, 2
+                self.assertNotEqual(self.call(77, 32, *invalid)[0], 0)
                 self.assertEqual(self.contents(ws, size), saved)
             for page_id in (8, 4):
                 self.assertEqual(self.call(18, 6, ws, page_id), (0, 1))

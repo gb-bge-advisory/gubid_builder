@@ -230,6 +230,10 @@ autopilot inbox and question/answer file protocol.
   page and inserts a missing key. Callers validate ownership, reservations
   and graph/index parity and discard failures. The rooted insertion wrapper
   invokes it on a validated private copy; it does not publish or resize.
+  Operation 32 adds full-leaf splits to one-index batches with first-leaf
+  allocation and last-leaf retirement. Callers validate ownership,
+  reservations and graph/index parity and discard failed private drafts.
+  Dual-index and wrapper integration remain pending; it does not publish.
   `validate_discovered_rooted_bitmap_catalog` separately validates records
   and, if a manifest exists, primary/index parity using a private version 2
   projection of the version 3 staged view. It needs capacity to stage page 1,

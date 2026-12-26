@@ -1788,7 +1788,7 @@ def build():
                           "parity and discards the private set after failure; no publication or resize."),
         return_argument_intention="Claimed adjacency leaf page ID.")
 
-    def batch_with_first_leaf(block, args):
+    def batch_with_first_leaf(block, args, split_call=None):
         s = Steps(block)
         state = s.declare(c(0), "Check the insertion stream and empty workspace before staging.")
         s.require(op("equal", op("add", op("equal", a(args, 7), c(24)),
@@ -1796,11 +1796,13 @@ def build():
         s.require(op("less", c(0), a(args, 5)), state, "bounds_exception")
         cache = s.declare(call(18, 9, a(args, 0)), "Borrow the active write set's cache.")
         handles = (a(args, 0), v(cache), *(a(args, index) for index in
-                   (2, 3, *range(8, 20), *range(21, 28))))
+                   (2, 3, *range(8, 20), *range(21, 28), *((28,) if split_call else ()))))
         for index, first in enumerate(handles):
             for second in handles[index + 1:]:
                 s.require(op("equal", op("equal", first, second), c(0)), state, "bounds_exception")
         s.require(op("equal", g.native_call(6, 11, a(args, 27)), c(0)), state, "bounds_exception")
+        if split_call:
+            s.require(op("equal", g.native_call(6, 11, a(args, 28)), c(4096)), state, "bounds_exception")
         length = s.declare(g.native_call(6, 11, a(args, 3)), "Measure the packed insertion stream.")
         s.require(op("equal", op("remainder", v(length), a(args, 7)), c(0)), state, "bounds_exception")
         insertions = s.declare(op("divide", v(length), a(args, 7)), "Count the insertions.")
@@ -1828,6 +1830,18 @@ def build():
                          *(a(args, index) for index in (18, 19, 20, 21, 8, 9, 10, 11, 12, 16, 23, 24, 14, 15)))),
                         "Claim and stage the first leaf.")
         first.require(op("less", c(1), v(claimed)), state)
+        if split_call:
+            child = ordinary.declare(call(73, 3, a(args, 8), a(args, 13)), "Route to the insertion leaf.")
+            ordinary.require(op("less", c(1), v(child)), state)
+            ordinary.edge(call(18, 4, a(args, 0), v(child), a(args, 9)))
+            full = op("equal", call(72, 2, a(args, 9)), op("divide", c(4080), a(args, 7)))
+            splitting, ordinary = ordinary.branch(full)
+            new_child = splitting.declare(g.call(*split_call,
+                (a(args, 0), a(args, 1), a(args, 13), a(args, 5), a(args, 6), a(args, 18), a(args, 19),
+                 a(args, 20), a(args, 21), a(args, 8), a(args, 9), a(args, 28),
+                 *(a(args, index) for index in (10, 11, 12, 16, 23, 24, 14, 15)))),
+                "Split and claim a new leaf.")
+            splitting.require(op("less", c(1), v(new_child)), state)
         edited = ordinary.declare(g.call(edit_existing_function, edit_existing_args,
                      (a(args, 0), a(args, 1), *(a(args, index) for index in (8, 9, 10, 11, 12)),
                       a(args, 5), a(args, 13), a(args, 14), a(args, 15), c(1), a(args, 6),
@@ -1954,7 +1968,7 @@ def build():
                   state, "bounds_exception")
         return v(new_child), s.position
 
-    g.function(
+    stage_split_function, stage_split_args = g.function(
         31, ("int64",) * 20, "int64", "Stage a full adjacency leaf split and claim its new leaf.",
         stage_split_key,
         parameter_intentions=("Disposable private active write set bound to a stable exclusively locked cache.",
@@ -1971,6 +1985,29 @@ def build():
         result_intention=("Claimed leaf page ID. Caller validates ownership, complete reservations and graph/index "
                           "parity and discards the private set after failure; no publication or resize."),
         return_argument_intention="Claimed adjacency leaf page ID.")
+
+    g.function(
+        32, ("int64",) * 29, "int64", "Stage split-capable adjacency key batches.",
+        lambda block, args: batch_with_first_leaf(block, args, (stage_split_function, stage_split_args)),
+        parameter_intentions=("Disposable private active write set bound to a stable exclusively locked cache.",
+                              "Already-owned adjacency root.", "Distinct packed deletions in caller order.",
+                              "Distinct packed insertions in caller order.", "Nonnegative shared operation limit.",
+                              "Positive maximum index children.", "Nonnegative maximum staged pages.",
+                              "Key width, exactly 24 or 32 bytes.", "Distinct 4096-byte root scratch.",
+                              "Distinct 4096-byte leaf scratch.", "Distinct key-sized separator scratch.",
+                              "Distinct key-sized minimum scratch.", "Distinct key-sized maximum scratch.",
+                              "Distinct key-sized query scratch.", "Distinct 16-byte batch index scratch.",
+                              "Distinct 8192-byte batch image scratch.", "Distinct 8-byte single index scratch.",
+                              "Distinct 4096-byte single image scratch.", "Distinct validated bitmap sequence.",
+                              "Distinct 32-byte descriptor scratch.", "Distinct descriptor-ID numeric vector.",
+                              "Distinct 4096-byte verification scratch.", "Distinct key-sized retirement scratch.",
+                              "Distinct 4096-byte bitmap scratch.", "Distinct 4096-byte target scratch.",
+                              "Distinct 8-byte release index scratch.", "Distinct 4096-byte release image scratch.",
+                              "Distinct empty byte buffer.", "Distinct 4096-byte new leaf scratch."),
+        result_intention=("Number of key edits. Last-key deletions release leaves; insertions can claim a first "
+                          "leaf or split a full leaf. Caller validates ownership, reservations and graph/index parity "
+                          "and discards the private write set after failure; no publication or resize."),
+        return_argument_intention="Number of successfully staged key edits.")
     document = g.document()
     document["metadata"][0]["library_id"] = 77
     return document
