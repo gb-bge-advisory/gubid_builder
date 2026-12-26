@@ -1925,6 +1925,36 @@ class MultiBitmapTransactionTests(unittest.TestCase):
              closing(bitmap_directory._iter_validated_rooted_catalog_records(
                 runtime, split_reference, range(1, 11), **overflow_scan)) as b:
             self.assertEqual(list(a), list(b))
+        indexed_split = self.buffer(size)
+        self.assertEqual(self.call(6, 15, split_base, 0, indexed_split, 0, size), (0, 0))
+        indexed_roots = build_rooted_bitmap_adjacency_indexes(
+            runtime, indexed_split, **overflow_options, max_children=2, max_scanned_edges=2)
+        indexed_options = overflow_options | {
+            "max_children": 2, "max_scanned_edges": 2, "max_operations": 4,
+            "max_intention_bytes": 3000, "max_constant_bytes": 0, "max_creation_splits": 2,
+            "max_node_splits": 2, "max_constant_splits": 0, "reclaim_removed_overflow": True}
+        indexed_before = self.contents(indexed_split, size)
+        with self.assertRaises((ValueError, NativeCatalogError)):
+            bitmap_directory.stage_rooted_bitmap_indexed_create_edit_remove_gubid_draft(
+                runtime, indexed_split, indexed_roots["outgoing_root"], indexed_roots["incoming_root"],
+                triple_creations, split_updates, split_removals,
+                **(indexed_options | {"max_node_splits": 0, "max_constant_splits": 1}))
+        self.assertEqual(self.contents(indexed_split, size), indexed_before)
+        with patch("sqlite3.connect", side_effect=AssertionError("SQLite must not be used")), \
+             patch.object(bitmap_directory, "_invoke", wraps=bitmap_directory._invoke) as native:
+            indexed_result = bitmap_directory.stage_rooted_bitmap_indexed_create_edit_remove_gubid_draft(
+                runtime, indexed_split, indexed_roots["outgoing_root"], indexed_roots["incoming_root"],
+                triple_creations, split_updates, split_removals, **indexed_options)
+        self.assertEqual((indexed_result["graph"]["created_nodes"], indexed_result["graph"]["updates"],
+                          indexed_result["graph"]["removed_nodes"], indexed_result["graph"]["removed_edges"]),
+                         (1, 1, 1, 1))
+        self.assertEqual((indexed_result["outgoing_changes"], indexed_result["incoming_changes"]), (1, 1))
+        self.assertEqual(sum(call.args[1:3] == (80, 6) for call in native.call_args_list), 1)
+        with closing(bitmap_directory._iter_validated_rooted_catalog_records(
+                runtime, indexed_split, range(1, 11), **overflow_scan)) as a, \
+             closing(bitmap_directory._iter_validated_rooted_catalog_records(
+                runtime, split_reference, range(1, 11), **overflow_scan)) as b:
+            self.assertEqual(list(a), list(b))
         overflow_logical = [
             {"op": "edge", "id": -1, "source": 0, "target": 25, "kind": 1, "position": 0},
             {"op": "constant", "id": 25, "value": b"\x00\xff" * 2022 + b"x", "intention": "n" * 3977},
