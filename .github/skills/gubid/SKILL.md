@@ -995,6 +995,11 @@ must be discarded; overflow reclamation and publication remain unsupported.
 `stage_rooted_bitmap_updates_and_removals_gubid_draft` can opt in through
 `auto_split_node_updates` and `max_node_splits`, with private-copy ownership
 checks. Update precompaction and overflow modes cannot be combined with it.
+Operation 14 combines split-capable inline/overflow creations with
+split-capable inline node updates and validated removals, using separate
+split budgets and a shared logical operation budget. Callers must validate
+ownership and discard failed private drafts; indexed mutation and publication
+remain unsupported.
 Operations 246–248 separately stage new logical nodes and constants directly,
 and operation 249 composes them with edges. Callers validate ownership and
 semantics and discard failed private sets.

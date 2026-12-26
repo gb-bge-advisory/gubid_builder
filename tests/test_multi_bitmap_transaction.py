@@ -937,6 +937,72 @@ class MultiBitmapTransactionTests(unittest.TestCase):
                              {"updates": 3, "nodes": 0, "edges": 1, "bindings": 0})
             self.assertEqual(sum(call.args[1:3] == (79, 13) for call in native.call_args_list), 1)
         self.assertEqual(self.contents(phase_wrapped, size), self.contents(phase_private, size))
+        edge_record = encode_catalog_row("edges", {"id": 1, "source_id": 0, "target_id": 20,
+                                                   "kind": 1, "position": 0}, table_count=table_count)
+        edge_table, edge_key, edge_value = edge_record
+        edge_data = (edge_table.to_bytes(8, "little") + edge_key.to_bytes(8, "little") +
+                     len(edge_value).to_bytes(8, "little") + edge_value)
+        edge_source, creation_counts = self.buffer(len(edge_data)), self.buffer(16)
+        self.write(edge_source, edge_data)
+        triple = self.buffer(size)
+        self.assertEqual(self.call(6, 15, ws, 0, triple, 0, size), (0, 0))
+        triple_args = [triple, graph_directory, table_count, edge_source, update_source, other_source, removal_source,
+                       5, 2032, pages - 2, 10, 10000, ROUTING_CAPACITY * (PAGE_SIZE - LEAF_HEADER),
+                       graph_totals, phase_summary, 2000, 0, sequence, 38, 0, 1, creation_counts]
+        for index, value in ((1, edge_source), (7, -1), (19, -1), (20, -1), (21, phase_summary)):
+            invalid = triple_args.copy()
+            invalid[index] = value
+            self.assertNotEqual(self.call(79, 14, *invalid)[0], 0)
+            self.assertEqual(self.contents(triple, size), update_saved)
+        for index, value in ((7, 4), (20, 0)):
+            failed = self.buffer(size)
+            self.assertEqual(self.call(6, 15, ws, 0, failed, 0, size), (0, 0))
+            limited = triple_args.copy()
+            limited[0], limited[index] = failed, value
+            self.assertNotEqual(self.call(79, 14, *limited)[0], 0)
+            self.assertEqual(self.contents(ws, size), update_saved)
+        self.assertEqual(self.call(79, 14, *triple_args), (0, 5))
+        self.assertEqual(self.contents(creation_counts, 16), bytes(8) + (1).to_bytes(8, "little"))
+        with closing(bitmap_directory._iter_validated_rooted_catalog_records(
+                runtime, triple, range(1, table_count + 1), max_value_bytes=2032,
+                max_records=10, max_total_bytes=10000)) as a, \
+             closing(bitmap_directory._iter_validated_rooted_catalog_records(
+                runtime, phase_private, range(1, table_count + 1), max_value_bytes=2032,
+                max_records=10, max_total_bytes=10000)) as b:
+            self.assertEqual(list(a), list(b))
+        empty_triple = triple_args.copy()
+        empty_triple[0], empty_triple[3], empty_triple[4], empty_triple[5], empty_triple[6], empty_triple[7] = (
+            ws, self.buffer(0), self.buffer(0), self.buffer(0), self.buffer(0), 0)
+        empty_triple[15], empty_triple[19], empty_triple[20] = 0, 0, 0
+        self.assertEqual(self.call(79, 14, *empty_triple), (0, 0))
+        self.assertEqual(self.contents(ws, size), update_saved)
+        double_base, double_private = self.buffer(size), self.buffer(size)
+        self.assertEqual(self.call(6, 15, ws, 0, double_base, 0, size), (0, 0))
+        double_options = options | {"max_value_bytes": 2032, "max_records": 20, "max_total_bytes": 15000}
+        seed_constants = [{"op": "constant", "id": key, "value": "s" * 1000, "intention": ""}
+                          for key in (40, 41, 42)]
+        bitmap_directory.stage_rooted_bitmap_create_batch_gubid_draft(
+            runtime, double_base, seed_constants, **double_options, max_operations=3)
+        self.assertEqual(self.call(6, 15, double_base, 0, double_private, 0, size), (0, 0))
+        new_constant = [{"op": "constant", "id": 43, "value": "t" * 1000, "intention": ""}]
+        creation_data, _, _, _ = bitmap_directory._pack_graph_physical_split_creations(
+            new_constant, table_count=table_count, max_value_bytes=2032, max_records=20, max_total_bytes=15000,
+            max_operations=1, allocate_overflow=False)
+        double_source = self.buffer(len(creation_data))
+        self.write(double_source, bytes(creation_data))
+        double_args = triple_args.copy()
+        double_args[0], double_args[3], double_args[6] = double_private, double_source, self.buffer(0)
+        double_args[7], double_args[10], double_args[11], double_args[19] = 4, 20, 15000, 1
+        self.assertEqual(self.call(79, 14, *double_args), (0, 4))
+        self.assertEqual(self.contents(creation_counts, 16), (1).to_bytes(8, "little") + bytes(8))
+        for root_id in (6, 12):
+            self.assertEqual(self.call(18, 4, double_base, root_id, node_root)[0], 0)
+            self.assertEqual(self.call(14, 2, node_root), (0, 1))
+            self.assertEqual(self.call(18, 4, double_private, root_id, node_root)[0], 0)
+            self.assertEqual(self.call(14, 2, node_root), (0, 2))
+        bitmap_directory.validate_rooted_bitmap_catalog_gubid_draft(
+            runtime, double_private, **(limits | {"table_count": table_count, "max_value_bytes": 2032,
+                                                 "max_records": 20, "max_total_bytes": 15000}))
         records = [
             encode_catalog_row("raw_nodes", {"id": 25, "kind": int(NodeKind.TEXT_CONSTANT),
                                              "intention": "b" * 1000, "activated": 1}, table_count=table_count),
@@ -1500,7 +1566,7 @@ class MultiBitmapTransactionTests(unittest.TestCase):
         self.assertEqual(json.loads((base.ROOT / "gubid/data/stdlib/graph-phase-coordinator.json").read_text()),
                          coordinator)
         self.assertEqual([item["external_id"] for item in read_library(self.loaded[79]._name)["exports"]],
-                         [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13])
+                         [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14])
         for exported in coordinator["public_functions"]:
             signature = inspect_function(self.root / "graph-phase-coordinator.sqlite",
                                          exported["node_id"])["functions"][0]["signature"]
@@ -14496,6 +14562,7 @@ class MultiBitmapTransactionTests(unittest.TestCase):
             "extern int64_t gubid_lib_79_fn_11(" + ", ".join(["int64_t"] * 22 + ["int64_t *"]) + ");\n"
             "extern int64_t gubid_lib_79_fn_12(" + ", ".join(["int64_t"] * 16 + ["int64_t *"]) + ");\n"
             "extern int64_t gubid_lib_79_fn_13(" + ", ".join(["int64_t"] * 18 + ["int64_t *"]) + ");\n"
+            "extern int64_t gubid_lib_79_fn_14(" + ", ".join(["int64_t"] * 22 + ["int64_t *"]) + ");\n"
             "int main(void) { int64_t result = -1; "
             "return gubid_lib_68_fn_1(0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, "
             "&result) == 0 || gubid_lib_79_fn_1(" + ", ".join(["0"] * 30 + ["&result"]) + ") == 0 || "
@@ -14510,7 +14577,8 @@ class MultiBitmapTransactionTests(unittest.TestCase):
             "gubid_lib_79_fn_10(" + ", ".join(["0"] * 22 + ["&result"]) + ") == 0 || "
             "gubid_lib_79_fn_11(" + ", ".join(["0"] * 22 + ["&result"]) + ") == 0 || "
             "gubid_lib_79_fn_12(" + ", ".join(["0"] * 16 + ["&result"]) + ") == 0 || "
-            "gubid_lib_79_fn_13(" + ", ".join(["0"] * 18 + ["&result"]) + ") == 0; }\n")
+            "gubid_lib_79_fn_13(" + ", ".join(["0"] * 18 + ["&result"]) + ") == 0 || "
+            "gubid_lib_79_fn_14(" + ", ".join(["0"] * 22 + ["&result"]) + ") == 0; }\n")
         subprocess.run([base.CC, str(source), "-Wl,--start-group", *archives,
                         "-Wl,--end-group", "-o", str(executable)], check=True)
         subprocess.run([str(executable)], check=True)

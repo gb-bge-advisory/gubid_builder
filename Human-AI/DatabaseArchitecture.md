@@ -4088,6 +4088,11 @@ The experimental update/removal wrapper offers operation 13 via
 `auto_split_node_updates` and `max_node_splits`, with pre/post ownership
 checks. It excludes graph precompaction and overflow modes; defaults remain
 unchanged.
+Library 79 operation 14 coordinates split-capable inline/overflow creations,
+split-capable inline node updates and validated removals on a disposable
+private draft. Creation and node-update splits have separate budgets; the
+logical operation budget is shared. Callers prove ownership and discard failed
+drafts; update overflow modes, indexes and publication remain unsupported.
 Operation 48 accepts packed 72-byte physical edge records, caller-validated
 roots and a staged-page budget. It rejects replacements, malformed records,
 aliases and overflowing limits. It does not establish ownership, endpoints,
