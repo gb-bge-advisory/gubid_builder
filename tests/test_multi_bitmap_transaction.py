@@ -6589,7 +6589,7 @@ class MultiBitmapTransactionTests(unittest.TestCase):
         with patch.object(bitmap_directory, "_invoke", wraps=bitmap_directory._invoke) as native:
             retirement_result = stage_rooted_bitmap_indexed_graph_batch(
                 runtime, retired, 22, 23, retirement, **indexed_limits, batch_existing_index_leaves=True)
-        self.assertEqual(sum(call.args[1:3] == (77, 30) for call in native.call_args_list), 1)
+        self.assertEqual(sum(call.args[1:3] == (77, 33) for call in native.call_args_list), 1)
         self.assertEqual(retirement_result, stage_rooted_bitmap_indexed_graph_batch(
             runtime, retirement_reference, 22, 23, retirement, **indexed_limits))
         self.assertEqual(self.contents(retired, size), self.contents(retirement_reference, size))
@@ -6695,7 +6695,7 @@ class MultiBitmapTransactionTests(unittest.TestCase):
         batch_calls = []
 
         def fail_batch(call, library, operation, *args):
-            if (library, operation) == (77, 30):
+            if (library, operation) == (77, 33):
                 batch_calls.append(1)
                 invoke(call, library, operation, *args)
                 raise RuntimeError("injected index batch failure")
@@ -6710,10 +6710,10 @@ class MultiBitmapTransactionTests(unittest.TestCase):
         with patch.object(bitmap_directory, "_invoke", wraps=bitmap_directory._invoke) as native:
             batch_result = stage_rooted_bitmap_indexed_graph_batch(
                 runtime, batch_target, 22, 23, batch_edit, **many_limits, batch_existing_index_leaves=True)
-        self.assertEqual(sum(call.args[1:3] == (77, 30) for call in native.call_args_list), 1)
+        self.assertEqual(sum(call.args[1:3] == (77, 33) for call in native.call_args_list), 1)
         sorted_handles = next(call.args[8:12] for call in native.call_args_list
                               if call.args[1:3] == (77, 23) and call.args[6] == 1)
-        batched_handles = next(call.args[6:10] for call in native.call_args_list if call.args[1:3] == (77, 30))
+        batched_handles = next(call.args[6:10] for call in native.call_args_list if call.args[1:3] == (77, 33))
         self.assertEqual(batched_handles, sorted_handles)
         self.assertEqual(batch_result, stage_rooted_bitmap_indexed_graph_batch(
             runtime, batch_reference, 22, 23, batch_edit, **many_limits))
@@ -13754,6 +13754,73 @@ class MultiBitmapTransactionTests(unittest.TestCase):
                 None, 1, document, 4, 5, **options, batch_existing_index_leaves=True), {"committed_pages": 2})
             self.assertIs(stage.call_args.kwargs["batch_existing_index_leaves"], True)
 
+    def test_indexed_graph_batch_splits_full_outgoing_leaf(self):
+        from gubid.database import initialize
+
+        ranges = [(2, 158, 2)]
+        _, _, file_id, cache = self.database(160, ranges, releases={2: tuple(range(3, 160))})
+        blank = self.buffer()
+        self.assertEqual(self.call(6, 14, blank, 0, PAGE_SIZE, 0), (0, 0))
+        self.assertEqual(self.call(9, 6, file_id, 1, blank), (0, 0))
+        before = self.read_locked(file_id)
+        self.assertEqual(self.call(11, 4, cache, blank), (0, 0))
+        _, ws = self.call(18, 1, cache, 100)
+        size = self.call(6, 11, ws)[1]
+        runtime = NativeCatalogRuntime({**self.loaded, **self.runtimes})
+        source, _, _ = self.work(ranges)
+        descriptors = self.contents(source, 32)
+        tables = tuple((index, index * 2 + 2, index * 2 + 3) for index in range(1, 10))
+        limits = dict(max_directory_pages=1, max_ranges=1, max_file_pages=160, max_owned_pages=140,
+                      max_write_set_bytes=size, max_staged_pages=100)
+        validation = dict(table_count=9, max_value_bytes=256, max_records=300, max_total_bytes=30000)
+        bootstrap_rooted_bitmap_directory(runtime, ws, descriptors, tables, (3,), **limits)
+        sqlite = self.root / "indexed-split-reference.sqlite"
+        initialize(sqlite)
+        initial = {"format": "gubid-graph-batch", "version": 1, "operations": [
+            {"op": "node", "as": "n", "kind": int(NodeKind.INTEGER_CONSTANT), "value": 7},
+            *[{"op": "edge", "source": 0, "target": "n", "kind": 1, "position": position}
+              for position in range((PAGE_SIZE - 16) // 24)]]}
+        apply_batch(sqlite, initial)
+        with CatalogSnapshot(sqlite, multi_bitmap=True) as snapshot:
+            import_snapshot_to_rooted_bitmap_catalog(runtime, snapshot, ws, **limits,
+                                                     max_value_bytes=256, max_records=300, max_total_bytes=30000)
+        indexes = build_rooted_bitmap_adjacency_indexes(
+            runtime, ws, **limits, **validation, max_children=3, max_scanned_edges=171)
+        outgoing, incoming = indexes["outgoing_root"], indexes["incoming_root"]
+        _, incoming_leaves = bitmap_directory._read_rooted_bitmap_adjacency_tree_pages(
+            runtime, ws, incoming, max_children=3, max_file_pages=160)
+        root, leaves, _ = read_rooted_bitmap_adjacency_tree(
+            runtime, ws, outgoing, max_children=3, other_pages=(incoming, *incoming_leaves),
+            **{name: limits[name] for name in ("max_directory_pages", "max_ranges", "max_file_pages", "max_owned_pages")})
+        self.assertEqual(validate_tree(root, leaves)["keys"], 170)
+        self.assertEqual(len(leaves), 1)
+        with closing(sqlite3.connect(sqlite)) as connection:
+            target, = connection.execute("SELECT target_id FROM edges LIMIT 1").fetchone()
+        document = {"format": "gubid-graph-batch", "version": 1, "operations": [
+            {"op": "edge", "source": 0, "target": target, "kind": 1, "position": 200}]}
+        expected_graph = apply_batch(sqlite, document)
+        batched, reference = self.buffer(size), self.buffer(size)
+        for draft in (batched, reference):
+            self.assertEqual(self.call(6, 15, ws, 0, draft, 0, size), (0, 0))
+        graph_limits = limits | validation | {"max_children": 3, "max_scanned_edges": 171,
+                                              "max_operations": 1, "max_touched_rows": 2,
+                                              "max_edits": 2, "max_edit_bytes": 1000}
+        with patch.object(bitmap_directory, "_invoke", wraps=bitmap_directory._invoke) as native:
+            result = stage_rooted_bitmap_indexed_graph_batch(
+                runtime, batched, outgoing, incoming, document, **graph_limits, batch_existing_index_leaves=True)
+        self.assertEqual(sum(call.args[1:3] == (77, 33) for call in native.call_args_list), 1)
+        self.assertEqual(result["graph"], expected_graph)
+        self.assertEqual(result, stage_rooted_bitmap_indexed_graph_batch(
+            runtime, reference, outgoing, incoming, document, **graph_limits))
+        self.assertEqual(self.contents(batched, size), self.contents(reference, size))
+        _, incoming_leaves = bitmap_directory._read_rooted_bitmap_adjacency_tree_pages(
+            runtime, batched, incoming, max_children=3, max_file_pages=160)
+        root, leaves, _ = read_rooted_bitmap_adjacency_tree(
+            runtime, batched, outgoing, max_children=3, other_pages=(incoming, *incoming_leaves),
+            **{name: limits[name] for name in ("max_directory_pages", "max_ranges", "max_file_pages", "max_owned_pages")})
+        self.assertEqual((len(leaves), validate_tree(root, leaves)["keys"]), (2, 171))
+        self.assertEqual(self.read_locked(file_id), before)
+
     def test_seeded_discovered_indexed_graph_batches_match_sqlite(self):
         from gubid.database import initialize
 
@@ -13865,7 +13932,7 @@ class MultiBitmapTransactionTests(unittest.TestCase):
                 invoke, calls = bitmap_directory._invoke, []
 
                 def fail_batch(call, library, operation, *args):
-                    if (library, operation) == (77, 30):
+                    if (library, operation) == (77, 33):
                         calls.append(1)
                         invoke(call, library, operation, *args)
                         raise RuntimeError("injected discovered index batch failure")
@@ -13881,7 +13948,7 @@ class MultiBitmapTransactionTests(unittest.TestCase):
             with patch.object(bitmap_directory, "_invoke", wraps=bitmap_directory._invoke) as native:
                 actual = bitmap_directory.stage_discoverable_rooted_bitmap_graph_batch(
                     runtime, ws, document, **graph_limits, batch_existing_index_leaves=True)
-            self.assertEqual(sum(call.args[1:3] == (77, 30) for call in native.call_args_list), 1)
+            self.assertEqual(sum(call.args[1:3] == (77, 33) for call in native.call_args_list), 1)
             self.assertEqual(actual["graph"], expected)
             verify_edges()
         destination = self.root / "discovered-index-export.sqlite"

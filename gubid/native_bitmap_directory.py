@@ -6192,8 +6192,8 @@ def stage_rooted_bitmap_indexed_graph_batch(runtime, write_set, outgoing_root_pa
     Validate initial and final graph/index parity. The exclusive view and all
     reservations must stay stable; publication and recovery remain separate.
     An unexpected failure during the final copy requires discarding the
-    original write set. The optional GUBID batch mode supports leaf retirement
-    but rejects insertions requiring a leaf split.
+    original write set. The optional GUBID batch mode supports first-leaf
+    allocation, full-leaf splits and last-leaf retirement.
     """
     if type(batch_existing_index_leaves) is not bool:
         raise ValueError("Invalid existing-leaf index batch flag")
@@ -6302,10 +6302,10 @@ def stage_rooted_bitmap_indexed_graph_batch(runtime, write_set, outgoing_root_pa
                     ids = _invoke(runtime, 7, 1, len(descriptors) // 32)
                     batch.callback(_invoke, runtime, 7, 10, ids)
                     retirement = [buffer(length) for length in (4096, 24, 32, 4096, 4096, 8, 4096)]
-                    empty = buffer(0)
-                    if _invoke(runtime, 77, 30, private, outgoing_root_page, incoming_root_page,
+                    empty, new_leaf = buffer(0), buffer(4096)
+                    if _invoke(runtime, 77, 33, private, outgoing_root_page, incoming_root_page,
                                *streams, count, max_children, max_staged_pages, *scratch,
-                               sequence, descriptor, ids, *retirement, empty) != count:
+                               sequence, descriptor, ids, *retirement, empty, new_leaf) != count:
                         raise ValueError("Adjacency batch edit count changed during staging")
         else:
             for root_page, other_root, deleted_keys, inserted_keys in (

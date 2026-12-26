@@ -38,18 +38,18 @@ Indexed graph staging uses GUBID 77:19 to collect primary edge key pairs
 before and after mutation and 77:23 to find and sort key changes; Python
 still stages index edits by default.
 Explicit-root and discovered indexed graph wrappers and their apply variants
-optionally batch edits through 77:30, including first-leaf allocation and
-last-key retirement; insertions requiring splitting remain unsupported.
+optionally batch edits through 77:33, including first-leaf allocation,
+full-leaf splitting and last-key retirement.
 It keeps the existing private-copy and parity checks.
 Rooted adjacency deletion uses 77:25 to remove and release a last-key leaf
 on a validated private copy.
 Rooted adjacency insertion uses 77:28 to plan and claim the first leaf of an
 empty tree on a validated private copy.
 Library 77:29 combines first-leaf allocation and last-leaf retirement in a
-one-index batch; 77:30 coordinates both indexes. Full-leaf splits remain pending.
+one-index batch; 77:30 coordinates both indexes without full-leaf splits.
 Rooted insertion uses 77:31 to stage full-leaf splits and claim their new
 pages. Library 77:32 supports splits in one-index batches and 77:33 coordinates
-both indexes; wrapper integration remains pending.
+both indexes.
 Neither helper enables ordinary catalog operations on `GUBIDD03`.
 Free-page planning, directory-page batch claims and directory/tree retirement
 use GUBID library 64 on a private write set; Python still validates ownership

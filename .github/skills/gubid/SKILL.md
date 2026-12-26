@@ -224,8 +224,7 @@ autopilot inbox and question/answer file protocol.
   integration and publication are not provided.
   Operation 30 coordinates these allocation-aware batches across both indexes
   under one operation budget; the same split, validation and disposal
-  restrictions apply. The opt-in indexed graph wrappers pass sorted native
-  key buffers directly to this coordinator.
+  restrictions apply.
   Operation 31 stages a full-leaf split, plans and claims the lowest free
   page and inserts a missing key. Callers validate ownership, reservations
   and graph/index parity and discard failures. The rooted insertion wrapper
@@ -233,10 +232,11 @@ autopilot inbox and question/answer file protocol.
   Operation 32 adds full-leaf splits to one-index batches with first-leaf
   allocation and last-leaf retirement. Callers validate ownership,
   reservations and graph/index parity and discard failed private drafts.
-  Dual-index and wrapper integration remain pending; it does not publish.
+  It does not publish.
   Operation 33 coordinates split-capable batches for both indexes under one
   operation limit. Caller validation and failure-disposal requirements are
-  unchanged; wrapper integration remains pending.
+  unchanged. The opt-in indexed wrappers pass sorted native key buffers
+  directly to this coordinator.
   `validate_discovered_rooted_bitmap_catalog` separately validates records
   and, if a manifest exists, primary/index parity using a private version 2
   projection of the version 3 staged view. It needs capacity to stage page 1,
