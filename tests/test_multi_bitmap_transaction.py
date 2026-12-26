@@ -2379,7 +2379,7 @@ class MultiBitmapTransactionTests(unittest.TestCase):
                               indexed_roots["incoming_root"], triple_creations, split_updates + constant_updates,
                               split_removals, **(indexed_combined_options | overrides))
             self.assertEqual(self.contents(indexed_combined, size), indexed_before)
-        for failed_operation in ((80, 7), (80, 2)):
+        for failed_operation in ((80, 8), (80, 2)):
             def fail_indexed_overflow(call, library, operation, *values):
                 result = underlying(call, library, operation, *values)
                 if (library, operation) == failed_operation:
@@ -2403,7 +2403,7 @@ class MultiBitmapTransactionTests(unittest.TestCase):
                           indexed_combined_result["graph"]["removed_edges"]), (1, 2, 1, 1))
         self.assertEqual((indexed_combined_result["outgoing_changes"],
                           indexed_combined_result["incoming_changes"]), (1, 1))
-        self.assertEqual(sum(call.args[1:3] == (80, 7) for call in native.call_args_list), 1)
+        self.assertEqual(sum(call.args[1:3] == (80, 8) for call in native.call_args_list), 1)
         self.assertEqual(sum(call.args[1:3] == (80, 2) for call in native.call_args_list), 1)
         with closing(bitmap_directory._iter_validated_rooted_catalog_records(
                 runtime, indexed_combined, range(1, 11), **overflow_scan)) as a, \
@@ -2426,11 +2426,37 @@ class MultiBitmapTransactionTests(unittest.TestCase):
                     **(indexed_combined_options | {"allocate_update_overflow": allocate,
                                                   "reclaim_update_overflow": reclaim}))
             self.assertEqual((result["outgoing_changes"], result["incoming_changes"]), (1, 1))
-            self.assertEqual(sum(call.args[1:3] == (80, 7) for call in native.call_args_list), 1)
+            self.assertEqual(sum(call.args[1:3] == (80, 8 if reclaim else 7)
+                                 for call in native.call_args_list), 1)
             with closing(bitmap_directory._iter_validated_rooted_catalog_records(
                     runtime, actual, range(1, 11), **overflow_scan)) as a, \
                  closing(bitmap_directory._iter_validated_rooted_catalog_records(
                     runtime, combined_reference, range(1, 11), **overflow_scan)) as b:
+                self.assertEqual(list(a), list(b))
+        for values, allocate in ((short_constant, False), (constant_updates, True)):
+            actual, reference = self.buffer(size), self.buffer(size)
+            self.assertEqual(self.call(6, 15, indexed_split, 0, actual, 0, size), (0, 0))
+            self.assertEqual(self.call(6, 15, split_base, 0, reference, 0, size), (0, 0))
+            bitmap_directory.stage_rooted_bitmap_create_edit_remove_gubid_draft(
+                runtime, reference, triple_creations, reclaim_nodes + values, split_removals,
+                **(triple_old_options | {"allocate_overflow": allocate}))
+            indexed_old_options = indexed_combined_options | {
+                "max_operations": 6, "max_intention_bytes": 3005, "allocate_update_overflow": allocate}
+            with self.assertRaises((ValueError, NativeCatalogError)):
+                indexed_stage(runtime, actual, indexed_roots["outgoing_root"], indexed_roots["incoming_root"],
+                              triple_creations, reclaim_nodes + values, split_removals,
+                              **(indexed_old_options | {"max_node_splits": 0}))
+            self.assertEqual(self.contents(actual, size), indexed_before)
+            with patch.object(bitmap_directory, "_invoke", wraps=bitmap_directory._invoke) as native:
+                result = indexed_stage(runtime, actual, indexed_roots["outgoing_root"],
+                                       indexed_roots["incoming_root"], triple_creations,
+                                       reclaim_nodes + values, split_removals, **indexed_old_options)
+            self.assertEqual((result["outgoing_changes"], result["incoming_changes"]), (1, 1))
+            self.assertEqual(sum(call.args[1:3] == (80, 8) for call in native.call_args_list), 1)
+            with closing(bitmap_directory._iter_validated_rooted_catalog_records(
+                    runtime, actual, range(1, 11), **overflow_scan)) as a, \
+                 closing(bitmap_directory._iter_validated_rooted_catalog_records(
+                    runtime, reference, range(1, 11), **overflow_scan)) as b:
                 self.assertEqual(list(a), list(b))
         with self.assertRaises((ValueError, NativeCatalogError)):
             bitmap_directory.stage_rooted_bitmap_indexed_create_edit_remove_gubid_draft(
@@ -3020,7 +3046,7 @@ class MultiBitmapTransactionTests(unittest.TestCase):
         self.assertEqual(json.loads((base.ROOT / "gubid/data/stdlib/indexed-graph-coordinator.json").read_text()),
                          indexed_coordinator)
         self.assertEqual([item["external_id"] for item in read_library(self.loaded[80]._name)["exports"]],
-                         list(range(1, 8)))
+                         list(range(1, 9)))
         for exported in indexed_coordinator["public_functions"]:
             signature = inspect_function(self.root / "indexed-graph-coordinator.sqlite",
                                          exported["node_id"])["functions"][0]["signature"]
@@ -14995,7 +15021,7 @@ class MultiBitmapTransactionTests(unittest.TestCase):
                 allocate_update_overflow=True, reclaim_update_overflow=True)
         self.assertEqual(discovered_result["graph"]["updates"], 3)
         self.assertEqual((discovered_result["outgoing_changes"], discovered_result["incoming_changes"]), (2, 2))
-        self.assertEqual(sum(call.args[1:3] == (80, 7) for call in native.call_args_list), 1)
+        self.assertEqual(sum(call.args[1:3] == (80, 8) for call in native.call_args_list), 1)
         self.assertEqual(sum(call.args[1:3] == (80, 2) for call in native.call_args_list), 1)
         discovered_sqlite = self.root / "discovered-index-split-overflow-reference.sqlite"
         initialize(discovered_sqlite)

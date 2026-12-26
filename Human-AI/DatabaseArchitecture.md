@@ -4292,8 +4292,9 @@ overflow reclamation are enabled. Operations 29 and 30 combine it with
 reclamation-only or allocation-plus-reclamation constant updates in the
 unindexed graph-update draft. Operations 31 and 32 add removals and
 split-capable creations respectively; unindexed multi-phase drafts use them
-when update reclamation is enabled. New node overflow allocation with
-splitting and indexed integration remain unsupported.
+when update reclamation is enabled. Library 80:8 collects edge-pair snapshots
+around 79:32 for indexed three-phase drafts. New node overflow allocation with
+splitting remains unsupported.
 Library 80 operation 6 collects pre- and post-phase edge pairs around 79:21.
 The caller supplies exact-sized buffers, validates ownership and parity, and
 discards failed drafts; indexed wrappers pass its pairs to 80:2 for staging.

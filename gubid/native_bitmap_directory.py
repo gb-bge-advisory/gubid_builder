@@ -5879,7 +5879,7 @@ def stage_rooted_bitmap_create_edit_remove_gubid_draft(
                     else:
                         pair_limit, before_pairs, after_pairs = _pair_output(
                             edge_count, sum(item["op"] == "remove_edge" for item in removals))
-                        count = _invoke(runtime, 80, 7, *arguments, *extra,
+                        count = _invoke(runtime, 80, 8 if reclaim_overflow else 7, *arguments, *extra,
                                         pair_limit, before_pairs, after_pairs)
             else:
                 arguments = (private, directory, table_count, source, update_source, removal_source,

@@ -66,7 +66,7 @@ publication. The standalone node-update draft uses 79:28 for splitting with
 old overflow reclamation. The unindexed graph-update draft uses 79:29 or 79:30
 to combine this with constant reclamation or allocation and reclamation;
 79:31 and 79:32 add removals and creations for unindexed multi-phase drafts.
-Indexed drafts do not yet support this node overflow combination.
+Indexed three-phase drafts use 80:8 to collect edge pairs around 79:32.
 The experimental explicit-root and discovered indexed three-phase wrappers
 coordinate graph phases and index maintenance on private copies, checking
 initial and final parity. Update overflow allocation and replacement-chain
@@ -111,8 +111,8 @@ node and edge fields and node overflow pages on private write sets. Rooted
 catalog edit preflight validates canonical records in GUBID; final catalog validation and graph batch
 coordination remain Python/SQLite, not a direct GUBID graph-batch interface.
 The newest pinned Windows launcher
-`Windows-Validation/20261226-gubid-split-node-overflow-reclamation/validate.ps1`
-includes standalone split-node/old-overflow reclamation and earlier work; it
+`Windows-Validation/20261226-gubid-indexed-node-overflow-reclamation/validate.ps1`
+includes indexed split-node/old-overflow reclamation and earlier work; it
 validates the commit that introduces the launcher.
 Native Windows snapshot `3957eb5` failed one
 knowledge-graph source-file check because the minimal snapshot omitted referenced
