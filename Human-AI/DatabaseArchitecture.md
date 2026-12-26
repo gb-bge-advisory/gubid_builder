@@ -4062,6 +4062,12 @@ Library 79 operation 10 stages an ordered physical replacement stream in one
 tree with bounded record count, bytes and leaf splits. It does not validate
 whole-graph semantics or handle old overflow chains; a failed batch must be
 discarded and indexes and publication remain separate.
+Library 79 operation 11 resolves ordered logical node intention and activation
+updates against the staged node tree and retries inline replacements with
+bounded splits. It preserves node kinds and rejects overflow-backed old or
+oversized new nodes. The caller validates graph semantics and ownership
+before and after and discards the draft on failure; indexes and publication
+are unsupported.
 Operation 48 accepts packed 72-byte physical edge records, caller-validated
 roots and a staged-page budget. It rejects replacements, malformed records,
 aliases and overflowing limits. It does not establish ownership, endpoints,

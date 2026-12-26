@@ -800,6 +800,133 @@ def build():
                           "reclamation, validates graph semantics and discards private set and scratch on "
                           "any failure. No indexes or publication."),
         return_argument_intention="The number of completed physical replacements.")
+
+    for library, operation, count in ((13, 3, 2), (13, 4, 4), (23, 3, 1),
+                                      (23, 4, 1), (23, 6, 5), (27, 14, 6)):
+        function = g.node(K.EXTERNAL_FUNCTION, f"Call storage library {library}:{operation}.")
+        prototype, arguments = g.prototype(("int64",) * count, "int64")
+        g.edge(function, prototype, 1, 0)
+        g.imports.append({"local_node_id": function, "library_id": library, "external_id": operation,
+                          "source": 0, "bundle_version": None})
+        split_imports[library, operation] = function, arguments
+
+    def update_inline_nodes(block, args):
+        s = Steps(block)
+        state = s.declare(c(0), "Check the node-update limits and distinct live buffers.")
+        s.require(g.binary("less", c(0), a(args, 1)), state)
+        for index in (16, 18, 19, 20, 21):
+            s.require(le(c(0), a(args, index)), state)
+        cache = s.declare(call(18, 9, a(args, 0)), "Borrow the active write set's cache.")
+        handles = (a(args, 0), v(cache), *(a(args, index) for index in
+                   (2, 3, 4, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 17)))
+        for index, first in enumerate(handles):
+            for second in handles[index + 1:]:
+                s.require(eq(eq(first, second), c(0)), state)
+        s.edge(g.native_call(6, 11, a(args, 3)))
+        for index, size in ((4, 32), (6, 4096), (7, 4096), (8, 4096), (9, 4096), (10, 4096),
+                            (11, 4096), (12, 4096), (13, 16), (14, 8192), (15, 8), (17, 4096)):
+            s.require(eq(g.native_call(6, 11, a(args, index)), c(size)), state)
+        s.require(le(call(18, 3, a(args, 0)), a(args, 16)), state)
+        length = s.declare(g.native_call(6, 11, a(args, 2)), "Measure the logical update stream.")
+        offset = s.declare(c(0), "Track the next update.")
+        count = s.declare(c(0), "Count completed node updates.")
+        total = s.declare(c(0), "Count intention bytes.")
+        splits = s.declare(c(0), "Count newly split leaves.")
+        updates = s.loop(g.binary("less", v(offset), v(length)))
+        updates.require(g.binary("less", v(count), a(args, 19)), state)
+        updates.require(le(c(32), g.binary("subtract", v(length), v(offset))), state)
+        category = updates.declare(call(9, 14, a(args, 2), v(offset)), "Read intention or activation.")
+        key = updates.declare(call(9, 14, a(args, 2), g.binary("add", v(offset), c(8))), "Read node ID.")
+        active_value = updates.declare(call(9, 14, a(args, 2), g.binary("add", v(offset), c(16))),
+                                       "Read the activation value.")
+        payload = updates.declare(call(9, 14, a(args, 2), g.binary("add", v(offset), c(24))),
+                                  "Read the intention byte count.")
+        updates.edge(g.assign(offset, g.binary("add", v(offset), c(32))))
+        updates.require(le(v(category), c(1)), state)
+        updates.require(g.binary("less", c(0), v(key)), state)
+        updates.require(le(v(payload), g.binary("subtract", v(length), v(offset))), state)
+        updates.require(le(v(payload), g.binary("subtract", a(args, 20), v(total))), state)
+        intention, activation = updates.branch(eq(v(category), c(0)))
+        intention.require(eq(v(active_value), c(0)), state)
+        activation.require(le(v(active_value), c(1)), state)
+        activation.require(eq(v(payload), c(0)), state)
+        updates.edge(call(18, 4, a(args, 0), a(args, 1), a(args, 7)))
+        child = updates.declare(call(14, 3, a(args, 7), v(key)), "Locate the current node.")
+        updates.edge(call(18, 4, a(args, 0), v(child), a(args, 8)))
+        updates.require(le(c(0), call(13, 2, a(args, 8), v(key))), state)
+        old_length = updates.declare(call(13, 3, a(args, 8), v(key)), "Measure the old envelope.")
+        old_envelope = updates.declare(g.native_call(6, 10, v(old_length)), "Allocate the old envelope.")
+        read, release_old_envelope = Steps(g.node(K.BLOCK)), Steps(g.node(K.BLOCK))
+        read.edge(call(13, 4, a(args, 8), v(key), v(old_envelope), c(0)))
+        read.require(eq(call(23, 3, v(old_envelope)), c(0)), state)
+        old_size = read.declare(call(23, 4, v(old_envelope)), "Measure the old inline node.")
+        read.require(le(c(32), v(old_size)), state)
+        read.require(le(v(old_size), a(args, 18)), state)
+        old_record = read.declare(g.native_call(6, 10, v(old_size)), "Allocate the old node record.")
+        body, release_old_record = Steps(g.node(K.BLOCK)), Steps(g.node(K.BLOCK))
+        body.edge(call(23, 6, v(old_envelope), c(0), v(old_record), c(0), v(old_size)))
+        kind = body.declare(call(27, 3, v(old_record)), "Preserve the node kind.")
+        active = body.declare(g.native_call(6, 12, v(old_record), c(9)), "Preserve activation unless changed.")
+        text = body.declare(v(old_record), "Select current or replacement intention.")
+        text_offset = body.declare(c(32), "Select its byte offset.")
+        text_size = body.declare(g.binary("subtract", v(old_size), c(32)), "Select its byte length.")
+        replace, toggle = body.branch(eq(v(category), c(0)))
+        replace.edge(g.assign(text, a(args, 2)))
+        replace.edge(g.assign(text_offset, v(offset)))
+        replace.edge(g.assign(text_size, v(payload)))
+        toggle.edge(g.assign(active, v(active_value)))
+        body.require(le(v(text_size), c(3976)), state)
+        body.require(le(g.binary("add", v(text_size), c(32)), a(args, 18)), state)
+        record = body.declare(g.native_call(6, 10, g.binary("add", v(text_size), c(32))),
+                              "Allocate the new node record.")
+        encode, release_record = Steps(g.node(K.BLOCK)), Steps(g.node(K.BLOCK))
+        encode.edge(call(27, 14, v(kind), v(active), v(text), v(text_offset), v(text_size), v(record)))
+        envelope = encode.declare(g.native_call(6, 10, g.binary("add", v(text_size), c(64))),
+                                  "Allocate the new inline envelope.")
+        stage, release_envelope = Steps(g.node(K.BLOCK)), Steps(g.node(K.BLOCK))
+        page = stage.declare(g.call(replace_function, replace_arguments,
+                             (a(args, 0), a(args, 1), v(key), v(record),
+                              *(a(args, index) for index in range(3, 18)), v(envelope), c(2))),
+                             "Stage the node update.")
+        split, _ = stage.branch(g.binary("less", c(0), v(page)))
+        split.require(g.binary("less", v(splits), a(args, 21)), state)
+        split.edge(g.assign(splits, g.binary("add", v(splits), c(1))))
+        release_envelope.edge(g.native_call(6, 17, v(envelope)))
+        encode.edge(g.call(BUILTINS["scoped_cleanup"],
+                           (BUILTINS["scoped_body_argument"], BUILTINS["scoped_finally_argument"]),
+                           (stage.block, release_envelope.block)))
+        release_record.edge(g.native_call(6, 17, v(record)))
+        body.edge(g.call(BUILTINS["scoped_cleanup"],
+                         (BUILTINS["scoped_body_argument"], BUILTINS["scoped_finally_argument"]),
+                         (encode.block, release_record.block)))
+        release_old_record.edge(g.native_call(6, 17, v(old_record)))
+        read.edge(g.call(BUILTINS["scoped_cleanup"],
+                         (BUILTINS["scoped_body_argument"], BUILTINS["scoped_finally_argument"]),
+                         (body.block, release_old_record.block)))
+        release_old_envelope.edge(g.native_call(6, 17, v(old_envelope)))
+        updates.edge(g.call(BUILTINS["scoped_cleanup"],
+                            (BUILTINS["scoped_body_argument"], BUILTINS["scoped_finally_argument"]),
+                            (read.block, release_old_envelope.block)))
+        updates.edge(g.assign(offset, g.binary("add", v(offset), v(payload))))
+        updates.edge(g.assign(total, g.binary("add", v(total), v(payload))))
+        updates.edge(g.assign(count, g.binary("add", v(count), c(1))))
+        return v(count), s.position
+
+    g.function(
+        11, ("int64",) * 22, "int64", "Stage bounded inline node updates with split retries.",
+        update_inline_nodes,
+        parameter_intentions=("Disposable private active write set bound to a stable exclusively locked cache.",
+                              "Caller-validated node tree root page ID.",
+                              "Distinct stable logical node-update stream accepted by library 68:71.",
+                              *creation_intentions[4:17], "Nonnegative maximum staged pages.",
+                              "Distinct 4096-byte leaf workspace.", "Nonnegative maximum node record bytes.",
+                              "Nonnegative maximum updates.", "Nonnegative maximum intention bytes.",
+                              "Nonnegative maximum leaf splits."),
+        result_intention=("The number of ordered updates. Only inline old and new nodes are supported; "
+                          "node kinds are preserved. Caller proves ownership, mapping and reservations, "
+                          "validates the initial and final graph and discards private set and scratch on "
+                          "failure. No indexes or publication."),
+        return_argument_intention="The number of completed node updates.")
     document = g.document()
     document["metadata"][0]["library_id"] = 79
     return document

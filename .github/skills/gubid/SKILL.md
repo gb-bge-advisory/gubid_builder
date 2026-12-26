@@ -975,6 +975,10 @@ and overflow-backed old values. Graph and index validation remain separate.
 Operation 10 stages an ordered bounded stream of inline replacements for one
 tree with a shared split budget. Each key must exist when visited; the caller
 handles old overflow chains and discards the private draft on any failure.
+Operation 11 resolves ordered node intention and activation updates and
+stages inline replacements with a shared split budget. It rejects old and new
+overflow nodes. The caller validates the graph and ownership around the
+private draft; it does not maintain indexes or publish.
 Operations 246–248 separately stage new logical nodes and constants directly,
 and operation 249 composes them with edges. Callers validate ownership and
 semantics and discard failed private sets.
