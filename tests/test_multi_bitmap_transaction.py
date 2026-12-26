@@ -3621,8 +3621,22 @@ class MultiBitmapTransactionTests(unittest.TestCase):
             invalid[index] = replacement
             self.assertNotEqual(self.call(77, 34, *invalid)[0], 0)
             self.assertEqual(self.contents(ws, size), saved)
-        self.assertEqual(bitmap_directory.read_bitmap_directory_gubid(runtime, ws, 6, max_pages=2, max_ranges=2),
-                         (descriptors, (6, 11)))
+        with patch.object(bitmap_directory, "_invoke", wraps=bitmap_directory._invoke) as native:
+            self.assertEqual(bitmap_directory.read_bitmap_directory_gubid(
+                runtime, ws, 6, max_pages=2, max_ranges=2), (descriptors, (6, 11)))
+        self.assertEqual(sum(call.args[1:3] == (77, 34) for call in native.call_args_list), 2)
+        invoke = bitmap_directory._invoke
+
+        def fail_after_directory_collection(call, library, operation, *values):
+            result = invoke(call, library, operation, *values)
+            if (library, operation) == (77, 34) and values[4] == 1:
+                raise RuntimeError("injected directory collection failure")
+            return result
+
+        with patch.object(bitmap_directory, "_invoke", side_effect=fail_after_directory_collection):
+            with self.assertRaisesRegex(RuntimeError, "injected directory collection"):
+                bitmap_directory.read_bitmap_directory_gubid(runtime, ws, 6, max_pages=2, max_ranges=2)
+        self.assertEqual(self.contents(ws, size), saved)
         reservations = self.vector([99, 99])
         self.assertEqual(self.call(77, 18, collect[6], reservations, 13), (0, 2))
         self.assertEqual(self.values(reservations), [6, 11])

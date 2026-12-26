@@ -288,33 +288,22 @@ def read_bitmap_directory_gubid(runtime, write_set, first_page, *, max_pages, ma
                         (max_pages, "maximum pages"), (max_ranges, "maximum ranges")):
         if type(value) is not int or not 1 <= value < 2**63:
             raise ValueError(f"Invalid bitmap directory {name}")
-    cache = _invoke(runtime, 18, 9, write_set)
-    pages = _invoke(runtime, 11, 6, cache)
     with ExitStack() as resources:
         def buffer(length):
             handle = _invoke(runtime, 6, 10, length)
             resources.callback(_invoke, runtime, 6, 17, handle)
             return handle
 
-        def vector(length):
-            handle = _invoke(runtime, 7, 1, length)
-            resources.callback(_invoke, runtime, 7, 10, handle)
-            return handle
-
         summary, empty_pages, empty_ranges = buffer(16), buffer(0), buffer(0)
-        page, markers, descriptor = buffer(4096), buffer(pages), buffer(32)
-        empty_ids = vector(0)
         args = (write_set, first_page, max_pages, max_ranges)
-        count = _invoke(runtime, 77, 17, *args, 0, summary, empty_pages, empty_ranges,
-                        page, markers, descriptor, empty_ids)
+        count = _invoke(runtime, 77, 34, *args, 0, summary, empty_pages, empty_ranges)
         counts = runtime.read_buffer(summary, 16)
         page_count = int.from_bytes(counts[:8], "little")
         range_count = int.from_bytes(counts[8:], "little")
         if count != page_count:
             raise ValueError("Bitmap directory changed during inspection")
-        packed_pages, sequence, bitmap_ids = buffer(page_count * 8), buffer(range_count * 32), vector(range_count)
-        actual = _invoke(runtime, 77, 17, *args, 1, summary, packed_pages, sequence,
-                         page, markers, descriptor, bitmap_ids)
+        packed_pages, sequence = buffer(page_count * 8), buffer(range_count * 32)
+        actual = _invoke(runtime, 77, 34, *args, 1, summary, packed_pages, sequence)
         if actual != page_count or runtime.read_buffer(summary, 16) != counts:
             raise ValueError("Bitmap directory changed during inspection")
         packed = runtime.read_buffer(packed_pages, page_count * 8)
