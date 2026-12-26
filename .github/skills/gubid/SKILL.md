@@ -228,8 +228,8 @@ autopilot inbox and question/answer file protocol.
   key buffers directly to this coordinator.
   Operation 31 stages a full-leaf split, plans and claims the lowest free
   page and inserts a missing key. Callers validate ownership, reservations
-  and graph/index parity and discard failures. Wrapper integration remains
-  pending; it does not publish or resize the file.
+  and graph/index parity and discard failures. The rooted insertion wrapper
+  invokes it on a validated private copy; it does not publish or resize.
   `validate_discovered_rooted_bitmap_catalog` separately validates records
   and, if a manifest exists, primary/index parity using a private version 2
   projection of the version 3 staged view. It needs capacity to stage page 1,

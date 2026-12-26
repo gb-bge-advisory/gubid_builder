@@ -4847,10 +4847,34 @@ class MultiBitmapTransactionTests(unittest.TestCase):
                 self.assertNotEqual(self.call(77, 31, *invalid)[0], 0)
                 self.assertEqual(self.contents(ws, size), saved)
                 self.assertEqual(self.call(77, 31, *args), (0, 10))
-                self.assertEqual(insert_rooted_bitmap_adjacency_key(
-                    runtime, reference, 4, key(position), max_children=2, **limits,
-                    max_write_set_bytes=size, max_staged_pages=20), (True, 10))
+                expected_root, expected_leaves, inserted, used = insert_tree(root, {8: leaf}, key(position), 10)
+                self.assertEqual((inserted, used), (True, 10))
+                stage_rooted_bitmap_adjacency_tree(
+                    runtime, reference, 4, expected_root, expected_leaves, max_children=2, **limits,
+                    max_write_set_bytes=size, max_staged_pages=20)
                 self.assertEqual(self.contents(private, size), self.contents(reference, size))
+                wrapped = self.buffer(size)
+                self.assertEqual(self.call(6, 15, ws, 0, wrapped, 0, size), (0, 0))
+                invoke = bitmap_directory._invoke
+
+                def fail_after_split(call, library, operation, *values):
+                    result = invoke(call, library, operation, *values)
+                    if (library, operation) == (77, 31):
+                        raise RuntimeError("injected split failure")
+                    return result
+
+                with patch.object(bitmap_directory, "_invoke", side_effect=fail_after_split):
+                    with self.assertRaisesRegex(RuntimeError, "injected split"):
+                        insert_rooted_bitmap_adjacency_key(
+                            runtime, wrapped, 4, key(position), max_children=2, **limits,
+                            max_write_set_bytes=size, max_staged_pages=20)
+                self.assertEqual(self.contents(wrapped, size), saved)
+                with patch.object(bitmap_directory, "_invoke", wraps=bitmap_directory._invoke) as native:
+                    self.assertEqual(insert_rooted_bitmap_adjacency_key(
+                        runtime, wrapped, 4, key(position), max_children=2, **limits,
+                        max_write_set_bytes=size, max_staged_pages=20), (True, 10))
+                self.assertEqual(sum(call.args[1:3] == (77, 31) for call in native.call_args_list), 1)
+                self.assertEqual(self.contents(wrapped, size), self.contents(reference, size))
                 self.assertEqual(self.contents(ws, size), saved)
             for page_id in (8, 4):
                 self.assertEqual(self.call(18, 6, ws, page_id), (0, 1))
@@ -5206,7 +5230,7 @@ class MultiBitmapTransactionTests(unittest.TestCase):
         with patch.object(bitmap_directory, "_invoke", wraps=bitmap_directory._invoke) as native:
             self.assertEqual(insert_rooted_bitmap_adjacency_key(
                 runtime, ws, 4, outgoing_key(0, capacity, capacity), **split_limits), (True, 10))
-        self.assertTrue(any(call.args[1:3] == (77, 6) for call in native.call_args_list))
+        self.assertTrue(any(call.args[1:3] == (77, 31) for call in native.call_args_list))
         final_root, final_leaves, _ = read_rooted_bitmap_adjacency_tree(runtime, ws, 4, max_children=2, **limits)
         self.assertEqual(set(final_leaves), {8, 10})
         self.assertEqual(validate_tree(final_root, final_leaves)["keys"], capacity + 1)
