@@ -1582,7 +1582,7 @@ def build():
                   state, "bounds_exception")
         return v(child), s.position
 
-    g.function(
+    stage_last_key_function, stage_last_key_args = g.function(
         25, ("int64",) * 19, "int64", "Stage last-key adjacency leaf removal and release.",
         stage_last_key_removal,
         parameter_intentions=("Disposable private active write set bound to a stable exclusively locked cache.",
@@ -1598,6 +1598,85 @@ def build():
         result_intention=("Released leaf page ID. Caller validates ownership, complete reservations and graph/index "
                           "parity, and discards the private write set on failure. No publication."),
         return_argument_intention="Released adjacency leaf page ID.")
+
+    def batch_with_retirement(block, args):
+        s = Steps(block)
+        state = s.declare(c(0), "Check the private write set, streams and shared workspaces.")
+        for index in (4, 5, 6):
+            s.require(op("equal", op("less", a(args, index), c(0)), c(0)), state, "bounds_exception")
+        s.require(op("equal", op("add", op("equal", a(args, 7), c(24)),
+                                op("equal", a(args, 7), c(32))), c(1)), state, "bounds_exception")
+        cache = s.declare(call(18, 9, a(args, 0)), "Borrow the active write set's cache.")
+        handles = (a(args, 0), v(cache), *(a(args, index) for index in
+                   (2, 3, *range(8, 20), *range(21, 27))))
+        for index, first in enumerate(handles):
+            for second in handles[index + 1:]:
+                s.require(op("equal", op("equal", first, second), c(0)), state, "bounds_exception")
+        for index, length in ((8, 4096), (9, 4096), (14, 16), (15, 8192), (16, 8), (17, 4096),
+                              (19, 32), (21, 4096), (23, 4096), (24, 4096), (25, 8), (26, 4096)):
+            s.require(op("equal", g.native_call(6, 11, a(args, index)), c(length)), state, "bounds_exception")
+        for index in (10, 11, 12, 13, 22):
+            s.require(op("equal", g.native_call(6, 11, a(args, index)), a(args, 7)),
+                      state, "bounds_exception")
+        counts = []
+        for index in (2, 3):
+            length = s.declare(g.native_call(6, 11, a(args, index)), "Measure a packed key stream.")
+            s.require(op("equal", op("remainder", v(length), a(args, 7)), c(0)), state, "bounds_exception")
+            counts.append(s.declare(op("divide", v(length), a(args, 7)), "Count the packed keys."))
+        s.require(op("equal", op("less", a(args, 4), v(counts[0])), c(0)), state, "bounds_exception")
+        s.require(op("equal", op("less", op("subtract", a(args, 4), v(counts[0])), v(counts[1])),
+                     c(0)), state, "bounds_exception")
+        s.require(op("equal", op("less", a(args, 6), call(18, 3, a(args, 0))), c(0)),
+                  state, "bounds_exception")
+        s.edge(g.call(tree_function, tree_args, tuple(a(args, index) for index in (0, 1, 8, 9, 10, 11, 12, 5))))
+        for stream, mode in ((2, 0), (3, 1)):
+            offset = s.declare(c(0), "Visit this key stream in caller order.")
+            loop = s.loop(op("less", v(offset), v(counts[stream - 2])))
+            loop.edge(g.native_call(6, 15, a(args, stream), op("multiply", v(offset), a(args, 7)),
+                                    a(args, 13), c(0), a(args, 7)))
+            if mode == 0:
+                loop.edge(g.call(tree_function, tree_args,
+                                 tuple(a(args, index) for index in (0, 1, 8, 9, 10, 11, 12, 5))))
+                child = loop.declare(call(73, 3, a(args, 8), a(args, 13)), "Route the deletion to a leaf.")
+                loop.require(op("less", c(1), v(child)), state)
+                loop.edge(call(18, 4, a(args, 0), v(child), a(args, 9)))
+                retiring, ordinary = loop.branch(op("equal", call(72, 2, a(args, 9)), c(1)))
+                retiring.require(op("equal", g.call(stage_last_key_function, stage_last_key_args,
+                    (a(args, 0), a(args, 1), a(args, 13), a(args, 5), a(args, 6),
+                     a(args, 18), a(args, 19), a(args, 20), a(args, 21),
+                     *(a(args, index) for index in (8, 9, 10, 11, 12, 22, 23, 24, 25, 26)))),
+                    v(child)), state)
+            else:
+                ordinary = loop
+            edited = ordinary.declare(g.call(edit_existing_function, edit_existing_args,
+                (a(args, 0), a(args, 1), *(a(args, index) for index in (8, 9, 10, 11, 12)),
+                 a(args, 5), a(args, 13), a(args, 14), a(args, 15), c(mode), a(args, 6),
+                 a(args, 16), a(args, 17))), "Stage one edit in an existing nonempty leaf.")
+            ordinary.require(op("equal", v(edited), c(1)), state)
+            loop.edge(g.assign(offset, op("add", v(offset), c(1))))
+        return op("add", v(counts[0]), v(counts[1])), s.position
+
+    g.function(
+        26, ("int64",) * 27, "int64", "Stage adjacency key edits with last-key leaf retirement.",
+        batch_with_retirement,
+        parameter_intentions=("Disposable private active write set bound to a stable exclusively locked cache.",
+                              "Already-owned adjacency root.", "Distinct packed deletions in caller order.",
+                              "Distinct packed insertions in caller order.", "Nonnegative shared operation limit.",
+                              "Nonnegative maximum index children.", "Nonnegative maximum staged pages.",
+                              "Key width, exactly 24 or 32 bytes.", "Distinct 4096-byte root scratch.",
+                              "Distinct 4096-byte leaf scratch.", "Distinct key-sized separator scratch.",
+                              "Distinct key-sized minimum scratch.", "Distinct key-sized maximum scratch.",
+                              "Distinct key-sized query scratch.", "Distinct 16-byte batch index scratch.",
+                              "Distinct 8192-byte batch image scratch.", "Distinct 8-byte single index scratch.",
+                              "Distinct 4096-byte single image scratch.", "Distinct validated bitmap sequence.",
+                              "Distinct 32-byte descriptor scratch.", "Distinct descriptor-ID numeric vector.",
+                              "Distinct 4096-byte verification scratch.", "Distinct key-sized retirement scratch.",
+                              "Distinct 4096-byte bitmap scratch.", "Distinct 4096-byte target scratch.",
+                              "Distinct 8-byte release index scratch.", "Distinct 4096-byte release image scratch."),
+        result_intention=("Number of key edits. Last-key deletions release leaves; insertions require existing "
+                          "nonempty leaves and cannot split. Caller validates ownership and graph/index parity "
+                          "and discards the private write set after failure; no publication."),
+        return_argument_intention="Number of successfully staged key edits.")
     document = g.document()
     document["metadata"][0]["library_id"] = 77
     return document

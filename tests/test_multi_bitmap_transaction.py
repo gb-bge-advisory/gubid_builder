@@ -4038,6 +4038,18 @@ class MultiBitmapTransactionTests(unittest.TestCase):
             for page_id, content in ((10, root), (8, leaves[8])):
                 self.assertEqual(self.call(18, 4, private, page_id, image)[0], 0)
                 self.assertEqual(self.contents(image), content)
+            extended = self.buffer(size)
+            self.assertEqual(self.call(6, 15, ws, 0, extended, 0, size), (0, 0))
+            extended_args = [extended, *args[1:], self.buffer(0), self.buffer(32), self.vector([]), self.buffer(),
+                             self.buffer(width), self.buffer(), self.buffer(), self.buffer(8), self.buffer()]
+            for index, replacement in ((4, 3), (6, -1), (7, 25), (22, extended_args[13]),
+                                       (23, self.buffer(1))):
+                invalid = extended_args.copy()
+                invalid[index] = replacement
+                self.assertNotEqual(self.call(77, 26, *invalid)[0], 0)
+                self.assertEqual(self.contents(extended, size), saved)
+            self.assertEqual(self.call(77, 26, *extended_args), (0, 4))
+            self.assertEqual(self.contents(extended, size), self.contents(private, size))
             self.assertEqual(self.contents(ws, size), saved)
             late = self.buffer(size)
             self.assertEqual(self.call(6, 15, ws, 0, late, 0, size), (0, 0))
@@ -4708,6 +4720,24 @@ class MultiBitmapTransactionTests(unittest.TestCase):
             stage_rooted_bitmap_adjacency_tree(runtime, reference, 4, root_without, {}, max_children=1, **limits,
                                                max_write_set_bytes=size, max_staged_pages=20)
             self.assertEqual(self.contents(private, size), self.contents(reference, size))
+            batched = self.buffer(size)
+            self.assertEqual(self.call(6, 15, ws, 0, batched, 0, size), (0, 0))
+            batch_scratch = [self.buffer(), self.buffer(), *[self.buffer(len(key)) for _ in range(4)],
+                             self.buffer(16), self.buffer(8192), self.buffer(8), self.buffer()]
+            retire_scratch = [self.buffer(), self.buffer(len(key)), self.buffer(), self.buffer(),
+                              self.buffer(8), self.buffer()]
+            batch_args = [batched, 4, query, self.buffer(0), 1, 1, 20, len(key), *batch_scratch,
+                          sequence, descriptor, ids, *retire_scratch]
+            self.assertEqual(self.call(77, 26, *batch_args), (0, 1))
+            self.assertEqual(self.contents(batched, size), self.contents(reference, size))
+            failed_batch = self.buffer(size)
+            self.assertEqual(self.call(6, 15, ws, 0, failed_batch, 0, size), (0, 0))
+            bad_batch = self.buffer(2 * len(key))
+            self.write(bad_batch, key + key)
+            failed_args = batch_args.copy()
+            failed_args[0], failed_args[2], failed_args[4] = failed_batch, bad_batch, 2
+            self.assertNotEqual(self.call(77, 26, *failed_args)[0], 0)
+            self.assertEqual(self.contents(ws, size), saved)
             wrapped = self.buffer(size)
             self.assertEqual(self.call(6, 15, ws, 0, wrapped, 0, size), (0, 0))
             invoke = bitmap_directory._invoke

@@ -2471,6 +2471,10 @@ and releases its leaf through the bitmap allocator. The caller validates
 ownership, complete reservations and graph/index parity and discards the
 private write set on failure; it does not publish. The rooted adjacency
 deletion wrapper invokes it on a validated private copy for last-key removal.
+Library 77 operation 26 extends bounded one-index batches with last-key leaf
+retirement. Insertions still require existing nonempty leaves and cannot
+split; callers validate ownership and graph/index parity and discard failed
+private drafts.
 Caller-supplied logical rows are still packed in Python. Library 77 operation
 11 sorts those rows and operation 10 encodes their key pairs using library 71.
 Operation 10 accepts fixed 40-byte rows in supplied order: two 63-bit

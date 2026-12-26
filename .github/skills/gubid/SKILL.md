@@ -209,6 +209,10 @@ autopilot inbox and question/answer file protocol.
   write set. The caller validates ownership, complete reservations and
   graph/index parity and discards failures; this does not publish. The rooted
   adjacency deletion wrapper uses it for last-key retirement.
+  Operation 26 extends bounded one-index batches with last-key leaf
+  retirement. Insertions still require existing nonempty leaves and cannot
+  split; callers validate ownership and graph/index parity and discard failed
+  private drafts.
   `validate_discovered_rooted_bitmap_catalog` separately validates records
   and, if a manifest exists, primary/index parity using a private version 2
   projection of the version 3 staged view. It needs capacity to stage page 1,
