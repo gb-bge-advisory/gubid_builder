@@ -2667,6 +2667,36 @@ class MultiBitmapTransactionTests(unittest.TestCase):
         self.assertEqual(self.contents(combined[40], 32), self.contents(separate[40], 32))
         self.assertEqual(self.contents(combined[40], 32),
                          b"".join(value.to_bytes(8, "little") for value in (0, 1, 0, 1)))
+        def sized_index_args():
+            args = mixed_index_args()
+            return args[:33] + args[35:]
+
+        for index, value in ((38, phase_mixed_fields), (32, -1), (32, 0), (35, -1),
+                             (34, binding_roots["outgoing_root"])):
+            invalid = sized_index_args()
+            invalid[index] = value
+            self.assertNotEqual(self.call(80, 20, *invalid)[0], 0)
+            self.assertEqual(self.contents(indexed_binding_seed, size), indexed_mixed_saved)
+        sized_index = sized_index_args()
+        self.assertEqual(self.call(80, 20, *sized_index), (0, 63))
+        self.assertEqual(self.contents(sized_index[0], size), self.contents(combined[0], size))
+        self.assertEqual(self.contents(sized_index[38], 32), self.contents(combined[40], 32))
+        removal_bytes = bitmap_directory._pack_graph_removals([{"op": "remove_edge", "id": -1}], 1)
+
+        def remove_index_args(source):
+            args = mixed_index_args()
+            self.assertEqual(self.call(6, 15, source, 0, args[0], 0, size), (0, 0))
+            args[3], args[27], args[29], args[30], args[31] = (self.buffer(0) for _ in range(5))
+            args[7], args[33], args[34] = self.buffer(len(removal_bytes)), self.buffer(56), self.buffer(0)
+            self.write(args[7], removal_bytes)
+            return args
+
+        separate_removal, sized_removal = remove_index_args(combined[0]), remove_index_args(sized_index[0])
+        self.assertEqual(self.call(80, 19, *separate_removal), (0, 1))
+        self.assertEqual(self.call(80, 20, *(sized_removal[:33] + sized_removal[35:])), (0, 1))
+        self.assertEqual(self.contents(sized_removal[0], size), self.contents(separate_removal[0], size))
+        self.assertEqual(self.contents(sized_removal[40], 32),
+                         b"".join(value.to_bytes(8, "little") for value in (1, 0, 1, 0)))
         self.assertEqual(self.call(6, 15, indexed_binding_seed, 0, indexed_binding_draft, 0, size), (0, 0))
         indexed_binding_before = self.contents(indexed_binding_seed, size)
         self.assertEqual(self.call(6, 15, integrated_reference, 0, indexed_binding_reference, 0, size), (0, 0))
@@ -4873,7 +4903,7 @@ class MultiBitmapTransactionTests(unittest.TestCase):
         self.assertEqual(json.loads((base.ROOT / "gubid/data/stdlib/indexed-graph-coordinator.json").read_text()),
                          indexed_coordinator)
         self.assertEqual([item["external_id"] for item in read_library(self.loaded[80]._name)["exports"]],
-                         list(range(1, 20)))
+                         list(range(1, 21)))
         for exported in indexed_coordinator["public_functions"]:
             signature = inspect_function(self.root / "indexed-graph-coordinator.sqlite",
                                          exported["node_id"])["functions"][0]["signature"]

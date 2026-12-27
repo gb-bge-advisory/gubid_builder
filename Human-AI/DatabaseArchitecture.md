@@ -4479,6 +4479,11 @@ Library 80:19 composes 80:18 with 80:2 on a disposable private write set.
 Callers validate ownership, reservations, graph semantics and initial/final
 index parity and discard failed drafts and outputs. It does not publish or
 resize; indexed mixed-binding drafts use it and refresh index reservations.
+Library 80:20 sizes and scopes its own pre/post edge-pair snapshots before
+staging both indexes around mixed graph-binding phases. Callers validate
+ownership, reservations, graph semantics and initial/final index parity and
+discard failed drafts and outputs. No publication or catalog resize; wrapper
+integration remains separate.
 Library 80 operation 6 collects pre- and post-phase edge pairs around 79:21.
 The caller supplies exact-sized buffers, validates ownership and parity, and
 discards failed drafts; indexed wrappers use 80:14 and 80:2 for staging.

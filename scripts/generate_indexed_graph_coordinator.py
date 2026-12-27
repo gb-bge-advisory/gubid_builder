@@ -989,6 +989,83 @@ def build():
                           "membership, graph semantics, ownership, reservations and initial/final index parity "
                           "and discards private drafts and outputs on failure; no publication or resize."),
         return_argument_intention="Number of successfully staged graph operations and binding inserts.")
+
+    def stage_mixed_graph_with_sized_indexes(block, args):
+        s = Steps(block)
+        state = s.declare(c(0), "Check limits and distinct caller buffers.")
+        for index in (32, 35, 36):
+            s.require(op("equal", op("less", a(args, index), c(0)), c(0)), state)
+        s.require(op("equal", op("equal", a(args, 33), a(args, 34)), c(0)), state)
+        cache = s.declare(call(18, 9, a(args, 0)), "Borrow the active write set's cache.")
+        handles = (a(args, 0), v(cache), *(a(args, index) for index in
+                   (1, 3, 4, 5, 6, 7, 14, 15, 18, 23, 27, 29, 30, 31, 38)))
+        for index, first in enumerate(handles):
+            for second in handles[index + 1:]:
+                s.require(op("equal", op("equal", first, second), c(0)), state)
+        roots = [s.declare(call(70, 4, a(args, 1), c(table)), "Locate a validated edge tree.")
+                 for table in (3, 8, 9)]
+        staged = s.declare(c(0), "Count staged graph operations and binding inserts.")
+
+        def count_edges(steps):
+            count = steps.declare(c(0), "Count edges in the stable draft view.")
+
+            def scan(inner, work):
+                inner.edge(g.assign(count, call(77, 19, a(args, 0), *(v(root) for root in roots),
+                                                a(args, 32), c(0), *work[:4], *work[4:])))
+                inner.require(op("equal", op("less", c((2**63 - 1) // 72), v(count)), c(0)), state)
+
+            scoped_buffers(steps, tuple(c(size) for size in
+                           (0, 0, 0, 0, 4096, 4096, 4096, 32, 88, 56, 24, 32)), scan)
+            return v(count)
+
+        before_count = count_edges(s)
+
+        def before_phase(steps, before):
+            steps.edge(g.call(pair_function, pair_arguments, (a(args, 0), a(args, 1), a(args, 32), before[0])))
+            steps.edge(g.assign(staged, call(79, 68, *(a(args, index) for index in range(32)))))
+            after_count = count_edges(steps)
+
+            def after_phase(inner, after):
+                inner.edge(g.call(pair_function, pair_arguments, (a(args, 0), a(args, 1), a(args, 32), after[0])))
+                inner.edge(g.call(index_function, index_arguments,
+                                  (a(args, 0), a(args, 33), a(args, 34), before[0], after[0], a(args, 32),
+                                   a(args, 35), a(args, 36), a(args, 18), a(args, 37), a(args, 38))))
+
+            scoped_buffers(steps, (op("multiply", after_count, c(56)),), after_phase)
+
+        scoped_buffers(s, (op("multiply", before_count, c(56)),), before_phase)
+        return v(staged), s.position
+
+    g.function(
+        20, ("int64",) * 39, "int64", "Stage mixed graph-binding phases and self-sized index edits.",
+        stage_mixed_graph_with_sized_indexes,
+        parameter_intentions=("Disposable private active write set bound to a stable exclusively locked cache.",
+                              "Distinct caller-validated directory page.", "Catalog table count, nine or ten.",
+                              "Distinct tagged ordered logical node stream.", "Distinct logical node update stream.",
+                              "Distinct logical constant update stream.",
+                              "Distinct graph-update stream excluding node and constant families.",
+                              "Distinct graph removal stream.", "Nonnegative shared operation limit.",
+                              "Nonnegative maximum record bytes.", "Nonnegative maximum staged graph pages.",
+                              "Nonnegative maximum catalog records.", "Nonnegative maximum catalog bytes.",
+                              "Nonnegative per-tree footprint limit.", "Distinct 16-byte record totals output.",
+                              "Distinct 16-byte removal counts output.", "Nonnegative node intention byte limit.",
+                              "Nonnegative constant update byte limit.", "Distinct validated bitmap sequence.",
+                              "Nonnegative creation overflow-page limit.", "Nonnegative creation split limit.",
+                              "Nonnegative node update split limit.", "Nonnegative constant update split limit.",
+                              "Distinct 16-byte creation counts output.", "Nonnegative update overflow-page limit.",
+                              "Update overflow mode, zero through three.",
+                              "Zero or one to reclaim removed overflow chains.",
+                              "Distinct 48-byte logical binding fields.", "Nonnegative maximum binding leaf splits.",
+                              "Distinct logical edge creation stream.", "Distinct framed physical bindings.",
+                              "Distinct 16-byte source-tag and frame-size plan.", "Nonnegative edge scan limit.",
+                              "Already-owned outgoing index root.", "Distinct already-owned incoming index root.",
+                              "Nonnegative maximum index children.", "Nonnegative maximum staged index pages.",
+                              "Descriptor-ID numeric vector with one slot per descriptor.",
+                              "Distinct 32-byte output receiving four sorted key-change counts."),
+        result_intention=("Number of graph operations and binding inserts. Caller validates standard-catalog "
+                          "membership, graph semantics, ownership, reservations and initial/final index parity "
+                          "and discards private drafts and outputs on failure; no publication or resize."),
+        return_argument_intention="Number of successfully staged graph operations and binding inserts.")
     document = g.document()
     document["metadata"][0]["library_id"] = 80
     return document
