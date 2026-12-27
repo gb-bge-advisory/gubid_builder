@@ -1158,6 +1158,25 @@ class MultiBitmapTransactionTests(unittest.TestCase):
                 runtime, discovered, **discovered_options),
                 bitmap_directory.validate_discovered_rooted_bitmap_catalog(runtime, discovered, **discovered_options))
         self.assertEqual(sum(call.args[1:3] == (77, 45) for call in draft_calls.call_args_list), 1)
+        discovered_indexes = self.buffer(size)
+        self.assertEqual(self.call(6, 15, ws, 0, discovered_indexes, 0, size), (0, 0))
+        indexed_metadata = bitmap_directory.stage_discoverable_rooted_bitmap_indexes(
+            runtime, discovered_indexes, **options)
+        self.assertEqual(self.call(18, 4, discovered_indexes, 1, source_page)[0], 0)
+        root_ids = self.buffer(table_count * 8)
+        self.assertEqual(self.call(77, 15, 3, source_page, root_ids), (0, table_count))
+        head = self.call(76, 8, source_page)[1]
+        ownership_limits = {key: options[key] for key in
+                            ("max_directory_pages", "max_ranges", "max_file_pages", "max_owned_pages")}
+        reference_ownership = validate_bitmap_directory(
+            runtime, discovered_indexes, root_ids, head, **ownership_limits,
+            other_pages=(indexed_metadata["manifest_page"], indexed_metadata["outgoing_root"],
+                         indexed_metadata["incoming_root"]))
+        with patch.object(bitmap_directory, "_invoke", wraps=bitmap_directory._invoke) as native:
+            ownership = bitmap_directory.inspect_rooted_bitmap_index_metadata(
+                runtime, discovered_indexes, max_children=2, **ownership_limits)["ownership"]
+        self.assertEqual(ownership, reference_ownership | {"table_count": table_count, "directory_head": head})
+        self.assertEqual(sum(call.args[1:3] == (77, 46) for call in native.call_args_list), 1)
         for bad_limit in ([{"max_ranges": 1}] +
                           ([{"max_directory_pages": 1}] if len(directory_pages) == 2 else [])):
             with self.assertRaises((ValueError, NativeCatalogError)):
@@ -6645,7 +6664,8 @@ class MultiBitmapTransactionTests(unittest.TestCase):
         saved = self.contents(ws, size)
         with patch.object(bitmap_directory, "_invoke", wraps=bitmap_directory._invoke) as native:
             self.assertEqual(inspect(runtime, ws, max_children=0, **limits), result)
-        self.assertEqual(sum(call.args[1:3] == (77, 37) for call in native.call_args_list), 2)
+        self.assertEqual(sum(call.args[1:3] == (77, 46) for call in native.call_args_list), 1)
+        self.assertFalse(any(call.args[1:3] == (77, 37) for call in native.call_args_list))
         self.assertEqual(self.call(77, 46, *discovered_ownership), (0, result["ownership"]["ordinary_pages"]))
         self.assertEqual(self.contents(ownership_summary, 24),
                          b"".join(number.to_bytes(8, "little") for number in
@@ -6661,14 +6681,14 @@ class MultiBitmapTransactionTests(unittest.TestCase):
             self.assertEqual(self.contents(ws, size), saved)
         underlying = bitmap_directory._invoke
 
-        def fail_index_collection(call, library, operation, *values):
+        def fail_discovered_ownership(call, library, operation, *values):
             output = underlying(call, library, operation, *values)
-            if (library, operation) == (77, 37) and values[3] == 1:
-                raise RuntimeError("injected index collection failure")
+            if (library, operation) == (77, 46):
+                raise RuntimeError("injected discovered ownership failure")
             return output
 
-        with patch.object(bitmap_directory, "_invoke", side_effect=fail_index_collection):
-            with self.assertRaisesRegex(RuntimeError, "injected index collection"):
+        with patch.object(bitmap_directory, "_invoke", side_effect=fail_discovered_ownership):
+            with self.assertRaisesRegex(RuntimeError, "injected discovered ownership"):
                 inspect(runtime, ws, max_children=0, **limits)
         self.assertEqual(self.contents(ws, size), saved)
         reserve_args[2], reserve_args[3] = 3, 0

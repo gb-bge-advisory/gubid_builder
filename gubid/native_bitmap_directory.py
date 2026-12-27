@@ -440,7 +440,7 @@ def _validate_bitmap_directory(runtime, write_set, roots, first_page, *, other_p
 
 def _validate_bitmap_directory_gubid(runtime, write_set, roots, first_page, *, other_pages,
                                      max_directory_pages, max_ranges, max_file_pages, max_owned_pages,
-                                     index_roots=None):
+                                     index_roots=None, discovered_index_children=None):
     for value, name in ((roots, "roots"), (first_page, "first page"),
                         (max_directory_pages, "maximum directory pages"), (max_ranges, "maximum ranges"),
                         (max_file_pages, "maximum file pages"),
@@ -457,6 +457,10 @@ def _validate_bitmap_directory_gubid(runtime, write_set, roots, first_page, *, o
             raise ValueError("Invalid adjacency root page ID")
         if type(max_children) is not int or not 0 <= max_children < 2**63:
             raise ValueError("Invalid adjacency child limit")
+    if discovered_index_children is not None:
+        if (index_roots is not None or type(discovered_index_children) is not int or
+                not 0 <= discovered_index_children < 2**63):
+            raise ValueError("Invalid adjacency child limit")
     with ExitStack() as resources:
         def buffer(length):
             handle = _invoke(runtime, 6, 10, length)
@@ -468,8 +472,12 @@ def _validate_bitmap_directory_gubid(runtime, write_set, roots, first_page, *, o
             runtime.write_buffer(packed, b"".join(page.to_bytes(8, "little") for page in other_pages))
         args = (write_set, roots, first_page, packed, max_directory_pages, max_ranges,
                 max_file_pages, max_owned_pages, summary)
-        count = (_invoke(runtime, 77, 36, *args) if index_roots is None else
-                 _invoke(runtime, 77, 41, *args, *index_roots))
+        if index_roots is not None:
+            count = _invoke(runtime, 77, 41, *args, *index_roots)
+        elif discovered_index_children is not None:
+            count = _invoke(runtime, 77, 46, *args, discovered_index_children)
+        else:
+            count = _invoke(runtime, 77, 36, *args)
         data = runtime.read_buffer(summary, 24)
         ordinary, directory_count, range_count = (int.from_bytes(data[offset:offset + 8], "little")
                                                    for offset in (0, 8, 16))
@@ -601,14 +609,12 @@ def inspect_rooted_bitmap_index_metadata(runtime, write_set, *, max_children, ot
         _invoke(runtime, 77, 15, 2 if library == 70 else 3, page, roots)
         manifest = 0
         outgoing = incoming = None
-        reservations = tuple(other_pages)
         if library == 76:
             def buffer(length):
                 handle = _invoke(runtime, 6, 10, length)
                 resources.callback(_invoke, runtime, 6, 17, handle)
                 return handle
 
-            empty = buffer(0)
             scratch = [buffer(4096) for _ in range(3)]
             manifest = _invoke(runtime, 76, 10, page)
             if manifest >= pages:
@@ -625,25 +631,26 @@ def inspect_rooted_bitmap_index_metadata(runtime, write_set, *, max_children, ot
                         raise ValueError("Adjacency child limit exceeded")
                     if runtime.read_buffer(root_page, 9)[8] != direction:
                         raise ValueError("Adjacency index direction mismatch")
-            args = (write_set, max_children, max_owned_pages - len(other_pages))
-            found = _invoke(runtime, 77, 37, *args, 0, empty)
-            packed = buffer(found * 8)
-            actual = _invoke(runtime, 77, 37, *args, 1, packed)
-            if actual != found:
-                raise ValueError("Adjacency metadata changed during inspection")
-            if found:
-                data = runtime.read_buffer(packed, found * 8)
-                reservations += tuple(int.from_bytes(data[index:index + 8], "little")
-                                      for index in range(0, len(data), 8))
-                manifest = reservations[len(other_pages)]
                 outgoing = _invoke(runtime, 75, 3, scratch[0])
                 incoming = _invoke(runtime, 75, 4, scratch[0])
-        ownership = _validate_bitmap_directory(
-            runtime, write_set, roots, head, other_pages=reservations,
-            max_directory_pages=max_directory_pages, max_ranges=max_ranges,
-            max_file_pages=max_file_pages, max_owned_pages=max_owned_pages,
-            directory_reader=read_bitmap_directory_gubid,
-            reservation_loader=lambda rt, packed, ids, pages: _invoke(rt, 77, 18, packed, ids, pages))
+            summary = _validate_bitmap_directory_gubid(
+                runtime, write_set, roots, head, other_pages=other_pages, max_directory_pages=max_directory_pages,
+                max_ranges=max_ranges, max_file_pages=max_file_pages, max_owned_pages=max_owned_pages,
+                discovered_index_children=max_children)
+            descriptors, directory_pages = read_bitmap_directory_gubid(
+                runtime, write_set, head, max_pages=max_directory_pages, max_ranges=max_ranges)
+            if (summary["bitmap_ranges"] != len(descriptors) // 32 or
+                    summary["directory_page_count"] != len(directory_pages)):
+                raise ValueError("Bitmap directory changed during validation")
+            ownership = {"ordinary_pages": summary["ordinary_pages"], "bitmap_ranges": summary["bitmap_ranges"],
+                         "directory_pages": directory_pages}
+        else:
+            ownership = _validate_bitmap_directory(
+                runtime, write_set, roots, head, other_pages=other_pages,
+                max_directory_pages=max_directory_pages, max_ranges=max_ranges,
+                max_file_pages=max_file_pages, max_owned_pages=max_owned_pages,
+                directory_reader=read_bitmap_directory_gubid,
+                reservation_loader=lambda rt, packed, ids, pages: _invoke(rt, 77, 18, packed, ids, pages))
         return {"version": 2 if library == 70 else 3, "manifest_page": manifest or None,
                 "outgoing_root": outgoing, "incoming_root": incoming,
                 "ownership": {**ownership, "table_count": count, "directory_head": head}}
