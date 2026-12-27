@@ -680,6 +680,30 @@ def _read_rooted_bitmap_adjacency_tree_pages(runtime, write_set, root_page, *, m
     return root, leaves
 
 
+def _collect_rooted_bitmap_index_reservations_gubid(runtime, write_set, outgoing_root_page, incoming_root_page, *,
+                                                    max_children, max_file_pages, max_owned_pages):
+    if any(type(root) is not int or not 2 <= root < 2**63 for root in (outgoing_root_page, incoming_root_page)):
+        raise ValueError("Invalid adjacency root page ID")
+    if type(max_children) is not int or not 0 <= max_children < 2**63:
+        raise ValueError("Invalid adjacency child limit")
+    if (type(max_file_pages) is not int or not 1 <= max_file_pages < 2**63 or
+            type(max_owned_pages) is not int or not 1 <= max_owned_pages < 2**63):
+        raise ValueError("Invalid bitmap directory page limit")
+    with ExitStack() as resources:
+        empty = _invoke(runtime, 6, 10, 0)
+        resources.callback(_invoke, runtime, 6, 17, empty)
+        arguments = (write_set, outgoing_root_page, incoming_root_page, max_children, max_file_pages, max_owned_pages)
+        count = _invoke(runtime, 77, 40, *arguments, 0, empty)
+        if not 0 <= count <= min(max_owned_pages, (2**63 - 1) // 8):
+            raise ValueError("Invalid adjacency reservation count")
+        output = _invoke(runtime, 6, 10, count * 8)
+        resources.callback(_invoke, runtime, 6, 17, output)
+        if _invoke(runtime, 77, 40, *arguments, 1, output) != count:
+            raise ValueError("Adjacency reservations changed during collection")
+        data = runtime.read_buffer(output, count * 8)
+        return tuple(int.from_bytes(data[offset:offset + 8], "little") for offset in range(0, len(data), 8))
+
+
 def read_rooted_bitmap_adjacency_tree(runtime, write_set, root_page, *, max_children, other_pages=(),
                                       max_directory_pages, max_ranges, max_file_pages, max_owned_pages):
     """Read an explicitly located adjacency tree and validate its bitmap ownership.
@@ -802,11 +826,10 @@ def validate_rooted_bitmap_catalog_adjacency(runtime, write_set, outgoing_root_p
     if (type(max_owned_pages) is not int or not 1 <= max_owned_pages < 2**63 or
             not isinstance(other_pages, (tuple, list)) or len(other_pages) > max_owned_pages):
         raise ValueError("Invalid bitmap directory reservations")
-    _, out_leaves = _read_rooted_bitmap_adjacency_tree_pages(
-        runtime, write_set, outgoing_root_page, max_children=max_children, max_file_pages=max_file_pages)
-    _, in_leaves = _read_rooted_bitmap_adjacency_tree_pages(
-        runtime, write_set, incoming_root_page, max_children=max_children, max_file_pages=max_file_pages)
-    reservations = (*other_pages, outgoing_root_page, *out_leaves, incoming_root_page, *in_leaves)
+    index_pages = _collect_rooted_bitmap_index_reservations_gubid(
+        runtime, write_set, outgoing_root_page, incoming_root_page, max_children=max_children,
+        max_file_pages=max_file_pages, max_owned_pages=max_owned_pages)
+    reservations = (*other_pages, *index_pages)
     options = dict(table_count=table_count, other_pages=reservations, max_directory_pages=max_directory_pages,
                    max_ranges=max_ranges, max_file_pages=max_file_pages, max_owned_pages=max_owned_pages,
                    max_value_bytes=max_value_bytes, max_records=max_records, max_total_bytes=max_total_bytes)
@@ -6758,11 +6781,10 @@ def _stage_rooted_bitmap_indexed_graph_batch(runtime, write_set, outgoing_root_p
         private = _invoke(runtime, 6, 10, size)
         resources.callback(_invoke, runtime, 6, 17, private)
         _invoke(runtime, 6, 15, write_set, 0, private, 0, size)
-        _, out_leaves = _read_rooted_bitmap_adjacency_tree_pages(
-            runtime, private, outgoing_root_page, max_children=max_children, max_file_pages=max_file_pages)
-        _, in_leaves = _read_rooted_bitmap_adjacency_tree_pages(
-            runtime, private, incoming_root_page, max_children=max_children, max_file_pages=max_file_pages)
-        reservations = (*other_pages, outgoing_root_page, *out_leaves, incoming_root_page, *in_leaves)
+        index_pages = _collect_rooted_bitmap_index_reservations_gubid(
+            runtime, private, outgoing_root_page, incoming_root_page, max_children=max_children,
+            max_file_pages=max_file_pages, max_owned_pages=max_owned_pages)
+        reservations = (*other_pages, *index_pages)
         collected, combined_summaries = [], []
 
         def pair_output(created, removed):
@@ -6787,11 +6809,10 @@ def _stage_rooted_bitmap_indexed_graph_batch(runtime, write_set, outgoing_root_p
             combined_summaries.append(summary)
 
             def updated_reservations(view):
-                _, outgoing = _read_rooted_bitmap_adjacency_tree_pages(
-                    runtime, view, outgoing_root_page, max_children=max_children, max_file_pages=max_file_pages)
-                _, incoming = _read_rooted_bitmap_adjacency_tree_pages(
-                    runtime, view, incoming_root_page, max_children=max_children, max_file_pages=max_file_pages)
-                return (*other_pages, outgoing_root_page, *outgoing, incoming_root_page, *incoming)
+                index_pages = _collect_rooted_bitmap_index_reservations_gubid(
+                    runtime, view, outgoing_root_page, incoming_root_page, max_children=max_children,
+                    max_file_pages=max_file_pages, max_owned_pages=max_owned_pages)
+                return (*other_pages, *index_pages)
 
             return (max_scanned_edges, outgoing_root_page, incoming_root_page, max_children,
                     max_staged_pages, max_ranges, summary), \
