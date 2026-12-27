@@ -3690,7 +3690,7 @@ def build():
                       (body.block, release.block)))
         return v(result), s.position
 
-    g.function(
+    mixed_binding_encode_function, mixed_binding_encode_arguments = g.function(
         66, ("int64",) * 6, "int64", "Encode ordered mixed logical and physical binding frames.",
         encode_mixed_bindings,
         parameter_intentions=("Distinct 48-byte logical binding fields.", "Distinct framed physical bindings.",
@@ -3702,6 +3702,69 @@ def build():
                           "semantics, standard-catalog membership or graph references. Caller discards output on "
                           "failure. No staging, index maintenance or publication."),
         return_argument_intention="The number of physical frame bytes written.")
+
+    def stage_mixed_bindings(block, args):
+        s = Steps(block)
+        state = s.declare(c(0), "Check the mixed binding inputs and limits.")
+        s.require(le(c(0), a(args, 19)), state)
+        s.require(le(c(0), a(args, 20)), state)
+        cache = s.declare(call(18, 9, a(args, 0)), "Borrow the active write set's cache.")
+        handles = (a(args, 0), v(cache), *(a(args, index) for index in
+                   (1, 3, 4, 5, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 18, 22, 23)))
+        for index, first in enumerate(handles):
+            for second in handles[index + 1:]:
+                s.require(eq(eq(first, second), c(0)), state)
+        length = s.declare(g.native_call(6, 11, a(args, 23)), "Measure the ordered segment plan.")
+        s.require(eq(g.binary("remainder", v(length), c(16)), c(0)), state)
+        s.require(le(g.binary("divide", v(length), c(16)), a(args, 19)), state)
+        offset = s.declare(c(0), "Track the next plan entry.")
+        total = s.declare(c(0), "Measure the combined physical frame stream.")
+        record_bytes = s.declare(c(0), "Bound combined record bytes.")
+        entries = s.loop(g.binary("less", v(offset), v(length)))
+        size = entries.declare(call(9, 14, a(args, 23), g.binary("add", v(offset), c(8))),
+                               "Read the frame size.")
+        entries.require(le(c(24), v(size)), state)
+        entries.require(le(v(size), g.binary("subtract", c(2**63 - 1), v(total))), state)
+        entries.require(le(g.binary("subtract", v(size), c(24)),
+                           g.binary("subtract", a(args, 20), v(record_bytes))), state)
+        entries.edge(g.assign(total, g.binary("add", v(total), v(size))))
+        entries.edge(g.assign(record_bytes, g.binary("add", v(record_bytes), g.binary("subtract", v(size), c(24)))))
+        entries.edge(g.assign(offset, g.binary("add", v(offset), c(16))))
+        result = s.declare(c(0), "Track inserted bindings.")
+        frames = s.declare(g.native_call(6, 10, v(total)), "Allocate the exact mixed binding stream.")
+        body, release = Steps(g.node(K.BLOCK)), Steps(g.node(K.BLOCK))
+        body.require(eq(g.call(mixed_binding_encode_function, mixed_binding_encode_arguments,
+                               (a(args, 3), a(args, 22), a(args, 23), v(frames), a(args, 19),
+                                a(args, 20))), v(total)), state)
+        body.edge(g.assign(result, g.call(binding_insert_function, binding_insert_arguments,
+                                         (*(a(args, index) if index != 3 else v(frames)
+                                            for index in range(22)),))))
+        release.edge(g.native_call(6, 17, v(frames)))
+        s.edge(g.call(BUILTINS["scoped_cleanup"],
+                      (BUILTINS["scoped_body_argument"], BUILTINS["scoped_finally_argument"]),
+                      (body.block, release.block)))
+        return v(result), s.position
+
+    g.function(
+        67, ("int64",) * 24, "int64", "Encode and insert mixed bindings with bounded splits.",
+        stage_mixed_bindings,
+        parameter_intentions=("Disposable private active write set bound to a stable exclusively locked cache.",
+                              "Distinct caller-validated catalog directory page.", "Catalog table count, nine or ten.",
+                              "Distinct 48-byte logical binding fields.", "Distinct validated bitmap sequence.",
+                              "Distinct 32-byte descriptor scratch.", "Numeric vector for bitmap IDs.",
+                              "Distinct 4096-byte verification scratch.", "Distinct 4096-byte root scratch.",
+                              "Distinct 4096-byte leaf scratch.", "Distinct 4096-byte left leaf scratch.",
+                              "Distinct 4096-byte right leaf scratch.", "Distinct 4096-byte bitmap scratch.",
+                              "Distinct 4096-byte target scratch.", "Distinct 16-byte index batch scratch.",
+                              "Distinct 8192-byte image batch scratch.", "Distinct 8-byte planned-page scratch.",
+                              "Nonnegative maximum staged pages.", "Distinct 4096-byte leaf workspace.",
+                              "Nonnegative maximum record count.", "Nonnegative maximum total record bytes.",
+                              "Nonnegative maximum newly split leaves.", "Distinct framed physical bindings.",
+                              "Distinct 16-byte source-tag and frame-size plan."),
+        result_intention=("Number of newly inserted bindings. Caller checks standard-catalog membership, "
+                          "binding semantics, references, ownership and reservations and discards private "
+                          "state and scratch on failure. No publication."),
+        return_argument_intention="The number of inserted binding records.")
     document = g.document()
     document["metadata"][0]["library_id"] = 79
     return document

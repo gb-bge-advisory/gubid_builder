@@ -124,6 +124,8 @@ bindings; mixed and physical bindings retain their existing staging path.
 Neither operation publishes.
 Library 79:66 encodes logical binding fields and interleaves physical
 frames under a bounded segment plan; draft wrappers use it for mixed inputs.
+Low-level 79:67 sizes, encodes and inserts mixed bindings with bounded
+splits; wrapper integration remains separate.
 Library 79:61 combines creation sizing with split-capable joint graph phases
 for unindexed drafts. Library 80:14 collects edge pairs around it for indexed
 drafts, which use 80:2 for index maintenance. Neither operation publishes.

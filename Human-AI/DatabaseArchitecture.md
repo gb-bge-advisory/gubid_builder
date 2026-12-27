@@ -4462,6 +4462,10 @@ physical frames according to a bounded segment plan. It checks framing and
 limits, not physical record semantics, standard-catalog membership or graph
 references. Draft wrappers use it for mixed inputs and discard its output
 on failure; Python still packs fields and the segment plan.
+Library 79:67 sizes, encodes and inserts mixed bindings with bounded splits.
+Callers validate standard-catalog membership, references, semantics,
+ownership and reservations and discard failed private drafts. It does not
+publish; wrapper integration remains separate.
 Library 80 operation 6 collects pre- and post-phase edge pairs around 79:21.
 The caller supplies exact-sized buffers, validates ownership and parity, and
 discards failed drafts; indexed wrappers use 80:14 and 80:2 for staging.
