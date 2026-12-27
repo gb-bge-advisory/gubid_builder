@@ -3623,6 +3623,85 @@ def build():
                           "membership, ownership, reservations and executable/library semantics and discards "
                           "failed private drafts and outputs. No index edits or publication."),
         return_argument_intention="The number of completed graph operations and binding inserts.")
+
+    def encode_mixed_bindings(block, args):
+        s = Steps(block)
+        state = s.declare(c(0), "Check the mixed binding streams and limits.")
+        for index in (4, 5):
+            s.require(le(c(0), a(args, index)), state)
+        for first in range(4):
+            for second in range(first + 1, 4):
+                s.require(eq(eq(a(args, first), a(args, second)), c(0)), state)
+        logical_length = s.declare(g.native_call(6, 11, a(args, 0)), "Measure logical binding fields.")
+        physical_length = s.declare(g.native_call(6, 11, a(args, 1)), "Measure physical binding frames.")
+        plan_length = s.declare(g.native_call(6, 11, a(args, 2)), "Measure the ordered segment plan.")
+        capacity = s.declare(g.native_call(6, 11, a(args, 3)), "Measure the output capacity.")
+        s.require(eq(g.binary("remainder", v(logical_length), c(48)), c(0)), state)
+        s.require(eq(g.binary("remainder", v(plan_length), c(16)), c(0)), state)
+        s.require(le(g.binary("divide", v(plan_length), c(16)), a(args, 4)), state)
+        logical_offset = s.declare(c(0), "Track the next logical binding.")
+        logical_size = s.declare(c(0), "Measure encoded logical frames.")
+        logical_entries = s.loop(g.binary("less", v(logical_offset), v(logical_length)))
+        table = logical_entries.declare(call(9, 14, a(args, 0), v(logical_offset)), "Read the binding table.")
+        logical_entries.require(eq(g.binary("add", eq(v(table), c(6)), eq(v(table), c(7))), c(1)), state)
+        logical_entries.require(le(v(logical_size), c(2**63 - 65)), state)
+        export, imported = logical_entries.branch(eq(v(table), c(6)))
+        export.edge(g.assign(logical_size, g.binary("add", v(logical_size), c(48))))
+        imported.edge(g.assign(logical_size, g.binary("add", v(logical_size), c(64))))
+        logical_entries.edge(g.assign(logical_offset, g.binary("add", v(logical_offset), c(48))))
+        encoded = s.declare(g.native_call(6, 10, v(logical_size)), "Allocate exact encoded logical frames.")
+        body, release = Steps(g.node(K.BLOCK)), Steps(g.node(K.BLOCK))
+        body.require(eq(g.call(binding_encode_function, binding_encode_arguments,
+                               (a(args, 0), v(encoded), a(args, 4), a(args, 5))), v(logical_size)), state)
+        logical_position = body.declare(c(0), "Track consumed logical frames.")
+        physical_position = body.declare(c(0), "Track consumed physical frames.")
+        plan_position = body.declare(c(0), "Track the ordered segment plan.")
+        output = body.declare(c(0), "Track output frame bytes.")
+        record_bytes = body.declare(c(0), "Bound combined record bytes.")
+        entries = body.loop(g.binary("less", v(plan_position), v(plan_length)))
+        tag = entries.declare(call(9, 14, a(args, 2), v(plan_position)), "Read the segment source.")
+        size = entries.declare(call(9, 14, a(args, 2), g.binary("add", v(plan_position), c(8))),
+                               "Read the segment size.")
+        entries.require(le(v(tag), c(1)), state)
+        entries.require(le(c(24), v(size)), state)
+        entries.require(le(v(size), g.binary("subtract", v(capacity), v(output))), state)
+        entries.require(le(g.binary("subtract", v(size), c(24)),
+                           g.binary("subtract", a(args, 5), v(record_bytes))), state)
+        logical, physical = entries.branch(eq(v(tag), c(1)))
+        for branch, source, position, available in ((logical, v(encoded), logical_position, v(logical_size)),
+                                                     (physical, a(args, 1), physical_position, v(physical_length))):
+            branch.require(le(v(size), g.binary("subtract", available, v(position))), state)
+            actual = branch.declare(call(9, 14, source, g.binary("add", v(position), c(16))),
+                                    "Read the physical binding record length.")
+            branch.require(eq(v(actual), g.binary("subtract", v(size), c(24))), state)
+            branch.edge(g.native_call(6, 15, source, v(position), a(args, 3), v(output), v(size)))
+            branch.edge(g.assign(position, g.binary("add", v(position), v(size))))
+        entries.edge(g.assign(record_bytes, g.binary("add", v(record_bytes), g.binary("subtract", v(size), c(24)))))
+        entries.edge(g.assign(output, g.binary("add", v(output), v(size))))
+        entries.edge(g.assign(plan_position, g.binary("add", v(plan_position), c(16))))
+        body.require(eq(v(logical_position), v(logical_size)), state)
+        body.require(eq(v(physical_position), v(physical_length)), state)
+        body.require(eq(v(output), v(capacity)), state)
+        result = s.declare(c(0), "Track the encoded mixed frame size.")
+        body.edge(g.assign(result, v(output)))
+        release.edge(g.native_call(6, 17, v(encoded)))
+        s.edge(g.call(BUILTINS["scoped_cleanup"],
+                      (BUILTINS["scoped_body_argument"], BUILTINS["scoped_finally_argument"]),
+                      (body.block, release.block)))
+        return v(result), s.position
+
+    g.function(
+        66, ("int64",) * 6, "int64", "Encode ordered mixed logical and physical binding frames.",
+        encode_mixed_bindings,
+        parameter_intentions=("Distinct 48-byte logical binding fields.", "Distinct framed physical bindings.",
+                              "Distinct 16-byte source-tag and frame-size plan in output order.",
+                              "Distinct output buffer of the exact combined frame size.",
+                              "Nonnegative maximum binding count.",
+                              "Nonnegative maximum total record bytes, excluding frame headers."),
+        result_intention=("Encoded frame bytes in plan order. Validates framing and limits, not physical record "
+                          "semantics, standard-catalog membership or graph references. Caller discards output on "
+                          "failure. No staging, index maintenance or publication."),
+        return_argument_intention="The number of physical frame bytes written.")
     document = g.document()
     document["metadata"][0]["library_id"] = 79
     return document

@@ -172,6 +172,28 @@ class MultiBitmapTransactionTests(unittest.TestCase):
                 runtime, self.buffer, prepared, max_edits=3, max_edit_bytes=104)
         self.assertEqual(self.contents(result, len(expected)), expected)
         self.assertEqual(sum(call.args[1:3] == (79, 49) for call in native.call_args_list), 1)
+        logical_data, _, physical_data, segments = prepared[0]
+        plan = b"".join(int(logical).to_bytes(8, "little") + size.to_bytes(8, "little")
+                        for logical, size in segments)
+        logical_source, physical_source, plan_source, mixed_output = (
+            self.buffer(len(data)) for data in (logical_data, physical_data, plan, expected))
+        for handle, data in ((logical_source, logical_data), (physical_source, physical_data), (plan_source, plan)):
+            self.write(handle, bytes(data))
+        self.assertEqual(self.call(79, 66, logical_source, physical_source, plan_source, mixed_output, 3, 104),
+                         (0, len(expected)))
+        self.assertEqual(self.contents(mixed_output, len(expected)), expected)
+        for args in ((logical_source, physical_source, plan_source, logical_source, 3, 104),
+                     (logical_source, physical_source, plan_source, mixed_output, 2, 104),
+                     (logical_source, physical_source, plan_source, mixed_output, 3, 103),
+                     (logical_source, physical_source, plan_source, self.buffer(len(expected) - 1), 3, 104)):
+            self.assertNotEqual(self.call(79, 66, *args)[0], 0)
+        for data in (plan[:-1], (2).to_bytes(8, "little") + plan[8:],
+                     plan[:8] + (49).to_bytes(8, "little") + plan[16:], plan[:-16]):
+            invalid = self.buffer(len(data))
+            self.write(invalid, data)
+            self.assertNotEqual(self.call(79, 66, logical_source, physical_source, invalid, mixed_output, 3, 104)[0], 0)
+        self.assertEqual(self.call(79, 66, self.buffer(0), self.buffer(0), self.buffer(0), self.buffer(0), 0, 0),
+                         (0, 0))
         for count, byte_limit, capacity in ((2, 104, len(expected)), (3, 103, len(expected)),
                                             (3, 104, len(expected) - 1), (-1, 104, len(expected)),
                                             (3, -1, len(expected))):
@@ -4718,7 +4740,7 @@ class MultiBitmapTransactionTests(unittest.TestCase):
         self.assertEqual(json.loads((base.ROOT / "gubid/data/stdlib/graph-phase-coordinator.json").read_text()),
                          coordinator)
         self.assertEqual([item["external_id"] for item in read_library(self.loaded[79]._name)["exports"]],
-                         list(range(1, 66)))
+                         list(range(1, 67)))
         for exported in coordinator["public_functions"]:
             signature = inspect_function(self.root / "graph-phase-coordinator.sqlite",
                                          exported["node_id"])["functions"][0]["signature"]
