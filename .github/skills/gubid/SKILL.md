@@ -1234,11 +1234,11 @@ Library 79:57 composes logical creation encoding with split-capable graph and
 binding phases. Callers supply the exact physical stream size and validate
 ownership, reservations and executable/library semantics; discard private
 drafts and outputs after failure. It neither maintains indexes nor publishes. The
-unindexed split-capable graph-and-binding draft uses it.
+unindexed split-capable graph-and-binding draft uses it through 79:60.
 Library 80:12 collects pre- and post-phase edge pairs around 79:57. It neither
 maintains indexes nor publishes; callers validate parity and discard failed
 private drafts and outputs. Explicit-root and discovered indexed
-graph-and-binding drafts use it with 80:2 for index edits.
+graph-and-binding drafts use it through 80:13, with 80:2 for index edits.
 Library 79:58 sizes ordered logical creation streams, reporting node frame and
 record bytes and logical and physical node counts. It checks framing and
 budgets, not field or graph semantics; discard outputs on failure. Draft
@@ -1250,10 +1250,11 @@ maintain indexes or publish; the standalone split-creation draft uses it.
 Library 79:60 combines logical creation sizing with graph and binding phases.
 Callers validate ownership, reservations and executable/library semantics and
 discard private drafts and outputs on failure. It does not maintain indexes or
-publish; draft wrappers do not yet use it.
+publish; the unindexed graph-and-binding draft uses it.
 Library 80:13 collects pre/post edge-pair snapshots around 79:60. It does not
 maintain indexes or publish; callers validate parity and discard failed private
-drafts and outputs. Draft wrappers do not yet use it.
+drafts and outputs. Explicit-root and discovered indexed graph-and-binding
+drafts use it with 80:2 for index edits.
 Library 80:6 collects exact-sized pre/post edge-pair snapshots around 79:21;
 it does not maintain indexes or publish.
 `stage_rooted_bitmap_indexed_create_edit_remove_gubid_draft` uses 80:4 for
