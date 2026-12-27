@@ -9237,7 +9237,7 @@ class MultiBitmapTransactionTests(unittest.TestCase):
                                          "max_write_set_bytes": size}
         with patch.object(bitmap_directory, "_invoke", wraps=bitmap_directory._invoke) as discover_calls:
             self.assertEqual(discovered(runtime, clone, **discovery_limits)["edges"], 1)
-        self.assertEqual(sum(call.args[1:3] == (77, 13) for call in discover_calls.call_args_list), 2)
+        self.assertEqual(sum(call.args[1:3] == (77, 39) for call in discover_calls.call_args_list), 1)
         read_discovered = bitmap_directory.discovered_rooted_bitmap_indexed_graph_edges_page
         read_limits = discovery_limits | {"max_results": 1, "max_scanned_index_keys": 1}
         outgoing, next_cursor = read_discovered(runtime, clone, edge["source_id"], **read_limits)
@@ -9292,6 +9292,22 @@ class MultiBitmapTransactionTests(unittest.TestCase):
             checks.side_effect = fail_final
             with self.assertRaisesRegex(RuntimeError, "injected discovered final"):
                 discovered_stage(runtime, clone, update, **graph_limits)
+        self.assertEqual(self.contents(clone, size), migrated_state)
+        invoke_discovered_parity = bitmap_directory._invoke
+        discovered_parity_calls = []
+
+        def fail_final_discovered_parity(call, library, operation, *values):
+            result = invoke_discovered_parity(call, library, operation, *values)
+            if (library, operation) == (77, 39):
+                discovered_parity_calls.append(1)
+                if len(discovered_parity_calls) == 2:
+                    raise RuntimeError("injected final discovered parity failure")
+            return result
+
+        with patch.object(bitmap_directory, "_invoke", side_effect=fail_final_discovered_parity):
+            with self.assertRaisesRegex(RuntimeError, "injected final discovered parity"):
+                discovered_stage(runtime, clone, update, **graph_limits)
+        self.assertEqual(len(discovered_parity_calls), 2)
         self.assertEqual(self.contents(clone, size), migrated_state)
         with self.assertRaises(ValueError):
             discovered_stage(runtime, clone, update, **(graph_limits | {"max_scanned_edges": 0}))

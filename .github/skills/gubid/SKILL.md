@@ -178,9 +178,8 @@ autopilot inbox and question/answer file protocol.
   collection passes.
   Library 77:38 scopes explicit-root primary/index parity, endpoint and
   containment checks; explicit-root validators use it after catalog validation.
-  Discovered-format validation retains its separate path.
-  Low-level 77:39 similarly scopes discovered-format parity and graph-edge
-  checks; wrapper integration remains separate.
+  Library 77:39 similarly scopes discovered-format parity and graph-edge
+  checks; discovered validators use it after projected catalog validation.
   Callers supply complete roots and external reservations. It does not validate
   graph semantics or publish.
   Library 77 operation 3 returns an inclusive lower-bound key from a staged
