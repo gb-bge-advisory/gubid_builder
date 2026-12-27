@@ -2406,6 +2406,8 @@ Library 77:46 combines discovered index reservations with directory and
 bitmap ownership in version-three metadata inspection.
 Library 77:47 scopes versioned metadata discovery, root collection and
 ownership validation in metadata inspection.
+Low-level 77:48 composes versioned ownership inspection and directory-page
+collection; wrapper integration remains separate.
 Callers must supply complete roots and external reservations, separately
 validate graph semantics, and discard output on failure. Collection alone
 does not validate ownership. The index metadata inspector uses both passes.

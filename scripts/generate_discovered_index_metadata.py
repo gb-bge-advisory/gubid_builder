@@ -3029,7 +3029,7 @@ def build():
         allocate(s, (c(4096), c(4096), c(4096), c(4096), c(24)), inspect)
         return v(result), s.position
 
-    g.function(
+    versioned_inspection_function, versioned_inspection_arguments = g.function(
         47, ("int64",) * 9, "int64", "Inspect versioned directory metadata and scoped page ownership.",
         inspect_versioned_ownership_scoped,
         parameter_intentions=("Active write set bound to a stable exclusively locked cache.",
@@ -3043,6 +3043,69 @@ def build():
         result_intention=("Validated ordinary-page count. Caller supplies complete external reservations, "
                           "holds a stable exclusive view, validates catalog semantics and discards outputs on "
                           "failure; directory page IDs and publication are separate."),
+        return_argument_intention="Number of validated ordinary owned pages.")
+
+    def collect_versioned_inspection_scoped(block, args):
+        s = Steps(block)
+        state = s.declare(c(0), "Check the stable view, mode and distinct caller buffers.")
+        cache = s.declare(call(18, 9, a(args, 0)), "Borrow the active write set's cache.")
+        handles = (a(args, 0), v(cache), a(args, 2), a(args, 9), a(args, 10))
+        for index, first in enumerate(handles):
+            for second in handles[index + 1:]:
+                s.require(op("equal", op("equal", first, second), c(0)), state, "bounds_exception")
+        modes = op("add", op("equal", a(args, 8), c(0)), op("equal", a(args, 8), c(1)))
+        s.require(op("equal", modes, c(1)), state, "bounds_exception")
+        count = s.declare(g.call(versioned_inspection_function, versioned_inspection_arguments,
+                                  (*(a(args, i) for i in range(8)), a(args, 9))),
+                          "Validate versioned metadata and page ownership.")
+        pages = s.declare(call(9, 14, a(args, 9), c(48)), "Read the number of directory pages.")
+        ranges = s.declare(call(9, 14, a(args, 9), c(56)), "Read the number of bitmap descriptors.")
+        s.require(op("equal", op("less", c((2**63 - 1) // 32), v(ranges)), c(0)),
+                  state, "bounds_exception")
+        s.require(op("equal", op("less", c((2**63 - 1) // 8), v(pages)), c(0)),
+                  state, "bounds_exception")
+        length = s.declare(g.native_call(6, 11, a(args, 10)), "Measure the directory-page output.")
+        counting, collecting = s.branch(op("equal", a(args, 8), c(0)))
+        counting.require(op("equal", v(length), c(0)), state, "bounds_exception")
+        collecting.require(op("equal", v(length), op("multiply", v(pages), c(8))), state, "bounds_exception")
+
+        def allocate(steps, sizes, scratch=()):
+            if not sizes:
+                counts, sequence = scratch
+                head = call(9, 14, a(args, 9), c(8))
+                actual = steps.declare(g.call(
+                    scoped_directory_function, scoped_directory_arguments,
+                    (a(args, 0), head, a(args, 3), a(args, 4), c(1), counts, a(args, 10), sequence)),
+                    "Collect the stable directory page IDs.")
+                steps.require(op("equal", v(actual), v(pages)), state, "bounds_exception")
+                steps.require(op("equal", call(9, 14, counts, c(0)), v(pages)), state, "bounds_exception")
+                steps.require(op("equal", call(9, 14, counts, c(8)), v(ranges)), state, "bounds_exception")
+                return
+            handle = steps.declare(g.native_call(6, 10, sizes[0]), "Allocate a scoped directory workspace.")
+            body, cleanup = Steps(g.node(K.BLOCK)), Steps(g.node(K.BLOCK))
+            allocate(body, sizes[1:], (*scratch, v(handle)))
+            cleanup.edge(g.native_call(6, 17, v(handle)))
+            steps.edge(g.call(BUILTINS["scoped_cleanup"],
+                              (BUILTINS["scoped_body_argument"], BUILTINS["scoped_finally_argument"]),
+                              (body.block, cleanup.block)))
+
+        allocate(collecting, (c(16), op("multiply", v(ranges), c(32))))
+        return v(count), s.position
+
+    g.function(
+        48, ("int64",) * 11, "int64", "Inspect versioned ownership and collect directory page IDs.",
+        collect_versioned_inspection_scoped,
+        parameter_intentions=("Active write set bound to a stable exclusively locked cache.",
+                              "Root directory format version, two or three.",
+                              "Distinct packed complete external non-index reservations.",
+                              "Positive maximum directory pages.", "Positive maximum bitmap descriptors.",
+                              "Positive maximum fixed-size file pages.", "Positive maximum ordinary owned pages.",
+                              "Nonnegative maximum index children.", "Zero to count or one to collect.",
+                              "Distinct 64-byte metadata and ownership summary.",
+                              "Distinct empty count-mode buffer or exact eight-byte-per-directory-page output."),
+        result_intention=("Validated ordinary-page count. Caller supplies complete external reservations, holds "
+                          "a stable exclusive view across passes, validates catalog semantics and discards "
+                          "outputs on failure; no publication."),
         return_argument_intention="Number of validated ordinary owned pages.")
     document = g.document()
     document["metadata"][0]["library_id"] = 77

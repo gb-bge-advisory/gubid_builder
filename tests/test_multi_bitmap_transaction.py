@@ -1185,6 +1185,15 @@ class MultiBitmapTransactionTests(unittest.TestCase):
                                   (table_count, head, indexed_metadata["manifest_page"],
                                    indexed_metadata["outgoing_root"], indexed_metadata["incoming_root"],
                                    ownership["ordinary_pages"], len(directory_pages), 2)))
+        page_output = self.buffer(len(directory_pages) * 8)
+        collected = [*metadata_args[:8], 0, metadata_summary, self.buffer(0)]
+        self.assertEqual(self.call(77, 48, *collected), (0, ownership["ordinary_pages"]))
+        counted = self.contents(metadata_summary, 64)
+        collected[8], collected[10] = 1, page_output
+        self.assertEqual(self.call(77, 48, *collected), (0, ownership["ordinary_pages"]))
+        self.assertEqual(self.contents(metadata_summary, 64), counted)
+        self.assertEqual(self.contents(page_output, len(directory_pages) * 8),
+                         b"".join(page.to_bytes(8, "little") for page in directory_pages))
         for bad_limit in ([{"max_ranges": 1}] +
                           ([{"max_directory_pages": 1}] if len(directory_pages) == 2 else [])):
             with self.assertRaises((ValueError, NativeCatalogError)):
@@ -6612,6 +6621,11 @@ class MultiBitmapTransactionTests(unittest.TestCase):
         self.assertEqual(self.call(77, 47, *scoped_metadata), (0, expected["ordinary_pages"]))
         self.assertEqual(self.contents(scoped_summary, 64),
                          b"".join(number.to_bytes(8, "little") for number in (1, 12, 0, 0, 0, 5, 1, 2)))
+        scoped_collection = [*scoped_metadata[:8], 0, scoped_summary, self.buffer(0)]
+        self.assertEqual(self.call(77, 48, *scoped_collection), (0, expected["ordinary_pages"]))
+        scoped_collection[8], scoped_collection[10] = 1, self.buffer(8)
+        self.assertEqual(self.call(77, 48, *scoped_collection), (0, expected["ordinary_pages"]))
+        self.assertEqual(self.contents(scoped_collection[10], 8), (12).to_bytes(8, "little"))
         converted = self.buffer()
         self.assertEqual(self.call(18, 4, ws, 1, page)[0], 0)
         self.assertEqual(self.call(76, 12, page, converted), (0, 0))
@@ -6692,6 +6706,14 @@ class MultiBitmapTransactionTests(unittest.TestCase):
         self.assertEqual(self.call(77, 47, *scoped_metadata), (0, result["ownership"]["ordinary_pages"]))
         self.assertEqual(self.contents(scoped_summary, 64),
                          b"".join(number.to_bytes(8, "little") for number in (1, 12, 4, 8, 10, 8, 1, 2)))
+        scoped_collection[1] = 3
+        self.assertEqual(self.call(77, 48, *scoped_collection), (0, result["ownership"]["ordinary_pages"]))
+        self.assertEqual(self.contents(scoped_collection[10], 8), (12).to_bytes(8, "little"))
+        for index, replacement in ((8, 2), (9, ws), (10, ws), (10, scoped_summary), (10, self.buffer(7))):
+            invalid = scoped_collection.copy()
+            invalid[index] = replacement
+            self.assertNotEqual(self.call(77, 48, *invalid)[0], 0)
+            self.assertEqual(self.contents(ws, size), saved)
         for index, replacement in ((1, 2), (1, 4), (2, ws), (3, 0), (4, 0), (5, 12), (6, 2),
                                    (7, -1), (8, self.buffer(63))):
             invalid = scoped_metadata.copy()
