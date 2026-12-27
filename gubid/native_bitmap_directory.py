@@ -4956,8 +4956,14 @@ def stage_rooted_bitmap_binding_inserts_gubid_draft(
             return handle
 
         private, directory = buffer(size), buffer(PAGE_SIZE)
-        source = _binding_insert_buffer(runtime, buffer, prepared, max_edits=max_edits,
-                                        max_edit_bytes=max_edit_bytes)
+        if prepared[2] is True:
+            source = buffer(len(prepared[0]))
+            runtime.write_buffer(source, bytes(prepared[0]))
+            operation = 64
+        else:
+            source = _binding_insert_buffer(runtime, buffer, prepared, max_edits=max_edits,
+                                            max_edit_bytes=max_edit_bytes)
+            operation = 47
         _invoke(runtime, 6, 15, write_set, 0, private, 0, size)
         validate_rooted_bitmap_catalog_gubid_draft(runtime, private, **validation)
         _invoke(runtime, 18, 4, private, 1, directory)
@@ -4970,7 +4976,7 @@ def stage_rooted_bitmap_binding_inserts_gubid_draft(
         ids = _invoke(runtime, 7, 1, len(descriptors) // 32)
         resources.callback(_invoke, runtime, 7, 10, ids)
         runtime.write_buffer(sequence, descriptors)
-        count = _invoke(runtime, 79, 47, private, directory, table_count, source, sequence, descriptor, ids, verify,
+        count = _invoke(runtime, 79, operation, private, directory, table_count, source, sequence, descriptor, ids, verify,
                         root, leaf, left, right, bitmap, target, indexes, images, planned, max_staged_pages, work,
                         max_edits, max_edit_bytes, max_splits)
         if count != len(bindings):

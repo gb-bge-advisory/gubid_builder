@@ -2209,17 +2209,17 @@ class MultiBitmapTransactionTests(unittest.TestCase):
 
         def fail_logical_binding(call, library, selected, *values):
             result = invoke_logical_binding(call, library, selected, *values)
-            if (library, selected) == (79, 49):
-                raise RuntimeError("injected logical binding encoding failure")
+            if (library, selected) == (79, 64):
+                raise RuntimeError("injected logical binding insertion failure")
             return result
 
         with patch.object(bitmap_directory, "_invoke", side_effect=fail_logical_binding):
-            with self.assertRaisesRegex(RuntimeError, "injected logical binding encoding"):
+            with self.assertRaisesRegex(RuntimeError, "injected logical binding insertion"):
                 binding_wrapper(runtime, logical_draft, logical_export, **binding_limits)
         self.assertEqual(self.contents(logical_draft, size), binding_saved)
         with patch.object(bitmap_directory, "_invoke", wraps=bitmap_directory._invoke) as native:
             self.assertEqual(binding_wrapper(runtime, logical_draft, logical_export, **binding_limits), 1)
-        self.assertEqual(sum(call.args[1:3] == (79, 49) for call in native.call_args_list), 1)
+        self.assertEqual(sum(call.args[1:3] == (79, 64) for call in native.call_args_list), 1)
         self.assertEqual(get_rooted_bitmap_value(runtime, logical_draft, 6, 100, **limits,
                                                  max_value_bytes=100), bindings[0][2])
         for invalid_bindings, overrides in (

@@ -4446,7 +4446,8 @@ private drafts and outputs. Indexed drafts use it with 80:2.
 Library 79:64 sizes and encodes logical binding fields before split-capable
 insertion. Callers validate standard-catalog membership, references,
 semantics, ownership and reservations and discard failed private drafts.
-It does not publish; wrapper integration remains separate.
+It does not publish; the standalone binding draft uses it for all-logical
+inputs. Mixed and physical inputs retain their existing staging path.
 Library 80 operation 6 collects pre- and post-phase edge pairs around 79:21.
 The caller supplies exact-sized buffers, validates ownership and parity, and
 discards failed drafts; indexed wrappers use 80:14 and 80:2 for staging.
