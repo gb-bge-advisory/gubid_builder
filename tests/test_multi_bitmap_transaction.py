@@ -2633,6 +2633,40 @@ class MultiBitmapTransactionTests(unittest.TestCase):
         self.assertEqual(self.call(6, 15, binding_seed, 0, indexed_binding_seed, 0, size), (0, 0))
         binding_roots = build_rooted_bitmap_adjacency_indexes(
             runtime, indexed_binding_seed, **large_binding_options, max_children=2, max_scanned_edges=2)
+        indexed_directory = self.buffer()
+        self.assertEqual(self.call(18, 4, indexed_binding_seed, 1, indexed_directory), (0, 1))
+        descriptor_bytes, _ = bitmap_directory.read_bitmap_directory_gubid(
+            runtime, indexed_binding_seed, self.call(70, 8, indexed_directory)[1],
+            max_pages=large_binding_options["max_directory_pages"], max_ranges=large_binding_options["max_ranges"])
+
+        def mixed_index_args():
+            draft, sequence, before_pairs, after_pairs, index_summary = (
+                self.buffer(length) for length in (size, len(descriptor_bytes), 0, 56, 32))
+            self.assertEqual(self.call(6, 15, indexed_binding_seed, 0, draft, 0, size), (0, 0))
+            self.write(sequence, descriptor_bytes)
+            args = phase_mixed_args.copy()
+            args[0], args[1], args[18] = draft, indexed_directory, sequence
+            args += [2, before_pairs, after_pairs, binding_roots["outgoing_root"], binding_roots["incoming_root"],
+                     2, args[10], self.vector([0] * (len(descriptor_bytes) // 32)), index_summary]
+            return args
+
+        indexed_mixed_saved = self.contents(indexed_binding_seed, size)
+        for index, value in ((40, phase_mixed_fields), (34, phase_mixed_plan), (37, -1),
+                             (36, binding_roots["outgoing_root"])):
+            invalid = mixed_index_args()
+            invalid[index] = value
+            self.assertNotEqual(self.call(80, 19, *invalid)[0], 0)
+            self.assertEqual(self.contents(indexed_binding_seed, size), indexed_mixed_saved)
+        combined, separate = mixed_index_args(), mixed_index_args()
+        self.assertEqual(self.call(80, 19, *combined), (0, 63))
+        self.assertEqual(self.call(80, 18, *separate[:35]), (0, 63))
+        self.assertEqual(self.call(80, 2, separate[0], separate[35], separate[36], separate[33], separate[34],
+                                   separate[32], separate[37], separate[38], separate[18], separate[39],
+                                   separate[40]), (0, 2))
+        self.assertEqual(self.contents(combined[0], size), self.contents(separate[0], size))
+        self.assertEqual(self.contents(combined[40], 32), self.contents(separate[40], 32))
+        self.assertEqual(self.contents(combined[40], 32),
+                         b"".join(value.to_bytes(8, "little") for value in (0, 1, 0, 1)))
         self.assertEqual(self.call(6, 15, indexed_binding_seed, 0, indexed_binding_draft, 0, size), (0, 0))
         indexed_binding_before = self.contents(indexed_binding_seed, size)
         self.assertEqual(self.call(6, 15, integrated_reference, 0, indexed_binding_reference, 0, size), (0, 0))
@@ -4839,7 +4873,7 @@ class MultiBitmapTransactionTests(unittest.TestCase):
         self.assertEqual(json.loads((base.ROOT / "gubid/data/stdlib/indexed-graph-coordinator.json").read_text()),
                          indexed_coordinator)
         self.assertEqual([item["external_id"] for item in read_library(self.loaded[80]._name)["exports"]],
-                         list(range(1, 19)))
+                         list(range(1, 20)))
         for exported in indexed_coordinator["public_functions"]:
             signature = inspect_function(self.root / "indexed-graph-coordinator.sqlite",
                                          exported["node_id"])["functions"][0]["signature"]
