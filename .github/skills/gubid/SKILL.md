@@ -1206,6 +1206,9 @@ Library 79:51 encodes bounded logical non-constant nodes into physical
 creation frames, validating UTF-8. It does not stage or validate graph/index
 semantics; discard output on failure. Split-creation and three-phase draft
 wrappers use it for non-constant nodes; Python still encodes constant records.
+Library 79:52 encodes bounded logical integer nodes into adjacent node and
+integer creation frames. It does not stage or validate graph/index semantics;
+discard output on failure. Split-creation wrappers do not yet use it.
 Library 80:6 collects exact-sized pre/post edge-pair snapshots around 79:21;
 it does not maintain indexes or publish.
 `stage_rooted_bitmap_indexed_create_edit_remove_gubid_draft` uses 80:4 for

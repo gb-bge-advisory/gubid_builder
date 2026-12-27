@@ -4355,6 +4355,14 @@ capacity; callers validate ownership, graph semantics and indexes and discard
 output after failure. It does not stage or publish. Split-creation and
 three-phase wrappers use it for non-constant nodes; Python still encodes
 constant records, preserving each constant node/value pair.
+Library 79:52 converts bounded logical integer nodes into adjacent 79:4 or
+79:7 node and integer frames. Each input record contains checked
+little-endian node ID, activation, value sign and magnitude and
+intention-byte length followed by UTF-8 bytes; negative values use
+negative-one-minus-magnitude. It bounds count, total record bytes, individual
+record size and output capacity. Callers validate ownership, graph semantics
+and indexes and discard output after failure. It does not stage or publish,
+and split-creation wrappers do not yet use it.
 Library 80 operation 6 collects pre- and post-phase edge pairs around 79:21.
 The caller supplies exact-sized buffers, validates ownership and parity, and
 discards failed drafts; indexed wrappers pass its pairs to 80:2 for staging.
