@@ -818,9 +818,8 @@ def validate_rooted_bitmap_adjacency_indexes(runtime, write_set, outgoing_root_p
     return {"edges": count, "ownership": ownership}
 
 
-def _validate_indexed_catalog_draft_limits(*, table_count, max_children, other_pages,
-                                           max_directory_pages, max_ranges, max_file_pages, max_owned_pages,
-                                           max_value_bytes, max_records, max_total_bytes):
+def _validate_catalog_draft_limits(*, table_count, other_pages, max_directory_pages, max_ranges,
+                                   max_file_pages, max_owned_pages, max_value_bytes, max_records, max_total_bytes):
     if type(table_count) is not int or table_count not in (9, 10):
         raise ValueError("Native catalog requires nine or ten tables")
     for number, name in ((max_value_bytes, "value byte limit"), (max_records, "record limit"),
@@ -835,8 +834,6 @@ def _validate_indexed_catalog_draft_limits(*, table_count, max_children, other_p
         raise ValueError("Invalid bitmap directory reservations")
     if any(type(page) is not int or not 2 <= page < 2**63 for page in other_pages):
         raise ValueError("Invalid bitmap directory reservation")
-    if type(max_children) is not int or not 0 <= max_children < 2**63:
-        raise ValueError("Invalid adjacency child limit")
 
 
 def _indexed_catalog_draft_result(runtime, count, summary, table_count):
@@ -854,13 +851,15 @@ def _validate_explicit_indexed_catalog_gubid_draft(
         max_value_bytes, max_records, max_total_bytes):
     from .migration import LEAF_HEADER, PAGE_SIZE, ROUTING_CAPACITY
 
-    _validate_indexed_catalog_draft_limits(
-        table_count=table_count, max_children=max_children, other_pages=other_pages,
+    _validate_catalog_draft_limits(
+        table_count=table_count, other_pages=other_pages,
         max_directory_pages=max_directory_pages, max_ranges=max_ranges, max_file_pages=max_file_pages,
         max_owned_pages=max_owned_pages, max_value_bytes=max_value_bytes, max_records=max_records,
         max_total_bytes=max_total_bytes)
     if any(type(root) is not int or not 2 <= root < 2**63 for root in (outgoing_root_page, incoming_root_page)):
         raise ValueError("Invalid adjacency root page ID")
+    if type(max_children) is not int or not 0 <= max_children < 2**63:
+        raise ValueError("Invalid adjacency child limit")
     with ExitStack() as resources:
         packed = _invoke(runtime, 6, 10, len(other_pages) * 8)
         resources.callback(_invoke, runtime, 6, 17, packed)
@@ -881,11 +880,13 @@ def _validate_discovered_indexed_catalog_gubid_draft(
         max_value_bytes, max_records, max_total_bytes):
     from .migration import LEAF_HEADER, PAGE_SIZE, ROUTING_CAPACITY
 
-    _validate_indexed_catalog_draft_limits(
-        table_count=table_count, max_children=max_children, other_pages=other_pages,
+    _validate_catalog_draft_limits(
+        table_count=table_count, other_pages=other_pages,
         max_directory_pages=max_directory_pages, max_ranges=max_ranges, max_file_pages=max_file_pages,
         max_owned_pages=max_owned_pages, max_value_bytes=max_value_bytes, max_records=max_records,
         max_total_bytes=max_total_bytes)
+    if type(max_children) is not int or not 0 <= max_children < 2**63:
+        raise ValueError("Invalid adjacency child limit")
     with ExitStack() as resources:
         packed = _invoke(runtime, 6, 10, len(other_pages) * 8)
         resources.callback(_invoke, runtime, 6, 17, packed)
@@ -1894,6 +1895,28 @@ def validate_rooted_bitmap_catalog_gubid_draft(runtime, write_set, *, table_coun
     The exclusive view and complete external reservations must remain stable.
     This does not validate executable/library semantics or authorize a switch.
     """
+    if _index_roots is None:
+        from .migration import LEAF_HEADER, PAGE_SIZE, ROUTING_CAPACITY
+
+        _validate_catalog_draft_limits(
+            table_count=table_count, other_pages=other_pages, max_directory_pages=max_directory_pages,
+            max_ranges=max_ranges, max_file_pages=max_file_pages, max_owned_pages=max_owned_pages,
+            max_value_bytes=max_value_bytes, max_records=max_records, max_total_bytes=max_total_bytes)
+        with ExitStack() as resources:
+            packed = _invoke(runtime, 6, 10, len(other_pages) * 8)
+            resources.callback(_invoke, runtime, 6, 17, packed)
+            summary = _invoke(runtime, 6, 10, 16)
+            resources.callback(_invoke, runtime, 6, 17, summary)
+            if other_pages:
+                runtime.write_buffer(packed, b"".join(page.to_bytes(8, "little") for page in other_pages))
+            count = _invoke(runtime, 77, 44, write_set, packed, max_directory_pages, max_ranges, max_file_pages,
+                            max_owned_pages, table_count, max_records, max_value_bytes, max_total_bytes,
+                            ROUTING_CAPACITY * (PAGE_SIZE - LEAF_HEADER), summary)
+            data = runtime.read_buffer(summary, 16)
+            records, total = (int.from_bytes(data[offset:offset + 8], "little") for offset in (0, 8))
+            if count != records:
+                raise ValueError("Catalog record count changed during validation")
+        return {"table_count": table_count, "record_count": records, "record_bytes": total, "profile": "draft"}
     _rooted_catalog_tables(
         runtime, write_set, table_count=table_count, other_pages=other_pages,
         max_directory_pages=max_directory_pages, max_ranges=max_ranges, max_file_pages=max_file_pages,

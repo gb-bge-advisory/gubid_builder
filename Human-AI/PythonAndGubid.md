@@ -60,8 +60,8 @@ index parity together; explicit-root draft validators use it.
 Library 77:43 discovers a present version-three index manifest and scopes
 private projection and indexed draft validation in discovered draft validators.
 Non-draft discovered validation retains its separate version-three parity path.
-Low-level 77:44 scopes unindexed directory ownership and draft catalog
-validation; wrapper integration remains separate.
+Library 77:44 scopes unindexed directory ownership and draft catalog
+validation in rooted draft catalog validators.
 Library 68 also provides direct node and signed-edge field encoding, inline
 staging, integer/text/byte-constant, metadata and export/import field staging,
 private creation of inline integer, text or byte nodes with their constants,

@@ -1138,6 +1138,17 @@ class MultiBitmapTransactionTests(unittest.TestCase):
             runtime, ws, 1, 1, metadata, **limits, max_value_bytes=256), 1)
         options = limits | {"table_count": table_count, "max_value_bytes": 256, "max_records": 20,
                             "max_total_bytes": 2000, "max_children": 2, "max_scanned_edges": 2}
+        catalog_options = {key: value for key, value in options.items()
+                           if key not in ("max_write_set_bytes", "max_staged_pages",
+                                          "max_children", "max_scanned_edges")}
+        with patch.object(bitmap_directory, "_invoke", wraps=bitmap_directory._invoke) as draft_calls:
+            self.assertEqual(bitmap_directory.validate_rooted_bitmap_catalog_gubid_draft(
+                runtime, ws, **catalog_options), validate_rooted_bitmap_catalog(runtime, ws, **catalog_options))
+        self.assertEqual(sum(call.args[1:3] == (77, 44) for call in draft_calls.call_args_list), 1)
+        for bad_limit in ([{"max_ranges": 1}] +
+                          ([{"max_directory_pages": 1}] if len(directory_pages) == 2 else [])):
+            with self.assertRaises((ValueError, NativeCatalogError)):
+                bitmap_directory.validate_rooted_bitmap_catalog_gubid_draft(runtime, ws, **(catalog_options | bad_limit))
         roots = build_rooted_bitmap_adjacency_indexes(runtime, ws, **options)
         self.assertTrue(any(24 <= roots[name] < pages for name in ("outgoing_root", "incoming_root")))
         original = self.contents(ws, size)
@@ -9035,7 +9046,8 @@ class MultiBitmapTransactionTests(unittest.TestCase):
         with patch.object(bitmap_directory, "_invoke", wraps=bitmap_directory._invoke) as native:
             self.assertEqual(bitmap_directory.validate_rooted_bitmap_catalog_gubid_draft(runtime, ws, **validation),
                              validate_rooted_bitmap_catalog(runtime, ws, **validation))
-        self.assertEqual(sum(call.args[1:3] == (68, 56) for call in native.call_args_list), 2)
+        self.assertEqual(sum(call.args[1:3] == (68, 56) for call in native.call_args_list), 1)
+        self.assertEqual(sum(call.args[1:3] == (77, 44) for call in native.call_args_list), 1)
         for source_id in (9999, edge["target_id"]):
             invalid_set = self.buffer(size)
             self.assertEqual(self.call(6, 15, ws, 0, invalid_set, 0, size), (0, 0))
@@ -10363,10 +10375,33 @@ class MultiBitmapTransactionTests(unittest.TestCase):
              patch.object(bitmap_directory, "_invoke", wraps=bitmap_directory._invoke) as draft_native:
             self.assertEqual(bitmap_directory.validate_rooted_bitmap_catalog_gubid_draft(runtime, ws, **validation),
                              {"table_count": 9, "record_count": 1, "record_bytes": 40, "profile": "draft"})
-        self.assertEqual(sum(call.args[1:3] == (77, 36) for call in draft_native.call_args_list), 1)
+        self.assertEqual(sum(call.args[1:3] == (77, 44) for call in draft_native.call_args_list), 1)
+        self.assertFalse(any(call.args[1:3] in ((77, 36), (68, 56), (68, 57))
+                             for call in draft_native.call_args_list))
         self.assertEqual(validate.call_count, 1)
         self.assertEqual(sum(call.args[1:3] == (68, 56) for call in native.call_args_list), 1)
         self.assertEqual(sum(call.args[1:3] == (68, 57) for call in native.call_args_list), 1)
+        draft_calls = []
+        invoke = bitmap_directory._invoke
+
+        def fail_final_draft_validation(call, library, operation, *values):
+            result = invoke(call, library, operation, *values)
+            if (library, operation) == (77, 44):
+                draft_calls.append(1)
+                if len(draft_calls) == 2:
+                    raise RuntimeError("injected final scoped draft validation")
+            return result
+
+        creation = [{"op": "node", "id": 101, "kind": int(NodeKind.BLOCK), "intention": ""}]
+        creation_limits = limits | {"table_count": 9, "max_write_set_bytes": size, "max_staged_pages": 23,
+                                    "max_value_bytes": 100, "max_records": 2, "max_total_bytes": 100,
+                                    "max_operations": 1, "auto_split_creations": True, "max_splits": 1}
+        with patch.object(bitmap_directory, "_invoke", side_effect=fail_final_draft_validation):
+            with self.assertRaisesRegex(RuntimeError, "injected final scoped draft validation"):
+                bitmap_directory.stage_rooted_bitmap_create_batch_gubid_draft(
+                    runtime, ws, creation, **creation_limits)
+        self.assertEqual(len(draft_calls), 2)
+        self.assertEqual(self.contents(ws, size), saved)
         with patch("gubid.migration.BITMAP_CAPACITY", 0):
             self.assertEqual(validate_rooted_bitmap_catalog(runtime, ws, **validation),
                              {"table_count": 9, "record_count": 1, "record_bytes": 40, "profile": "draft"})
