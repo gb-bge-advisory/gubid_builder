@@ -108,6 +108,8 @@ with optional overflow allocation. The standalone split-creation draft uses it;
 three-phase drafts still pass separately encoded physical frames.
 Low-level 79:57 combines creation encoding with graph and binding phases;
 draft wrappers do not yet use it.
+Low-level 80:12 collects edge pairs around 79:57 without index maintenance or
+publication; draft wrappers do not yet use it.
 The experimental explicit-root and discovered indexed three-phase wrappers
 coordinate graph phases and index maintenance on private copies, checking
 initial and final parity. Update overflow allocation and replacement-chain

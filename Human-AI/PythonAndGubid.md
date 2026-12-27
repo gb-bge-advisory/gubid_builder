@@ -182,6 +182,8 @@ Library 79:56 composes creation encoding and split-capable staging for the
 standalone split-creation draft. Three-phase drafts still pass encoded frames.
 Low-level 79:57 composes logical creation encoding with graph and binding
 phases; wrapper integration remains separate.
+Low-level 80:12 collects pre/post edge pairs around 79:57, without maintaining
+indexes or publishing; draft wrappers do not yet use it.
 The library registry is in
 [`gubid/stdlib.py`](../gubid/stdlib.py); detailed contracts and limitations
 are in [DatabaseArchitecture.md](DatabaseArchitecture.md). These are

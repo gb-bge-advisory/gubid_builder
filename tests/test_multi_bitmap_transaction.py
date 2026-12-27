@@ -2198,6 +2198,38 @@ class MultiBitmapTransactionTests(unittest.TestCase):
              closing(bitmap_directory._iter_validated_rooted_catalog_records(
                 runtime, phase_binding_reference, range(1, table_count + 1), **scan_bindings)) as b:
             self.assertEqual(list(a), list(b))
+        logical_edge = {"op": "edge", "id": -1, "source": 0, "target": 201, "kind": 1, "position": 3}
+        _, edge_data, _, _, _ = bitmap_directory._pack_graph_creations(
+            [logical_edge], 1, 1100, table_count, max_total_bytes=25000)
+        edge_source_with_data, paired_logical = self.buffer(len(edge_data)), self.buffer(size)
+        self.write(edge_source_with_data, bytes(edge_data))
+        self.assertEqual(self.call(6, 15, binding_seed, 0, paired_logical, 0, size), (0, 0))
+        logical_pair_before, logical_pair_after = self.buffer(0), self.buffer(56)
+        logical_paired_args = logical_phase_args.copy()
+        logical_paired_args[0], logical_paired_args[8] = paired_logical, 63
+        logical_paired_args[29:35] = [edge_source_with_data, len(phase_creation) + 80, 1, 32, 1, 56]
+        logical_paired_args += [1, logical_pair_before, logical_pair_after]
+        for index, value in ((29, logical_source), (35, -1), (36, edge_source_with_data),
+                             (37, logical_pair_before), (37, self.buffer(0))):
+            failed = self.buffer(size)
+            self.assertEqual(self.call(6, 15, binding_seed, 0, failed, 0, size), (0, 0))
+            invalid = logical_paired_args.copy()
+            invalid[0], invalid[index] = failed, value
+            self.assertNotEqual(self.call(80, 12, *invalid)[0], 0)
+            self.assertEqual(self.contents(binding_seed, size), binding_saved)
+        self.assertEqual(self.call(80, 12, *logical_paired_args), (0, 63))
+        self.assertEqual(self.contents(logical_pair_after, 56),
+                         outgoing_key(0, 3, -1) + incoming_key(201, 0, 3, -1))
+        logical_pair_reference = self.buffer(size)
+        self.assertEqual(self.call(6, 15, phase_binding_reference, 0, logical_pair_reference, 0, size), (0, 0))
+        bitmap_directory.stage_rooted_bitmap_create_batch_gubid_draft(
+            runtime, logical_pair_reference, [logical_edge], **binding_options, max_operations=1,
+            auto_split_creations=True, max_splits=2)
+        with closing(bitmap_directory._iter_validated_rooted_catalog_records(
+                runtime, paired_logical, range(1, table_count + 1), **scan_bindings)) as a, \
+             closing(bitmap_directory._iter_validated_rooted_catalog_records(
+                runtime, logical_pair_reference, range(1, table_count + 1), **scan_bindings)) as b:
+            self.assertEqual(list(a), list(b))
         integrated_binding, integrated_reference = self.buffer(size), self.buffer(size)
         for target_set in (integrated_binding, integrated_reference):
             self.assertEqual(self.call(6, 15, binding_seed, 0, target_set, 0, size), (0, 0))
@@ -4402,7 +4434,7 @@ class MultiBitmapTransactionTests(unittest.TestCase):
         self.assertEqual(json.loads((base.ROOT / "gubid/data/stdlib/indexed-graph-coordinator.json").read_text()),
                          indexed_coordinator)
         self.assertEqual([item["external_id"] for item in read_library(self.loaded[80]._name)["exports"]],
-                         list(range(1, 12)))
+                         list(range(1, 13)))
         for exported in indexed_coordinator["public_functions"]:
             signature = inspect_function(self.root / "indexed-graph-coordinator.sqlite",
                                          exported["node_id"])["functions"][0]["signature"]

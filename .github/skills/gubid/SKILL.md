@@ -1234,6 +1234,9 @@ binding phases. Callers supply the exact physical stream size and validate
 ownership, reservations and executable/library semantics; discard private
 drafts and outputs after failure. It neither maintains indexes nor publishes,
 and draft wrappers do not yet use it.
+Library 80:12 collects pre- and post-phase edge pairs around 79:57. It neither
+maintains indexes nor publishes; callers validate parity and discard failed
+private drafts and outputs. Draft wrappers do not yet use it.
 Library 80:6 collects exact-sized pre/post edge-pair snapshots around 79:21;
 it does not maintain indexes or publish.
 `stage_rooted_bitmap_indexed_create_edit_remove_gubid_draft` uses 80:4 for

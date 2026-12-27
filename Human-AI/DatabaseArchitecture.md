@@ -4398,6 +4398,9 @@ Callers supply the exact physical stream size, validate ownership, reservations
 and executable/library semantics, and discard private drafts and outputs on
 failure. It does not maintain indexes or publish; wrapper integration remains
 separate.
+Library 80:12 collects pre- and post-phase edge-pair snapshots around 79:57.
+It does not edit indexes or publish; callers validate graph/index parity and
+discard private state and outputs after failure. Wrappers do not yet use it.
 Library 80 operation 6 collects pre- and post-phase edge pairs around 79:21.
 The caller supplies exact-sized buffers, validates ownership and parity, and
 discards failed drafts; indexed wrappers pass its pairs to 80:2 for staging.
