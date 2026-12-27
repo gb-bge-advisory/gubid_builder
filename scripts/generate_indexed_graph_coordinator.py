@@ -838,6 +838,57 @@ def build():
                           "Caller validates ownership, complete reservations and graph/index parity and "
                           "discards the private set and outputs after failure; no index edits or publication."),
         return_argument_intention="Number of successfully staged graph operations.")
+
+    function = g.node(K.EXTERNAL_FUNCTION, "Call storage library 79:65.")
+    prototype, definitions = g.prototype(("int64",) * 30, "int64")
+    g.edge(function, prototype, 1, 0)
+    g.imports.append({"local_node_id": function, "library_id": 79, "external_id": 65,
+                      "source": 0, "bundle_version": None})
+    imports[79, 65] = function, definitions
+
+    def stage_logical_graph_bindings_with_pairs(block, args):
+        s = Steps(block)
+        state = s.declare(c(0), "Check the stable view and distinct caller buffers.")
+        s.require(op("equal", op("less", a(args, 30), c(0)), c(0)), state)
+        cache = s.declare(call(18, 9, a(args, 0)), "Borrow the active write set's cache.")
+        handles = (a(args, 0), v(cache), *(a(args, index) for index in
+                   (1, 3, 4, 5, 6, 7, 14, 15, 18, 23, 27, 29, 31, 32)))
+        for index, first in enumerate(handles):
+            for second in handles[index + 1:]:
+                s.require(op("equal", op("equal", first, second), c(0)), state)
+        s.edge(g.call(pair_function, pair_arguments, (a(args, 0), a(args, 1), a(args, 30), a(args, 31))))
+        staged = s.declare(call(79, 65, *(a(args, index) for index in range(30))),
+                           "Stage self-sized graph and logical binding phases.")
+        s.edge(g.call(pair_function, pair_arguments, (a(args, 0), a(args, 1), a(args, 30), a(args, 32))))
+        return v(staged), s.position
+
+    g.function(
+        17, ("int64",) * 33, "int64",
+        "Collect pair snapshots around graph and logical binding phases.",
+        stage_logical_graph_bindings_with_pairs,
+        parameter_intentions=("Disposable private active write set bound to a stable exclusively locked cache.",
+                              "Distinct caller-validated directory page.", "Catalog table count, nine or ten.",
+                              "Distinct tagged ordered logical node stream.", "Distinct logical node update stream.",
+                              "Distinct logical constant update stream.",
+                              "Distinct graph-update stream excluding node and constant families.",
+                              "Distinct graph removal stream.", "Nonnegative shared operation limit.",
+                              "Nonnegative maximum record bytes.", "Nonnegative maximum staged pages.",
+                              "Nonnegative maximum catalog records.", "Nonnegative maximum catalog bytes.",
+                              "Nonnegative per-tree footprint limit.", "Distinct 16-byte record totals output.",
+                              "Distinct 16-byte removal counts output.", "Nonnegative node intention byte limit.",
+                              "Nonnegative constant update byte limit.", "Distinct validated bitmap sequence.",
+                              "Nonnegative creation overflow-page limit.", "Nonnegative creation split limit.",
+                              "Nonnegative node update split limit.", "Nonnegative constant update split limit.",
+                              "Distinct 16-byte creation counts output.", "Nonnegative update overflow-page limit.",
+                              "Update overflow mode, zero through three.",
+                              "Zero or one to reclaim removed overflow chains.",
+                              "Distinct 48-byte logical binding fields.", "Nonnegative maximum binding leaf splits.",
+                              "Distinct logical edge creation stream.", "Nonnegative edge scan limit.",
+                              "Distinct exact pre-phase pair output.", "Distinct exact post-phase pair output."),
+        result_intention=("Number of graph operations and binding inserts. Caller validates standard-catalog "
+                          "membership, ownership, reservations and graph/index parity and discards private drafts "
+                          "and outputs on failure; no index edits or publication."),
+        return_argument_intention="Number of successfully staged graph operations and binding inserts.")
     document = g.document()
     document["metadata"][0]["library_id"] = 80
     return document

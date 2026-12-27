@@ -2418,6 +2418,21 @@ class MultiBitmapTransactionTests(unittest.TestCase):
         self.assertEqual(self.call(80, 13, *sized_paired_args), (0, 63))
         self.assertEqual(self.contents(sized_after, 56), self.contents(logical_pair_after, 56))
         self.assertEqual(self.contents(sized_paired_draft, size), self.contents(paired_logical, size))
+        logical_pairs = logical_all_args.copy()
+        logical_pairs[0] = self.buffer(size)
+        logical_pairs += [1, self.buffer(0), self.buffer(56)]
+        self.assertEqual(self.call(6, 15, binding_seed, 0, logical_pairs[0], 0, size), (0, 0))
+        for index, value in ((27, logical_source), (30, -1), (31, logical_binding_source),
+                             (32, logical_pairs[31]), (32, self.buffer(0))):
+            failed = self.buffer(size)
+            self.assertEqual(self.call(6, 15, binding_seed, 0, failed, 0, size), (0, 0))
+            invalid = logical_pairs.copy()
+            invalid[0], invalid[index] = failed, value
+            self.assertNotEqual(self.call(80, 17, *invalid)[0], 0)
+            self.assertEqual(self.contents(binding_seed, size), binding_saved)
+        self.assertEqual(self.call(80, 17, *logical_pairs), (0, 63))
+        self.assertEqual(self.contents(logical_pairs[32], 56), self.contents(logical_pair_after, 56))
+        self.assertEqual(self.contents(logical_pairs[0], size), self.contents(paired_logical, size))
         logical_pair_reference = self.buffer(size)
         self.assertEqual(self.call(6, 15, phase_binding_reference, 0, logical_pair_reference, 0, size), (0, 0))
         bitmap_directory.stage_rooted_bitmap_create_batch_gubid_draft(
@@ -4691,7 +4706,7 @@ class MultiBitmapTransactionTests(unittest.TestCase):
         self.assertEqual(json.loads((base.ROOT / "gubid/data/stdlib/indexed-graph-coordinator.json").read_text()),
                          indexed_coordinator)
         self.assertEqual([item["external_id"] for item in read_library(self.loaded[80]._name)["exports"]],
-                         list(range(1, 17)))
+                         list(range(1, 18)))
         for exported in indexed_coordinator["public_functions"]:
             signature = inspect_function(self.root / "indexed-graph-coordinator.sqlite",
                                          exported["node_id"])["functions"][0]["signature"]
