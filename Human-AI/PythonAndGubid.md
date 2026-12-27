@@ -40,6 +40,8 @@ rows and coordinates ownership and the stable view; GUBID library 77 collects
 index reservation page IDs, traverses bitmap-directory chains and transfers
 reservation IDs into ownership vectors for discovered checks, and libraries 68, 77 and 71 scan catalog edge
 trees, extract, sort, encode and validate their index keys.
+SQLite-backed indexed staging also uses the GUBID directory reader when
+preparing batched index writes; its graph staging remains SQLite-backed.
 Library 77:36 combines bounded bitmap-directory collection with scoped
 tree/bitmap ownership validation in experimental GUBID draft validation.
 Python still provides complete roots and external reservations, holds the

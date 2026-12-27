@@ -164,8 +164,9 @@ autopilot inbox and question/answer file protocol.
   collection in scoped GUBID workspaces. It needs exact output buffers and
   separate ownership validation; `read_bitmap_directory_gubid` invokes it
   for both passes. Standard catalog validation retains the Python reader. The
-  update/removal and three-phase GUBID drafts and indexed coordinator use the GUBID-backed
-  reader when preparing descriptors; Python still coordinates ownership and
+  update/removal and three-phase GUBID drafts and indexed coordinator use the
+  GUBID-backed reader when preparing descriptors, as does SQLite-backed indexed
+  staging with batched index writes. Python still coordinates ownership and
   handles projections.
   Library 77 operation 35 scopes the tree and bitmap ownership workspaces and
   validates a caller-supplied descriptor sequence and packed reservations.

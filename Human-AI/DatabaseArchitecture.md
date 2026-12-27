@@ -2369,8 +2369,9 @@ contract and the caller's independent ownership and stable-view obligations;
 `read_bitmap_directory_gubid` invokes it for both passes. Standard catalog
 validation retains the Python directory reader. Update/removal and three-phase
 GUBID draft staging use the GUBID-backed reader for descriptor preparation,
-as does the indexed coordinator when preparing index staging. Python still
-handles external reservations and discovered-format projections.
+as does the indexed coordinator when preparing index staging. SQLite-backed
+indexed staging with batched index writes also uses the GUBID-backed reader.
+Python still handles external reservations and discovered-format projections.
 Library 77 operation 35 validates tree and bitmap ownership using scoped native
 buffers and vectors. It accepts a complete descriptor sequence and packed
 reservations; the caller must establish their completeness, keep the view

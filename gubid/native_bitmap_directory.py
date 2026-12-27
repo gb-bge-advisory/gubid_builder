@@ -7026,7 +7026,7 @@ def _stage_rooted_bitmap_indexed_graph_batch(runtime, write_set, outgoing_root_p
                                (4096, 4096, 24, 24, 24, 24, 32, 32, 32, 32, 16, 8192, 8, 4096)]
                     directory = buffer(4096)
                     _invoke(runtime, 18, 4, private, 1, directory)
-                    descriptors, _ = read_bitmap_directory(
+                    descriptors, _ = read_bitmap_directory_gubid(
                         runtime, private, _invoke(runtime, 70, 8, directory),
                         max_pages=max_directory_pages, max_ranges=max_ranges)
                     sequence, descriptor = buffer(len(descriptors)), buffer(32)

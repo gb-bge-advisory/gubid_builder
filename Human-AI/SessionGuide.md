@@ -22,8 +22,8 @@ supports staged-tree lower-bound and bounded key-page operations; one-shot
 indexed graph reads now use the latter, while cached views retain Python pages.
 The GUBID-backed bitmap-directory reader uses 77:34 scoped native workspaces
 for both bounded collection passes; Python allocates the exact outputs and
-checks the counts. Update/removal and three-phase GUBID draft staging and
-indexed descriptor preparation also use the GUBID-backed reader. The standard
+checks the counts. Update/removal and three-phase GUBID draft staging, indexed descriptor preparation and SQLite-backed indexed
+staging with batched index writes also use the GUBID-backed reader. The standard
 validation path retains the Python directory reader, and Python still supplies
 external reservations and coordinates projections.
 Library 77:35 provides the scoped tree/bitmap ownership check used by

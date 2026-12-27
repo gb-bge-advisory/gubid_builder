@@ -9925,13 +9925,22 @@ class MultiBitmapTransactionTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             stage_rooted_bitmap_indexed_graph_batch(
                 runtime, ws, 22, 23, update, **indexed_limits, batch_existing_index_leaves=1)
+        with patch.object(bitmap_directory, "read_bitmap_directory_gubid",
+                          side_effect=RuntimeError("injected index directory collection failure")):
+            with self.assertRaisesRegex(RuntimeError, "injected index directory collection"):
+                stage_rooted_bitmap_indexed_graph_batch(
+                    runtime, ws, 22, 23, update, **indexed_limits, batch_existing_index_leaves=True)
+        self.assertEqual(self.contents(ws, size), saved)
         updated_batch, updated_reference = self.buffer(size), self.buffer(size)
         for draft in (updated_batch, updated_reference):
             self.assertEqual(self.call(6, 15, ws, 0, draft, 0, size), (0, 0))
-        self.assertEqual(stage_rooted_bitmap_indexed_graph_batch(
-            runtime, updated_batch, 22, 23, update, **indexed_limits, batch_existing_index_leaves=True),
-            stage_rooted_bitmap_indexed_graph_batch(
-                runtime, updated_reference, 22, 23, update, **indexed_limits))
+        with patch.object(bitmap_directory, "read_bitmap_directory_gubid",
+                          wraps=bitmap_directory.read_bitmap_directory_gubid) as directory_reader:
+            batch_result = stage_rooted_bitmap_indexed_graph_batch(
+                runtime, updated_batch, 22, 23, update, **indexed_limits, batch_existing_index_leaves=True)
+        directory_reader.assert_called_once()
+        self.assertEqual(batch_result, stage_rooted_bitmap_indexed_graph_batch(
+            runtime, updated_reference, 22, 23, update, **indexed_limits))
         self.assertEqual(self.contents(updated_batch, size), self.contents(updated_reference, size))
         self.assertEqual(self.contents(ws, size), saved)
         old_pairs, new_pairs, counts = self.buffer(56), self.buffer(56), self.buffer(32)
