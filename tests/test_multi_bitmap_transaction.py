@@ -1765,6 +1765,28 @@ class MultiBitmapTransactionTests(unittest.TestCase):
                  closing(bitmap_directory._iter_validated_rooted_catalog_records(
                     runtime, triple_private, range(1, table_count + 1), **triple_scan)) as b:
                 self.assertEqual(list(a), list(b))
+        sized_pairs_before, sized_pairs_after = self.buffer(56), self.buffer(0)
+        sized_pairs_args = triple_logical_args + [1, sized_pairs_before, sized_pairs_after]
+        for index, value in ((27, triple_logical_source), (28, -1), (29, triple_edge_source),
+                             (30, sized_pairs_before), (29, self.buffer(0))):
+            failed = self.buffer(size)
+            self.assertEqual(self.call(6, 15, triple_base, 0, failed, 0, size), (0, 0))
+            invalid = sized_pairs_args.copy()
+            invalid[0], invalid[index] = failed, value
+            self.assertNotEqual(self.call(80, 14, *invalid)[0], 0)
+            self.assertEqual(self.contents(triple_base, size), triple_saved)
+        for mode, reclaim in product(range(4), range(2)):
+            actual = self.buffer(size)
+            self.assertEqual(self.call(6, 15, triple_base, 0, actual, 0, size), (0, 0))
+            chosen = sized_pairs_args.copy()
+            chosen[0], chosen[25], chosen[26] = actual, mode, reclaim
+            self.assertEqual(self.call(80, 14, *chosen), (0, 6))
+            self.assertEqual(self.contents(sized_pairs_before, 56), self.contents(before_pairs, 56))
+            with closing(bitmap_directory._iter_validated_rooted_catalog_records(
+                    runtime, actual, range(1, table_count + 1), **triple_scan)) as a, \
+                 closing(bitmap_directory._iter_validated_rooted_catalog_records(
+                    runtime, triple_private, range(1, table_count + 1), **triple_scan)) as b:
+                self.assertEqual(list(a), list(b))
         unchanged = self.buffer(size)
         self.assertEqual(self.call(6, 15, triple_base, 0, unchanged, 0, size), (0, 0))
         pairs = self.buffer(56)
@@ -4531,7 +4553,7 @@ class MultiBitmapTransactionTests(unittest.TestCase):
         self.assertEqual(json.loads((base.ROOT / "gubid/data/stdlib/indexed-graph-coordinator.json").read_text()),
                          indexed_coordinator)
         self.assertEqual([item["external_id"] for item in read_library(self.loaded[80]._name)["exports"]],
-                         list(range(1, 14)))
+                         list(range(1, 15)))
         for exported in indexed_coordinator["public_functions"]:
             signature = inspect_function(self.root / "indexed-graph-coordinator.sqlite",
                                          exported["node_id"])["functions"][0]["signature"]

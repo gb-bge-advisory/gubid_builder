@@ -193,6 +193,8 @@ unindexed draft. Library 80:13 collects edge pairs around it for indexed
 drafts, which use 80:2 for index maintenance. Neither operation publishes.
 Low-level 79:61 combines creation sizing with split-capable joint graph phases;
 wrapper integration remains separate.
+Low-level 80:14 collects edge pairs around 79:61 without index maintenance
+or publication; wrapper integration remains separate.
 The library registry is in
 [`gubid/stdlib.py`](../gubid/stdlib.py); detailed contracts and limitations
 are in [DatabaseArchitecture.md](DatabaseArchitecture.md). These are
