@@ -241,6 +241,45 @@ class MultiBitmapTransactionTests(unittest.TestCase):
         self.assertNotEqual(self.call(79, 50, self.buffer(55), output, 1, 56)[0], 0)
         self.assertEqual(self.call(79, 50, self.buffer(0), self.buffer(0), 0, 0), (0, 0))
 
+    def test_gubid_encodes_logical_node_frames(self):
+        rows = [(1000001, int(NodeKind.BLOCK), 1, "hello"),
+                (1000002, int(NodeKind.FUNCTION_DEFINITION), 0, "\u00e9"),
+                (1000003, int(NodeKind.EXTERNAL_FUNCTION), 1, "")]
+
+        def pack(row):
+            node, kind, active, intention = row
+            text = intention.encode("utf-8")
+            return b"".join(value.to_bytes(8, "little") for value in (node, kind, active, len(text))) + text
+
+        data = b"".join(pack(row) for row in rows)
+        records = [encode_catalog_row("raw_nodes", {"id": node, "kind": kind, "activated": active,
+                                                    "intention": intention})
+                   for node, kind, active, intention in rows]
+        expected = b"".join(table.to_bytes(8, "little") + key.to_bytes(8, "little") +
+                            len(record).to_bytes(8, "little") + record for table, key, record in records)
+        source, output = self.buffer(len(data)), self.buffer(len(expected))
+        self.write(source, data)
+        self.assertEqual(self.call(79, 51, source, output, 3, 103, 37), (0, len(expected)))
+        self.assertEqual(self.contents(output, len(expected)), expected)
+        self.assertEqual(self.contents(source, len(data)), data)
+        for count, total, maximum, capacity in ((2, 103, 37, len(expected)), (3, 102, 37, len(expected)),
+                                                 (3, 103, 36, len(expected)), (3, 103, 37, len(expected) - 1),
+                                                 (-1, 103, 37, len(expected)), (3, -1, 37, len(expected)),
+                                                 (3, 103, -1, len(expected))):
+            with self.subTest(count=count, total=total, maximum=maximum, capacity=capacity):
+                self.assertNotEqual(self.call(79, 51, source, self.buffer(capacity), count, total, maximum)[0], 0)
+        self.assertNotEqual(self.call(79, 51, source, source, 3, 103, 37)[0], 0)
+        for invalid_data in (pack((0, int(NodeKind.BLOCK), 1, "")),
+                             pack((1, int(NodeKind.INTEGER_CONSTANT), 1, "")),
+                             pack((1, int(NodeKind.BLOCK), 2, "")),
+                             b"".join(value.to_bytes(8, "little") for value in
+                                      (1, int(NodeKind.BLOCK), 1, 1)) + b"\xff",
+                             data[:-1], b"\x00" * 31):
+            invalid = self.buffer(len(invalid_data))
+            self.write(invalid, invalid_data)
+            self.assertNotEqual(self.call(79, 51, invalid, output, 3, 103, 37)[0], 0)
+        self.assertEqual(self.call(79, 51, self.buffer(0), self.buffer(0), 0, 0, 0), (0, 0))
+
     @classmethod
     def setUpClass(cls):
         tree.TreeInventoryTests.setUpClass.__func__(cls)
@@ -2121,6 +2160,20 @@ class MultiBitmapTransactionTests(unittest.TestCase):
         many_records = [encode_catalog_row("raw_nodes", {
             "id": item["id"], "kind": item["kind"], "intention": item["intention"], "activated": 1},
             table_count=table_count) for item in many]
+        logical_nodes = b"".join(
+            b"".join(value.to_bytes(8, "little") for value in (item["id"], item["kind"], 1, 1000)) +
+            item["intention"].encode("utf-8") for item in many)
+        node_bytes = sum(len(record[2]) for record in many_records)
+        node_source, node_frames, native_nodes = (
+            self.buffer(len(logical_nodes)), self.buffer(node_bytes + 5 * 24), self.buffer(size))
+        self.write(node_source, logical_nodes)
+        self.assertEqual(self.call(6, 15, ws, 0, native_nodes, 0, size), (0, 0))
+        self.assertEqual(self.call(79, 51, node_source, node_frames, 5, node_bytes, 1032),
+                         (0, node_bytes + 5 * 24))
+        encoded_node_insert_args = args.copy()
+        encoded_node_insert_args[0], encoded_node_insert_args[3] = native_nodes, node_frames
+        encoded_node_insert_args[19:22] = [5, node_bytes, 4]
+        self.assertEqual(self.call(79, 4, *encoded_node_insert_args), (0, 5))
         self.assertEqual(stage_rooted_bitmap_catalog_edits(
             runtime, many_reference, [("put", *record) for record in many_records], **options,
             max_edits=5, max_edit_bytes=sum(len(record[2]) for record in many_records)), [1] * 5)
@@ -2135,6 +2188,11 @@ class MultiBitmapTransactionTests(unittest.TestCase):
                 auto_split_creations=True, max_splits=4), {"nodes": 5, "edges": 0})
         with closing(bitmap_directory._iter_validated_rooted_catalog_records(
                 runtime, many_wrapped, range(1, table_count + 1), **scan)) as a, \
+             closing(bitmap_directory._iter_validated_rooted_catalog_records(
+                runtime, many_reference, range(1, table_count + 1), **scan)) as b:
+            self.assertEqual(list(a), list(b))
+        with closing(bitmap_directory._iter_validated_rooted_catalog_records(
+                runtime, native_nodes, range(1, table_count + 1), **scan)) as a, \
              closing(bitmap_directory._iter_validated_rooted_catalog_records(
                 runtime, many_reference, range(1, table_count + 1), **scan)) as b:
             self.assertEqual(list(a), list(b))
@@ -4019,7 +4077,7 @@ class MultiBitmapTransactionTests(unittest.TestCase):
         self.assertEqual(json.loads((base.ROOT / "gubid/data/stdlib/graph-phase-coordinator.json").read_text()),
                          coordinator)
         self.assertEqual([item["external_id"] for item in read_library(self.loaded[79]._name)["exports"]],
-                         list(range(1, 51)))
+                         list(range(1, 52)))
         for exported in coordinator["public_functions"]:
             signature = inspect_function(self.root / "graph-phase-coordinator.sqlite",
                                          exported["node_id"])["functions"][0]["signature"]

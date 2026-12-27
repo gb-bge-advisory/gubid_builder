@@ -2650,6 +2650,76 @@ def build():
                           "negative-one-minus-magnitude. Caller validates ownership, endpoints, graph "
                           "semantics and indexes, and discards output on failure. No staging or publication."),
         return_argument_intention="Number of physical frame bytes written.")
+
+    function = g.node(K.EXTERNAL_FUNCTION, "Call graph codec 27:14.")
+    prototype, arguments = g.prototype(("int64",) * 6, "int64")
+    g.edge(function, prototype, 1, 0)
+    g.imports.append({"local_node_id": function, "library_id": 27, "external_id": 14,
+                      "source": 0, "bundle_version": None})
+    split_imports[27, 14] = function, arguments
+
+    def encode_nodes(block, args):
+        s = Steps(block)
+        state = s.declare(c(0), "Check the logical node stream and output limits.")
+        s.require(eq(eq(a(args, 0), a(args, 1)), c(0)), state)
+        for index in (2, 3, 4):
+            s.require(le(c(0), a(args, index)), state)
+        length = s.declare(g.native_call(6, 11, a(args, 0)), "Measure logical node fields.")
+        capacity = s.declare(g.native_call(6, 11, a(args, 1)), "Measure physical output capacity.")
+        offset = s.declare(c(0), "Track the next logical node.")
+        output = s.declare(c(0), "Track the next physical frame.")
+        count = s.declare(c(0), "Count encoded nodes.")
+        total = s.declare(c(0), "Count encoded record bytes.")
+        entries = s.loop(g.binary("less", v(offset), v(length)))
+        entries.require(g.binary("less", v(count), a(args, 2)), state)
+        entries.require(le(c(32), g.binary("subtract", v(length), v(offset))), state)
+        fields = [entries.declare(call(9, 14, a(args, 0), g.binary("add", v(offset), c(index * 8))),
+                                  "Read a logical node field.") for index in range(4)]
+        entries.edge(g.assign(offset, g.binary("add", v(offset), c(32))))
+        entries.require(g.binary("less", c(0), v(fields[0])), state)
+        entries.require(le(v(fields[3]), g.binary("subtract", v(length), v(offset))), state)
+        entries.require(le(v(fields[3]), c(2**63 - 33)), state)
+        record_size = entries.declare(g.binary("add", v(fields[3]), c(32)), "Measure the node record.")
+        entries.require(le(v(record_size), a(args, 4)), state)
+        entries.require(le(v(record_size), g.binary("subtract", a(args, 3), v(total))), state)
+        entries.require(le(c(24), g.binary("subtract", v(capacity), v(output))), state)
+        entries.require(le(v(record_size),
+                           g.binary("subtract", g.binary("subtract", v(capacity), v(output)), c(24))), state)
+        allowed = c(0)
+        for kind in K:
+            if kind not in (K.INTEGER_CONSTANT, K.TEXT_CONSTANT, K.BYTES_CONSTANT):
+                allowed = g.binary("add", allowed, eq(v(fields[1]), c(int(kind))))
+        entries.require(eq(allowed, c(1)), state)
+        record = entries.declare(g.native_call(6, 10, v(record_size)), "Allocate the exact node record.")
+        body, release = Steps(g.node(K.BLOCK)), Steps(g.node(K.BLOCK))
+        body.edge(call(27, 14, v(fields[1]), v(fields[2]), a(args, 0), v(offset), v(fields[3]), v(record)))
+        body.edge(call(9, 15, a(args, 1), v(output), c(2)))
+        body.edge(call(9, 15, a(args, 1), g.binary("add", v(output), c(8)), v(fields[0])))
+        body.edge(call(9, 15, a(args, 1), g.binary("add", v(output), c(16)), v(record_size)))
+        body.edge(g.native_call(6, 15, v(record), c(0), a(args, 1), g.binary("add", v(output), c(24)),
+                                v(record_size)))
+        release.edge(g.native_call(6, 17, v(record)))
+        entries.edge(g.call(BUILTINS["scoped_cleanup"],
+                            (BUILTINS["scoped_body_argument"], BUILTINS["scoped_finally_argument"]),
+                            (body.block, release.block)))
+        entries.edge(g.assign(offset, g.binary("add", v(offset), v(fields[3]))))
+        entries.edge(g.assign(output, g.binary("add", g.binary("add", v(output), c(24)), v(record_size))))
+        entries.edge(g.assign(total, g.binary("add", v(total), v(record_size))))
+        entries.edge(g.assign(count, g.binary("add", v(count), c(1))))
+        return v(output), s.position
+
+    g.function(
+        51, ("int64",) * 5, "int64", "Encode bounded logical non-constant nodes as physical creation frames.",
+        encode_nodes,
+        parameter_intentions=("Distinct input of node ID, kind, activation, intention length and UTF-8 bytes.",
+                              "Distinct output buffer large enough for all physical frames.",
+                              "Nonnegative maximum node count.",
+                              "Nonnegative maximum total encoded record bytes, excluding frame headers.",
+                              "Nonnegative maximum bytes per encoded node record."),
+        result_intention=("Bytes written as 79:4 or 79:7-compatible frames. Only non-constant node kinds are "
+                          "accepted. Caller validates ownership, graph semantics and indexes and discards "
+                          "output on failure. No staging or publication."),
+        return_argument_intention="Number of physical frame bytes written.")
     document = g.document()
     document["metadata"][0]["library_id"] = 79
     return document

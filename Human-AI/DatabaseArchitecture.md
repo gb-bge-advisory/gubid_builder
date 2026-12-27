@@ -4348,6 +4348,13 @@ bytes and output capacity. It neither stages nor checks ownership, endpoints,
 cycles or index parity, and callers discard output on failure. Split-creation
 and three-phase draft wrappers use it for edge creations; Python still encodes
 node and constant creation records.
+Library 79:51 converts bounded logical non-constant node fields into 79:4 or
+79:7 creation frames. Each input record contains checked little-endian node
+ID, kind, activation and intention-byte length followed by UTF-8 bytes.
+It bounds count, total record bytes, individual record size and output
+capacity; callers validate ownership, graph semantics and indexes and discard
+output after failure. It does not stage or publish, and split-creation
+wrappers do not yet use it.
 Library 80 operation 6 collects pre- and post-phase edge pairs around 79:21.
 The caller supplies exact-sized buffers, validates ownership and parity, and
 discards failed drafts; indexed wrappers pass its pairs to 80:2 for staging.
