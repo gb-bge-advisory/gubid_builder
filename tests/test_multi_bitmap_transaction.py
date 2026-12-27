@@ -2455,6 +2455,26 @@ class MultiBitmapTransactionTests(unittest.TestCase):
             self.assertEqual(self.contents(binding_seed, size), binding_saved)
         self.assertEqual(self.call(79, 65, *logical_all_args), (0, 63))
         self.assertEqual(self.contents(logical_all_draft, size), self.contents(sized_binding_draft, size))
+        phase_mixed = [{"op": "export", "node": node, "external_id": node} if node % 2 else
+                       phase_bindings[node - 100] for node in range(100, 160)] + [phase_bindings[-1]]
+        phase_mixed_prepared = bitmap_directory._prepare_rooted_bitmap_binding_inserts(
+            phase_mixed, max_value_bytes=1100, max_edits=63, max_edit_bytes=25000)
+        phase_mixed_fields, phase_mixed_frames, phase_mixed_plan = bitmap_directory._mixed_binding_input_buffers(
+            runtime, self.buffer, phase_mixed_prepared[0])
+        phase_mixed_args = sized_binding_args.copy()
+        phase_mixed_args[0], phase_mixed_args[27] = self.buffer(size), phase_mixed_fields
+        phase_mixed_args += [phase_mixed_frames, phase_mixed_plan]
+        self.assertEqual(self.call(6, 15, binding_seed, 0, phase_mixed_args[0], 0, size), (0, 0))
+        for index, value in ((27, logical_source), (30, phase_mixed_fields), (31, phase_mixed_frames),
+                             (8, 62), (12, 100), (31, self.buffer(15))):
+            failed = self.buffer(size)
+            self.assertEqual(self.call(6, 15, binding_seed, 0, failed, 0, size), (0, 0))
+            invalid = phase_mixed_args.copy()
+            invalid[0], invalid[index] = failed, value
+            self.assertNotEqual(self.call(79, 68, *invalid)[0], 0)
+            self.assertEqual(self.contents(binding_seed, size), binding_saved)
+        self.assertEqual(self.call(79, 68, *phase_mixed_args), (0, 63))
+        self.assertEqual(self.contents(phase_mixed_args[0], size), self.contents(sized_binding_draft, size))
         sized_paired_draft, sized_before, sized_after = self.buffer(size), self.buffer(0), self.buffer(56)
         self.assertEqual(self.call(6, 15, binding_seed, 0, sized_paired_draft, 0, size), (0, 0))
         sized_paired_args = sized_binding_args.copy()
@@ -4771,7 +4791,7 @@ class MultiBitmapTransactionTests(unittest.TestCase):
         self.assertEqual(json.loads((base.ROOT / "gubid/data/stdlib/graph-phase-coordinator.json").read_text()),
                          coordinator)
         self.assertEqual([item["external_id"] for item in read_library(self.loaded[79]._name)["exports"]],
-                         list(range(1, 68)))
+                         list(range(1, 69)))
         for exported in coordinator["public_functions"]:
             signature = inspect_function(self.root / "graph-phase-coordinator.sqlite",
                                          exported["node_id"])["functions"][0]["signature"]
