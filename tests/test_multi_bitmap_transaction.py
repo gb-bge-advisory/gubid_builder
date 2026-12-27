@@ -2605,6 +2605,28 @@ class MultiBitmapTransactionTests(unittest.TestCase):
              closing(bitmap_directory._iter_validated_rooted_catalog_records(
                 runtime, integrated_reference, range(1, table_count + 1), **large_binding_scan)) as b:
             self.assertEqual(list(a), [row for row in b if row[:2] != (7, 201)])
+        mixed_integrated = self.buffer(size)
+        self.assertEqual(self.call(6, 15, binding_seed, 0, mixed_integrated, 0, size), (0, 0))
+        mixed_options = integrated_options | {"binding_inserts": phase_mixed}
+        def fail_mixed_graph(call, library, selected, *values):
+            result = invoke_integrated(call, library, selected, *values)
+            if (library, selected) == (79, 68):
+                raise RuntimeError("injected mixed graph and binding failure")
+            return result
+        with patch.object(bitmap_directory, "_invoke", side_effect=fail_mixed_graph):
+            with self.assertRaisesRegex(RuntimeError, "injected mixed graph and binding"):
+                triple_wrapper(runtime, mixed_integrated, phase_nodes, integrated_updates, [], **mixed_options)
+        self.assertEqual(self.contents(mixed_integrated, size), binding_saved)
+        with patch.object(bitmap_directory, "_invoke", wraps=bitmap_directory._invoke) as native:
+            result = triple_wrapper(runtime, mixed_integrated, phase_nodes, integrated_updates, [], **mixed_options)
+        self.assertEqual(result["created_bindings"], len(phase_mixed))
+        self.assertEqual(sum(call.args[1:3] == (79, 68) for call in native.call_args_list), 1)
+        self.assertFalse(any(call.args[1:3] in ((79, 66), (79, 60)) for call in native.call_args_list))
+        with closing(bitmap_directory._iter_validated_rooted_catalog_records(
+                runtime, mixed_integrated, range(1, table_count + 1), **large_binding_scan)) as a, \
+             closing(bitmap_directory._iter_validated_rooted_catalog_records(
+                runtime, integrated_reference, range(1, table_count + 1), **large_binding_scan)) as b:
+            self.assertEqual(list(a), list(b))
         validate_rooted_bitmap_directory(runtime, integrated_binding, **limits)
         indexed_binding_seed, indexed_binding_draft, indexed_binding_reference = (
             self.buffer(size) for _ in range(3))
@@ -16830,7 +16852,7 @@ class MultiBitmapTransactionTests(unittest.TestCase):
                               **(binding_phase_limits | overrides))
             self.assertEqual(self.contents(indexed_binding, size), binding_before)
         invoke_binding_phase = bitmap_directory._invoke
-        for failure in ((79, 66), (80, 13), (80, 2)):
+        for failure in ((80, 18), (80, 2)):
             def fail_binding_phase(call, library, selected, *values):
                 result = invoke_binding_phase(call, library, selected, *values)
                 if (library, selected) == failure:
@@ -16849,10 +16871,10 @@ class MultiBitmapTransactionTests(unittest.TestCase):
         self.assertEqual(indexed_binding_result["graph"]["created_bindings"], 2)
         self.assertEqual((indexed_binding_result["outgoing_changes"],
                           indexed_binding_result["incoming_changes"]), (1, 1))
-        self.assertEqual(sum(call.args[1:3] == (80, 13) for call in native.call_args_list), 1)
+        self.assertEqual(sum(call.args[1:3] == (80, 18) for call in native.call_args_list), 1)
         self.assertFalse(any(call.args[1:3] == (79, 58) for call in native.call_args_list))
         self.assertEqual(sum(call.args[1:3] == (80, 2) for call in native.call_args_list), 1)
-        self.assertEqual(sum(call.args[1:3] == (79, 66) for call in native.call_args_list), 1)
+        self.assertFalse(any(call.args[1:3] == (79, 66) for call in native.call_args_list))
         self.assertFalse(any(call.args[1:3] == (79, 55) for call in native.call_args_list))
         with CatalogSnapshot(binding_sqlite, multi_bitmap=True) as snapshot:
             self.assertEqual(compare(runtime, snapshot, indexed_binding, **snapshot_limits)["edges"], 2)

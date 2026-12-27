@@ -4456,12 +4456,12 @@ all-logical bindings.
 Library 80:17 collects pre/post edge-pair snapshots around 79:65. Callers
 validate parity and discard failed private drafts and outputs. It does not
 maintain indexes or publish; indexed drafts use it with 80:2 for all-logical
-bindings. Mixed and physical binding streams continue through 79:60 or 80:13.
+bindings. Physical binding streams continue through 79:60 or 80:13.
 Library 79:66 encodes logical binding fields and interleaves them with
 physical frames according to a bounded segment plan. It checks framing and
 limits, not physical record semantics, standard-catalog membership or graph
-references. Graph draft wrappers use it for mixed inputs and discard its output
-on failure; Python still packs fields and the segment plan.
+references. Python still packs fields and the segment plan; callers discard
+failed outputs.
 Library 79:67 sizes, encodes and inserts mixed bindings with bounded splits.
 Callers validate standard-catalog membership, references, semantics,
 ownership and reservations and discard failed private drafts. It does not
@@ -4469,10 +4469,12 @@ publish; the standalone binding draft uses it for mixed inputs.
 Library 79:68 sizes and encodes mixed bindings before self-sized graph and
 binding phases. Callers validate standard-catalog membership, references,
 semantics, ownership and reservations and discard failed private drafts.
-It does not maintain indexes or publish; wrapper integration remains separate.
+Unindexed graph drafts use it for mixed inputs. It does not maintain indexes
+or publish.
 Library 80:18 collects pre- and post-phase edge-pair snapshots around 79:68.
 The caller validates graph/index parity, discards failed private drafts and
-outputs, and separately applies index edits and publishes.
+outputs, and separately applies index edits and publishes. Indexed graph
+drafts use it with 80:2 for mixed bindings.
 Library 80 operation 6 collects pre- and post-phase edge pairs around 79:21.
 The caller supplies exact-sized buffers, validates ownership and parity, and
 discards failed drafts; indexed wrappers use 80:14 and 80:2 for staging.

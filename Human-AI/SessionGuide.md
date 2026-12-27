@@ -120,16 +120,15 @@ splits. The standalone binding draft uses it for all-logical inputs;
 physical inputs retain their existing staging path.
 Library 79:65 composes self-sized graph phases and logical binding insertion
 for unindexed drafts. Indexed drafts use 80:17 plus 80:2 for all-logical
-bindings; mixed and physical bindings retain their existing staging path.
+bindings; physical bindings retain their existing staging path.
 Neither operation publishes.
 Library 79:66 encodes logical binding fields and interleaves physical
-frames under a bounded segment plan; graph draft wrappers use it for mixed inputs.
+frames under a bounded segment plan.
 Library 79:67 sizes, encodes and inserts mixed bindings with bounded
 splits; the standalone binding draft uses it for mixed inputs.
-Low-level 79:68 composes self-sized graph phases and mixed binding insertion;
-wrapper integration remains separate.
-Library 80:18 collects edge-pair snapshots around 79:68; callers still apply
-index edits separately and discard failed drafts and outputs.
+Library 79:68 composes self-sized graph phases and mixed binding insertion for
+unindexed drafts. Indexed drafts use 80:18 plus 80:2; callers discard failed
+drafts and outputs, and publication remains separate.
 Library 79:61 combines creation sizing with split-capable joint graph phases
 for unindexed drafts. Library 80:14 collects edge pairs around it for indexed
 drafts, which use 80:2 for index maintenance. Neither operation publishes.
