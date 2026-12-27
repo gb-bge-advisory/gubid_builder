@@ -6155,11 +6155,15 @@ def stage_rooted_bitmap_create_edit_remove_gubid_draft(
             _invoke(runtime, 18, 4, private, 1, directory)
             for handle, data in ((update_source, packed_updates), (removal_source, packed_removals)):
                 runtime.write_buffer(handle, bytes(data))
-            descriptors, _ = read_bitmap_directory_gubid(
-                runtime, private, _invoke(runtime, 70, 8, directory),
-                max_pages=max_directory_pages, max_ranges=max_ranges)
-            sequence = buffer(len(descriptors))
-            runtime.write_buffer(sequence, descriptors)
+            directory_scoped = prepared_bindings is not None and _pair_output is not None and _index_output is not None
+            if directory_scoped:
+                sequence = max_directory_pages
+            else:
+                descriptors, _ = read_bitmap_directory_gubid(
+                    runtime, private, _invoke(runtime, 70, 8, directory),
+                    max_pages=max_directory_pages, max_ranges=max_ranges)
+                sequence = buffer(len(descriptors))
+                runtime.write_buffer(sequence, descriptors)
             if auto_split_node_updates:
                 node_source = buffer(len(packed_node_updates))
                 runtime.write_buffer(node_source, bytes(packed_node_updates))
@@ -6198,8 +6202,8 @@ def stage_rooted_bitmap_create_edit_remove_gubid_draft(
                             operation = 68 if mixed_bindings else 65 if logical_bindings else 60
                             count = _invoke(runtime, 79, operation, *binding_arguments)
                         elif combined_indexes:
-                            index_arguments, index_reservations = _index_output(sequence)
-                            count = _invoke(runtime, 80, 20, *binding_arguments, *index_arguments)
+                            index_arguments, index_reservations = _index_output(None)
+                            count = _invoke(runtime, 80, 24, *binding_arguments, *index_arguments)
                         else:
                             pair_limit, before_pairs, after_pairs = _pair_output(
                                 edge_count, sum(item["op"] == "remove_edge" for item in removals))
@@ -6805,11 +6809,14 @@ def _stage_rooted_bitmap_indexed_graph_batch(runtime, write_set, outgoing_root_p
             return max_scanned_edges, before, pairs
 
         def index_output(sequence):
-            length = _invoke(runtime, 6, 11, sequence)
-            if length % 32:
-                raise ValueError("Invalid bitmap descriptor sequence")
-            ids = _invoke(runtime, 7, 1, length // 32)
-            resources.callback(_invoke, runtime, 7, 10, ids)
+            if sequence is None:
+                ids = max_ranges
+            else:
+                length = _invoke(runtime, 6, 11, sequence)
+                if length % 32:
+                    raise ValueError("Invalid bitmap descriptor sequence")
+                ids = _invoke(runtime, 7, 1, length // 32)
+                resources.callback(_invoke, runtime, 7, 10, ids)
             summary = _invoke(runtime, 6, 10, 32)
             resources.callback(_invoke, runtime, 6, 17, summary)
             combined_summaries.append(summary)

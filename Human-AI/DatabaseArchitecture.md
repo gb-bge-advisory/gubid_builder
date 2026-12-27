@@ -4476,9 +4476,7 @@ resize.
 Library 80:20 sizes and scopes its own pre/post edge-pair snapshots before
 staging both indexes around mixed graph-binding phases. Callers validate
 ownership, reservations, graph semantics and initial/final index parity and
-discard failed drafts and outputs. No publication or catalog resize; indexed
-drafts use it for physical, logical, mixed and empty binding streams and refresh
-index reservations.
+discard failed drafts and outputs. No publication or catalog resize.
 Library 80:21 sizes and scopes edge-pair snapshots for joint-split graph phases
 without bindings and stages both indexes. Callers validate ownership, reservations,
 graph semantics and initial/final index parity and discard failed drafts and
@@ -4492,7 +4490,8 @@ and refresh index reservations. No publication or catalog resize.
 Library 80:24 collects bitmap directory descriptors and scopes their numeric
 vector in GUBID around 80:20. Callers validate ownership, reservations, graph
 semantics and initial/final index parity and discard failed drafts and outputs.
-No publication or catalog resize; wrapper integration remains separate.
+Indexed drafts use it for physical, logical, mixed and empty binding streams
+and refresh index reservations. No publication or catalog resize.
 Library 80 operation 6 collects pre- and post-phase edge pairs around 79:21.
 The caller supplies exact-sized buffers, validates ownership and parity, and
 discards failed drafts; indexed joint-split wrappers without bindings use 80:21.

@@ -125,16 +125,14 @@ frames under a bounded segment plan.
 Library 79:67 sizes, encodes and inserts mixed bindings with bounded
 splits; the standalone binding draft uses it for mixed inputs.
 Library 79:68 composes self-sized graph phases and mixed binding insertion for
-unindexed drafts. Indexed drafts use 80:20 for all binding stream forms to
-size and scope edge-pair snapshots in GUBID and compose both index edits, then
-refresh index reservations before draft validation. Callers discard failed
-drafts and outputs; publication remains separate.
+unindexed drafts. Indexed drafts use 80:24 for all binding stream forms to
+collect directory descriptors and scope their numeric vector and edge-pair
+snapshots in GUBID, then refresh index reservations before draft validation.
+Callers discard failed drafts and outputs; publication remains separate.
 Library 80:21 sizes and scopes edge-pair snapshots for joint-split graph
 phases without bindings and stages both indexes in indexed drafts.
 Libraries 80:22 and 80:23 do the same for node-split and unsplit-update graph
 phases in indexed drafts.
-Low-level 80:24 collects bitmap directory descriptors and scopes their numeric
-vector around mixed graph/index phases; wrapper integration remains separate.
 Library 79:61 combines creation sizing with split-capable joint graph phases
 for unindexed drafts. Library 80:14 collects edge pairs around it without
 index maintenance. Neither operation publishes.
