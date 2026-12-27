@@ -836,6 +836,34 @@ def _validate_catalog_draft_limits(*, table_count, other_pages, max_directory_pa
         raise ValueError("Invalid bitmap directory reservation")
 
 
+def _validate_unindexed_catalog_gubid_draft(
+        runtime, write_set, *, table_count, other_pages, max_directory_pages, max_ranges, max_file_pages,
+        max_owned_pages, max_value_bytes, max_records, max_total_bytes, max_write_set_bytes=None):
+    from .migration import LEAF_HEADER, PAGE_SIZE, ROUTING_CAPACITY
+
+    _validate_catalog_draft_limits(
+        table_count=table_count, other_pages=other_pages, max_directory_pages=max_directory_pages,
+        max_ranges=max_ranges, max_file_pages=max_file_pages, max_owned_pages=max_owned_pages,
+        max_value_bytes=max_value_bytes, max_records=max_records, max_total_bytes=max_total_bytes)
+    with ExitStack() as resources:
+        packed = _invoke(runtime, 6, 10, len(other_pages) * 8)
+        resources.callback(_invoke, runtime, 6, 17, packed)
+        summary = _invoke(runtime, 6, 10, 16)
+        resources.callback(_invoke, runtime, 6, 17, summary)
+        if other_pages:
+            runtime.write_buffer(packed, b"".join(page.to_bytes(8, "little") for page in other_pages))
+        arguments = (write_set, packed, max_directory_pages, max_ranges, max_file_pages, max_owned_pages,
+                     table_count, max_records, max_value_bytes, max_total_bytes,
+                     ROUTING_CAPACITY * (PAGE_SIZE - LEAF_HEADER))
+        count = (_invoke(runtime, 77, 44, *arguments, summary) if max_write_set_bytes is None else
+                 _invoke(runtime, 77, 45, *arguments, max_write_set_bytes, summary))
+        data = runtime.read_buffer(summary, 16)
+        records, total = (int.from_bytes(data[offset:offset + 8], "little") for offset in (0, 8))
+        if count != records:
+            raise ValueError("Catalog record count changed during validation")
+    return {"table_count": table_count, "record_count": records, "record_bytes": total, "profile": "draft"}
+
+
 def _indexed_catalog_draft_result(runtime, count, summary, table_count):
     data = runtime.read_buffer(summary, 24)
     records, total, edges = (int.from_bytes(data[offset:offset + 8], "little") for offset in (0, 8, 16))
@@ -1006,6 +1034,11 @@ def validate_discovered_rooted_bitmap_catalog(runtime, write_set, *, table_count
             max_scanned_edges=max_scanned_edges, max_write_set_bytes=max_write_set_bytes, **limits,
             max_value_bytes=max_value_bytes, max_records=max_records, max_total_bytes=max_total_bytes)
         return {"metadata": metadata, **result}
+    if _gubid_draft and metadata["version"] == 3:
+        catalog = _validate_unindexed_catalog_gubid_draft(
+            runtime, write_set, table_count=table_count, max_write_set_bytes=max_write_set_bytes, **limits,
+            max_value_bytes=max_value_bytes, max_records=max_records, max_total_bytes=max_total_bytes)
+        return {"metadata": metadata, "catalog": catalog, "edges": None}
     validation = limits | dict(table_count=table_count, profile=profile, max_value_bytes=max_value_bytes,
                                max_records=max_records, max_total_bytes=max_total_bytes)
     with ExitStack() as resources:
@@ -1896,27 +1929,11 @@ def validate_rooted_bitmap_catalog_gubid_draft(runtime, write_set, *, table_coun
     This does not validate executable/library semantics or authorize a switch.
     """
     if _index_roots is None:
-        from .migration import LEAF_HEADER, PAGE_SIZE, ROUTING_CAPACITY
-
-        _validate_catalog_draft_limits(
-            table_count=table_count, other_pages=other_pages, max_directory_pages=max_directory_pages,
-            max_ranges=max_ranges, max_file_pages=max_file_pages, max_owned_pages=max_owned_pages,
-            max_value_bytes=max_value_bytes, max_records=max_records, max_total_bytes=max_total_bytes)
-        with ExitStack() as resources:
-            packed = _invoke(runtime, 6, 10, len(other_pages) * 8)
-            resources.callback(_invoke, runtime, 6, 17, packed)
-            summary = _invoke(runtime, 6, 10, 16)
-            resources.callback(_invoke, runtime, 6, 17, summary)
-            if other_pages:
-                runtime.write_buffer(packed, b"".join(page.to_bytes(8, "little") for page in other_pages))
-            count = _invoke(runtime, 77, 44, write_set, packed, max_directory_pages, max_ranges, max_file_pages,
-                            max_owned_pages, table_count, max_records, max_value_bytes, max_total_bytes,
-                            ROUTING_CAPACITY * (PAGE_SIZE - LEAF_HEADER), summary)
-            data = runtime.read_buffer(summary, 16)
-            records, total = (int.from_bytes(data[offset:offset + 8], "little") for offset in (0, 8))
-            if count != records:
-                raise ValueError("Catalog record count changed during validation")
-        return {"table_count": table_count, "record_count": records, "record_bytes": total, "profile": "draft"}
+        return _validate_unindexed_catalog_gubid_draft(
+            runtime, write_set, table_count=table_count, other_pages=other_pages,
+            max_directory_pages=max_directory_pages, max_ranges=max_ranges, max_file_pages=max_file_pages,
+            max_owned_pages=max_owned_pages, max_value_bytes=max_value_bytes, max_records=max_records,
+            max_total_bytes=max_total_bytes)
     _rooted_catalog_tables(
         runtime, write_set, table_count=table_count, other_pages=other_pages,
         max_directory_pages=max_directory_pages, max_ranges=max_ranges, max_file_pages=max_file_pages,

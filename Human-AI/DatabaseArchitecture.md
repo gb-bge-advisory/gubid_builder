@@ -2400,8 +2400,8 @@ private projection and indexed draft validation in discovered draft validators.
 Non-draft discovered validation retains its separate version-three parity path.
 Library 77:44 scopes unindexed directory ownership and draft catalog
 validation in rooted draft catalog validators.
-Low-level 77:45 scopes private projection and draft validation for version-three
-catalogs without an index manifest; wrapper integration remains separate.
+Library 77:45 scopes private projection and draft validation for discovered
+version-three catalogs without an index manifest.
 Callers must supply complete roots and external reservations, separately
 validate graph semantics, and discard output on failure. Collection alone
 does not validate ownership. The index metadata inspector uses both passes.

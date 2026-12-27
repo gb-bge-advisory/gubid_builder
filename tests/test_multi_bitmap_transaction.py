@@ -1145,6 +1145,19 @@ class MultiBitmapTransactionTests(unittest.TestCase):
             self.assertEqual(bitmap_directory.validate_rooted_bitmap_catalog_gubid_draft(
                 runtime, ws, **catalog_options), validate_rooted_bitmap_catalog(runtime, ws, **catalog_options))
         self.assertEqual(sum(call.args[1:3] == (77, 44) for call in draft_calls.call_args_list), 1)
+        discovered = self.buffer(size)
+        source_page, converted_page = self.buffer(), self.buffer()
+        self.assertEqual(self.call(6, 15, ws, 0, discovered, 0, size), (0, 0))
+        self.assertEqual(self.call(18, 4, discovered, 1, source_page)[0], 0)
+        self.assertEqual(self.call(76, 12, source_page, converted_page), (0, 0))
+        self.assertEqual(self.call(18, 5, discovered, 1, converted_page)[0], 0)
+        discovered_options = catalog_options | {"max_children": 2, "max_scanned_edges": 2,
+                                                 "max_write_set_bytes": size}
+        with patch.object(bitmap_directory, "_invoke", wraps=bitmap_directory._invoke) as draft_calls:
+            self.assertEqual(bitmap_directory.validate_discovered_rooted_bitmap_catalog_gubid_draft(
+                runtime, discovered, **discovered_options),
+                bitmap_directory.validate_discovered_rooted_bitmap_catalog(runtime, discovered, **discovered_options))
+        self.assertEqual(sum(call.args[1:3] == (77, 45) for call in draft_calls.call_args_list), 1)
         for bad_limit in ([{"max_ranges": 1}] +
                           ([{"max_directory_pages": 1}] if len(directory_pages) == 2 else [])):
             with self.assertRaises((ValueError, NativeCatalogError)):
@@ -8923,6 +8936,29 @@ class MultiBitmapTransactionTests(unittest.TestCase):
         self.assertEqual(self.call(77, 45, *discovered_unindexed), (0, 1))
         self.assertEqual(self.contents(discovered_unindexed[12], 16),
                          (1).to_bytes(8, "little") + (40).to_bytes(8, "little"))
+        discovered_options = validation | {"max_children": 0, "max_scanned_edges": 0,
+                                           "max_write_set_bytes": size}
+        reference = bitmap_directory.validate_discovered_rooted_bitmap_catalog(
+            runtime, version3_unindexed, **discovered_options)
+        with patch("sqlite3.connect", side_effect=AssertionError("SQLite must not be used")), \
+             patch.object(bitmap_directory, "_invoke", wraps=bitmap_directory._invoke) as draft_calls:
+            self.assertEqual(bitmap_directory.validate_discovered_rooted_bitmap_catalog_gubid_draft(
+                runtime, version3_unindexed, **discovered_options), reference)
+        self.assertEqual(sum(call.args[1:3] == (77, 45) for call in draft_calls.call_args_list), 1)
+        self.assertFalse(any(call.args[1:3] in ((77, 14), (77, 44)) for call in draft_calls.call_args_list))
+        invoke = bitmap_directory._invoke
+
+        def fail_scoped_projection(call, library, operation, *values):
+            result = invoke(call, library, operation, *values)
+            if (library, operation) == (77, 45):
+                raise RuntimeError("injected scoped projection failure")
+            return result
+
+        with patch.object(bitmap_directory, "_invoke", side_effect=fail_scoped_projection):
+            with self.assertRaisesRegex(RuntimeError, "injected scoped projection"):
+                bitmap_directory.validate_discovered_rooted_bitmap_catalog_gubid_draft(
+                    runtime, version3_unindexed, **discovered_options)
+        self.assertEqual(self.contents(version3_unindexed, size), unindexed_before)
         for index, replacement in ((0, ws), (1, version3_unindexed), (2, 0), (3, 0), (4, 29),
                                    (5, 3), (6, 10), (7, 0), (8, 39), (9, 39),
                                    (11, size - 1), (12, self.buffer(15))):

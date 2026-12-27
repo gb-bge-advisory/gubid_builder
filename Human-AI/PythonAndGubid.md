@@ -62,8 +62,8 @@ private projection and indexed draft validation in discovered draft validators.
 Non-draft discovered validation retains its separate version-three parity path.
 Library 77:44 scopes unindexed directory ownership and draft catalog
 validation in rooted draft catalog validators.
-Low-level 77:45 scopes private projection and draft validation for version-three
-catalogs without an index manifest; wrapper integration remains separate.
+Library 77:45 scopes private projection and draft validation for discovered
+version-three catalogs without an index manifest.
 Library 68 also provides direct node and signed-edge field encoding, inline
 staging, integer/text/byte-constant, metadata and export/import field staging,
 private creation of inline integer, text or byte nodes with their constants,
