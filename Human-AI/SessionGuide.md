@@ -112,6 +112,8 @@ drafts, which use 80:2 for index maintenance. Neither operation publishes.
 Library 79:62 combines creation sizing with split-capable node graph phases
 for unindexed drafts. Library 80:15 collects edge pairs around it for indexed
 drafts, which use 80:2 for index maintenance. Neither operation publishes.
+Low-level 79:63 combines creation sizing with graph phases without update
+splitting; wrapper integration remains separate.
 Library 79:61 combines creation sizing with split-capable joint graph phases
 for unindexed drafts. Library 80:14 collects edge pairs around it for indexed
 drafts, which use 80:2 for index maintenance. Neither operation publishes.
@@ -182,6 +184,8 @@ tests with 132 skips and no failures or errors. Indexed overflow snapshot
 Combined directory/ownership snapshot `e168148` passed 1,029 tests with 132
 skips and no failures or errors.
 Snapshot `1ec14e7` also passed 1,029 tests with 132 skips.
+Native Windows snapshot `a756352` passed 1,037 tests with 132 skips and no
+failures or errors; later snapshots remain pending.
 These results do not qualify later commits. Native validation of newer snapshots remains pending. POSIX-only
 publication and recovery remain skipped or unsupported on Windows.
 Native Windows snapshot `0176b5c` passed 943 tests with 130 skipped, including
