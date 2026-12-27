@@ -215,6 +215,8 @@ autopilot inbox and question/answer file protocol.
   unindexed version-two creation draft, resolving node aliases in Python.
   `stage_rooted_bitmap_indexed_auto_node_batch_gubid_draft` also maintains
   explicitly located adjacency indexes on a private version-two draft.
+  `stage_discoverable_rooted_bitmap_auto_node_batch_gubid_draft` supports
+  indexed version-three drafts using the discovered manifest.
   Edge IDs remain explicit; publication and SQLite authority are unchanged.
   Callers supply complete roots and external reservations. It does not validate
   graph semantics or publish.

@@ -7368,6 +7368,36 @@ def stage_discoverable_rooted_bitmap_create_edit_remove_gubid_draft(
         max_value_bytes=max_value_bytes, max_records=max_records, max_total_bytes=max_total_bytes, gubid_draft=True)
 
 
+def stage_discoverable_rooted_bitmap_auto_node_batch_gubid_draft(
+        runtime, write_set, operations, *, table_count, max_children, max_scanned_edges,
+        other_pages=(), max_directory_pages, max_ranges, max_file_pages, max_owned_pages,
+        max_write_set_bytes, max_staged_pages, max_value_bytes, max_records, max_total_bytes,
+        max_operations, max_creation_splits, allocate_creation_overflow=False):
+    """Stage auto-node creations and discovered indexes on a private draft.
+
+    Requires a stable exclusive view and complete external reservations.
+    Edge IDs remain explicit. This does not publish; discard the original
+    after an unexpected final-copy failure.
+    """
+    def stage_projected(private, metadata):
+        return stage_rooted_bitmap_indexed_auto_node_batch_gubid_draft(
+            runtime, private, metadata["outgoing_root"], metadata["incoming_root"], operations,
+            table_count=table_count, max_children=max_children, max_scanned_edges=max_scanned_edges,
+            other_pages=(*other_pages, metadata["manifest_page"]), max_directory_pages=max_directory_pages,
+            max_ranges=max_ranges, max_file_pages=max_file_pages, max_owned_pages=max_owned_pages,
+            max_write_set_bytes=max_write_set_bytes, max_staged_pages=max_staged_pages,
+            max_value_bytes=max_value_bytes, max_records=max_records, max_total_bytes=max_total_bytes,
+            max_operations=max_operations, max_creation_splits=max_creation_splits,
+            allocate_creation_overflow=allocate_creation_overflow)
+
+    return _stage_discoverable_rooted_bitmap_graph_batch(
+        runtime, write_set, stage_projected, lambda: "draft",
+        table_count=table_count, max_children=max_children, max_scanned_edges=max_scanned_edges,
+        other_pages=other_pages, max_directory_pages=max_directory_pages, max_ranges=max_ranges,
+        max_file_pages=max_file_pages, max_owned_pages=max_owned_pages, max_write_set_bytes=max_write_set_bytes,
+        max_value_bytes=max_value_bytes, max_records=max_records, max_total_bytes=max_total_bytes, gubid_draft=True)
+
+
 def apply_discoverable_rooted_bitmap_graph_batch(runtime, write_set, document, journal, transaction, *,
                                                  directory_path, database_name, temporary_name, journal_name,
                                                  table_count, max_children, max_scanned_edges, other_pages=(),

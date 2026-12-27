@@ -82,6 +82,8 @@ An experimental unindexed creation-draft wrapper uses the plan and resolves
 node aliases in Python; edge IDs are still explicit and publication is separate.
 An explicit-index draft wrapper also maintains adjacency indexes while
 including their pages in planner reservations.
+A discoverable-index wrapper adds a private version-three projection and
+reserves its manifest; the result remains an unpublished draft.
 Library 68 also provides direct node and signed-edge field encoding, inline
 staging, integer/text/byte-constant, metadata and export/import field staging,
 private creation of inline integer, text or byte nodes with their constants,

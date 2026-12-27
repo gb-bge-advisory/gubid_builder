@@ -65,7 +65,8 @@ requests; `plan_rooted_bitmap_node_ids_gubid` exposes this on validated
 version-two drafts. `stage_rooted_bitmap_auto_node_batch_gubid_draft` uses
 the plan for unindexed creation drafts, resolving aliases in Python while
 requiring explicit edge IDs. The indexed auto-node draft wrapper also maintains
-explicitly located adjacency indexes. None of these paths reserves IDs or publishes.
+explicitly located adjacency indexes; its discoverable counterpart supports
+indexed version-three drafts. None of these paths reserves IDs or publishes.
 Eligible inserts and deletes in existing nonempty index leaves now use GUBID
 batch staging. Full-leaf split and insertion also use GUBID on private pages;
 first-leaf creation and last-key removal now do as well. GUBID also validates

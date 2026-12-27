@@ -17597,9 +17597,45 @@ class MultiBitmapTransactionTests(unittest.TestCase):
                                   **snapshot_limits)["metadata"]["version"], 2)
         with CatalogSnapshot(legacy_export, multi_bitmap=True) as snapshot:
             self.assertEqual(compare(runtime, snapshot, ws, **snapshot_limits)["catalog"]["record_count"], 1)
+        discovered_auto_stage = bitmap_directory.stage_discoverable_rooted_bitmap_auto_node_batch_gubid_draft
+        with self.assertRaisesRegex(ValueError, "version 3 indexed catalog"):
+            discovered_auto_stage(runtime, ws, auto_operations, **indexed_limits)
+        self.assertEqual(self.contents(ws, size), saved)
         bitmap_directory.stage_discoverable_rooted_bitmap_indexes(runtime, ws, **limits, **validation)
         with CatalogSnapshot(sqlite, multi_bitmap=True) as snapshot:
             self.assertEqual(compare(runtime, snapshot, ws, **snapshot_limits)["edges"], 0)
+        discovered_auto = self.buffer(size)
+        self.assertEqual(self.call(6, 15, ws, 0, discovered_auto, 0, size), (0, 0))
+        discovered_before = self.contents(discovered_auto, size)
+        with self.assertRaises(ValueError):
+            discovered_auto_stage(runtime, discovered_auto, invalid_batches[-1], **indexed_limits)
+        self.assertEqual(self.contents(discovered_auto, size), discovered_before)
+        with patch.object(bitmap_directory, "_invoke", side_effect=fail_indexed_auto):
+            with self.assertRaisesRegex(RuntimeError, "injected indexed automatic creation"):
+                discovered_auto_stage(runtime, discovered_auto, auto_operations, **indexed_limits)
+        self.assertEqual(self.contents(discovered_auto, size), discovered_before)
+        validation_calls = 0
+
+        def fail_final_discovered_validation(call, library, operation, *values):
+            nonlocal validation_calls
+            result = invoke(call, library, operation, *values)
+            if (library, operation) == (77, 43):
+                validation_calls += 1
+                if validation_calls == 2:
+                    raise RuntimeError("injected final discovered validation failure")
+            return result
+
+        with patch.object(bitmap_directory, "_invoke", side_effect=fail_final_discovered_validation):
+            with self.assertRaisesRegex(RuntimeError, "injected final discovered validation"):
+                discovered_auto_stage(runtime, discovered_auto, auto_operations, **indexed_limits)
+        self.assertEqual(self.contents(discovered_auto, size), discovered_before)
+        with patch("sqlite3.connect", side_effect=AssertionError("SQLite must not be used")):
+            discovered_result = discovered_auto_stage(runtime, discovered_auto, auto_operations, **indexed_limits)
+        self.assertEqual(discovered_result["aliases"], aliases)
+        self.assertEqual((discovered_result["outgoing_changes"], discovered_result["incoming_changes"]), (1, 1))
+        with CatalogSnapshot(plan_reference, multi_bitmap=True) as snapshot:
+            self.assertEqual(compare(runtime, snapshot, discovered_auto, **snapshot_limits)["edges"], 1)
+        self.assertEqual(self.contents(ws, size), discovered_before)
         expected_validation = validate_versioned(runtime, ws, table_count=9, **snapshot_limits)
         native_before = self.contents(ws, size)
         with patch("sqlite3.connect", side_effect=AssertionError("SQLite must not be used")):

@@ -2438,6 +2438,10 @@ creation path to explicitly located adjacency indexes. It validates index
 parity, includes index pages in planner reservations and stages index changes
 with the graph on a private draft. Node aliases are resolved in Python; edge
 IDs remain explicit. It does not publish or reserve planned IDs.
+`stage_discoverable_rooted_bitmap_auto_node_batch_gubid_draft` projects a
+version-three indexed draft privately, reserves the discovered manifest,
+stages the same indexed creation path and validates the restored draft before
+copying it back. It has the same stable-view and final-copy requirements.
 Callers must supply complete roots and external reservations, separately
 validate graph semantics, and discard output on failure. Collection alone
 does not validate ownership.
