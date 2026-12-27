@@ -2393,6 +2393,9 @@ workspaces. Indexed validators and graph drafts use it before ownership
 checks and refresh reservations after staging.
 Library 77:41 composes explicit index reservation collection with directory
 and bitmap ownership validation in indexed draft catalog validators.
+Library 77:42 scopes explicit indexed draft ownership, catalog validation and
+index parity together; explicit-root draft validators use it. Discovered-index
+validation retains its separate version-three parity path.
 Callers must supply complete roots and external reservations, separately
 validate graph semantics, and discard output on failure. Collection alone
 does not validate ownership. The index metadata inspector uses both passes.

@@ -185,6 +185,8 @@ autopilot inbox and question/answer file protocol.
   ownership checks and refresh reservations after staging.
   Library 77:41 composes explicit index reservation collection with
   directory and bitmap ownership validation in indexed draft catalog validators.
+  Library 77:42 scopes explicit indexed draft ownership, catalog validation
+  and index parity together; explicit-root draft validators use it.
   Callers supply complete roots and external reservations. It does not validate
   graph semantics or publish.
   Library 77 operation 3 returns an inclusive lower-bound key from a staged

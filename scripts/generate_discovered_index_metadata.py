@@ -977,7 +977,7 @@ def build():
         roots.edge(g.assign(index, op("add", v(index), c(1))))
         return v(count), s.position
 
-    g.function(
+    sorted_roots_function, sorted_roots_arguments = g.function(
         15, ("int64",) * 3, "int64",
         "Collect and sort root page IDs from a version-two or version-three directory.",
         sorted_directory_roots,
@@ -2394,7 +2394,7 @@ def build():
                  count_edges)
         return v(result), s.position
 
-    g.function(
+    scoped_parity_function, scoped_parity_arguments = g.function(
         38, ("int64",) * 6, "int64", "Validate primary and index parity with scoped workspaces.",
         validate_catalog_index_parity_scoped,
         parameter_intentions=("Active write set bound to a stable exclusively locked cache.",
@@ -2601,7 +2601,7 @@ def build():
         allocate(s, (c(0),), count_indexes)
         return v(result), s.position
 
-    g.function(
+    indexed_ownership_function, indexed_ownership_arguments = g.function(
         41, ("int64",) * 12, "int64", "Validate directory ownership with explicit index reservations.",
         validate_explicit_index_ownership_scoped,
         parameter_intentions=("Active write set bound to a stable exclusively locked cache.",
@@ -2616,6 +2616,84 @@ def build():
                           "reservations, keeps the exclusive view stable, validates catalog semantics and "
                           "discards outputs on failure; no publication."),
         return_argument_intention="Number of validated ordinary owned pages.")
+
+    for library, operation, count in ((70, 8, 1), (68, 56, 8), (68, 57, 2)):
+        function = g.node(K.EXTERNAL_FUNCTION, f"Call storage library {library}:{operation}.")
+        prototype, definitions = g.prototype(("int64",) * count, "int64")
+        g.edge(function, prototype, 1, 0)
+        g.imports.append({"local_node_id": function, "library_id": library, "external_id": operation,
+                          "source": 0, "bundle_version": None})
+        imports[library, operation] = function, definitions
+
+    def validate_explicit_indexed_draft(block, args):
+        s = Steps(block)
+        state = s.declare(c(0), "Check the stable view and distinct caller buffers.")
+        cache = s.declare(call(18, 9, a(args, 0)), "Borrow the active write set's cache.")
+        handles = (a(args, 0), v(cache), a(args, 1), a(args, 15))
+        for index, first in enumerate(handles):
+            for second in handles[index + 1:]:
+                s.require(op("equal", op("equal", first, second), c(0)), state, "bounds_exception")
+        s.require(op("equal", g.native_call(6, 11, a(args, 15)), c(24)), state, "bounds_exception")
+        result = s.declare(c(0), "Return the number of validated catalog records.")
+
+        def allocate(steps, sizes, callback, scratch=()):
+            if not sizes:
+                callback(steps, scratch)
+                return
+            handle = steps.declare(g.native_call(6, 10, sizes[0]), "Allocate a scoped validation workspace.")
+            body, cleanup = Steps(g.node(K.BLOCK)), Steps(g.node(K.BLOCK))
+            allocate(body, sizes[1:], callback, (*scratch, v(handle)))
+            cleanup.edge(g.native_call(6, 17, v(handle)))
+            steps.edge(g.call(BUILTINS["scoped_cleanup"],
+                              (BUILTINS["scoped_body_argument"], BUILTINS["scoped_finally_argument"]),
+                              (body.block, cleanup.block)))
+
+        def validate(steps, work):
+            directory, ownership, totals = work
+            steps.edge(call(18, 4, a(args, 0), c(1), directory))
+            steps.edge(call(68, 57, directory, a(args, 10)))
+            head = steps.declare(call(70, 8, directory), "Read the validated bitmap-directory head.")
+
+            def validate_roots(body, roots_work):
+                roots = roots_work[0]
+                body.require(op("equal", g.call(sorted_roots_function, sorted_roots_arguments,
+                                                (c(2), directory, roots)), a(args, 10)), state)
+                body.edge(g.call(indexed_ownership_function, indexed_ownership_arguments,
+                                 (a(args, 0), roots, v(head), a(args, 1), *(a(args, i) for i in range(2, 6)),
+                                  ownership, *(a(args, i) for i in range(6, 9)))))
+                records = body.declare(call(68, 56, a(args, 0), directory, *(a(args, i) for i in range(10, 15)),
+                                            totals), "Validate canonical draft catalog records and graph semantics.")
+                body.require(op("equal", call(9, 14, totals, c(8)), v(records)), state)
+                edges = body.declare(g.call(scoped_parity_function, scoped_parity_arguments,
+                                            (a(args, 0), directory, *(a(args, i) for i in range(6, 10)))),
+                                     "Validate index parity, endpoints and containment.")
+                body.edge(call(9, 15, a(args, 15), c(0), v(records)))
+                body.edge(call(9, 15, a(args, 15), c(8), call(9, 14, totals, c(0))))
+                body.edge(call(9, 15, a(args, 15), c(16), v(edges)))
+                body.edge(g.assign(result, v(records)))
+
+            allocate(steps, (op("multiply", a(args, 10), c(8)),), validate_roots)
+
+        allocate(s, (c(4096), c(24), c(16)), validate)
+        return v(result), s.position
+
+    g.function(
+        42, ("int64",) * 16, "int64", "Validate an explicitly indexed draft catalog with scoped workspaces.",
+        validate_explicit_indexed_draft,
+        parameter_intentions=("Active version-two write set bound to a stable exclusively locked cache.",
+                              "Distinct packed complete non-index reservations.",
+                              "Positive maximum directory pages.", "Positive maximum bitmap descriptors.",
+                              "Positive maximum fixed-size file pages.", "Positive maximum ordinary owned pages.",
+                              "Outgoing index root page ID.", "Distinct incoming index root page ID.",
+                              "Nonnegative maximum index children.", "Nonnegative maximum scanned edges.",
+                              "Catalog table count, either nine or ten.", "Nonnegative maximum records.",
+                              "Nonnegative maximum record bytes.", "Nonnegative maximum total record bytes.",
+                              "Nonnegative per-tree logical footprint limit.",
+                              "Distinct 24-byte output receiving record count, record bytes and edge count."),
+        result_intention=("Number of validated draft records. Caller supplies complete non-index reservations "
+                          "and holds a stable exclusive view; discard outputs on failure. No executable or "
+                          "library semantics or publication authorization."),
+        return_argument_intention="Number of validated canonical draft records.")
     document = g.document()
     document["metadata"][0]["library_id"] = 77
     return document

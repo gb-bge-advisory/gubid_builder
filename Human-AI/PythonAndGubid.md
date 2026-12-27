@@ -55,6 +55,9 @@ workspaces. Indexed validators and graph drafts use it before ownership
 checks and refresh reservations after staging.
 Library 77:41 composes explicit index reservation collection with directory
 and bitmap ownership validation in indexed draft catalog validators.
+Library 77:42 scopes explicit indexed draft ownership, catalog validation and
+index parity together; explicit-root draft validators use it. Discovered-index
+validation retains its separate version-three parity path.
 Library 68 also provides direct node and signed-edge field encoding, inline
 staging, integer/text/byte-constant, metadata and export/import field staging,
 private creation of inline integer, text or byte nodes with their constants,

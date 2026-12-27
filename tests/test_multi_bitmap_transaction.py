@@ -8924,6 +8924,11 @@ class MultiBitmapTransactionTests(unittest.TestCase):
         self.assertEqual(self.call(77, 40, empty_clone, 22, 23, 0, 30, 2, 1, empty_reservations), (0, 2))
         self.assertEqual(self.contents(empty_reservations, 16),
                          b"".join(page.to_bytes(8, "little") for page in (22, 23)))
+        empty_summary = self.buffer(24)
+        self.assertEqual(self.call(77, 42, empty_clone, self.buffer(0), 1, 1, 30, 27, 22, 23, 0, 0, 9,
+                                   50, 256, 5000, ROUTING_CAPACITY * (PAGE_SIZE - LEAF_HEADER), empty_summary),
+                         (0, 1))
+        self.assertEqual(int.from_bytes(self.contents(empty_summary, 24)[16:], "little"), 0)
         indexed_before = self.contents(empty_clone, size)
         with patch.object(bitmap_directory, "_invoke", wraps=bitmap_directory._invoke) as native:
             with self.assertRaises(ValueError):
@@ -9521,8 +9526,21 @@ class MultiBitmapTransactionTests(unittest.TestCase):
              patch.object(bitmap_directory, "_invoke", wraps=bitmap_directory._invoke) as draft_invoke:
             self.assertEqual(validate_native(
                 runtime, ws, 22, 23, **validation, max_children=1, max_scanned_edges=1), result)
-        self.assertEqual(sum(call.args[1:3] == (77, 41) for call in draft_invoke.call_args_list), 1)
+        self.assertEqual(sum(call.args[1:3] == (77, 42) for call in draft_invoke.call_args_list), 1)
         self.assertFalse(any(call.args[1:3] == (77, 40) for call in draft_invoke.call_args_list))
+        indexed_draft = [ws, self.buffer(0), 1, 1, 30, 27, 22, 23, 1, 1, 9, 50, 256, 5000,
+                         ROUTING_CAPACITY * (PAGE_SIZE - LEAF_HEADER), self.buffer(24)]
+        self.assertEqual(self.call(77, 42, *indexed_draft), (0, result["catalog"]["record_count"]))
+        self.assertEqual(self.contents(indexed_draft[15], 24),
+                         b"".join(number.to_bytes(8, "little") for number in
+                                  (result["catalog"]["record_count"], result["catalog"]["record_bytes"],
+                                   result["edges"])))
+        for index, replacement in ((1, ws), (2, 0), (3, 0), (4, 29), (5, 3), (7, 22), (8, 0),
+                                   (9, 0), (10, 10), (11, 3), (15, self.buffer(23))):
+            invalid = indexed_draft.copy()
+            invalid[index] = replacement
+            self.assertNotEqual(self.call(77, 42, *invalid)[0], 0)
+            self.assertEqual(self.contents(ws, size), saved)
         self.assertEqual(self.contents(ws, size), saved)
         with self.assertRaises(ValueError):
             validate_rooted_bitmap_catalog_adjacency(
@@ -9539,6 +9557,9 @@ class MultiBitmapTransactionTests(unittest.TestCase):
             with self.assertRaises((ValueError, NativeCatalogError)):
                 validator(runtime, invalid_catalog, 22, 23, **validation, max_children=1, max_scanned_edges=1)
             self.assertEqual(self.contents(invalid_catalog, size), bad_catalog)
+        bad_draft = indexed_draft.copy()
+        bad_draft[0] = invalid_catalog
+        self.assertNotEqual(self.call(77, 42, *bad_draft)[0], 0)
         self.assertEqual(self.call(77, 38, invalid_catalog, directory, 22, 23, 1, 1), (0, 1))
         self.assertEqual(self.contents(invalid_catalog, size), bad_catalog)
         missing_endpoint = self.buffer(size)
@@ -9548,6 +9569,8 @@ class MultiBitmapTransactionTests(unittest.TestCase):
             max_write_set_bytes=size, max_staged_pages=28), 1)
         missing_before = self.contents(missing_endpoint, size)
         self.assertNotEqual(self.call(77, 38, missing_endpoint, directory, 22, 23, 1, 1)[0], 0)
+        bad_draft[0] = missing_endpoint
+        self.assertNotEqual(self.call(77, 42, *bad_draft)[0], 0)
         self.assertEqual(self.contents(missing_endpoint, size), missing_before)
         scoped_parity = [ws, directory, 22, 23, 1, 1]
         self.assertEqual(self.call(77, 38, *scoped_parity), (0, 1))
@@ -9630,6 +9653,7 @@ class MultiBitmapTransactionTests(unittest.TestCase):
             self.assertEqual(self.call(18, 5, ws, page_id, image)[0], 0)
         mismatched = self.contents(ws, size)
         self.assertNotEqual(self.call(77, 38, *scoped_parity)[0], 0)
+        self.assertNotEqual(self.call(77, 42, *indexed_draft)[0], 0)
         for validator in (validate_rooted_bitmap_catalog_adjacency, validate_native):
             with self.assertRaises(NativeCatalogError):
                 validator(runtime, ws, 22, 23, **validation, max_children=1, max_scanned_edges=1)
@@ -9783,8 +9807,7 @@ class MultiBitmapTransactionTests(unittest.TestCase):
                                          "outgoing_changes": 2, "incoming_changes": 2})
         coordinator_calls = [call for call in native.call_args_list if call.args[1:3] == (80, 25)]
         self.assertEqual(len(coordinator_calls), 1)
-        self.assertEqual(sum(call.args[1:3] == (77, 38) for call in native.call_args_list), 2)
-        self.assertEqual(sum(call.args[1:3] == (77, 41) for call in native.call_args_list), 2)
+        self.assertEqual(sum(call.args[1:3] == (77, 42) for call in native.call_args_list), 2)
         self.assertGreaterEqual(sum(call.args[1:3] == (77, 40) for call in native.call_args_list), 2)
         self.assertFalse(any(call.args[1:3] == (80, 2) for call in native.call_args_list))
         self.assertFalse(any(call.args[1:3] in ((77, 23), (77, 33)) for call in native.call_args_list))
@@ -9806,35 +9829,34 @@ class MultiBitmapTransactionTests(unittest.TestCase):
         invoke_parity = bitmap_directory._invoke
         parity_calls = []
 
-        def fail_final_parity(call, library, operation, *values):
+        def fail_final_validation(call, library, operation, *values):
             result = invoke_parity(call, library, operation, *values)
-            if (library, operation) == (77, 38):
+            if (library, operation) == (77, 42):
                 parity_calls.append(1)
                 if len(parity_calls) == 2:
-                    raise RuntimeError("injected final parity failure")
+                    raise RuntimeError("injected final validation failure")
             return result
 
-        with patch.object(bitmap_directory, "_invoke", side_effect=fail_final_parity):
-            with self.assertRaisesRegex(RuntimeError, "injected final parity"):
+        with patch.object(bitmap_directory, "_invoke", side_effect=fail_final_validation):
+            with self.assertRaisesRegex(RuntimeError, "injected final validation"):
                 bitmap_directory.stage_rooted_bitmap_indexed_create_edit_remove_gubid_draft(
                     runtime, ws, 22, 23, creations, updates, removals, **phased_limits)
         self.assertEqual(len(parity_calls), 2)
         self.assertEqual(self.contents(ws, size), saved)
         ownership_calls = []
 
-        def fail_final_indexed_ownership(call, library, operation, *values):
+        def fail_initial_indexed_validation(call, library, operation, *values):
             result = invoke_parity(call, library, operation, *values)
-            if (library, operation) == (77, 41):
+            if (library, operation) == (77, 42):
                 ownership_calls.append(1)
-                if len(ownership_calls) == 2:
-                    raise RuntimeError("injected final indexed ownership failure")
+                raise RuntimeError("injected initial indexed validation failure")
             return result
 
-        with patch.object(bitmap_directory, "_invoke", side_effect=fail_final_indexed_ownership):
-            with self.assertRaisesRegex(RuntimeError, "injected final indexed ownership"):
+        with patch.object(bitmap_directory, "_invoke", side_effect=fail_initial_indexed_validation):
+            with self.assertRaisesRegex(RuntimeError, "injected initial indexed validation"):
                 bitmap_directory.stage_rooted_bitmap_indexed_create_edit_remove_gubid_draft(
                     runtime, ws, 22, 23, creations, updates, removals, **phased_limits)
-        self.assertEqual(len(ownership_calls), 2)
+        self.assertEqual(len(ownership_calls), 1)
         self.assertEqual(self.contents(ws, size), saved)
         invoke_reservations = bitmap_directory._invoke
         reservations_after_phase = []

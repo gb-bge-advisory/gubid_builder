@@ -818,6 +818,49 @@ def validate_rooted_bitmap_adjacency_indexes(runtime, write_set, outgoing_root_p
     return {"edges": count, "ownership": ownership}
 
 
+def _validate_explicit_indexed_catalog_gubid_draft(
+        runtime, write_set, outgoing_root_page, incoming_root_page, *, table_count, max_children,
+        max_scanned_edges, other_pages, max_directory_pages, max_ranges, max_file_pages, max_owned_pages,
+        max_value_bytes, max_records, max_total_bytes):
+    from .migration import LEAF_HEADER, PAGE_SIZE, ROUTING_CAPACITY
+
+    if type(table_count) is not int or table_count not in (9, 10):
+        raise ValueError("Native catalog requires nine or ten tables")
+    for number, name in ((max_value_bytes, "value byte limit"), (max_records, "record limit"),
+                         (max_total_bytes, "total byte limit")):
+        if type(number) is not int or not 0 <= number < 2**63:
+            raise ValueError(f"Invalid bitmap directory {name}")
+    for value, name in ((max_directory_pages, "maximum directory pages"), (max_ranges, "maximum ranges"),
+                        (max_file_pages, "maximum file pages"), (max_owned_pages, "maximum owned pages")):
+        if type(value) is not int or not 1 <= value < 2**63:
+            raise ValueError(f"Invalid bitmap directory {name}")
+    if not isinstance(other_pages, (tuple, list)) or len(other_pages) > max_owned_pages:
+        raise ValueError("Invalid bitmap directory reservations")
+    if any(type(page) is not int or not 2 <= page < 2**63 for page in other_pages):
+        raise ValueError("Invalid bitmap directory reservation")
+    if any(type(root) is not int or not 2 <= root < 2**63 for root in (outgoing_root_page, incoming_root_page)):
+        raise ValueError("Invalid adjacency root page ID")
+    if type(max_children) is not int or not 0 <= max_children < 2**63:
+        raise ValueError("Invalid adjacency child limit")
+    with ExitStack() as resources:
+        packed = _invoke(runtime, 6, 10, len(other_pages) * 8)
+        resources.callback(_invoke, runtime, 6, 17, packed)
+        summary = _invoke(runtime, 6, 10, 24)
+        resources.callback(_invoke, runtime, 6, 17, summary)
+        if other_pages:
+            runtime.write_buffer(packed, b"".join(page.to_bytes(8, "little") for page in other_pages))
+        count = _invoke(runtime, 77, 42, write_set, packed, max_directory_pages, max_ranges, max_file_pages,
+                        max_owned_pages, outgoing_root_page, incoming_root_page, max_children, max_scanned_edges,
+                        table_count, max_records, max_value_bytes, max_total_bytes,
+                        ROUTING_CAPACITY * (PAGE_SIZE - LEAF_HEADER), summary)
+        data = runtime.read_buffer(summary, 24)
+        records, total, edges = (int.from_bytes(data[offset:offset + 8], "little") for offset in (0, 8, 16))
+        if count != records:
+            raise ValueError("Indexed catalog record count changed during validation")
+    return {"catalog": {"table_count": table_count, "record_count": records, "record_bytes": total,
+                        "profile": "draft"}, "edges": edges}
+
+
 def validate_rooted_bitmap_catalog_adjacency(runtime, write_set, outgoing_root_page, incoming_root_page, *,
                                              table_count, max_children, max_scanned_edges, profile="draft",
                                              other_pages=(), max_directory_pages, max_ranges, max_file_pages,
@@ -835,6 +878,13 @@ def validate_rooted_bitmap_catalog_adjacency(runtime, write_set, outgoing_root_p
     if (type(max_owned_pages) is not int or not 1 <= max_owned_pages < 2**63 or
             not isinstance(other_pages, (tuple, list)) or len(other_pages) > max_owned_pages):
         raise ValueError("Invalid bitmap directory reservations")
+    if _gubid_draft and _discovered_write_set is None:
+        return _validate_explicit_indexed_catalog_gubid_draft(
+            runtime, write_set, outgoing_root_page, incoming_root_page, table_count=table_count,
+            max_children=max_children, max_scanned_edges=max_scanned_edges, other_pages=other_pages,
+            max_directory_pages=max_directory_pages, max_ranges=max_ranges, max_file_pages=max_file_pages,
+            max_owned_pages=max_owned_pages, max_value_bytes=max_value_bytes, max_records=max_records,
+            max_total_bytes=max_total_bytes)
     if _gubid_draft:
         reservations = other_pages
     else:
