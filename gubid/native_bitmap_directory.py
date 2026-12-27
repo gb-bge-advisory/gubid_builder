@@ -6181,17 +6181,15 @@ def stage_rooted_bitmap_create_edit_remove_gubid_draft(
                         if _pair_output is None:
                             operation = 68 if mixed_bindings else 65 if logical_bindings else 60
                             count = _invoke(runtime, 79, operation, *binding_arguments)
+                        elif mixed_bindings and _index_output is not None:
+                            index_arguments, index_reservations = _index_output(sequence)
+                            count = _invoke(runtime, 80, 20, *binding_arguments, *index_arguments)
                         else:
                             pair_limit, before_pairs, after_pairs = _pair_output(
                                 edge_count, sum(item["op"] == "remove_edge" for item in removals))
                             operation = 18 if mixed_bindings else 17 if logical_bindings else 13
-                            index_arguments = ()
-                            if mixed_bindings and _index_output is not None:
-                                index_arguments, index_reservations = _index_output(sequence)
-                                operation = 19
                             count = _invoke(runtime, 80, operation,
-                                            *binding_arguments, pair_limit, before_pairs, after_pairs,
-                                            *index_arguments)
+                                            *binding_arguments, pair_limit, before_pairs, after_pairs)
                     elif _pair_output is None:
                         count = _invoke(runtime, 79, 61, *arguments, max_owned_pages, overflow_mode,
                                         int(reclaim_removed_overflow), edge_source)
@@ -6753,12 +6751,7 @@ def _stage_rooted_bitmap_indexed_graph_batch(runtime, write_set, outgoing_root_p
             return (outputs if batch_existing_index_leaves else results), counts
 
     with ExitStack() as resources:
-        if gubid_draft:
-            count = initial["edges"]
-            before = _invoke(runtime, 6, 10, count * 56)
-            resources.callback(_invoke, runtime, 6, 17, before)
-        else:
-            before = keys(write_set, resources)
+        before = None if gubid_draft else keys(write_set, resources)
         private = _invoke(runtime, 6, 10, size)
         resources.callback(_invoke, runtime, 6, 17, private)
         _invoke(runtime, 6, 15, write_set, 0, private, 0, size)
@@ -6770,6 +6763,10 @@ def _stage_rooted_bitmap_indexed_graph_batch(runtime, write_set, outgoing_root_p
         collected, combined_summaries = [], []
 
         def pair_output(created, removed):
+            nonlocal before
+            if before is None:
+                before = _invoke(runtime, 6, 10, initial["edges"] * 56)
+                resources.callback(_invoke, runtime, 6, 17, before)
             before_size = _invoke(runtime, 6, 11, before)
             if before_size % 56:
                 raise ValueError("Invalid rooted edge pair stream")
@@ -6798,12 +6795,15 @@ def _stage_rooted_bitmap_indexed_graph_batch(runtime, write_set, outgoing_root_p
                     runtime, view, incoming_root_page, max_children=max_children, max_file_pages=max_file_pages)
                 return (*other_pages, outgoing_root_page, *outgoing, incoming_root_page, *incoming)
 
-            return (outgoing_root_page, incoming_root_page, max_children, max_staged_pages, ids, summary), \
+            return (max_scanned_edges, outgoing_root_page, incoming_root_page, max_children,
+                    max_staged_pages, ids, summary), \
                 updated_reservations
 
         graph = stage_primary(private, reservations, pair_output if gubid_draft else None,
                               index_output if gubid_draft else None)
-        after = collected[0] if gubid_draft else keys(private, resources)
+        after = collected[0] if collected else None
+        if not gubid_draft:
+            after = keys(private, resources)
         if combined_summaries:
             data = runtime.read_buffer(combined_summaries[0], 32)
             counts = [int.from_bytes(data[offset:offset + 8], "little") for offset in range(0, 32, 8)]

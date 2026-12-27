@@ -16909,14 +16909,14 @@ class MultiBitmapTransactionTests(unittest.TestCase):
                                                 "max_constant_splits": 0,
                                                 "binding_inserts": [binding_record, physical_import],
                                                 "max_binding_splits": 0}
-        for overrides in ({"max_operations": 6}, {"max_binding_splits": True},
+        for overrides in ({"max_operations": 6}, {"max_binding_splits": True}, {"max_scanned_edges": 1},
                           {"binding_inserts": [binding_record, binding_record]}):
             with self.assertRaises((ValueError, NativeCatalogError)):
                 binding_stage(runtime, indexed_binding, binding_creations, binding_updates, [],
                               **(binding_phase_limits | overrides))
             self.assertEqual(self.contents(indexed_binding, size), binding_before)
         invoke_binding_phase = bitmap_directory._invoke
-        for failure in ((80, 19),):
+        for failure in ((80, 20),):
             def fail_binding_phase(call, library, selected, *values):
                 result = invoke_binding_phase(call, library, selected, *values)
                 if (library, selected) == failure:
@@ -16935,7 +16935,7 @@ class MultiBitmapTransactionTests(unittest.TestCase):
         self.assertEqual(indexed_binding_result["graph"]["created_bindings"], 2)
         self.assertEqual((indexed_binding_result["outgoing_changes"],
                           indexed_binding_result["incoming_changes"]), (1, 1))
-        self.assertEqual(sum(call.args[1:3] == (80, 19) for call in native.call_args_list), 1)
+        self.assertEqual(sum(call.args[1:3] == (80, 20) for call in native.call_args_list), 1)
         self.assertFalse(any(call.args[1:3] == (79, 58) for call in native.call_args_list))
         self.assertFalse(any(call.args[1:3] == (80, 2) for call in native.call_args_list))
         self.assertFalse(any(call.args[1:3] == (79, 66) for call in native.call_args_list))
@@ -16982,7 +16982,7 @@ class MultiBitmapTransactionTests(unittest.TestCase):
             retired_result = binding_stage(runtime, retired_mixed, retired_creations, [], retired_removals,
                                            **retired_options)
         self.assertEqual((retired_result["outgoing_changes"], retired_result["incoming_changes"]), (2, 2))
-        self.assertEqual(sum(call.args[1:3] == (80, 19) for call in native.call_args_list), 1)
+        self.assertEqual(sum(call.args[1:3] == (80, 20) for call in native.call_args_list), 1)
         physical_options = retired_options | {"binding_inserts": [
             encode_catalog_row("public_functions", {"node_id": next_node, "external_id": 43}),
             retired_bindings[1]]}
