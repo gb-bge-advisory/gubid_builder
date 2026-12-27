@@ -4384,15 +4384,16 @@ def _graph_split_creation_buffer(runtime, buffer, nodes, edges, node_encoding=No
     edge_count = len(edges) // 56
     node_size, node_count, physical_count = node_encoding if node_encoding is not None else (len(nodes), 0, 0)
     source = buffer(node_size + edge_count * 80)
-    if node_encoding is not None and node_count:
-        fields, encoded = buffer(len(nodes)), buffer(node_size)
-        runtime.write_buffer(fields, bytes(nodes))
-        if _invoke(runtime, 79, 54, fields, encoded, node_count, node_size - 24 * physical_count,
-                   max_value_bytes, table_count) != node_size:
-            raise ValueError("Graph node encoding length changed")
-        _invoke(runtime, 6, 15, encoded, 0, source, 0, node_size)
-    else:
-        runtime.write_buffer(source, bytes(nodes) if node_encoding is None else b"")
+    if node_encoding is not None:
+        logical_nodes, logical_edges = buffer(len(nodes)), buffer(len(edges))
+        runtime.write_buffer(logical_nodes, bytes(nodes))
+        runtime.write_buffer(logical_edges, bytes(edges))
+        if _invoke(runtime, 79, 55, logical_nodes, logical_edges, source, node_count,
+                   node_size - 24 * physical_count, max_value_bytes, table_count,
+                   edge_count, len(edges)) != node_size + edge_count * 80:
+            raise ValueError("Graph creation encoding length changed")
+        return source
+    runtime.write_buffer(source, bytes(nodes))
     if edge_count:
         logical, physical = buffer(len(edges)), buffer(edge_count * 80)
         runtime.write_buffer(logical, bytes(edges))

@@ -4346,7 +4346,7 @@ ID sign and magnitude, source, target, kind, and position sign and magnitude;
 negative values use negative-one-minus-magnitude. It bounds count, record
 bytes and output capacity. It neither stages nor checks ownership, endpoints,
 cycles or index parity, and callers discard output on failure. Split-creation
-and three-phase draft wrappers use it for edge creations.
+and three-phase draft wrappers use it indirectly through 79:55.
 Library 79:51 converts bounded logical non-constant node fields into 79:4 or
 79:7 creation frames. Each input record contains checked little-endian node
 ID, kind, activation and intention-byte length followed by UTF-8 bytes.
@@ -4378,13 +4378,13 @@ text/byte respectively. It bounds logical count, record bytes, individual
 record size and output capacity, and allocates temporary buffers per entry.
 Callers validate ownership, graph semantics and indexes and discard output on
 failure. It does not stage or publish; split-creation and three-phase draft
-wrappers use it for ordered node streams.
+wrappers use it indirectly through 79:55.
 Library 79:55 combines ordered logical node and edge streams using 79:54 and
 79:50. It writes ordered node frames followed by ordered edge frames, bounds
 their counts and record bytes separately, checks individual record limits and
 output capacity, and uses temporary buffers. Callers validate ownership,
 graph semantics and indexes and discard output on failure. It does not stage
-or publish; wrapper integration remains separate.
+or publish; split-creation and three-phase draft wrappers use it.
 Library 80 operation 6 collects pre- and post-phase edge pairs around 79:21.
 The caller supplies exact-sized buffers, validates ownership and parity, and
 discards failed drafts; indexed wrappers pass its pairs to 80:2 for staging.
