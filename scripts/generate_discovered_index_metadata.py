@@ -882,7 +882,7 @@ def build():
                        a(args, 1), a(args, 2), a(args, 3),
                        *(a(args, index) for index in range(8, 28)))), s.position
 
-    g.function(
+    discovered_parity_function, discovered_parity_args = g.function(
         13, ("int64",) * 28, "int64",
         "Discover a version-three catalog and validate its primary/index parity.",
         validate_discovered_parity,
@@ -2404,6 +2404,62 @@ def build():
         result_intention=("Number of parity-validated edges. Caller validates complete ownership, reservations "
                           "and catalog semantics and keeps the exclusive view stable; no publication."),
         return_argument_intention="Number of parity-validated primary edges.")
+
+    def validate_discovered_parity_scoped(block, args):
+        s = Steps(block)
+        state = s.declare(c(0), "Check the stable view and scoped discovery limits.")
+        result = s.declare(c(0), "Return the number of parity-validated edges.")
+
+        def allocate(steps, sizes, callback, scratch=()):
+            if not sizes:
+                callback(steps, scratch)
+                return
+            handle = steps.declare(g.native_call(6, 10, sizes[0]), "Allocate a scoped discovery workspace.")
+            body, cleanup = Steps(g.node(K.BLOCK)), Steps(g.node(K.BLOCK))
+            allocate(body, sizes[1:], callback, (*scratch, v(handle)))
+            cleanup.edge(g.native_call(6, 17, v(handle)))
+            steps.edge(g.call(BUILTINS["scoped_cleanup"],
+                              (BUILTINS["scoped_body_argument"], BUILTINS["scoped_finally_argument"]),
+                              (body.block, cleanup.block)))
+
+        def count_edges(steps, work):
+            discovery, empty, scratch = work[:4], work[4:8], work[8:]
+            arguments = (a(args, 0), a(args, 1), a(args, 2))
+            count = steps.declare(g.call(discovered_parity_function, discovered_parity_args,
+                                         (*arguments, c(0), *discovery, *empty, *scratch)),
+                                  "Count discovered primary edges under the scan limit.")
+            steps.require(op("equal", op("less", c((2**63 - 1) // 72), v(count)), c(0)),
+                          state, "bounds_exception")
+
+            def validate(body, outputs):
+                physical, packed, sort, pairs, containment = outputs
+                actual = body.declare(g.call(discovered_parity_function, discovered_parity_args,
+                                             (*arguments, c(1), *discovery, physical, packed, sort, pairs,
+                                              *scratch)), "Validate discovered primary and index parity.")
+                body.require(op("equal", v(actual), v(count)), state)
+                node_root = body.declare(call(76, 4, discovery[0], c(2)), "Locate the validated node tree.")
+                body.require(op("equal", call(68, 20, a(args, 0), v(node_root), physical,
+                                               scratch[0], scratch[1], scratch[5]), v(count)), state)
+                body.require(op("equal", call(68, 24, physical, scratch[5], containment), v(count)), state)
+                body.edge(g.assign(result, v(count)))
+
+            allocate(steps, tuple(op("multiply", v(count), c(length)) for length in (72, 40, 40, 56, 34)),
+                     validate)
+
+        allocate(s, tuple(c(size) for size in (4096, 4096, 4096, 4096, 0, 0, 0, 0,
+                                               4096, 4096, 4096, 32, 88, 56,
+                                               24, 24, 24, 24, 24, 32, 32, 32, 32, 32)),
+                 count_edges)
+        return v(result), s.position
+
+    g.function(
+        39, ("int64",) * 3, "int64", "Discover and validate index parity with scoped workspaces.",
+        validate_discovered_parity_scoped,
+        parameter_intentions=("Active version-three write set bound to a stable exclusively locked cache.",
+                              "Nonnegative maximum index children.", "Nonnegative maximum scanned edges."),
+        result_intention=("Number of parity-validated edges. Caller validates complete ownership, reservations "
+                          "and catalog semantics and keeps the exclusive view stable; no publication."),
+        return_argument_intention="Number of discovered parity-validated primary edges.")
     document = g.document()
     document["metadata"][0]["library_id"] = 77
     return document

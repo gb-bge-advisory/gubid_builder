@@ -2387,6 +2387,8 @@ requires an exactly sized output after counting under a stable exclusive view.
 Library 77:38 scopes explicit-root primary/index parity, endpoint and
 containment checks; explicit-root validators use it after catalog validation.
 Discovered-format validation retains its separate path.
+Low-level 77:39 similarly scopes discovered-format parity and graph-edge
+checks; wrapper integration remains separate.
 Callers must separately validate complete ownership and graph semantics and
 discard output on failure. The index metadata inspector uses both passes.
 

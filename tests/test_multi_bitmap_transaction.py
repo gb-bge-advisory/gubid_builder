@@ -9228,6 +9228,10 @@ class MultiBitmapTransactionTests(unittest.TestCase):
             invalid[index] = replacement
             self.assertNotEqual(self.call(77, 13, *invalid)[0], 0)
             self.assertEqual(self.contents(clone, size), migrated_state)
+        self.assertEqual(self.call(77, 39, clone, 1, 1), (0, 1))
+        for invalid_discovered in ((ws, 1, 1), (clone, -1, 1), (clone, 1, -1), (clone, 1, 0)):
+            self.assertNotEqual(self.call(77, 39, *invalid_discovered)[0], 0)
+            self.assertEqual(self.contents(clone, size), migrated_state)
         discovered = bitmap_directory.validate_discovered_rooted_bitmap_catalog
         discovery_limits = validation | {"max_children": 1, "max_scanned_edges": 1,
                                          "max_write_set_bytes": size}
@@ -9301,6 +9305,7 @@ class MultiBitmapTransactionTests(unittest.TestCase):
         removed = discovered_stage(runtime, clone, remove, **graph_limits)
         self.assertEqual((removed["outgoing_changes"], removed["incoming_changes"]), (1, 1))
         self.assertEqual(discovered(runtime, clone, **discovery_limits)["edges"], 0)
+        self.assertEqual(self.call(77, 39, clone, 1, 0), (0, 0))
         add = {"format": "gubid-graph-batch", "version": 1, "operations": [
             {"op": "edge", "source": 0, "target": edge["target_id"], "kind": 1, "position": 4}]}
         added = discovered_stage(runtime, clone, add, **graph_limits)
@@ -9408,6 +9413,7 @@ class MultiBitmapTransactionTests(unittest.TestCase):
             self.write(image, content)
             self.assertEqual(self.call(18, 5, clone, page_id, image)[0], 0)
         mismatched_discovered = self.contents(clone, size)
+        self.assertNotEqual(self.call(77, 39, clone, 1, 1)[0], 0)
         with self.assertRaises(NativeCatalogError):
             discovered(runtime, clone, **discovery_limits)
         self.assertEqual(self.contents(clone, size), mismatched_discovered)
