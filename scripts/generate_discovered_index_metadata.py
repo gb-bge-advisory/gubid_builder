@@ -3107,6 +3107,66 @@ def build():
                           "a stable exclusive view across passes, validates catalog semantics and discards "
                           "outputs on failure; no publication."),
         return_argument_intention="Number of validated ordinary owned pages.")
+
+    def collect_inspected_directory(block, args):
+        s = Steps(block)
+        state = s.declare(c(0), "Check the stable view and distinct caller buffers.")
+        cache = s.declare(call(18, 9, a(args, 0)), "Borrow the active write set's cache.")
+        handles = (a(args, 0), v(cache), a(args, 1), a(args, 4))
+        for index, first in enumerate(handles):
+            for second in handles[index + 1:]:
+                s.require(op("equal", op("equal", first, second), c(0)), state, "bounds_exception")
+        for index in (2, 3):
+            s.require(op("less", c(0), a(args, index)), state, "bounds_exception")
+        s.require(op("equal", g.native_call(6, 11, a(args, 1)), c(64)), state, "bounds_exception")
+        head = s.declare(call(9, 14, a(args, 1), c(8)), "Read the previously inspected directory head.")
+        pages = s.declare(call(9, 14, a(args, 1), c(48)), "Read the previously inspected page count.")
+        ranges = s.declare(call(9, 14, a(args, 1), c(56)), "Read the previously inspected descriptor count.")
+        for value, maximum in ((v(pages), a(args, 2)), (v(ranges), a(args, 3))):
+            s.require(op("less", c(0), value), state, "bounds_exception")
+            s.require(op("equal", op("less", maximum, value), c(0)), state, "bounds_exception")
+        s.require(op("equal", op("less", v(head), c(2)), c(0)), state, "bounds_exception")
+        s.require(op("equal", op("less", c((2**63 - 1) // 8), v(pages)), c(0)),
+                  state, "bounds_exception")
+        s.require(op("equal", op("less", c((2**63 - 1) // 32), v(ranges)), c(0)),
+                  state, "bounds_exception")
+        s.require(op("equal", g.native_call(6, 11, a(args, 4)), op("multiply", v(pages), c(8))),
+                  state, "bounds_exception")
+
+        def allocate(steps, sizes, scratch=()):
+            if not sizes:
+                counts, sequence = scratch
+                actual = steps.declare(g.call(
+                    scoped_directory_function, scoped_directory_arguments,
+                    (a(args, 0), v(head), a(args, 2), a(args, 3), c(1), counts, a(args, 4), sequence)),
+                    "Collect the directory pages from the inspected stable view.")
+                steps.require(op("equal", v(actual), v(pages)), state, "bounds_exception")
+                steps.require(op("equal", call(9, 14, counts, c(0)), v(pages)), state, "bounds_exception")
+                steps.require(op("equal", call(9, 14, counts, c(8)), v(ranges)), state, "bounds_exception")
+                return
+            handle = steps.declare(g.native_call(6, 10, sizes[0]), "Allocate a scoped directory workspace.")
+            body, cleanup = Steps(g.node(K.BLOCK)), Steps(g.node(K.BLOCK))
+            allocate(body, sizes[1:], (*scratch, v(handle)))
+            cleanup.edge(g.native_call(6, 17, v(handle)))
+            steps.edge(g.call(BUILTINS["scoped_cleanup"],
+                              (BUILTINS["scoped_body_argument"], BUILTINS["scoped_finally_argument"]),
+                              (body.block, cleanup.block)))
+
+        allocate(s, (c(16), op("multiply", v(ranges), c(32))))
+        return v(pages), s.position
+
+    g.function(
+        49, ("int64",) * 5, "int64", "Collect directory pages from a previously validated ownership summary.",
+        collect_inspected_directory,
+        parameter_intentions=("Active write set bound to a stable exclusively locked cache.",
+                              "Distinct unchanged 64-byte summary returned by operation 47 for this view.",
+                              "Positive maximum directory pages.", "Positive maximum bitmap descriptors.",
+                              "Distinct exact eight-byte-per-directory-page output."),
+        result_intention=("Number of collected directory pages. This does not validate ownership: caller must "
+                          "first successfully run operation 47 with complete reservations on the same view, "
+                          "hold the exclusive view stable throughout, retain its unchanged summary, validate "
+                          "catalog semantics separately and discard output on failure; no publication."),
+        return_argument_intention="Number of collected directory pages.")
     document = g.document()
     document["metadata"][0]["library_id"] = 77
     return document

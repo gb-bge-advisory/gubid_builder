@@ -56,6 +56,8 @@ Library 77:47 scopes versioned metadata discovery, root collection and
 ownership validation in metadata inspection.
 Library 77:48 composes versioned ownership inspection and directory-page
 collection in metadata inspection; both passes revalidate ownership.
+Low-level 77:49 collects page IDs from an unchanged 77:47 ownership summary
+under the same stable exclusive view; wrapper integration remains separate.
 Eligible inserts and deletes in existing nonempty index leaves now use GUBID
 batch staging. Full-leaf split and insertion also use GUBID on private pages;
 first-leaf creation and last-key removal now do as well. GUBID also validates

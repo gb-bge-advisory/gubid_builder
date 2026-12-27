@@ -1194,6 +1194,12 @@ class MultiBitmapTransactionTests(unittest.TestCase):
         self.assertEqual(self.contents(metadata_summary, 64), counted)
         self.assertEqual(self.contents(page_output, len(directory_pages) * 8),
                          b"".join(page.to_bytes(8, "little") for page in directory_pages))
+        inspected_pages = self.buffer(len(directory_pages) * 8)
+        self.assertEqual(self.call(77, 49, discovered_indexes, metadata_summary,
+                                   len(directory_pages), 2, inspected_pages), (0, len(directory_pages)))
+        self.assertEqual(self.contents(inspected_pages, len(directory_pages) * 8),
+                         self.contents(page_output, len(directory_pages) * 8))
+        self.assertEqual(self.contents(metadata_summary, 64), counted)
         for bad_limit in ([{"max_ranges": 1}] +
                           ([{"max_directory_pages": 1}] if len(directory_pages) == 2 else [])):
             with self.assertRaises((ValueError, NativeCatalogError)):
@@ -6706,6 +6712,23 @@ class MultiBitmapTransactionTests(unittest.TestCase):
         self.assertEqual(self.call(77, 47, *scoped_metadata), (0, result["ownership"]["ordinary_pages"]))
         self.assertEqual(self.contents(scoped_summary, 64),
                          b"".join(number.to_bytes(8, "little") for number in (1, 12, 4, 8, 10, 8, 1, 2)))
+        inspected_output = self.buffer(8)
+        inspected_args = [ws, scoped_summary, 1, 2, inspected_output]
+        inspected_summary = self.contents(scoped_summary, 64)
+        self.assertEqual(self.call(77, 49, *inspected_args), (0, 1))
+        self.assertEqual(self.contents(inspected_output, 8), (12).to_bytes(8, "little"))
+        self.assertEqual(self.contents(scoped_summary, 64), inspected_summary)
+        for index, replacement in ((1, ws), (1, self.buffer(63)), (2, 0), (3, 1),
+                                   (4, ws), (4, scoped_summary), (4, self.buffer(7))):
+            invalid = inspected_args.copy()
+            invalid[index] = replacement
+            self.assertNotEqual(self.call(77, 49, *invalid)[0], 0)
+            self.assertEqual(self.contents(ws, size), saved)
+        incorrect_summary = self.buffer(64)
+        self.write(incorrect_summary, inspected_summary[:48] + (2).to_bytes(8, "little") + inspected_summary[56:])
+        invalid = [ws, incorrect_summary, 2, 2, self.buffer(16)]
+        self.assertNotEqual(self.call(77, 49, *invalid)[0], 0)
+        self.assertEqual(self.contents(ws, size), saved)
         scoped_collection[1] = 3
         self.assertEqual(self.call(77, 48, *scoped_collection), (0, result["ownership"]["ordinary_pages"]))
         self.assertEqual(self.contents(scoped_collection[10], 8), (12).to_bytes(8, "little"))

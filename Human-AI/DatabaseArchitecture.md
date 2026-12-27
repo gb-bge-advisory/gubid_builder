@@ -2409,6 +2409,10 @@ Library 77:47 scopes versioned metadata discovery, root collection and
 ownership validation in metadata inspection.
 Library 77:48 composes versioned ownership inspection and directory-page
 collection in metadata inspection; both passes revalidate ownership.
+Low-level 77:49 collects directory page IDs from the unchanged result of a
+successful 77:47 ownership inspection on the same stable exclusive view. It
+does not validate ownership independently and its output must be discarded on
+failure; wrapper integration remains separate.
 Callers must supply complete roots and external reservations, separately
 validate graph semantics, and discard output on failure. Collection alone
 does not validate ownership. The index metadata inspector uses both passes.

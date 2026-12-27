@@ -201,6 +201,8 @@ autopilot inbox and question/answer file protocol.
   ownership validation in metadata inspection.
   Library 77:48 composes versioned ownership inspection and directory-page
   collection in metadata inspection; both passes revalidate ownership.
+  Low-level 77:49 collects directory pages from an unchanged 77:47 summary
+  under the same stable exclusive view without repeating ownership validation.
   Callers supply complete roots and external reservations. It does not validate
   graph semantics or publish.
   Library 77 operation 3 returns an inclusive lower-bound key from a staged
