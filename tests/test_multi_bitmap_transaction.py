@@ -9232,6 +9232,37 @@ class MultiBitmapTransactionTests(unittest.TestCase):
         for invalid_discovered in ((ws, 1, 1), (clone, -1, 1), (clone, 1, -1), (clone, 1, 0)):
             self.assertNotEqual(self.call(77, 39, *invalid_discovered)[0], 0)
             self.assertEqual(self.contents(clone, size), migrated_state)
+        cyclic_projection = self.buffer(size)
+        self.assertEqual(self.call(6, 15, projection, 0, cyclic_projection, 0, size), (0, 0))
+        cycle_edge = edge | {"source_id": edge["target_id"], "kind": 1}
+        cycle_table, cycle_key, cycle_record = encode_catalog_row("edges", cycle_edge)
+        self.assertEqual(stage_rooted_bitmap_inline(
+            runtime, cyclic_projection, cycle_table, cycle_key, cycle_record, **limits,
+            other_pages=(22, 23, 24, 25, 26), max_write_set_bytes=size, max_staged_pages=28,
+            max_value_bytes=256), 0)
+        cycle_out = outgoing_key(cycle_edge["source_id"], cycle_edge["position"], cycle_edge["id"])
+        cycle_in = incoming_key(cycle_edge["target_id"], cycle_edge["source_id"],
+                                cycle_edge["position"], cycle_edge["id"])
+        cycle_out_leaf, _ = insert_leaf(empty_leaf(OUTGOING), cycle_out)
+        cycle_in_leaf, _ = insert_leaf(empty_leaf(INCOMING), cycle_in)
+        cycle_image, cycle_directory = self.buffer(), self.buffer()
+        for page_id, content in (
+                (22, insert_root(empty_root(OUTGOING), cycle_out, 24)),
+                (23, insert_root(empty_root(INCOMING), cycle_in, 25)),
+                (24, cycle_out_leaf), (25, cycle_in_leaf)):
+            self.write(cycle_image, content)
+            self.assertEqual(self.call(18, 5, cyclic_projection, page_id, cycle_image)[0], 0)
+        self.assertEqual(self.call(18, 4, cyclic_projection, 1, cycle_directory)[0], 0)
+        self.assertNotEqual(self.call(77, 38, cyclic_projection, cycle_directory, 22, 23, 1, 1)[0], 0)
+        self.assertEqual(self.call(18, 4, clone, 1, cycle_directory)[0], 0)
+        self.assertEqual(self.call(18, 5, cyclic_projection, 1, cycle_directory)[0], 0)
+        cycle_native = native.copy()
+        cycle_native[0] = cyclic_projection
+        self.assertEqual(self.call(77, 13, *cycle_native), (0, 1))
+        cyclic_before = self.contents(cyclic_projection, size)
+        self.assertNotEqual(self.call(77, 39, cyclic_projection, 1, 1)[0], 0)
+        self.assertEqual(self.contents(cyclic_projection, size), cyclic_before)
+        self.assertEqual(self.contents(clone, size), migrated_state)
         discovered = bitmap_directory.validate_discovered_rooted_bitmap_catalog
         discovery_limits = validation | {"max_children": 1, "max_scanned_edges": 1,
                                          "max_write_set_bytes": size}
