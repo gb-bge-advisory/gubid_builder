@@ -4489,6 +4489,10 @@ node-split and unsplit-update graph phases, then stage both indexes. Callers
 validate ownership, reservations, graph semantics and initial/final index parity
 and discard failed drafts and outputs. Indexed drafts use these operations
 and refresh index reservations. No publication or catalog resize.
+Library 80:24 collects bitmap directory descriptors and scopes their numeric
+vector in GUBID around 80:20. Callers validate ownership, reservations, graph
+semantics and initial/final index parity and discard failed drafts and outputs.
+No publication or catalog resize; wrapper integration remains separate.
 Library 80 operation 6 collects pre- and post-phase edge pairs around 79:21.
 The caller supplies exact-sized buffers, validates ownership and parity, and
 discards failed drafts; indexed joint-split wrappers without bindings use 80:21.

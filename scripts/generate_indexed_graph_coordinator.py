@@ -1036,7 +1036,7 @@ def build():
         scoped_buffers(s, (op("multiply", before_count, c(56)),), before_phase)
         return v(staged), s.position
 
-    g.function(
+    sized_mixed_function, sized_mixed_arguments = g.function(
         20, ("int64",) * 39, "int64", "Stage mixed graph-binding phases and self-sized index edits.",
         stage_mixed_graph_with_sized_indexes,
         parameter_intentions=("Disposable private active write set bound to a stable exclusively locked cache.",
@@ -1247,6 +1247,87 @@ def build():
                           "validates graph semantics, ownership, reservations and initial/final index parity and "
                           "discards private drafts and outputs on failure; no publication or catalog resize."),
         return_argument_intention="Number of successfully staged graph operations.")
+
+    for library, operation, count in ((70, 8, 1), (77, 34, 8), (7, 1, 1), (7, 10, 1)):
+        function = g.node(K.EXTERNAL_FUNCTION, f"Call storage library {library}:{operation}.")
+        prototype, definitions = g.prototype(("int64",) * count, "int64")
+        g.edge(function, prototype, 1, 0)
+        g.imports.append({"local_node_id": function, "library_id": library, "external_id": operation,
+                          "source": 0, "bundle_version": None})
+        imports[library, operation] = function, definitions
+
+    def stage_mixed_graph_with_directory(block, args):
+        s = Steps(block)
+        state = s.declare(c(0), "Check the directory limits and collect its descriptors.")
+        for index in (18, 37):
+            s.require(op("less", c(0), a(args, index)), state)
+        result = s.declare(c(0), "Count staged graph operations and binding inserts.")
+        first = s.declare(call(70, 8, a(args, 1)), "Locate the bitmap directory.")
+
+        def measure(steps, scratch):
+            summary, empty_pages, empty_ranges = scratch
+            page_count = steps.declare(call(77, 34, a(args, 0), v(first), a(args, 18), a(args, 37),
+                                            c(0), summary, empty_pages, empty_ranges),
+                                       "Count bitmap directory pages.")
+            ranges = steps.declare(call(9, 14, summary, c(8)), "Count bitmap descriptors.")
+            steps.require(op("equal", call(9, 14, summary, c(0)), v(page_count)), state)
+            steps.require(op("equal", op("less", c((2**63 - 1) // 8), v(page_count)), c(0)), state)
+            steps.require(op("equal", op("less", c((2**63 - 1) // 32), v(ranges)), c(0)), state)
+
+            def collect(body, outputs):
+                pages, sequence = outputs
+                actual = body.declare(call(77, 34, a(args, 0), v(first), a(args, 18), a(args, 37),
+                                           c(1), summary, pages, sequence), "Collect bitmap descriptors.")
+                body.require(op("equal", v(actual), v(page_count)), state)
+                body.require(op("equal", call(9, 14, summary, c(0)), v(page_count)), state)
+                body.require(op("equal", call(9, 14, summary, c(8)), v(ranges)), state)
+                vector = body.declare(call(7, 1, v(ranges)), "Allocate the bitmap descriptor-ID vector.")
+                inner, release = Steps(g.node(K.BLOCK)), Steps(g.node(K.BLOCK))
+                inner.edge(g.assign(result, g.call(
+                    sized_mixed_function, sized_mixed_arguments,
+                    tuple(sequence if index == 18 else v(vector) if index == 37 else a(args, index)
+                          for index in range(39)))))
+                release.edge(call(7, 10, v(vector)))
+                body.edge(g.call(BUILTINS["scoped_cleanup"],
+                                 (BUILTINS["scoped_body_argument"], BUILTINS["scoped_finally_argument"]),
+                                 (inner.block, release.block)))
+
+            scoped_buffers(steps, (op("multiply", v(page_count), c(8)),
+                                   op("multiply", v(ranges), c(32))), collect)
+
+        scoped_buffers(s, (c(16), c(0), c(0)), measure)
+        return v(result), s.position
+
+    g.function(
+        24, ("int64",) * 39, "int64", "Stage mixed graph-binding and indexes with directory workspaces.",
+        stage_mixed_graph_with_directory,
+        parameter_intentions=("Disposable private active write set bound to a stable exclusively locked cache.",
+                              "Distinct caller-validated directory page.", "Catalog table count, nine or ten.",
+                              "Distinct tagged ordered logical node stream.", "Distinct logical node update stream.",
+                              "Distinct logical constant update stream.",
+                              "Distinct graph-update stream excluding node and constant families.",
+                              "Distinct graph removal stream.", "Nonnegative shared operation limit.",
+                              "Nonnegative maximum record bytes.", "Nonnegative maximum staged graph pages.",
+                              "Nonnegative maximum catalog records.", "Nonnegative maximum catalog bytes.",
+                              "Nonnegative per-tree footprint limit.", "Distinct 16-byte record totals output.",
+                              "Distinct 16-byte removal counts output.", "Nonnegative node intention byte limit.",
+                              "Nonnegative constant update byte limit.", "Positive bitmap directory page limit.",
+                              "Nonnegative creation overflow-page limit.", "Nonnegative creation split limit.",
+                              "Nonnegative node update split limit.", "Nonnegative constant update split limit.",
+                              "Distinct 16-byte creation counts output.", "Nonnegative update overflow-page limit.",
+                              "Update overflow mode, zero through three.",
+                              "Zero or one to reclaim removed overflow chains.",
+                              "Distinct 48-byte logical binding fields.", "Nonnegative maximum binding leaf splits.",
+                              "Distinct logical edge creation stream.", "Distinct framed physical bindings.",
+                              "Distinct 16-byte source-tag and frame-size plan.", "Nonnegative edge scan limit.",
+                              "Already-owned outgoing index root.", "Distinct already-owned incoming index root.",
+                              "Nonnegative maximum index children.", "Nonnegative maximum staged index pages.",
+                              "Positive bitmap descriptor limit.",
+                              "Distinct 32-byte output receiving four sorted key-change counts."),
+        result_intention=("Number of graph operations and binding inserts. Caller validates standard-catalog "
+                          "membership, graph semantics, ownership, reservations and initial/final index parity "
+                          "and discards private drafts and outputs on failure; no publication or catalog resize."),
+        return_argument_intention="Number of successfully staged graph operations and binding inserts.")
     document = g.document()
     document["metadata"][0]["library_id"] = 80
     return document

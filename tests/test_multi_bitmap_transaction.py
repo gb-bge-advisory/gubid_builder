@@ -2681,6 +2681,22 @@ class MultiBitmapTransactionTests(unittest.TestCase):
         self.assertEqual(self.call(80, 20, *sized_index), (0, 63))
         self.assertEqual(self.contents(sized_index[0], size), self.contents(combined[0], size))
         self.assertEqual(self.contents(sized_index[38], 32), self.contents(combined[40], 32))
+        def directory_index_args():
+            directory_args = sized_index_args()
+            directory_args[18] = large_binding_options["max_directory_pages"]
+            directory_args[37] = large_binding_options["max_ranges"]
+            return directory_args
+
+        for directory_index, directory_value in ((18, 0), (37, 0), (38, phase_mixed_fields),
+                                                 (38, self.buffer(31)), (32, 0)):
+            invalid = directory_index_args()
+            invalid[directory_index] = directory_value
+            self.assertNotEqual(self.call(80, 24, *invalid)[0], 0)
+            self.assertEqual(self.contents(indexed_binding_seed, size), indexed_mixed_saved)
+        directory_indexed = directory_index_args()
+        self.assertEqual(self.call(80, 24, *directory_indexed), (0, 63))
+        self.assertEqual(self.contents(directory_indexed[0], size), self.contents(sized_index[0], size))
+        self.assertEqual(self.contents(directory_indexed[38], 32), self.contents(sized_index[38], 32))
         removal_bytes = bitmap_directory._pack_graph_removals([{"op": "remove_edge", "id": -1}], 1)
 
         def remove_index_args(source):
@@ -2697,6 +2713,13 @@ class MultiBitmapTransactionTests(unittest.TestCase):
         self.assertEqual(self.contents(sized_removal[0], size), self.contents(separate_removal[0], size))
         self.assertEqual(self.contents(sized_removal[40], 32),
                          b"".join(value.to_bytes(8, "little") for value in (1, 0, 1, 0)))
+        directory_removal = remove_index_args(directory_indexed[0])
+        directory_removal = directory_removal[:33] + directory_removal[35:]
+        directory_removal[18] = large_binding_options["max_directory_pages"]
+        directory_removal[37] = large_binding_options["max_ranges"]
+        self.assertEqual(self.call(80, 24, *directory_removal), (0, 1))
+        self.assertEqual(self.contents(directory_removal[0], size), self.contents(sized_removal[0], size))
+        self.assertEqual(self.contents(directory_removal[38], 32), self.contents(sized_removal[40], 32))
 
         def joint_index_args():
             args = mixed_index_args()
@@ -4981,7 +5004,7 @@ class MultiBitmapTransactionTests(unittest.TestCase):
         self.assertEqual(json.loads((base.ROOT / "gubid/data/stdlib/indexed-graph-coordinator.json").read_text()),
                          indexed_coordinator)
         self.assertEqual([item["external_id"] for item in read_library(self.loaded[80]._name)["exports"]],
-                         list(range(1, 24)))
+                         list(range(1, 25)))
         for exported in indexed_coordinator["public_functions"]:
             signature = inspect_function(self.root / "indexed-graph-coordinator.sqlite",
                                          exported["node_id"])["functions"][0]["signature"]
