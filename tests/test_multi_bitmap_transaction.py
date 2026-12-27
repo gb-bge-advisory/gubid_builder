@@ -17486,12 +17486,14 @@ class MultiBitmapTransactionTests(unittest.TestCase):
         plan_reference = self.root / "node-identity-reference.sqlite"
         initialize(plan_reference)
         plan_document = {"format": "gubid-graph-batch", "version": 1, "operations": [
+            {"op": "edge", "source": "first", "target": "third", "kind": 2, "position": 0},
             {"op": "node", "as": "first", "kind": int(NodeKind.FUNCTION_DEFINITION)},
             {"op": "node", "id": base + 1, "kind": int(NodeKind.FUNCTION_DEFINITION)},
             {"op": "node", "as": "second", "kind": int(NodeKind.FUNCTION_DEFINITION)},
             {"op": "node", "id": base + 3, "kind": int(NodeKind.FUNCTION_DEFINITION)},
             {"op": "node", "as": "third", "kind": int(NodeKind.FUNCTION_DEFINITION)}]}
-        aliases = apply_batch(plan_reference, plan_document)["aliases"]
+        plan_result = apply_batch(plan_reference, plan_document)
+        aliases = plan_result["aliases"]
         saved = self.contents(ws, size)
         with patch("sqlite3.connect", side_effect=AssertionError("SQLite must not be used")):
             self.assertEqual(planner(runtime, ws, (base + 3, base + 1), 3, **plan_limits, max_operations=5),
@@ -17514,6 +17516,42 @@ class MultiBitmapTransactionTests(unittest.TestCase):
             with self.assertRaisesRegex(RuntimeError, "injected identity plan"):
                 planner(runtime, ws, (), 1, **plan_limits, max_operations=1)
         self.assertEqual(self.contents(ws, size), saved)
+        auto_stage = bitmap_directory.stage_rooted_bitmap_auto_node_batch_gubid_draft
+        auto_operations = [
+            {"op": "edge", "id": plan_result["edges"][0], "source": "first", "target": "third",
+             "kind": 2, "position": 0},
+            *[operation | {"intention": ""} for operation in plan_document["operations"][1:]]]
+        auto_limits = plan_limits | {"max_write_set_bytes": size, "max_staged_pages": 48, "max_operations": 6}
+        original_operations = json.dumps(auto_operations, sort_keys=True)
+        failed = self.buffer(size)
+        self.assertEqual(self.call(6, 15, ws, 0, failed, 0, size), (0, 0))
+        invalid_batches = [
+            [{"op": "node", "kind": int(NodeKind.FUNCTION_DEFINITION), "intention": ""}],
+            [{"op": "node", "as": "same", "kind": int(NodeKind.FUNCTION_DEFINITION), "intention": ""},
+             {"op": "node", "as": "same", "kind": int(NodeKind.FUNCTION_DEFINITION), "intention": ""}],
+            [{"op": "edge", "id": 1, "source": 0, "target": "missing", "kind": 1, "position": 0}]]
+        for invalid in invalid_batches:
+            with self.assertRaises(ValueError):
+                auto_stage(runtime, failed, invalid, **auto_limits)
+            self.assertEqual(self.contents(failed, size), saved)
+
+        def fail_auto_creation(call, library, operation, *values):
+            result = invoke(call, library, operation, *values)
+            if (library, operation) == (68, 64):
+                raise RuntimeError("injected automatic creation failure")
+            return result
+
+        with patch.object(bitmap_directory, "_invoke", side_effect=fail_auto_creation):
+            with self.assertRaisesRegex(RuntimeError, "injected automatic creation"):
+                auto_stage(runtime, failed, auto_operations, **auto_limits)
+        self.assertEqual(self.contents(failed, size), saved)
+        with patch("sqlite3.connect", side_effect=AssertionError("SQLite must not be used")):
+            self.assertEqual(auto_stage(runtime, failed, auto_operations, **auto_limits),
+                             {"nodes": 5, "edges": 1, "aliases": aliases})
+        self.assertEqual(json.dumps(auto_operations, sort_keys=True), original_operations)
+        self.assertEqual(self.contents(ws, size), saved)
+        with CatalogSnapshot(plan_reference, multi_bitmap=True) as snapshot:
+            self.assertEqual(compare(runtime, snapshot, failed, **snapshot_limits)["edges"], None)
         legacy_export = self.root / "discovered-legacy-export.sqlite"
         exporter = bitmap_directory.export_discovered_rooted_bitmap_catalog_sqlite
         self.assertEqual(exporter(runtime, ws, legacy_export, table_count=9,

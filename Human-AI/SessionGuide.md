@@ -62,8 +62,9 @@ Low-level 68:254 finds a staged tree's greatest physical key at or below a
 positive bound, using a previously validated tree and stable exclusive view.
 Library 68:255 uses it to plan automatic node IDs while skipping explicit
 requests; `plan_rooted_bitmap_node_ids_gubid` exposes this on validated
-version-two drafts. This is not a reservation or an integrated graph-batch
-interface.
+version-two drafts. `stage_rooted_bitmap_auto_node_batch_gubid_draft` uses
+the plan for unindexed creation drafts, resolving aliases in Python while
+requiring explicit edge IDs. Neither path reserves IDs or publishes.
 Eligible inserts and deletes in existing nonempty index leaves now use GUBID
 batch staging. Full-leaf split and insertion also use GUBID on private pages;
 first-leaf creation and last-key removal now do as well. GUBID also validates

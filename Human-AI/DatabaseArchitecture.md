@@ -2427,6 +2427,12 @@ aliases, graph staging and publication remain separate.
 `plan_rooted_bitmap_node_ids_gubid` exposes the planner for a version-two
 draft after GUBID ownership and catalog validation. It does not check whether
 explicitly requested IDs already exist.
+`stage_rooted_bitmap_auto_node_batch_gubid_draft` resolves node aliases in
+Python, plans missing node IDs and stages the resulting unindexed creation
+batch through the existing private GUBID draft path. Edge IDs must be explicit;
+this is not a general graph batch or publication interface. The exclusive
+view must remain stable, and the original write set must be discarded after
+an unexpected final-copy failure.
 Callers must supply complete roots and external reservations, separately
 validate graph semantics, and discard output on failure. Collection alone
 does not validate ownership.

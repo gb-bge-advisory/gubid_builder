@@ -4487,6 +4487,71 @@ def stage_rooted_bitmap_create_batch_gubid_draft(runtime, write_set, operations,
         auto_compact_creations=auto_compact_creations, max_compactions=max_compactions)
 
 
+def stage_rooted_bitmap_auto_node_batch_gubid_draft(
+        runtime, write_set, operations, *, table_count, max_directory_pages, max_ranges, max_file_pages,
+        max_owned_pages, max_write_set_bytes, max_staged_pages, max_value_bytes, max_records, max_total_bytes,
+        max_operations, auto_compact_creations=False, max_compactions=0, allocate_overflow=False,
+        auto_split_creations=False, max_splits=0):
+    """Stage an unindexed creation draft with planned node IDs and aliases.
+
+    Node, integer and constant creations may omit ``id`` when they have a
+    unique ``as`` alias. Edges require explicit IDs and may reference node
+    aliases. The caller holds the exclusive view stable; this does not publish.
+    Discard the original after an unexpected final-copy failure.
+    """
+    if (type(max_operations) is not int or not 0 <= max_operations < 2**63 or
+            not isinstance(operations, (tuple, list)) or len(operations) > max_operations):
+        raise ValueError("Invalid graph operation limit")
+    normalized, explicit, aliases = [], [], {}
+    automatic = 0
+    for operation in operations:
+        if type(operation) is not dict or operation.get("op") not in ("node", "integer", "constant", "edge"):
+            raise ValueError("Invalid direct graph operation")
+        entry = dict(operation)
+        if entry["op"] != "edge":
+            alias = entry.pop("as", None)
+            if alias is not None:
+                if type(alias) is not str or not alias or alias in aliases:
+                    raise ValueError("Node aliases must be unique nonempty strings")
+                aliases[alias] = None
+            if "id" in entry:
+                explicit.append(entry["id"])
+            elif alias is None:
+                raise ValueError("An automatically allocated node requires an alias")
+            else:
+                automatic += 1
+            normalized.append((entry, alias))
+        else:
+            normalized.append((entry, None))
+    planned = iter(plan_rooted_bitmap_node_ids_gubid(
+        runtime, write_set, explicit, automatic, table_count=table_count,
+        max_directory_pages=max_directory_pages, max_ranges=max_ranges, max_file_pages=max_file_pages,
+        max_owned_pages=max_owned_pages, max_value_bytes=max_value_bytes, max_records=max_records,
+        max_total_bytes=max_total_bytes, max_operations=max_operations))
+    for entry, alias in normalized:
+        if entry["op"] != "edge":
+            if "id" not in entry:
+                entry["id"] = next(planned)
+            if alias is not None:
+                aliases[alias] = entry["id"]
+    for entry, _ in normalized:
+        if entry["op"] == "edge":
+            for name in ("source", "target"):
+                if isinstance(entry.get(name), str):
+                    if entry[name] not in aliases:
+                        raise ValueError(f"Unknown node alias {entry[name]!r}")
+                    entry[name] = aliases[entry[name]]
+    result = stage_rooted_bitmap_create_batch_gubid_draft(
+        runtime, write_set, [entry for entry, _ in normalized], table_count=table_count,
+        max_directory_pages=max_directory_pages, max_ranges=max_ranges, max_file_pages=max_file_pages,
+        max_owned_pages=max_owned_pages, max_write_set_bytes=max_write_set_bytes,
+        max_staged_pages=max_staged_pages, max_value_bytes=max_value_bytes, max_records=max_records,
+        max_total_bytes=max_total_bytes, max_operations=max_operations,
+        auto_compact_creations=auto_compact_creations, max_compactions=max_compactions,
+        allocate_overflow=allocate_overflow, auto_split_creations=auto_split_creations, max_splits=max_splits)
+    return {**result, "aliases": aliases}
+
+
 def _pack_graph_physical_split_creations(operations, *, table_count, max_value_bytes, max_records,
                                          max_total_bytes, max_operations, allocate_overflow, _logical_edges=False,
                                          _logical_nodes=False):

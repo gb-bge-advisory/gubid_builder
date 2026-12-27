@@ -211,6 +211,9 @@ autopilot inbox and question/answer file protocol.
   draft wrapper `plan_rooted_bitmap_node_ids_gubid` validates ownership and
   draft catalog semantics first. The plan reserves and stages nothing and requires
   the same stable exclusive view.
+  `stage_rooted_bitmap_auto_node_batch_gubid_draft` uses this plan for an
+  unindexed version-two creation draft, resolving node aliases in Python.
+  Edge IDs remain explicit; publication and SQLite authority are unchanged.
   Callers supply complete roots and external reservations. It does not validate
   graph semantics or publish.
   Library 77 operation 3 returns an inclusive lower-bound key from a staged
