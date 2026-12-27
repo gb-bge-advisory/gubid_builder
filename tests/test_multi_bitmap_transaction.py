@@ -1177,6 +1177,14 @@ class MultiBitmapTransactionTests(unittest.TestCase):
                 runtime, discovered_indexes, max_children=2, **ownership_limits)["ownership"]
         self.assertEqual(ownership, reference_ownership | {"table_count": table_count, "directory_head": head})
         self.assertEqual(sum(call.args[1:3] == (77, 46) for call in native.call_args_list), 1)
+        metadata_summary = self.buffer(64)
+        metadata_args = [discovered_indexes, 3, self.buffer(0), len(directory_pages), 2, pages, 48, 2, metadata_summary]
+        self.assertEqual(self.call(77, 47, *metadata_args), (0, ownership["ordinary_pages"]))
+        self.assertEqual(self.contents(metadata_summary, 64),
+                         b"".join(number.to_bytes(8, "little") for number in
+                                  (table_count, head, indexed_metadata["manifest_page"],
+                                   indexed_metadata["outgoing_root"], indexed_metadata["incoming_root"],
+                                   ownership["ordinary_pages"], len(directory_pages), 2)))
         for bad_limit in ([{"max_ranges": 1}] +
                           ([{"max_directory_pages": 1}] if len(directory_pages) == 2 else [])):
             with self.assertRaises((ValueError, NativeCatalogError)):
@@ -6594,11 +6602,20 @@ class MultiBitmapTransactionTests(unittest.TestCase):
         empty = {"version": 2, "manifest_page": None, "outgoing_root": None,
                  "incoming_root": None, "ownership": expected}
         self.assertEqual(inspect(runtime, ws, max_children=0, **limits), empty)
+        scoped_summary = self.buffer(64)
+        scoped_metadata = [ws, 2, self.buffer(0), 1, 2, 13, 10, 0, scoped_summary]
+        self.assertEqual(self.call(77, 47, *scoped_metadata), (0, expected["ordinary_pages"]))
+        self.assertEqual(self.contents(scoped_summary, 64),
+                         b"".join(number.to_bytes(8, "little") for number in (1, 12, 0, 0, 0, 5, 1, 2)))
         converted = self.buffer()
         self.assertEqual(self.call(18, 4, ws, 1, page)[0], 0)
         self.assertEqual(self.call(76, 12, page, converted), (0, 0))
         self.assertEqual(self.call(18, 5, ws, 1, converted)[0], 0)
         self.assertEqual(inspect(runtime, ws, max_children=0, **limits), empty | {"version": 3})
+        scoped_metadata[1] = 3
+        self.assertEqual(self.call(77, 47, *scoped_metadata), (0, expected["ordinary_pages"]))
+        self.assertEqual(self.contents(scoped_summary, 64),
+                         b"".join(number.to_bytes(8, "little") for number in (1, 12, 0, 0, 0, 5, 1, 2)))
         directory_page, manifest_page, outgoing_page, incoming_page = (self.buffer() for _ in range(4))
         discovery = (ws, directory_page, manifest_page, outgoing_page, incoming_page)
         saved = self.contents(ws, self.call(6, 11, ws)[1])
@@ -6666,6 +6683,15 @@ class MultiBitmapTransactionTests(unittest.TestCase):
             self.assertEqual(inspect(runtime, ws, max_children=0, **limits), result)
         self.assertEqual(sum(call.args[1:3] == (77, 46) for call in native.call_args_list), 1)
         self.assertFalse(any(call.args[1:3] == (77, 37) for call in native.call_args_list))
+        self.assertEqual(self.call(77, 47, *scoped_metadata), (0, result["ownership"]["ordinary_pages"]))
+        self.assertEqual(self.contents(scoped_summary, 64),
+                         b"".join(number.to_bytes(8, "little") for number in (1, 12, 4, 8, 10, 8, 1, 2)))
+        for index, replacement in ((1, 2), (1, 4), (2, ws), (3, 0), (4, 0), (5, 12), (6, 2),
+                                   (7, -1), (8, self.buffer(63))):
+            invalid = scoped_metadata.copy()
+            invalid[index] = replacement
+            self.assertNotEqual(self.call(77, 47, *invalid)[0], 0)
+            self.assertEqual(self.contents(ws, size), saved)
         self.assertEqual(self.call(77, 46, *discovered_ownership), (0, result["ownership"]["ordinary_pages"]))
         self.assertEqual(self.contents(ownership_summary, 24),
                          b"".join(number.to_bytes(8, "little") for number in

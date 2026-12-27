@@ -2945,7 +2945,7 @@ def build():
         allocate(s, (c(0),), count_indexes)
         return v(result), s.position
 
-    g.function(
+    discovered_ownership_function, discovered_ownership_arguments = g.function(
         46, ("int64",) * 10, "int64", "Validate directory ownership with discovered index reservations.",
         validate_discovered_index_ownership_scoped,
         parameter_intentions=("Active version-three write set bound to a stable exclusively locked cache.",
@@ -2958,6 +2958,91 @@ def build():
         result_intention=("Validated ordinary-page count. Caller supplies complete roots and external reservations, "
                           "keeps the exclusive view stable, validates catalog semantics and discards outputs "
                           "on failure; no publication."),
+        return_argument_intention="Number of validated ordinary owned pages.")
+
+    def inspect_versioned_ownership_scoped(block, args):
+        s = Steps(block)
+        state = s.declare(c(0), "Check the stable view, format and distinct caller buffers.")
+        cache = s.declare(call(18, 9, a(args, 0)), "Borrow the active write set's cache.")
+        handles = (a(args, 0), v(cache), a(args, 2), a(args, 8))
+        for index, first in enumerate(handles):
+            for second in handles[index + 1:]:
+                s.require(op("equal", op("equal", first, second), c(0)), state, "bounds_exception")
+        versions = op("add", op("equal", a(args, 1), c(2)), op("equal", a(args, 1), c(3)))
+        s.require(op("equal", versions, c(1)), state, "bounds_exception")
+        s.require(op("equal", op("less", a(args, 7), c(0)), c(0)), state, "bounds_exception")
+        s.require(op("equal", g.native_call(6, 11, a(args, 8)), c(64)), state, "bounds_exception")
+        result = s.declare(c(0), "Return the validated ordinary-page count.")
+
+        def allocate(steps, sizes, callback, scratch=()):
+            if not sizes:
+                callback(steps, scratch)
+                return
+            handle = steps.declare(g.native_call(6, 10, sizes[0]), "Allocate a scoped inspection workspace.")
+            body, cleanup = Steps(g.node(K.BLOCK)), Steps(g.node(K.BLOCK))
+            allocate(body, sizes[1:], callback, (*scratch, v(handle)))
+            cleanup.edge(g.native_call(6, 17, v(handle)))
+            steps.edge(g.call(BUILTINS["scoped_cleanup"],
+                              (BUILTINS["scoped_body_argument"], BUILTINS["scoped_finally_argument"]),
+                              (body.block, cleanup.block)))
+
+        def inspect(steps, work):
+            directory, manifest_page, outgoing_page, incoming_page, ownership = work
+            count = steps.declare(c(0), "Count the directory table roots.")
+            head = steps.declare(c(0), "Read the bitmap-directory head.")
+            manifest = steps.declare(c(0), "Read the optional manifest page.")
+            outgoing = steps.declare(c(0), "Read the optional outgoing index root.")
+            incoming = steps.declare(c(0), "Read the optional incoming index root.")
+            legacy, indexed = steps.branch(op("equal", a(args, 1), c(2)))
+            legacy.edge(call(18, 4, a(args, 0), c(1), directory))
+            legacy.edge(g.assign(count, call(70, 2, directory)))
+            legacy.edge(g.assign(head, call(70, 8, directory)))
+            indexed.edge(g.assign(manifest, g.call(
+                discover_function, discover_args,
+                (a(args, 0), directory, manifest_page, outgoing_page, incoming_page, a(args, 7)))))
+            indexed.edge(g.assign(count, call(76, 2, directory)))
+            indexed.edge(g.assign(head, call(76, 8, directory)))
+            present, _ = indexed.branch(op("less", c(0), v(manifest)))
+            present.edge(g.assign(outgoing, call(75, 3, manifest_page)))
+            present.edge(g.assign(incoming, call(75, 4, manifest_page)))
+            steps.require(op("less", c(0), v(count)), state)
+
+            def validate(body, outputs):
+                roots = outputs[0]
+                body.require(op("equal", g.call(sorted_roots_function, sorted_roots_arguments,
+                                                (a(args, 1), directory, roots)), v(count)), state)
+                legacy, indexed = body.branch(op("equal", a(args, 1), c(2)))
+                common = (a(args, 0), roots, v(head), a(args, 2), *(a(args, i) for i in range(3, 7)), ownership)
+                legacy.edge(g.assign(result, g.call(directory_ownership_function,
+                                                    directory_ownership_arguments, common)))
+                indexed.edge(g.assign(result, g.call(discovered_ownership_function,
+                                                     discovered_ownership_arguments, (*common, a(args, 7)))))
+                body.require(op("equal", call(9, 14, ownership, c(0)), v(result)), state)
+                for offset, value in ((0, v(count)), (8, v(head)), (16, v(manifest)), (24, v(outgoing)),
+                                      (32, v(incoming)), (40, v(result)),
+                                      (48, call(9, 14, ownership, c(8))),
+                                      (56, call(9, 14, ownership, c(16)))):
+                    body.edge(call(9, 15, a(args, 8), c(offset), value))
+
+            allocate(steps, (op("multiply", v(count), c(8)),), validate)
+
+        allocate(s, (c(4096), c(4096), c(4096), c(4096), c(24)), inspect)
+        return v(result), s.position
+
+    g.function(
+        47, ("int64",) * 9, "int64", "Inspect versioned directory metadata and scoped page ownership.",
+        inspect_versioned_ownership_scoped,
+        parameter_intentions=("Active write set bound to a stable exclusively locked cache.",
+                              "Root directory format version, two or three.",
+                              "Distinct packed complete external non-index reservations.",
+                              "Positive maximum directory pages.", "Positive maximum bitmap descriptors.",
+                              "Positive maximum fixed-size file pages.", "Positive maximum ordinary owned pages.",
+                              "Nonnegative maximum index children.",
+                              "Distinct 64-byte output receiving table count, head, manifest, outgoing root, "
+                              "incoming root, ordinary-page count, directory-page count and descriptor count."),
+        result_intention=("Validated ordinary-page count. Caller supplies complete external reservations, "
+                          "holds a stable exclusive view, validates catalog semantics and discards outputs on "
+                          "failure; directory page IDs and publication are separate."),
         return_argument_intention="Number of validated ordinary owned pages.")
     document = g.document()
     document["metadata"][0]["library_id"] = 77

@@ -52,6 +52,8 @@ Library 77:45 scopes private projection and draft validation for discovered
 version-three catalogs without an index manifest.
 Library 77:46 combines discovered index reservations with directory and
 bitmap ownership in version-three metadata inspection.
+Low-level 77:47 scopes versioned metadata discovery, root collection and
+ownership validation; wrapper integration remains separate.
 Eligible inserts and deletes in existing nonempty index leaves now use GUBID
 batch staging. Full-leaf split and insertion also use GUBID on private pages;
 first-leaf creation and last-key removal now do as well. GUBID also validates
