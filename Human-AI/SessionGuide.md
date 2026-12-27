@@ -212,12 +212,15 @@ Inline rooted-value staging and deletion now route and edit the leaf in GUBID
 library 68, which also stages and retires overflow-page chains. Python still
 handles ownership and graph coordination. Library 68 also encodes and stages
 node and edge fields and node overflow pages on private write sets. Rooted
-catalog edit preflight validates canonical records in GUBID; final catalog validation and graph batch
-coordination remain Python/SQLite, not a direct GUBID graph-batch interface.
+catalog edit preflight validates canonical records in GUBID. The standard
+catalog validation and graph-batch path still depend on Python/SQLite; the
+separate explicit-ID GUBID draft graph interfaces are experimental and cannot
+publish.
 The newest pinned Windows launcher
-`Windows-Validation/20270105-gubid-mixed-binding-insertion/validate.ps1`
-includes mixed binding insertion and earlier work; it validates the
-commit that introduces the launcher. Its native result is pending.
+`Windows-Validation/20270118-gubid-inspected-directory-collection/validate.ps1`
+includes inspected directory collection and earlier work; it validates the
+commit that introduces the launcher. Its native result is pending, and later
+commits are not included.
 Native Windows snapshot `3957eb5` failed one
 knowledge-graph source-file check because the minimal snapshot omitted referenced
 documents. Native Windows snapshot `a079882` passed 950 tests with 131 skipped,
@@ -237,6 +240,8 @@ failures or errors; later snapshots remain pending.
 Snapshot `21bf27d` also passed 1,037 tests with 132 skips and no failures or
 errors; later snapshots remain pending.
 Snapshot `0d1c96c` passed 1,037 tests with 132 skips and no failures or errors;
+later snapshots remain pending.
+Snapshot `534d1a1` passed 1,039 tests with 132 skips and no failures or errors;
 later snapshots remain pending.
 These results do not qualify later commits. Native validation of newer snapshots remains pending. POSIX-only
 publication and recovery remain skipped or unsupported on Windows.
