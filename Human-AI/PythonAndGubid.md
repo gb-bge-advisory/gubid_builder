@@ -186,8 +186,8 @@ for the unindexed draft. Library 80:12 collects pre/post edge pairs around
 operation publishes.
 Library 79:58 sizes logical creation streams for split-creation and
 split-capable three-phase drafts.
-Low-level 79:59 combines sizing and split-capable logical creation staging;
-wrapper integration remains separate.
+Library 79:59 combines sizing and split-capable logical creation staging for
+the standalone split-creation draft.
 The library registry is in
 [`gubid/stdlib.py`](../gubid/stdlib.py); detailed contracts and limitations
 are in [DatabaseArchitecture.md](DatabaseArchitecture.md). These are

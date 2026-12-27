@@ -1228,7 +1228,8 @@ Library 79:56 composes logical creation encoding and split-capable physical
 staging on a disposable private write set. The caller supplies the exact
 physical stream size and validates ownership, mapping, reservations,
 graph semantics and indexes; discard private state on failure. It does not
-maintain indexes or publish. The standalone split-creation draft uses it.
+maintain indexes or publish. The standalone split-creation draft uses it
+through 79:59.
 Library 79:57 composes logical creation encoding with split-capable graph and
 binding phases. Callers supply the exact physical stream size and validate
 ownership, reservations and executable/library semantics; discard private
@@ -1245,7 +1246,7 @@ split-creation and split-capable three-phase wrappers use it.
 Library 79:59 composes sizing, encoding and split-capable creation staging on
 a disposable private write set. Callers validate ownership, reservations,
 graph semantics and indexes and discard private state on failure. It does not
-maintain indexes or publish; draft wrappers do not yet use it.
+maintain indexes or publish; the standalone split-creation draft uses it.
 Library 80:6 collects exact-sized pre/post edge-pair snapshots around 79:21;
 it does not maintain indexes or publish.
 `stage_rooted_bitmap_indexed_create_edit_remove_gubid_draft` uses 80:4 for

@@ -4431,8 +4431,9 @@ def _stage_rooted_bitmap_create_batch_split_gubid(
             return handle
 
         private, directory = buffer(size), buffer(4096)
-        node_fields, edge_fields, encoded_size, node_bytes = _logical_graph_creation_buffers(
-            runtime, buffer, packed, logical_edges, node_encoding, max_total_bytes)
+        node_fields, edge_fields = buffer(len(packed)), buffer(len(logical_edges))
+        runtime.write_buffer(node_fields, bytes(packed))
+        runtime.write_buffer(edge_fields, bytes(logical_edges))
         _invoke(runtime, 6, 15, write_set, 0, private, 0, size)
         validate_rooted_bitmap_catalog_gubid_draft(runtime, private, **validation)
         _invoke(runtime, 18, 4, private, 1, directory)
@@ -4445,12 +4446,11 @@ def _stage_rooted_bitmap_create_batch_split_gubid(
         resources.callback(_invoke, runtime, 7, 10, ids)
         runtime.write_buffer(sequence, descriptors)
         node_count, _ = node_encoding
-        count = _invoke(runtime, 79, 56,
+        count = _invoke(runtime, 79, 59,
                         private, directory, table_count, node_fields, sequence, descriptor, ids, verify,
                         root, leaf, left, right, bitmap, target, indexes, images, planned, max_staged_pages,
                         work, physical_nodes + edges, max_total_bytes, max_splits,
-                        max_owned_pages if allocate_overflow else 0, edge_fields, encoded_size,
-                        node_count, node_bytes, max_value_bytes, edges, len(logical_edges))
+                        max_owned_pages if allocate_overflow else 0, edge_fields, node_count, max_value_bytes)
         if count != physical_nodes + edges:
             raise ValueError("Graph creation count changed during staging")
         validate_rooted_bitmap_catalog_gubid_draft(runtime, private, **validation)

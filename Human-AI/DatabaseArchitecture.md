@@ -4391,7 +4391,7 @@ on a disposable private write set, with optional overflow allocation. The
 caller supplies the exact physical stream size, checks ownership, mapping and
 reservations and validates graph semantics and indexes; discard private state
 after failure. This operation does not maintain indexes or publish; the
-standalone split-creation draft uses it.
+standalone split-creation draft uses it through 79:59.
 Library 79:57 combines 79:55 encoding with 79:48 graph and binding phases.
 Callers supply the exact physical stream size, validate ownership, reservations
 and executable/library semantics, and discard private drafts and outputs on
@@ -4409,7 +4409,7 @@ stage or publish. Split-creation and split-capable three-phase drafts use it.
 Library 79:59 composes 79:58 sizing with 79:56 logical creation staging,
 including optional overflow. Callers validate ownership, mapping, reservations,
 graph semantics and indexes and discard private state on failure. It does not
-maintain indexes or publish; wrapper integration remains separate.
+maintain indexes or publish; the standalone split-creation draft uses it.
 Library 80 operation 6 collects pre- and post-phase edge pairs around 79:21.
 The caller supplies exact-sized buffers, validates ownership and parity, and
 discards failed drafts; indexed wrappers pass its pairs to 80:2 for staging.
