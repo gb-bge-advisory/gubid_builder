@@ -9286,10 +9286,17 @@ class MultiBitmapTransactionTests(unittest.TestCase):
         discovery_limits = validation | {"max_children": 1, "max_scanned_edges": 1,
                                          "max_write_set_bytes": size}
         with patch.object(bitmap_directory, "_invoke", wraps=bitmap_directory._invoke) as discover_calls:
-            self.assertEqual(discovered(runtime, clone, **discovery_limits)["edges"], 1)
+            discovered_reference = discovered(runtime, clone, **discovery_limits)
+            self.assertEqual(discovered_reference["edges"], 1)
         self.assertEqual(sum(call.args[1:3] == (77, 39) for call in discover_calls.call_args_list), 1)
-        discovered_result = bitmap_directory.validate_discovered_rooted_bitmap_catalog_gubid_draft(
-            runtime, clone, **discovery_limits)
+        with patch("sqlite3.connect", side_effect=AssertionError("SQLite must not be used")), \
+             patch.object(bitmap_directory, "_invoke", wraps=bitmap_directory._invoke) as draft_calls:
+            discovered_result = bitmap_directory.validate_discovered_rooted_bitmap_catalog_gubid_draft(
+                runtime, clone, **discovery_limits)
+        self.assertEqual(discovered_result, discovered_reference)
+        self.assertEqual(sum(call.args[1:3] == (77, 43) for call in draft_calls.call_args_list), 1)
+        self.assertFalse(any(call.args[1:3] in ((77, 14), (77, 39), (77, 42))
+                             for call in draft_calls.call_args_list))
         discovered_draft[0], discovered_draft[6], discovered_draft[7] = clone, 1, 1
         self.assertEqual(self.call(77, 43, *discovered_draft), (0, discovered_result["catalog"]["record_count"]))
         self.assertEqual(self.contents(discovered_summary, 24),
@@ -17660,6 +17667,22 @@ class MultiBitmapTransactionTests(unittest.TestCase):
                 bitmap_directory.stage_discoverable_rooted_bitmap_create_edit_remove_gubid_draft(
                     runtime, ws, creations, [], [], **phase_limits)
         self.assertEqual(len(checks), 2)
+        self.assertEqual(self.contents(ws, size), original)
+        scoped_checks = []
+
+        def fail_final_scoped_validation(call, library, operation, *values):
+            result = invoke(call, library, operation, *values)
+            if (library, operation) == (77, 43):
+                scoped_checks.append(1)
+                if len(scoped_checks) == 2:
+                    raise RuntimeError("injected final scoped discovered validation")
+            return result
+
+        with patch.object(bitmap_directory, "_invoke", side_effect=fail_final_scoped_validation):
+            with self.assertRaisesRegex(RuntimeError, "injected final scoped discovered validation"):
+                bitmap_directory.stage_discoverable_rooted_bitmap_create_edit_remove_gubid_draft(
+                    runtime, ws, creations, [], [], **phase_limits)
+        self.assertEqual(len(scoped_checks), 2)
         self.assertEqual(self.contents(ws, size), original)
 
         for position in positions:
