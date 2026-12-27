@@ -812,6 +812,14 @@ def validate_rooted_bitmap_catalog_adjacency(runtime, write_set, outgoing_root_p
                    max_value_bytes=max_value_bytes, max_records=max_records, max_total_bytes=max_total_bytes)
     catalog = (validate_rooted_bitmap_catalog_gubid_draft(runtime, write_set, **options) if _gubid_draft
                else validate_rooted_bitmap_catalog(runtime, write_set, profile=profile, **options))
+    if _discovered_write_set is None:
+        with ExitStack() as resources:
+            directory = _invoke(runtime, 6, 10, 4096)
+            resources.callback(_invoke, runtime, 6, 17, directory)
+            _invoke(runtime, 18, 4, write_set, 1, directory)
+            count = _invoke(runtime, 77, 38, write_set, directory, outgoing_root_page, incoming_root_page,
+                            max_children, max_scanned_edges)
+        return {"catalog": catalog, "edges": count}
     with ExitStack() as resources:
         def buffer(length):
             handle = _invoke(runtime, 6, 10, length)
@@ -823,28 +831,19 @@ def validate_rooted_bitmap_catalog_adjacency(runtime, write_set, outgoing_root_p
         short, envelope, record = buffer(32), buffer(88), buffer(56)
         outgoing = [buffer(24) for _ in range(5)]
         incoming = [buffer(32) for _ in range(5)]
-        if _discovered_write_set is None:
-            _invoke(runtime, 18, 4, write_set, 1, directory)
-            roots = [_invoke(runtime, 70, 4, directory, table) for table in (3, 8, 9)]
-            operation = 12
-            arguments = (write_set, *roots, outgoing_root_page, incoming_root_page, max_children, max_scanned_edges)
-            discovery = ()
-        else:
-            operation = 13
-            arguments = (_discovered_write_set, max_children, max_scanned_edges)
-            discovery = (directory, *(buffer(4096) for _ in range(3)))
+        arguments = (_discovered_write_set, max_children, max_scanned_edges)
+        discovery = (directory, *(buffer(4096) for _ in range(3)))
         scratch = (root, leaf, overflow, short, envelope, record, *outgoing, *incoming)
-        count = _invoke(runtime, 77, operation, *arguments, 0, *discovery, *empties, *scratch)
+        count = _invoke(runtime, 77, 13, *arguments, 0, *discovery, *empties, *scratch)
         if count > (2**63 - 1) // 72:
             raise ValueError("Rooted edge scan output exceeds limit")
         physical, packed, sort, pairs = (buffer(count * size) for size in (72, 40, 40, 56))
-        actual = _invoke(runtime, 77, operation, *arguments, 1, *discovery, physical, packed, sort, pairs, *scratch)
+        actual = _invoke(runtime, 77, 13, *arguments, 1, *discovery, physical, packed, sort, pairs, *scratch)
         if actual != count:
             raise ValueError("Rooted edge view changed during scan")
-        endpoint_set = write_set if _discovered_write_set is None else _discovered_write_set
-        _invoke(runtime, 18, 4, endpoint_set, 1, directory)
-        node_root = _invoke(runtime, 70 if _discovered_write_set is None else 76, 4, directory, 2)
-        if _invoke(runtime, 68, 20, endpoint_set, node_root, physical, root, leaf, record) != count:
+        _invoke(runtime, 18, 4, _discovered_write_set, 1, directory)
+        node_root = _invoke(runtime, 76, 4, directory, 2)
+        if _invoke(runtime, 68, 20, _discovered_write_set, node_root, physical, root, leaf, record) != count:
             raise ValueError("Rooted edge view changed during endpoint validation")
         if _invoke(runtime, 68, 24, physical, record, buffer(count * 34)) != count:
             raise ValueError("Rooted edge view changed during containment validation")

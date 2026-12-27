@@ -2384,8 +2384,9 @@ drafts use it; Python supplies the external reservations.
 Library 77 operation 37 wraps version-three index reservation discovery in
 scoped page and key buffers. Count mode requires an empty output; collection
 requires an exactly sized output after counting under a stable exclusive view.
-Low-level 77:38 scopes explicit-root primary/index parity, endpoint and
-containment checks; wrapper integration remains separate.
+Library 77:38 scopes explicit-root primary/index parity, endpoint and
+containment checks; explicit-root validators use it after catalog validation.
+Discovered-format validation retains its separate path.
 Callers must separately validate complete ownership and graph semantics and
 discard output on failure. The index metadata inspector uses both passes.
 
