@@ -64,6 +64,8 @@ Library 77:44 scopes unindexed directory ownership and draft catalog
 validation in rooted draft catalog validators.
 Library 77:45 scopes private projection and draft validation for discovered
 version-three catalogs without an index manifest.
+Low-level 77:46 combines discovered index reservations with directory and
+bitmap ownership; wrapper integration remains separate.
 Library 68 also provides direct node and signed-edge field encoding, inline
 staging, integer/text/byte-constant, metadata and export/import field staging,
 private creation of inline integer, text or byte nodes with their constants,

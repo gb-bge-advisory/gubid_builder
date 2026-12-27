@@ -2402,6 +2402,8 @@ Library 77:44 scopes unindexed directory ownership and draft catalog
 validation in rooted draft catalog validators.
 Library 77:45 scopes private projection and draft validation for discovered
 version-three catalogs without an index manifest.
+Low-level 77:46 combines discovered index reservations with directory and
+bitmap ownership; wrapper integration remains separate.
 Callers must supply complete roots and external reservations, separately
 validate graph semantics, and discard output on failure. Collection alone
 does not validate ownership. The index metadata inspector uses both passes.

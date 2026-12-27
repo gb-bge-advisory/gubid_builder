@@ -193,6 +193,8 @@ autopilot inbox and question/answer file protocol.
   validation in rooted draft catalog validators.
   Library 77:45 scopes private projection and draft validation for
   discovered version-three catalogs without an index manifest.
+  Low-level 77:46 combines discovered index reservations with directory and
+  bitmap ownership; wrapper integration remains separate.
   Callers supply complete roots and external reservations. It does not validate
   graph semantics or publish.
   Library 77 operation 3 returns an inclusive lower-bound key from a staged

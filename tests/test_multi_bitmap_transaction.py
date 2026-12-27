@@ -6594,6 +6594,19 @@ class MultiBitmapTransactionTests(unittest.TestCase):
         self.assertEqual(self.call(77, 37, *scoped_args), (0, 0))
         scoped_args[3] = 1
         self.assertEqual(self.call(77, 37, *scoped_args), (0, 0))
+        root_count = self.call(76, 2, converted)[1]
+        tree_roots = self.buffer(root_count * 8)
+        self.assertEqual(self.call(77, 15, 3, converted, tree_roots), (0, root_count))
+        head = self.call(76, 8, converted)[1]
+        ownership_summary = self.buffer(24)
+        discovered_ownership = [ws, tree_roots, head, self.buffer(0), limits["max_directory_pages"],
+                                limits["max_ranges"], limits["max_file_pages"], limits["max_owned_pages"],
+                                ownership_summary, 0]
+        self.assertEqual(self.call(77, 46, *discovered_ownership), (0, expected["ordinary_pages"]))
+        self.assertEqual(self.contents(ownership_summary, 24),
+                         b"".join(number.to_bytes(8, "little") for number in
+                                  (expected["ordinary_pages"], len(expected["directory_pages"]),
+                                   expected["bitmap_ranges"])))
         self.assertEqual(self.contents(ws, len(saved)), saved)
         self.assertNotEqual(self.call(77, 1, ws, directory_page, directory_page,
                                       outgoing_page, incoming_page, 0)[0], 0)
@@ -6633,6 +6646,19 @@ class MultiBitmapTransactionTests(unittest.TestCase):
         with patch.object(bitmap_directory, "_invoke", wraps=bitmap_directory._invoke) as native:
             self.assertEqual(inspect(runtime, ws, max_children=0, **limits), result)
         self.assertEqual(sum(call.args[1:3] == (77, 37) for call in native.call_args_list), 2)
+        self.assertEqual(self.call(77, 46, *discovered_ownership), (0, result["ownership"]["ordinary_pages"]))
+        self.assertEqual(self.contents(ownership_summary, 24),
+                         b"".join(number.to_bytes(8, "little") for number in
+                                  (result["ownership"]["ordinary_pages"],
+                                   len(result["ownership"]["directory_pages"]), result["ownership"]["bitmap_ranges"])))
+        duplicate_manifest = self.buffer(8)
+        self.write(duplicate_manifest, (4).to_bytes(8, "little"))
+        for index, replacement in ((3, duplicate_manifest), (3, ws), (4, 0), (5, 0), (6, 12),
+                                   (7, 2), (8, self.buffer(23)), (9, -1)):
+            invalid = discovered_ownership.copy()
+            invalid[index] = replacement
+            self.assertNotEqual(self.call(77, 46, *invalid)[0], 0)
+            self.assertEqual(self.contents(ws, size), saved)
         underlying = bitmap_directory._invoke
 
         def fail_index_collection(call, library, operation, *values):
