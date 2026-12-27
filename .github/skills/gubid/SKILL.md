@@ -1204,20 +1204,20 @@ validate graph references or indexes, or publish; discard output on failure.
 Split-creation and three-phase draft wrappers use it for edge creations.
 Library 79:51 encodes bounded logical non-constant nodes into physical
 creation frames, validating UTF-8. It does not stage or validate graph/index
-semantics; discard output on failure. Split-creation and three-phase draft
-wrappers use it for non-constant nodes.
+semantics; discard output on failure. The ordered-stream encoder uses it for
+non-constant nodes.
 Library 79:52 encodes bounded logical integer nodes into adjacent node and
 integer creation frames. It does not stage or validate graph/index semantics;
-discard output on failure. Split-creation and three-phase draft wrappers use
-it for integers.
+discard output on failure. The ordered-stream encoder uses it for integers.
 Library 79:53 encodes bounded text or byte nodes into adjacent node/value
 creation frames, checking UTF-8 and requiring ten tables for bytes. It does
 not stage or validate graph/index semantics; discard output on failure.
-Split-creation and three-phase draft wrappers use it for text and bytes.
+The ordered-stream encoder uses it for text and bytes.
 Library 79:54 encodes an ordered tagged stream of logical nodes into
 creation frames, preserving adjacent constant node/value pairs. It allocates
 temporary buffers per node, does not stage or validate graph/index semantics,
-and requires output disposal on failure. Wrappers do not yet use it.
+and requires output disposal on failure. Split-creation and three-phase draft
+wrappers use it for ordered node streams.
 Library 80:6 collects exact-sized pre/post edge-pair snapshots around 79:21;
 it does not maintain indexes or publish.
 `stage_rooted_bitmap_indexed_create_edit_remove_gubid_draft` uses 80:4 for

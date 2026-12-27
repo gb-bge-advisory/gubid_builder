@@ -4299,7 +4299,7 @@ def stage_rooted_bitmap_create_batch_gubid_draft(runtime, write_set, operations,
 def _pack_graph_physical_split_creations(operations, *, table_count, max_value_bytes, max_records,
                                          max_total_bytes, max_operations, allocate_overflow, _logical_edges=False,
                                          _logical_nodes=False):
-    from .migration import _number, _signed, encode_catalog_row
+    from .migration import _number, encode_catalog_row
     from .spec import NodeKind
 
     if type(table_count) is not int or table_count not in (9, 10):
@@ -4307,15 +4307,38 @@ def _pack_graph_physical_split_creations(operations, *, table_count, max_value_b
     if any(type(number) is not int or not 0 <= number < 2**63
            for number in (max_value_bytes, max_records, max_total_bytes)):
         raise ValueError("Invalid graph creation limits")
-    _, logical_edges, nodes, edges, physical_nodes = _pack_graph_creations(
+    logical_nodes, logical_edges, nodes, edges, physical_nodes = _pack_graph_creations(
         operations, max_operations, max_value_bytes, table_count, allocate_overflow=allocate_overflow,
         max_total_bytes=max_total_bytes)
     if physical_nodes + edges > max_records:
         raise ValueError("Graph creation record limit exceeded")
     if _logical_nodes and not _logical_edges:
         raise ValueError("Logical node encoding requires logical edge encoding")
-    records, node_fields, integer_fields, constant_fields, segments, logical_count = (
-        [], bytearray(), bytearray(), bytearray(), [], 0)
+    if _logical_nodes:
+        node_bytes = 0
+        for operation in operations:
+            category = operation["op"]
+            if category == "edge":
+                if operation["kind"] not in (1, 2) or (operation["source"] == 0 and operation["kind"] != 1):
+                    raise ValueError("Invalid edge kind")
+                continue
+            if operation.get("active", 1) not in (0, 1):
+                raise ValueError("Invalid node activation")
+            intention_size = len(operation["intention"].encode("utf-8"))
+            if category == "node":
+                node_bytes += 56 + intention_size
+            elif category == "integer":
+                node_bytes += 104 + intention_size
+            else:
+                value = operation["value"]
+                value_size = len(value.encode("utf-8")) if isinstance(value, str) else len(value)
+                node_bytes += 96 + intention_size + value_size
+            if node_bytes >= 2**63:
+                raise ValueError("Graph creation stream exceeds limit")
+        if edges > ((2**63 - 1) - node_bytes) // 80:
+            raise ValueError("Graph creation stream exceeds limit")
+        return logical_nodes, logical_edges, nodes, edges, physical_nodes, (node_bytes, nodes, physical_nodes)
+    records = []
     for operation in operations:
         category = operation["op"]
         if category == "edge":
@@ -4323,45 +4346,16 @@ def _pack_graph_physical_split_creations(operations, *, table_count, max_value_b
         kind = (operation["kind"] if category == "node" else NodeKind.INTEGER_CONSTANT if category == "integer"
                 else NodeKind.TEXT_CONSTANT if isinstance(operation["value"], str) else NodeKind.BYTES_CONSTANT)
         node_id = operation["id"]
-        if _logical_nodes:
-            active = operation.get("active", 1)
-            if active not in (0, 1):
-                raise ValueError("Invalid node activation")
-            intention = operation["intention"].encode("utf-8")
-            if category == "node":
-                node_fields.extend(_number(node_id, positive=True) + _number(kind) + _number(active) +
-                                   _number(len(intention)) + intention)
-                segments.append(("node", 56 + len(intention)))
-                logical_count += 1
-            elif category == "integer":
-                sign, magnitude = _signed(operation["value"])
-                integer_fields.extend(_number(node_id, positive=True) + _number(active) + _number(sign) + magnitude +
-                                      _number(len(intention)) + intention)
-                segments.append(("integer", 104 + len(intention)))
-                logical_count += 2
-            else:
-                value = operation["value"]
-                table = 5 if isinstance(value, str) else 10
-                value = value.encode("utf-8") if isinstance(value, str) else value
-                constant_fields.extend(_number(node_id, positive=True) + _number(active) + _number(table) +
-                                       _number(len(intention)) + _number(len(value)) + intention + value)
-                segments.append(("constant", 96 + len(intention) + len(value)))
-                logical_count += 2
-            continue
         node_record = encode_catalog_row("raw_nodes", {
             "id": node_id, "kind": int(kind), "intention": operation["intention"],
             "activated": operation.get("active", 1)}, table_count=table_count)
         records.append(node_record)
-        if _logical_nodes:
-            segments.append(("physical", 24 + len(node_record[2])))
         if category != "node":
             table = ("integer_constants" if category == "integer" else
                      "text_constants" if isinstance(operation["value"], str) else "bytes_constants")
             constant = encode_catalog_row(table, {"node_id": node_id, "value": operation["value"]},
                                           table_count=table_count)
             records.append(constant)
-            if _logical_nodes:
-                segments.append(("physical", 24 + len(constant[2])))
     for operation in operations:
         if operation["op"] == "edge":
             if _logical_edges:
@@ -4371,7 +4365,7 @@ def _pack_graph_physical_split_creations(operations, *, table_count, max_value_b
                 records.append(encode_catalog_row("edges", {
                     "id": operation["id"], "source_id": operation["source"], "target_id": operation["target"],
                     "kind": operation["kind"], "position": operation["position"]}, table_count=table_count))
-    if len(records) + logical_count != physical_nodes + (0 if _logical_edges else edges):
+    if len(records) != physical_nodes + (0 if _logical_edges else edges):
         raise ValueError("Graph creation count changed during encoding")
     packed = bytearray()
     for table, key, record in records:
@@ -4379,12 +4373,8 @@ def _pack_graph_physical_split_creations(operations, *, table_count, max_value_b
             raise ValueError("Graph creation stream exceeds limit")
         packed.extend(_number(table) + _number(key) + _number(len(record)) + record)
     if _logical_edges:
-        logical_size = sum(size for category, size in segments if category != "physical")
-        if logical_size > (2**63 - 1) - len(packed) or edges > ((2**63 - 1) - len(packed) - logical_size) // 80:
+        if edges > ((2**63 - 1) - len(packed)) // 80:
             raise ValueError("Graph creation stream exceeds limit")
-        if _logical_nodes:
-            return packed, logical_edges, nodes, edges, physical_nodes, (
-                node_fields, integer_fields, constant_fields, segments, logical_size)
         return packed, logical_edges, nodes, edges, physical_nodes
     return packed, nodes, edges, physical_nodes
 
@@ -4392,34 +4382,17 @@ def _pack_graph_physical_split_creations(operations, *, table_count, max_value_b
 def _graph_split_creation_buffer(runtime, buffer, nodes, edges, node_encoding=None, *,
                                  max_value_bytes=None, table_count=None):
     edge_count = len(edges) // 56
-    logical_fields, integer_fields, constant_fields, segments, logical_size = (
-        node_encoding if node_encoding is not None else (b"", b"", b"", (), 0))
-    node_size = len(nodes) + logical_size
+    node_size, node_count, physical_count = node_encoding if node_encoding is not None else (len(nodes), 0, 0)
     source = buffer(node_size + edge_count * 80)
-    if logical_fields or integer_fields or constant_fields:
-        physical_nodes = buffer(len(nodes))
-        runtime.write_buffer(physical_nodes, bytes(nodes))
-        inputs, offsets = {"physical": physical_nodes}, {"physical": 0}
-        for category, data, operation, headers in (("node", logical_fields, 51, 24),
-                                                    ("integer", integer_fields, 52, 48),
-                                                    ("constant", constant_fields, 53, 48)):
-            if not data:
-                continue
-            length = sum(size for selected, size in segments if selected == category)
-            count = sum(1 for selected, _ in segments if selected == category)
-            fields, encoded = buffer(len(data)), buffer(length)
-            runtime.write_buffer(fields, bytes(data))
-            arguments = (fields, encoded, count, length - headers * count, max_value_bytes)
-            if _invoke(runtime, 79, operation, *arguments, *((table_count,) if operation == 53 else ())) != length:
-                raise ValueError("Graph node encoding length changed")
-            inputs[category], offsets[category] = encoded, 0
-        destination = 0
-        for category, size in segments:
-            _invoke(runtime, 6, 15, inputs[category], offsets[category], source, destination, size)
-            offsets[category] += size
-            destination += size
+    if node_encoding is not None and node_count:
+        fields, encoded = buffer(len(nodes)), buffer(node_size)
+        runtime.write_buffer(fields, bytes(nodes))
+        if _invoke(runtime, 79, 54, fields, encoded, node_count, node_size - 24 * physical_count,
+                   max_value_bytes, table_count) != node_size:
+            raise ValueError("Graph node encoding length changed")
+        _invoke(runtime, 6, 15, encoded, 0, source, 0, node_size)
     else:
-        runtime.write_buffer(source, bytes(nodes))
+        runtime.write_buffer(source, bytes(nodes) if node_encoding is None else b"")
     if edge_count:
         logical, physical = buffer(len(edges)), buffer(edge_count * 80)
         runtime.write_buffer(logical, bytes(edges))

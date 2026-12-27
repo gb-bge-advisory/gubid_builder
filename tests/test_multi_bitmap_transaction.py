@@ -280,10 +280,21 @@ class MultiBitmapTransactionTests(unittest.TestCase):
             result = bitmap_directory._graph_split_creation_buffer(
                 runtime, self.buffer, physical, logical_edges, node_encoding, max_value_bytes=256, table_count=10)
         self.assertEqual(self.contents(result, len(reference)), reference)
-        self.assertEqual(sum(call.args[1:3] == (79, 51) for call in native.call_args_list), 1)
-        self.assertEqual(sum(call.args[1:3] == (79, 52) for call in native.call_args_list), 1)
-        self.assertEqual(sum(call.args[1:3] == (79, 53) for call in native.call_args_list), 1)
+        self.assertEqual(sum(call.args[1:3] == (79, 54) for call in native.call_args_list), 1)
+        self.assertFalse(any(call.args[1:3] in ((79, 51), (79, 52), (79, 53))
+                             for call in native.call_args_list))
         self.assertEqual(sum(call.args[1:3] == (79, 50) for call in native.call_args_list), 1)
+        for selected in ([], [operations[-1]]):
+            packed, edge_fields, _, _, _, encoding = bitmap_directory._pack_graph_physical_split_creations(
+                selected, **limits, _logical_edges=True, _logical_nodes=True)
+            expected_empty_nodes = bitmap_directory._pack_graph_physical_split_creations(selected, **limits)[0]
+            result = bitmap_directory._graph_split_creation_buffer(
+                runtime, self.buffer, packed, edge_fields, encoding, max_value_bytes=256, table_count=10)
+            self.assertEqual(self.contents(result, len(expected_empty_nodes)), expected_empty_nodes)
+        for invalid in ([dict(operations[0], active=2)], [dict(operations[-1], kind=2)]):
+            with self.assertRaises(ValueError):
+                bitmap_directory._pack_graph_physical_split_creations(
+                    invalid, **limits, _logical_edges=True, _logical_nodes=True)
         for count, total, maximum, capacity in ((2, 103, 37, len(expected)), (3, 102, 37, len(expected)),
                                                  (3, 103, 36, len(expected)), (3, 103, 37, len(expected) - 1),
                                                  (-1, 103, 37, len(expected)), (3, -1, 37, len(expected)),
@@ -2324,7 +2335,7 @@ class MultiBitmapTransactionTests(unittest.TestCase):
         with patch("sqlite3.connect", side_effect=AssertionError("SQLite must not be used")):
             invoke_integer_creation = bitmap_directory._invoke
 
-            for failed_operation in (52, 53):
+            for failed_operation in (54,):
                 def fail_integer_creation(call, library, selected, *values):
                     result = invoke_integer_creation(call, library, selected, *values)
                     if (library, selected) == (79, failed_operation):
@@ -2341,8 +2352,7 @@ class MultiBitmapTransactionTests(unittest.TestCase):
                 self.assertEqual(bitmap_directory.stage_rooted_bitmap_create_batch_gubid_draft(
                     runtime, mixed_wrapped, mixed, **mixed_options, max_operations=5,
                     auto_split_creations=True, max_splits=0), {"nodes": 3, "edges": 2})
-            self.assertEqual(sum(call.args[1:3] == (79, 52) for call in native.call_args_list), 1)
-            self.assertEqual(sum(call.args[1:3] == (79, 53) for call in native.call_args_list), 1)
+            self.assertEqual(sum(call.args[1:3] == (79, 54) for call in native.call_args_list), 1)
         with closing(bitmap_directory._iter_validated_rooted_catalog_records(
                 runtime, mixed_wrapped, range(1, table_count + 1), **(scan | {"max_records": 12}))) as a, \
              closing(bitmap_directory._iter_validated_rooted_catalog_records(
@@ -2382,7 +2392,7 @@ class MultiBitmapTransactionTests(unittest.TestCase):
 
             def fail_node_encoding(call, library, selected, *values):
                 result = invoke_node_encoding(call, library, selected, *values)
-                if (library, selected) == (79, 51):
+                if (library, selected) == (79, 54):
                     raise RuntimeError("injected node encoding failure")
                 return result
 
@@ -2396,7 +2406,7 @@ class MultiBitmapTransactionTests(unittest.TestCase):
                 self.assertEqual(bitmap_directory.stage_rooted_bitmap_create_batch_gubid_draft(
                     runtime, many_wrapped, many, **options, max_operations=5,
                     auto_split_creations=True, max_splits=4), {"nodes": 5, "edges": 0})
-            self.assertEqual(sum(call.args[1:3] == (79, 51) for call in native.call_args_list), 1)
+            self.assertEqual(sum(call.args[1:3] == (79, 54) for call in native.call_args_list), 1)
         with closing(bitmap_directory._iter_validated_rooted_catalog_records(
                 runtime, many_wrapped, range(1, table_count + 1), **scan)) as a, \
              closing(bitmap_directory._iter_validated_rooted_catalog_records(
@@ -16249,7 +16259,7 @@ class MultiBitmapTransactionTests(unittest.TestCase):
 
         def fail_integer_encoding(call, library, selected, *values):
             result = invoke_integer_encoding(call, library, selected, *values)
-            if (library, selected) == (79, 52):
+            if (library, selected) == (79, 54):
                 raise RuntimeError("injected integer encoding failure")
             return result
 
@@ -16267,7 +16277,7 @@ class MultiBitmapTransactionTests(unittest.TestCase):
         self.assertEqual((result["outgoing_changes"], result["incoming_changes"]), (1, 1))
         self.assertEqual(sum(call.args[1:3] == (80, 4) for call in native.call_args_list), 1)
         self.assertEqual(sum(call.args[1:3] == (80, 2) for call in native.call_args_list), 1)
-        self.assertEqual(sum(call.args[1:3] == (79, 52) for call in native.call_args_list), 1)
+        self.assertEqual(sum(call.args[1:3] == (79, 54) for call in native.call_args_list), 1)
         phase_sqlite = self.root / "discovered-index-phase-reference.sqlite"
         initialize(phase_sqlite)
         apply_batch(phase_sqlite, phase_document)
@@ -16311,7 +16321,7 @@ class MultiBitmapTransactionTests(unittest.TestCase):
                               **(binding_phase_limits | overrides))
             self.assertEqual(self.contents(indexed_binding, size), binding_before)
         invoke_binding_phase = bitmap_directory._invoke
-        for failure in ((79, 49), (79, 50), (79, 51), (79, 53), (80, 11), (80, 2)):
+        for failure in ((79, 49), (79, 50), (79, 54), (80, 11), (80, 2)):
             def fail_binding_phase(call, library, selected, *values):
                 result = invoke_binding_phase(call, library, selected, *values)
                 if (library, selected) == failure:
@@ -16334,8 +16344,7 @@ class MultiBitmapTransactionTests(unittest.TestCase):
         self.assertEqual(sum(call.args[1:3] == (80, 2) for call in native.call_args_list), 1)
         self.assertEqual(sum(call.args[1:3] == (79, 49) for call in native.call_args_list), 1)
         self.assertEqual(sum(call.args[1:3] == (79, 50) for call in native.call_args_list), 1)
-        self.assertEqual(sum(call.args[1:3] == (79, 51) for call in native.call_args_list), 1)
-        self.assertEqual(sum(call.args[1:3] == (79, 53) for call in native.call_args_list), 1)
+        self.assertEqual(sum(call.args[1:3] == (79, 54) for call in native.call_args_list), 1)
         with CatalogSnapshot(binding_sqlite, multi_bitmap=True) as snapshot:
             self.assertEqual(compare(runtime, snapshot, indexed_binding, **snapshot_limits)["edges"], 2)
         discovered_combined = self.buffer(size)

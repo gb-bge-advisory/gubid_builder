@@ -4352,8 +4352,8 @@ Library 79:51 converts bounded logical non-constant node fields into 79:4 or
 ID, kind, activation and intention-byte length followed by UTF-8 bytes.
 It bounds count, total record bytes, individual record size and output
 capacity; callers validate ownership, graph semantics and indexes and discard
-output after failure. It does not stage or publish. Split-creation and
-three-phase wrappers use it for non-constant nodes.
+output after failure. It does not stage or publish. The ordered-stream encoder
+uses it for non-constant nodes.
 Library 79:52 converts bounded logical integer nodes into adjacent 79:4 or
 79:7 node and integer frames. Each input record contains checked
 little-endian node ID, activation, value sign and magnitude and
@@ -4361,7 +4361,7 @@ intention-byte length followed by UTF-8 bytes; negative values use
 negative-one-minus-magnitude. It bounds count, total record bytes, individual
 record size and output capacity. Callers validate ownership, graph semantics
 and indexes and discard output after failure. It does not stage or publish.
-Split-creation and three-phase wrappers use it for integers, preserving
+The ordered-stream encoder uses it for integers, preserving
 node/value adjacency.
 Library 79:53 converts bounded logical text or byte nodes into adjacent 79:4
 or 79:7 node/value frames. Each input contains checked little-endian node ID,
@@ -4369,15 +4369,16 @@ activation, table, intention length and value length followed by the
 intention and value bytes. Text and intentions must be UTF-8; byte constants
 require ten tables. It bounds count, total record bytes, individual record
 size and output capacity. Callers validate ownership, graph semantics and
-indexes and discard failed outputs. It does not stage or publish;
-split-creation and three-phase wrappers use it for text and byte constants.
+indexes and discard failed outputs. It does not stage or publish; the
+ordered-stream encoder uses it for text and byte constants.
 Library 79:54 encodes an ordered logical node stream using 79:51–53. Each
 entry has a checked little-endian tag and payload length followed by that
 codec's logical fields; tags 0, 1 and 2 mean non-constant, integer and
 text/byte respectively. It bounds logical count, record bytes, individual
 record size and output capacity, and allocates temporary buffers per entry.
 Callers validate ownership, graph semantics and indexes and discard output on
-failure. It does not stage or publish; wrapper integration remains separate.
+failure. It does not stage or publish; split-creation and three-phase draft
+wrappers use it for ordered node streams.
 Library 80 operation 6 collects pre- and post-phase edge pairs around 79:21.
 The caller supplies exact-sized buffers, validates ownership and parity, and
 discards failed drafts; indexed wrappers pass its pairs to 80:2 for staging.
