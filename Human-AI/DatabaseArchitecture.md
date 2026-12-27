@@ -2391,8 +2391,11 @@ checks; discovered validators use it after projected catalog validation.
 Library 77:40 collects explicit index root and leaf reservations with scoped
 workspaces. Indexed validators and graph drafts use it before ownership
 checks and refresh reservations after staging.
-Callers must separately validate complete ownership and graph semantics and
-discard output on failure. The index metadata inspector uses both passes.
+Low-level 77:41 composes explicit index reservation collection with directory
+and bitmap ownership validation; wrapper integration remains separate.
+Callers must supply complete roots and external reservations, separately
+validate graph semantics, and discard output on failure. Collection alone
+does not validate ownership. The index metadata inspector uses both passes.
 
 Library 77 operation 18 validates packed ordinary page IDs against the file
 page count and transfers them to an exactly sized numeric vector. The

@@ -9565,6 +9565,22 @@ class MultiBitmapTransactionTests(unittest.TestCase):
             invalid_scoped[scoped_index] = scoped_value
             self.assertNotEqual(self.call(77, 40, *invalid_scoped)[0], 0)
             self.assertEqual(self.contents(ws, size), saved)
+        with bitmap_directory._rooted_view(runtime, ws) as (tree_roots, directory_head, _):
+            composed_summary, reference_summary = self.buffer(24), self.buffer(24)
+            composed_ownership = [ws, tree_roots, directory_head, self.buffer(0), 1, 1, 30, 27,
+                                  composed_summary, 22, 23, 1]
+            reference_ownership = [ws, tree_roots, directory_head, scoped_reservations[7], 1, 1, 30, 27,
+                                   reference_summary]
+            self.assertEqual(self.call(77, 41, *composed_ownership), self.call(77, 36, *reference_ownership))
+            self.assertEqual(self.contents(composed_summary, 24), self.contents(reference_summary, 24))
+            duplicate_index = self.buffer(8)
+            self.write(duplicate_index, (22).to_bytes(8, "little"))
+            for ownership_index, ownership_value in ((3, duplicate_index), (3, ws), (4, 0), (5, 0),
+                                                       (6, 29), (7, 3), (8, self.buffer(23)), (10, 22)):
+                invalid_ownership = composed_ownership.copy()
+                invalid_ownership[ownership_index] = ownership_value
+                self.assertNotEqual(self.call(77, 41, *invalid_ownership)[0], 0)
+                self.assertEqual(self.contents(ws, size), saved)
         empty = [self.buffer(0) for _ in range(4)]
         native_scratch = [self.buffer(), self.buffer(), self.buffer(), self.buffer(32),
                           self.buffer(88), self.buffer(56)]

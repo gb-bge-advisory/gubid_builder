@@ -183,6 +183,8 @@ autopilot inbox and question/answer file protocol.
   Library 77:40 collects explicit index root and leaf reservations with
   scoped workspaces. Indexed validators and graph drafts use it before
   ownership checks and refresh reservations after staging.
+  Low-level 77:41 composes explicit index reservation collection with
+  directory and bitmap ownership validation; wrapper integration remains separate.
   Callers supply complete roots and external reservations. It does not validate
   graph semantics or publish.
   Library 77 operation 3 returns an inclusive lower-bound key from a staged

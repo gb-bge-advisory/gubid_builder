@@ -2282,7 +2282,7 @@ def build():
         buffers(s, (c(16), c(0), c(0)), count_directory)
         return v(result), s.position
 
-    g.function(
+    directory_ownership_function, directory_ownership_arguments = g.function(
         36, ("int64",) * 9, "int64", "Validate a directory and bitmap ownership with scoped workspaces.",
         validate_directory_ownership_scoped,
         parameter_intentions=("Active write set bound to a stable exclusively locked cache.",
@@ -2533,7 +2533,7 @@ def build():
         allocate(s, (4096, 4096, 4096, 24, 24, 24, 32, 32, 32))
         return v(result), s.position
 
-    g.function(
+    explicit_reservations_function, explicit_reservations_arguments = g.function(
         40, ("int64",) * 8, "int64", "Collect explicit index reservations with scoped workspaces.",
         collect_explicit_index_reservations_scoped,
         parameter_intentions=("Active write set bound to a stable exclusively locked cache.",
@@ -2544,6 +2544,78 @@ def build():
         result_intention=("Number of index roots and leaves. Caller keeps the exclusive view stable across passes, "
                           "validates complete ownership and catalog semantics, and discards output on failure."),
         return_argument_intention="Number of explicit index reservation page IDs.")
+
+    def validate_explicit_index_ownership_scoped(block, args):
+        s = Steps(block)
+        state = s.declare(c(0), "Check the stable view and distinct caller buffers.")
+        cache = s.declare(call(18, 9, a(args, 0)), "Borrow the active write set's cache.")
+        handles = (a(args, 0), v(cache), a(args, 1), a(args, 3), a(args, 8))
+        for index, first in enumerate(handles):
+            for second in handles[index + 1:]:
+                s.require(op("equal", op("equal", first, second), c(0)), state, "bounds_exception")
+        for index in (4, 5, 6, 7):
+            s.require(op("less", c(0), a(args, index)), state, "bounds_exception")
+        external_bytes = s.declare(g.native_call(6, 11, a(args, 3)), "Measure external reservations.")
+        s.require(op("equal", op("remainder", v(external_bytes), c(8)), c(0)), state, "bounds_exception")
+        external = s.declare(op("divide", v(external_bytes), c(8)), "Count external reservations.")
+        s.require(op("equal", op("less", a(args, 7), v(external)), c(0)), state, "bounds_exception")
+        result = s.declare(c(0), "Return the validated ordinary-page count.")
+
+        def allocate(steps, sizes, callback, scratch=()):
+            if not sizes:
+                callback(steps, scratch)
+                return
+            handle = steps.declare(g.native_call(6, 10, sizes[0]), "Allocate a scoped reservation workspace.")
+            body, cleanup = Steps(g.node(K.BLOCK)), Steps(g.node(K.BLOCK))
+            allocate(body, sizes[1:], callback, (*scratch, v(handle)))
+            cleanup.edge(g.native_call(6, 17, v(handle)))
+            steps.edge(g.call(BUILTINS["scoped_cleanup"],
+                              (BUILTINS["scoped_body_argument"], BUILTINS["scoped_finally_argument"]),
+                              (body.block, cleanup.block)))
+
+        def count_indexes(steps, scratch):
+            index_args = (a(args, 0), a(args, 9), a(args, 10), a(args, 11), a(args, 6), a(args, 7))
+            count = steps.declare(g.call(explicit_reservations_function, explicit_reservations_arguments,
+                                         (*index_args, c(0), scratch[0])), "Count explicit index reservations.")
+            steps.require(op("equal", op("less", op("subtract", a(args, 7), v(external)), v(count)), c(0)),
+                          state, "bounds_exception")
+            total = steps.declare(op("add", v(external), v(count)), "Count complete external reservations.")
+            steps.require(op("equal", op("less", c((2**63 - 1) // 8), v(total)), c(0)),
+                          state, "bounds_exception")
+
+            def validate(body, outputs):
+                indexes, reservations = outputs
+                actual = body.declare(g.call(explicit_reservations_function, explicit_reservations_arguments,
+                                             (*index_args, c(1), indexes)), "Collect explicit index reservations.")
+                body.require(op("equal", v(actual), v(count)), state, "bounds_exception")
+                body.edge(g.native_call(6, 15, a(args, 3), c(0), reservations, c(0), v(external_bytes)))
+                body.edge(g.native_call(6, 15, indexes, c(0), reservations, v(external_bytes),
+                                        op("multiply", v(count), c(8))))
+                body.edge(g.assign(result, g.call(
+                    directory_ownership_function, directory_ownership_arguments,
+                    (a(args, 0), a(args, 1), a(args, 2), reservations,
+                     *(a(args, index) for index in range(4, 9))))))
+
+            allocate(steps, (op("multiply", v(count), c(8)), op("multiply", v(total), c(8))), validate)
+
+        allocate(s, (c(0),), count_indexes)
+        return v(result), s.position
+
+    g.function(
+        41, ("int64",) * 12, "int64", "Validate directory ownership with explicit index reservations.",
+        validate_explicit_index_ownership_scoped,
+        parameter_intentions=("Active write set bound to a stable exclusively locked cache.",
+                              "Distinct complete tree-root byte buffer.", "First directory page ID, at least two.",
+                              "Distinct packed eight-byte page IDs for complete non-index reservations.",
+                              "Positive maximum directory pages.", "Positive maximum bitmap descriptors.",
+                              "Positive maximum fixed-size file pages.", "Positive maximum ordinary owned pages.",
+                              "Distinct 24-byte output receiving ordinary, directory and descriptor counts.",
+                              "Outgoing index root page ID.", "Distinct incoming index root page ID.",
+                              "Nonnegative maximum index children."),
+        result_intention=("Validated ordinary-page count. Caller supplies complete tree roots and non-index "
+                          "reservations, keeps the exclusive view stable, validates catalog semantics and "
+                          "discards outputs on failure; no publication."),
+        return_argument_intention="Number of validated ordinary owned pages.")
     document = g.document()
     document["metadata"][0]["library_id"] = 77
     return document
