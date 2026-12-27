@@ -2288,11 +2288,19 @@ class MultiBitmapTransactionTests(unittest.TestCase):
             with self.assertRaisesRegex(RuntimeError, "injected binding insertion"):
                 binding_wrapper(runtime, binding_wrapped, bindings, **binding_limits)
         self.assertEqual(self.contents(binding_wrapped, size), binding_saved)
+        def fail_mixed_binding(call, library, selected, *values):
+            result = invoke_binding(call, library, selected, *values)
+            if (library, selected) == (79, 67):
+                raise RuntimeError("injected mixed binding insertion failure")
+            return result
+        with patch.object(bitmap_directory, "_invoke", side_effect=fail_mixed_binding):
+            with self.assertRaisesRegex(RuntimeError, "injected mixed binding insertion"):
+                binding_wrapper(runtime, binding_wrapped, mixed_inputs, **binding_limits)
+        self.assertEqual(self.contents(binding_wrapped, size), binding_saved)
         with patch("sqlite3.connect", side_effect=AssertionError("SQLite must not be used")), \
              patch.object(bitmap_directory, "_invoke", wraps=bitmap_directory._invoke) as native:
             self.assertEqual(binding_wrapper(runtime, binding_wrapped, mixed_inputs, **binding_limits), len(bindings))
-        self.assertEqual(sum(call.args[1:3] == (79, 47) for call in native.call_args_list), 1)
-        self.assertEqual(sum(call.args[1:3] == (79, 66) for call in native.call_args_list), 1)
+        self.assertEqual(sum(call.args[1:3] == (79, 67) for call in native.call_args_list), 1)
         for table, key, value in bindings:
             self.assertEqual(bitmap_directory.stage_rooted_bitmap_inline_auto(
                 runtime, binding_reference, table, key, value, **edit_limits, max_value_bytes=1100,

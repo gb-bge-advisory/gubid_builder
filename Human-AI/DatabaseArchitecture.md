@@ -4447,7 +4447,7 @@ Library 79:64 sizes and encodes logical binding fields before split-capable
 insertion. Callers validate standard-catalog membership, references,
 semantics, ownership and reservations and discard failed private drafts.
 It does not publish; the standalone binding draft uses it for all-logical
-inputs. Mixed and physical inputs retain their existing staging path.
+inputs. Physical inputs retain their existing staging path.
 Library 79:65 sizes and encodes logical bindings before self-sized graph and
 binding phases. Callers validate standard-catalog membership, references,
 semantics, ownership and reservations and discard failed private drafts.
@@ -4460,12 +4460,12 @@ bindings. Mixed and physical binding streams continue through 79:60 or 80:13.
 Library 79:66 encodes logical binding fields and interleaves them with
 physical frames according to a bounded segment plan. It checks framing and
 limits, not physical record semantics, standard-catalog membership or graph
-references. Draft wrappers use it for mixed inputs and discard its output
+references. Graph draft wrappers use it for mixed inputs and discard its output
 on failure; Python still packs fields and the segment plan.
 Library 79:67 sizes, encodes and inserts mixed bindings with bounded splits.
 Callers validate standard-catalog membership, references, semantics,
 ownership and reservations and discard failed private drafts. It does not
-publish; wrapper integration remains separate.
+publish; the standalone binding draft uses it for mixed inputs.
 Library 80 operation 6 collects pre- and post-phase edge pairs around 79:21.
 The caller supplies exact-sized buffers, validates ownership and parity, and
 discards failed drafts; indexed wrappers use 80:14 and 80:2 for staging.

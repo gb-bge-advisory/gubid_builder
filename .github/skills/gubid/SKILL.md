@@ -1279,7 +1279,7 @@ Library 79:64 sizes and encodes logical binding fields before split-capable
 insertion. Callers validate standard-catalog membership, references,
 semantics, ownership and reservations and discard failed private drafts.
 It does not publish; the standalone binding draft uses it for all-logical
-inputs. Mixed and physical inputs retain their existing staging path.
+inputs. Physical inputs retain their existing staging path.
 Library 79:65 sizes and encodes logical bindings before self-sized graph and
 binding phases. Callers validate standard-catalog membership, references,
 semantics, ownership and reservations and discard failed private drafts.
@@ -1292,12 +1292,12 @@ bindings. Mixed and physical binding streams continue through 79:60 or 80:13.
 Library 79:66 encodes logical binding fields and interleaves them with
 physical frames according to a bounded segment plan. It checks framing and
 limits, not physical record semantics, standard-catalog membership or graph
-references. Draft wrappers use it for mixed inputs and discard its output
+references. Graph draft wrappers use it for mixed inputs and discard its output
 on failure; Python still packs fields and the segment plan.
 Library 79:67 sizes, encodes and inserts mixed bindings with bounded splits.
 Callers validate standard-catalog membership, references, semantics,
 ownership and reservations and discard failed private drafts. It does not
-publish; wrapper integration remains separate.
+publish; the standalone binding draft uses it for mixed inputs.
 Library 80:6 collects exact-sized pre/post edge-pair snapshots around 79:21;
 it does not maintain indexes or publish.
 `stage_rooted_bitmap_indexed_create_edit_remove_gubid_draft` uses 80:4 for

@@ -4888,17 +4888,22 @@ def _prepare_rooted_bitmap_binding_inserts(bindings, *, max_value_bytes, max_edi
     return fields, frame_bytes, True
 
 
+def _mixed_binding_input_buffers(runtime, buffer, packed):
+    logical_data, _, physical_data, segments = packed
+    plan = b"".join(int(is_logical).to_bytes(8, "little") + size.to_bytes(8, "little")
+                    for is_logical, size in segments)
+    fields, physical, plan_source = buffer(len(logical_data)), buffer(len(physical_data)), buffer(len(plan))
+    runtime.write_buffer(fields, bytes(logical_data))
+    runtime.write_buffer(physical, bytes(physical_data))
+    runtime.write_buffer(plan_source, plan)
+    return fields, physical, plan_source
+
+
 def _binding_insert_buffer(runtime, buffer, prepared, *, max_edits, max_edit_bytes):
     packed, frame_bytes, logical = prepared
     source = buffer(frame_bytes)
     if logical == "mixed":
-        logical_data, _, physical_data, segments = packed
-        plan = b"".join(int(is_logical).to_bytes(8, "little") + size.to_bytes(8, "little")
-                        for is_logical, size in segments)
-        fields, physical, plan_source = buffer(len(logical_data)), buffer(len(physical_data)), buffer(len(plan))
-        runtime.write_buffer(fields, bytes(logical_data))
-        runtime.write_buffer(physical, bytes(physical_data))
-        runtime.write_buffer(plan_source, plan)
+        fields, physical, plan_source = _mixed_binding_input_buffers(runtime, buffer, packed)
         if _invoke(runtime, 79, 66, fields, physical, plan_source, source, max_edits, max_edit_bytes) != frame_bytes:
             raise ValueError("Bitmap directory binding encoding length changed")
     elif logical:
@@ -4949,10 +4954,15 @@ def stage_rooted_bitmap_binding_inserts_gubid_draft(
             return handle
 
         private, directory = buffer(size), buffer(PAGE_SIZE)
+        extra = ()
         if prepared[2] is True:
             source = buffer(len(prepared[0]))
             runtime.write_buffer(source, bytes(prepared[0]))
             operation = 64
+        elif prepared[2] == "mixed":
+            source, physical, plan_source = _mixed_binding_input_buffers(runtime, buffer, prepared[0])
+            extra = (physical, plan_source)
+            operation = 67
         else:
             source = _binding_insert_buffer(runtime, buffer, prepared, max_edits=max_edits,
                                             max_edit_bytes=max_edit_bytes)
@@ -4971,7 +4981,7 @@ def stage_rooted_bitmap_binding_inserts_gubid_draft(
         runtime.write_buffer(sequence, descriptors)
         count = _invoke(runtime, 79, operation, private, directory, table_count, source, sequence, descriptor, ids, verify,
                         root, leaf, left, right, bitmap, target, indexes, images, planned, max_staged_pages, work,
-                        max_edits, max_edit_bytes, max_splits)
+                        max_edits, max_edit_bytes, max_splits, *extra)
         if count != len(bindings):
             raise ValueError("Bitmap directory binding count changed during staging")
         validate_rooted_bitmap_catalog_gubid_draft(runtime, private, **validation)

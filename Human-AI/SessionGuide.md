@@ -117,15 +117,15 @@ splitting for unindexed drafts. Library 80:16 collects edge pairs around it
 for indexed drafts, which use 80:2 for index maintenance. Neither publishes.
 Library 79:64 sizes, encodes and inserts logical bindings with bounded
 splits. The standalone binding draft uses it for all-logical inputs;
-mixed and physical inputs retain their existing staging path.
+physical inputs retain their existing staging path.
 Library 79:65 composes self-sized graph phases and logical binding insertion
 for unindexed drafts. Indexed drafts use 80:17 plus 80:2 for all-logical
 bindings; mixed and physical bindings retain their existing staging path.
 Neither operation publishes.
 Library 79:66 encodes logical binding fields and interleaves physical
-frames under a bounded segment plan; draft wrappers use it for mixed inputs.
-Low-level 79:67 sizes, encodes and inserts mixed bindings with bounded
-splits; wrapper integration remains separate.
+frames under a bounded segment plan; graph draft wrappers use it for mixed inputs.
+Library 79:67 sizes, encodes and inserts mixed bindings with bounded
+splits; the standalone binding draft uses it for mixed inputs.
 Library 79:61 combines creation sizing with split-capable joint graph phases
 for unindexed drafts. Library 80:14 collects edge pairs around it for indexed
 drafts, which use 80:2 for index maintenance. Neither operation publishes.
@@ -179,8 +179,8 @@ node and edge fields and node overflow pages on private write sets. Rooted
 catalog edit preflight validates canonical records in GUBID; final catalog validation and graph batch
 coordination remain Python/SQLite, not a direct GUBID graph-batch interface.
 The newest pinned Windows launcher
-`Windows-Validation/20270104-gubid-logical-binding-phases/validate.ps1`
-includes logical binding phases and earlier work; it validates the
+`Windows-Validation/20270105-gubid-mixed-binding-insertion/validate.ps1`
+includes mixed binding insertion and earlier work; it validates the
 commit that introduces the launcher. Its native result is pending.
 Native Windows snapshot `3957eb5` failed one
 knowledge-graph source-file check because the minimal snapshot omitted referenced
