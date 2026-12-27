@@ -1106,6 +1106,72 @@ class MultiBitmapTransactionTests(unittest.TestCase):
                     runtime, ws, 1, 1, metadata, **edit_limits, max_value_bytes=100), 1)
                 self.check_overflow_creation(runtime, ws, size, table_count, limits)
 
+    def test_directory_scoped_indexed_drafts_with_multiple_bitmap_ranges(self):
+        runtime = NativeCatalogRuntime({**self.loaded, **self.runtimes})
+        pages, table_count = 50, 9
+        ranges = [(2, 21, 2), (23, 27, 23)]
+        _, _, file_id, cache = self.database(
+            pages, ranges, releases={2: tuple(range(3, 23)), 23: tuple(range(24, pages))})
+        blank = self.buffer()
+        self.assertEqual(self.call(6, 14, blank, 0, PAGE_SIZE, 0), (0, 0))
+        self.assertEqual(self.call(9, 6, file_id, 1, blank), (0, 0))
+        self.assertEqual(self.call(11, 4, cache, blank), (0, 0))
+        _, ws = self.call(18, 1, cache, pages - 2)
+        sequence, _, _ = self.work(ranges)
+        tables = tuple((index, index * 2 + 2, index * 2 + 3) for index in range(1, table_count + 1))
+        size = self.call(6, 11, ws)[1]
+        limits = dict(max_directory_pages=1, max_ranges=2, max_file_pages=pages, max_owned_pages=48,
+                      max_write_set_bytes=size, max_staged_pages=48)
+        self.assertEqual(bootstrap_rooted_bitmap_directory(
+            runtime, ws, self.contents(sequence, 64), tables, (3,), **limits), table_count)
+        metadata = encode_catalog_row(
+            "metadata", {"singleton": 1, "entry_function_id": None, "language_version": 22, "library_id": None},
+            table_count=table_count)[2]
+        self.assertEqual(stage_rooted_bitmap_inline(
+            runtime, ws, 1, 1, metadata, **limits, max_value_bytes=256), 1)
+        options = limits | {"table_count": table_count, "max_value_bytes": 256, "max_records": 20,
+                            "max_total_bytes": 2000, "max_children": 2, "max_scanned_edges": 2}
+        roots = build_rooted_bitmap_adjacency_indexes(runtime, ws, **options)
+        self.assertTrue(any(24 <= roots[name] < pages for name in ("outgoing_root", "incoming_root")))
+        original = self.contents(ws, size)
+        creations = [
+            {"op": "node", "id": 1, "kind": int(NodeKind.FUNCTION_DEFINITION), "intention": ""},
+            {"op": "edge", "id": -1, "source": 0, "target": 1, "kind": 1, "position": 0}]
+        stage_options = options | {"max_operations": 2, "max_intention_bytes": 0, "max_constant_bytes": 0,
+                                   "max_creation_splits": 1, "max_node_splits": 1, "max_constant_splits": 1}
+        with self.assertRaises((ValueError, NativeCatalogError)):
+            bitmap_directory.stage_rooted_bitmap_indexed_create_edit_remove_gubid_draft(
+                runtime, ws, roots["outgoing_root"], roots["incoming_root"], creations, [], [],
+                **(stage_options | {"max_ranges": 1}))
+        self.assertEqual(self.contents(ws, size), original)
+        records = None
+        for operation, overrides in (
+                (24, {"binding_inserts": []}),
+                (25, {}),
+                (26, {"allocate_update_overflow": True, "max_constant_splits": 0}),
+                (27, {"allocate_update_overflow": True, "max_node_splits": 0, "max_constant_splits": 0})):
+            draft = self.buffer(size)
+            self.assertEqual(self.call(6, 15, ws, 0, draft, 0, size), (0, 0))
+            with patch.object(bitmap_directory, "_invoke", wraps=bitmap_directory._invoke) as native:
+                result = bitmap_directory.stage_rooted_bitmap_indexed_create_edit_remove_gubid_draft(
+                    runtime, draft, roots["outgoing_root"], roots["incoming_root"], creations, [], [],
+                    **(stage_options | overrides))
+            self.assertEqual((result["outgoing_changes"], result["incoming_changes"]), (1, 1))
+            self.assertEqual(sum(call.args[1:3] == (80, operation) for call in native.call_args_list), 1)
+            validation = {key: value for key, value in options.items()
+                          if key not in ("max_write_set_bytes", "max_staged_pages")}
+            self.assertEqual(bitmap_directory.validate_rooted_bitmap_catalog_adjacency(
+                runtime, draft, roots["outgoing_root"], roots["incoming_root"], **validation)["edges"], 1)
+            with closing(bitmap_directory._iter_validated_rooted_catalog_records(
+                    runtime, draft, range(1, table_count + 1), max_value_bytes=256,
+                    max_records=20, max_total_bytes=2000)) as rows:
+                actual_records = list(rows)
+            if records is None:
+                records = actual_records
+            else:
+                self.assertEqual(actual_records, records)
+            self.assertEqual(self.contents(ws, size), original)
+
     def test_gubid_stages_inline_creation_records_with_splits(self):
         runtime = NativeCatalogRuntime({**self.loaded, **self.runtimes})
         pages, table_count = 40, 10
