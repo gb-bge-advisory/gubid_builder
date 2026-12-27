@@ -80,6 +80,8 @@ skipping all supplied explicit requests. A Python test-facing wrapper validates
 version-two drafts and calls it; planning does not reserve or stage IDs.
 An experimental unindexed creation-draft wrapper uses the plan and resolves
 node aliases in Python; edge IDs are still explicit and publication is separate.
+An explicit-index draft wrapper also maintains adjacency indexes while
+including their pages in planner reservations.
 Library 68 also provides direct node and signed-edge field encoding, inline
 staging, integer/text/byte-constant, metadata and export/import field staging,
 private creation of inline integer, text or byte nodes with their constants,

@@ -2433,6 +2433,11 @@ batch through the existing private GUBID draft path. Edge IDs must be explicit;
 this is not a general graph batch or publication interface. The exclusive
 view must remain stable, and the original write set must be discarded after
 an unexpected final-copy failure.
+`stage_rooted_bitmap_indexed_auto_node_batch_gubid_draft` extends this
+creation path to explicitly located adjacency indexes. It validates index
+parity, includes index pages in planner reservations and stages index changes
+with the graph on a private draft. Node aliases are resolved in Python; edge
+IDs remain explicit. It does not publish or reserve planned IDs.
 Callers must supply complete roots and external reservations, separately
 validate graph semantics, and discard output on failure. Collection alone
 does not validate ownership.

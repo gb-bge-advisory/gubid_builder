@@ -4487,18 +4487,7 @@ def stage_rooted_bitmap_create_batch_gubid_draft(runtime, write_set, operations,
         auto_compact_creations=auto_compact_creations, max_compactions=max_compactions)
 
 
-def stage_rooted_bitmap_auto_node_batch_gubid_draft(
-        runtime, write_set, operations, *, table_count, max_directory_pages, max_ranges, max_file_pages,
-        max_owned_pages, max_write_set_bytes, max_staged_pages, max_value_bytes, max_records, max_total_bytes,
-        max_operations, auto_compact_creations=False, max_compactions=0, allocate_overflow=False,
-        auto_split_creations=False, max_splits=0):
-    """Stage an unindexed creation draft with planned node IDs and aliases.
-
-    Node, integer and constant creations may omit ``id`` when they have a
-    unique ``as`` alias. Edges require explicit IDs and may reference node
-    aliases. The caller holds the exclusive view stable; this does not publish.
-    Discard the original after an unexpected final-copy failure.
-    """
+def _prepare_auto_node_creations(runtime, write_set, operations, *, max_operations, **plan_limits):
     if (type(max_operations) is not int or not 0 <= max_operations < 2**63 or
             not isinstance(operations, (tuple, list)) or len(operations) > max_operations):
         raise ValueError("Invalid graph operation limit")
@@ -4524,10 +4513,7 @@ def stage_rooted_bitmap_auto_node_batch_gubid_draft(
         else:
             normalized.append((entry, None))
     planned = iter(plan_rooted_bitmap_node_ids_gubid(
-        runtime, write_set, explicit, automatic, table_count=table_count,
-        max_directory_pages=max_directory_pages, max_ranges=max_ranges, max_file_pages=max_file_pages,
-        max_owned_pages=max_owned_pages, max_value_bytes=max_value_bytes, max_records=max_records,
-        max_total_bytes=max_total_bytes, max_operations=max_operations))
+        runtime, write_set, explicit, automatic, max_operations=max_operations, **plan_limits))
     for entry, alias in normalized:
         if entry["op"] != "edge":
             if "id" not in entry:
@@ -4541,8 +4527,28 @@ def stage_rooted_bitmap_auto_node_batch_gubid_draft(
                     if entry[name] not in aliases:
                         raise ValueError(f"Unknown node alias {entry[name]!r}")
                     entry[name] = aliases[entry[name]]
+    return [entry for entry, _ in normalized], aliases
+
+
+def stage_rooted_bitmap_auto_node_batch_gubid_draft(
+        runtime, write_set, operations, *, table_count, max_directory_pages, max_ranges, max_file_pages,
+        max_owned_pages, max_write_set_bytes, max_staged_pages, max_value_bytes, max_records, max_total_bytes,
+        max_operations, auto_compact_creations=False, max_compactions=0, allocate_overflow=False,
+        auto_split_creations=False, max_splits=0):
+    """Stage an unindexed creation draft with planned node IDs and aliases.
+
+    Node, integer and constant creations may omit ``id`` when they have a
+    unique ``as`` alias. Edges require explicit IDs and may reference node
+    aliases. The caller holds the exclusive view stable; this does not publish.
+    Discard the original after an unexpected final-copy failure.
+    """
+    normalized, aliases = _prepare_auto_node_creations(
+        runtime, write_set, operations, max_operations=max_operations, table_count=table_count,
+        max_directory_pages=max_directory_pages, max_ranges=max_ranges, max_file_pages=max_file_pages,
+        max_owned_pages=max_owned_pages, max_value_bytes=max_value_bytes, max_records=max_records,
+        max_total_bytes=max_total_bytes)
     result = stage_rooted_bitmap_create_batch_gubid_draft(
-        runtime, write_set, [entry for entry, _ in normalized], table_count=table_count,
+        runtime, write_set, normalized, table_count=table_count,
         max_directory_pages=max_directory_pages, max_ranges=max_ranges, max_file_pages=max_file_pages,
         max_owned_pages=max_owned_pages, max_write_set_bytes=max_write_set_bytes,
         max_staged_pages=max_staged_pages, max_value_bytes=max_value_bytes, max_records=max_records,
@@ -7221,6 +7227,39 @@ def stage_rooted_bitmap_indexed_create_edit_remove_gubid_draft(
         max_file_pages=max_file_pages, max_owned_pages=max_owned_pages, max_write_set_bytes=max_write_set_bytes,
         max_staged_pages=max_staged_pages, max_value_bytes=max_value_bytes, max_records=max_records,
         max_total_bytes=max_total_bytes, batch_existing_index_leaves=True, gubid_draft=True)
+
+
+def stage_rooted_bitmap_indexed_auto_node_batch_gubid_draft(
+        runtime, write_set, outgoing_root_page, incoming_root_page, operations, *, table_count, max_children,
+        max_scanned_edges, other_pages=(), max_directory_pages, max_ranges, max_file_pages, max_owned_pages,
+        max_write_set_bytes, max_staged_pages, max_value_bytes, max_records, max_total_bytes, max_operations,
+        max_creation_splits, allocate_creation_overflow=False):
+    """Stage an indexed creation draft with planned node IDs and aliases.
+
+    Edge IDs remain explicit. The caller supplies complete external reservations
+    and retains the exclusive view; this does not publish. Discard the original
+    after an unexpected final-copy failure.
+    """
+    limits = dict(table_count=table_count, max_children=max_children, max_scanned_edges=max_scanned_edges,
+                  other_pages=other_pages, max_directory_pages=max_directory_pages, max_ranges=max_ranges,
+                  max_file_pages=max_file_pages, max_owned_pages=max_owned_pages, max_value_bytes=max_value_bytes,
+                  max_records=max_records, max_total_bytes=max_total_bytes)
+    validate_rooted_bitmap_catalog_adjacency_gubid_draft(
+        runtime, write_set, outgoing_root_page, incoming_root_page, **limits)
+    index_pages = _collect_rooted_bitmap_index_reservations_gubid(
+        runtime, write_set, outgoing_root_page, incoming_root_page, max_children=max_children,
+        max_file_pages=max_file_pages, max_owned_pages=max_owned_pages)
+    creations, aliases = _prepare_auto_node_creations(
+        runtime, write_set, operations, table_count=table_count, other_pages=(*other_pages, *index_pages),
+        max_directory_pages=max_directory_pages, max_ranges=max_ranges, max_file_pages=max_file_pages,
+        max_owned_pages=max_owned_pages, max_value_bytes=max_value_bytes, max_records=max_records,
+        max_total_bytes=max_total_bytes, max_operations=max_operations)
+    result = stage_rooted_bitmap_indexed_create_edit_remove_gubid_draft(
+        runtime, write_set, outgoing_root_page, incoming_root_page, creations, [], [], **limits,
+        max_write_set_bytes=max_write_set_bytes, max_staged_pages=max_staged_pages, max_operations=max_operations,
+        max_intention_bytes=0, max_constant_bytes=0, max_creation_splits=max_creation_splits,
+        max_node_splits=0, max_constant_splits=0, allocate_creation_overflow=allocate_creation_overflow)
+    return {**result, "aliases": aliases}
 
 
 def stage_discoverable_rooted_bitmap_graph_batch(runtime, write_set, document, *, table_count, max_children,

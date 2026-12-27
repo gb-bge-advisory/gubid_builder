@@ -17552,6 +17552,45 @@ class MultiBitmapTransactionTests(unittest.TestCase):
         self.assertEqual(self.contents(ws, size), saved)
         with CatalogSnapshot(plan_reference, multi_bitmap=True) as snapshot:
             self.assertEqual(compare(runtime, snapshot, failed, **snapshot_limits)["edges"], None)
+        indexed_auto = self.buffer(size)
+        self.assertEqual(self.call(6, 15, ws, 0, indexed_auto, 0, size), (0, 0))
+        roots = build_rooted_bitmap_adjacency_indexes(runtime, indexed_auto, **limits, **validation)
+        outgoing, incoming = roots["outgoing_root"], roots["incoming_root"]
+        indexed_before = self.contents(indexed_auto, size)
+        indexed_stage = bitmap_directory.stage_rooted_bitmap_indexed_auto_node_batch_gubid_draft
+        indexed_limits = auto_limits | {"max_children": 1, "max_scanned_edges": 8, "max_creation_splits": 1}
+        for invalid in invalid_batches:
+            with self.assertRaises(ValueError):
+                indexed_stage(runtime, indexed_auto, outgoing, incoming, invalid, **indexed_limits)
+            self.assertEqual(self.contents(indexed_auto, size), indexed_before)
+
+        def fail_indexed_auto(call, library, operation, *values):
+            result = invoke(call, library, operation, *values)
+            if (library, operation) == (80, 25):
+                raise RuntimeError("injected indexed automatic creation failure")
+            return result
+
+        with patch.object(bitmap_directory, "_invoke", side_effect=fail_indexed_auto):
+            with self.assertRaisesRegex(RuntimeError, "injected indexed automatic creation"):
+                indexed_stage(runtime, indexed_auto, outgoing, incoming, auto_operations, **indexed_limits)
+        self.assertEqual(self.contents(indexed_auto, size), indexed_before)
+        with patch("sqlite3.connect", side_effect=AssertionError("SQLite must not be used")):
+            indexed_result = indexed_stage(runtime, indexed_auto, outgoing, incoming, auto_operations,
+                                           **indexed_limits)
+            report = bitmap_directory.validate_rooted_bitmap_catalog_adjacency_gubid_draft(
+                runtime, indexed_auto, outgoing, incoming, **plan_limits, max_children=1, max_scanned_edges=8)
+        self.assertEqual((indexed_result["graph"]["created_nodes"], indexed_result["graph"]["created_edges"]),
+                         (5, 1))
+        self.assertEqual((indexed_result["outgoing_changes"], indexed_result["incoming_changes"]), (1, 1))
+        self.assertEqual(indexed_result["aliases"], aliases)
+        self.assertEqual(report["edges"], 1)
+        reservations = bitmap_directory._collect_rooted_bitmap_index_reservations_gubid(
+            runtime, indexed_auto, outgoing, incoming, max_children=1, max_file_pages=80, max_owned_pages=60)
+        with CatalogSnapshot(plan_reference, multi_bitmap=True) as snapshot:
+            bitmap_directory.verify_rooted_bitmap_catalog_snapshot(
+                runtime, snapshot, indexed_auto, other_pages=reservations,
+                **{key: value for key, value in plan_limits.items() if key != "table_count"})
+        self.assertEqual(self.contents(ws, size), saved)
         legacy_export = self.root / "discovered-legacy-export.sqlite"
         exporter = bitmap_directory.export_discovered_rooted_bitmap_catalog_sqlite
         self.assertEqual(exporter(runtime, ws, legacy_export, table_count=9,
