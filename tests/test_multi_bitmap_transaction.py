@@ -2252,7 +2252,7 @@ class MultiBitmapTransactionTests(unittest.TestCase):
 
         def fail_integrated_binding(call, library, selected, *values):
             result = invoke_integrated(call, library, selected, *values)
-            if (library, selected) == (79, 48):
+            if (library, selected) == (79, 57):
                 raise RuntimeError("injected graph and binding failure")
             return result
 
@@ -2266,7 +2266,7 @@ class MultiBitmapTransactionTests(unittest.TestCase):
                                             **integrated_options),
                              {"created_nodes": 1, "created_edges": 0, "updates": 1, "removed_nodes": 0,
                               "removed_edges": 0, "removed_bindings": 0, "created_bindings": 61})
-        self.assertEqual(sum(call.args[1:3] == (79, 48) for call in native.call_args_list), 1)
+        self.assertEqual(sum(call.args[1:3] == (79, 57) for call in native.call_args_list), 1)
         bitmap_directory.stage_rooted_bitmap_create_batch_gubid_draft(
             runtime, integrated_reference, phase_nodes, **large_binding_options, max_operations=1,
             auto_split_creations=True, max_splits=2)
@@ -2302,7 +2302,7 @@ class MultiBitmapTransactionTests(unittest.TestCase):
             "max_constant_bytes": 0, "max_creation_splits": 2, "max_node_splits": 0, "max_constant_splits": 0,
             "allocate_update_overflow": True, "reclaim_update_overflow": True, "binding_inserts": phase_bindings,
             "max_binding_splits": 2}
-        for failure in ((80, 11), (80, 2)):
+        for failure in ((80, 12), (80, 2)):
             invoke_indexed_binding = bitmap_directory._invoke
 
             def fail_indexed_binding(call, library, selected, *values):
@@ -2325,7 +2325,7 @@ class MultiBitmapTransactionTests(unittest.TestCase):
         self.assertEqual(indexed_binding_result["graph"]["created_bindings"], len(phase_bindings))
         self.assertEqual((indexed_binding_result["outgoing_changes"],
                           indexed_binding_result["incoming_changes"]), (1, 1))
-        self.assertEqual(sum(call.args[1:3] == (80, 11) for call in native.call_args_list), 1)
+        self.assertEqual(sum(call.args[1:3] == (80, 12) for call in native.call_args_list), 1)
         with closing(bitmap_directory._iter_validated_rooted_catalog_records(
                 runtime, indexed_binding_draft, range(1, table_count + 1), **large_binding_scan)) as a, \
              closing(bitmap_directory._iter_validated_rooted_catalog_records(
@@ -16447,7 +16447,7 @@ class MultiBitmapTransactionTests(unittest.TestCase):
                               **(binding_phase_limits | overrides))
             self.assertEqual(self.contents(indexed_binding, size), binding_before)
         invoke_binding_phase = bitmap_directory._invoke
-        for failure in ((79, 49), (79, 55), (80, 11), (80, 2)):
+        for failure in ((79, 49), (80, 12), (80, 2)):
             def fail_binding_phase(call, library, selected, *values):
                 result = invoke_binding_phase(call, library, selected, *values)
                 if (library, selected) == failure:
@@ -16466,10 +16466,10 @@ class MultiBitmapTransactionTests(unittest.TestCase):
         self.assertEqual(indexed_binding_result["graph"]["created_bindings"], 2)
         self.assertEqual((indexed_binding_result["outgoing_changes"],
                           indexed_binding_result["incoming_changes"]), (1, 1))
-        self.assertEqual(sum(call.args[1:3] == (80, 11) for call in native.call_args_list), 1)
+        self.assertEqual(sum(call.args[1:3] == (80, 12) for call in native.call_args_list), 1)
         self.assertEqual(sum(call.args[1:3] == (80, 2) for call in native.call_args_list), 1)
         self.assertEqual(sum(call.args[1:3] == (79, 49) for call in native.call_args_list), 1)
-        self.assertEqual(sum(call.args[1:3] == (79, 55) for call in native.call_args_list), 1)
+        self.assertFalse(any(call.args[1:3] == (79, 55) for call in native.call_args_list))
         with CatalogSnapshot(binding_sqlite, multi_bitmap=True) as snapshot:
             self.assertEqual(compare(runtime, snapshot, indexed_binding, **snapshot_limits)["edges"], 2)
         discovered_combined = self.buffer(size)

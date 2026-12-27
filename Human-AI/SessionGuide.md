@@ -104,12 +104,10 @@ graph/index validation. Library 79:55 combines node and edge encoding with
 separate limits; it does not stage or validate graph/index semantics.
 Split-creation and three-phase draft wrappers use 79:55.
 Library 79:56 composes logical creation encoding and split-capable staging,
-with optional overflow allocation. The standalone split-creation draft uses it;
-three-phase drafts still pass separately encoded physical frames.
-Low-level 79:57 combines creation encoding with graph and binding phases;
-draft wrappers do not yet use it.
-Low-level 80:12 collects edge pairs around 79:57 without index maintenance or
-publication; draft wrappers do not yet use it.
+with optional overflow allocation. The standalone split-creation draft uses it.
+Library 79:57 combines creation encoding with graph and binding phases for
+the unindexed draft. Library 80:12 collects edge pairs around 79:57 for indexed
+drafts, which use 80:2 for index maintenance. Neither operation publishes.
 The experimental explicit-root and discovered indexed three-phase wrappers
 coordinate graph phases and index maintenance on private copies, checking
 initial and final parity. Update overflow allocation and replacement-chain

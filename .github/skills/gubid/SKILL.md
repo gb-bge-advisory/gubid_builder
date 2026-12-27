@@ -1222,21 +1222,22 @@ Library 79:55 combines ordered node and edge streams through 79:54 and 79:50,
 writing node frames before edge frames. It bounds the streams separately,
 uses temporary buffers and does not stage, publish or validate ownership,
 graph semantics or indexes. Discard its output after failure; the standalone
-split-creation draft uses it through 79:56 and three-phase drafts use it.
+split-creation draft uses it through 79:56, graph-and-binding drafts through
+79:57 and other split-capable three-phase drafts directly.
 Library 79:56 composes logical creation encoding and split-capable physical
 staging on a disposable private write set. The caller supplies the exact
 physical stream size and validates ownership, mapping, reservations,
 graph semantics and indexes; discard private state on failure. It does not
-maintain indexes or publish. The standalone split-creation draft uses it;
-three-phase wrappers still use separately encoded creation frames.
+maintain indexes or publish. The standalone split-creation draft uses it.
 Library 79:57 composes logical creation encoding with split-capable graph and
 binding phases. Callers supply the exact physical stream size and validate
 ownership, reservations and executable/library semantics; discard private
-drafts and outputs after failure. It neither maintains indexes nor publishes,
-and draft wrappers do not yet use it.
+drafts and outputs after failure. It neither maintains indexes nor publishes. The
+unindexed split-capable graph-and-binding draft uses it.
 Library 80:12 collects pre- and post-phase edge pairs around 79:57. It neither
 maintains indexes nor publishes; callers validate parity and discard failed
-private drafts and outputs. Draft wrappers do not yet use it.
+private drafts and outputs. Explicit-root and discovered indexed
+graph-and-binding drafts use it with 80:2 for index edits.
 Library 80:6 collects exact-sized pre/post edge-pair snapshots around 79:21;
 it does not maintain indexes or publish.
 `stage_rooted_bitmap_indexed_create_edit_remove_gubid_draft` uses 80:4 for

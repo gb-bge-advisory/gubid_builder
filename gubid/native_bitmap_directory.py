@@ -6123,8 +6123,16 @@ def stage_rooted_bitmap_create_edit_remove_gubid_draft(
 
             private, directory, update_source, removal_source, totals, summary, created = (
                 buffer(length) for length in (size, PAGE_SIZE, len(packed_updates), len(packed_removals), 16, 16, 16))
-            source = _graph_split_creation_buffer(runtime, buffer, packed_physical, packed_logical_edges,
-                                                   node_encoding, max_value_bytes=max_value_bytes, table_count=table_count)
+            logical_binding_phase = (prepared_bindings is not None and auto_split_node_updates and
+                                     auto_split_constant_updates)
+            if logical_binding_phase:
+                source, edge_source = buffer(len(packed_physical)), buffer(len(packed_logical_edges))
+                runtime.write_buffer(source, bytes(packed_physical))
+                runtime.write_buffer(edge_source, bytes(packed_logical_edges))
+            else:
+                source = _graph_split_creation_buffer(runtime, buffer, packed_physical, packed_logical_edges,
+                                                     node_encoding, max_value_bytes=max_value_bytes,
+                                                     table_count=table_count)
             _invoke(runtime, 6, 15, write_set, 0, private, 0, size)
             _rooted_catalog_tables(runtime, private, **validation)
             _invoke(runtime, 18, 4, private, 1, directory)
@@ -6156,12 +6164,16 @@ def stage_rooted_bitmap_create_edit_remove_gubid_draft(
                                                                max_edit_bytes=max_total_bytes)
                         binding_arguments = (*arguments, max_owned_pages, overflow_mode,
                                              int(reclaim_removed_overflow), binding_source, max_binding_splits)
+                        node_size, logical_count, physical_count = node_encoding
+                        binding_arguments += (edge_source, node_size + edge_count * 80, logical_count,
+                                              node_size - 24 * physical_count, edge_count,
+                                              len(packed_logical_edges))
                         if _pair_output is None:
-                            count = _invoke(runtime, 79, 48, *binding_arguments)
+                            count = _invoke(runtime, 79, 57, *binding_arguments)
                         else:
                             pair_limit, before_pairs, after_pairs = _pair_output(
                                 edge_count, sum(item["op"] == "remove_edge" for item in removals))
-                            count = _invoke(runtime, 80, 11, *binding_arguments, pair_limit, before_pairs, after_pairs)
+                            count = _invoke(runtime, 80, 12, *binding_arguments, pair_limit, before_pairs, after_pairs)
                     elif _pair_output is None:
                         operation = 46 if coordinated else 21 if reclaim_removed_overflow else 19
                         count = _invoke(runtime, 79, operation, *arguments, *extra)

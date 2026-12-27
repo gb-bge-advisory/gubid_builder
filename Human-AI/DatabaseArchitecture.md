@@ -4384,23 +4384,23 @@ Library 79:55 combines ordered logical node and edge streams using 79:54 and
 their counts and record bytes separately, checks individual record limits and
 output capacity, and uses temporary buffers. Callers validate ownership,
 graph semantics and indexes and discard output on failure. It does not stage
-or publish; standalone split-creation uses it through 79:56, and three-phase
-draft wrappers use it directly.
+or publish; standalone split-creation uses it through 79:56, graph-and-binding
+drafts through 79:57, and other split-capable three-phase drafts directly.
 Library 79:56 composes 79:55 encoding with 79:7 split-capable creation staging
 on a disposable private write set, with optional overflow allocation. The
 caller supplies the exact physical stream size, checks ownership, mapping and
 reservations and validates graph semantics and indexes; discard private state
 after failure. This operation does not maintain indexes or publish; the
-standalone split-creation draft uses it, while three-phase wrappers still use
-separately encoded physical frames.
+standalone split-creation draft uses it.
 Library 79:57 combines 79:55 encoding with 79:48 graph and binding phases.
 Callers supply the exact physical stream size, validate ownership, reservations
 and executable/library semantics, and discard private drafts and outputs on
-failure. It does not maintain indexes or publish; wrapper integration remains
-separate.
+failure. It does not maintain indexes or publish; the unindexed split-capable
+graph-and-binding draft uses it.
 Library 80:12 collects pre- and post-phase edge-pair snapshots around 79:57.
 It does not edit indexes or publish; callers validate graph/index parity and
-discard private state and outputs after failure. Wrappers do not yet use it.
+discard private state and outputs after failure. Explicit-root and discovered
+indexed graph-and-binding drafts use it with 80:2 for index edits.
 Library 80 operation 6 collects pre- and post-phase edge pairs around 79:21.
 The caller supplies exact-sized buffers, validates ownership and parity, and
 discards failed drafts; indexed wrappers pass its pairs to 80:2 for staging.
