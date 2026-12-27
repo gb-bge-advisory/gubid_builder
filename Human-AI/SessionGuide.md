@@ -103,8 +103,9 @@ encodes ordered tagged node streams via 79:51–53, without staging or
 graph/index validation. Library 79:55 combines node and edge encoding with
 separate limits; it does not stage or validate graph/index semantics.
 Split-creation and three-phase draft wrappers use 79:55.
-Low-level 79:56 composes logical creation encoding and split-capable staging,
-with optional overflow allocation; draft wrappers do not yet use it.
+Library 79:56 composes logical creation encoding and split-capable staging,
+with optional overflow allocation. The standalone split-creation draft uses it;
+three-phase drafts still pass separately encoded physical frames.
 The experimental explicit-root and discovered indexed three-phase wrappers
 coordinate graph phases and index maintenance on private copies, checking
 initial and final parity. Update overflow allocation and replacement-chain

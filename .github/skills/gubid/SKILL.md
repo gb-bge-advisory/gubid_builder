@@ -1221,13 +1221,14 @@ it for ordered node streams.
 Library 79:55 combines ordered node and edge streams through 79:54 and 79:50,
 writing node frames before edge frames. It bounds the streams separately,
 uses temporary buffers and does not stage, publish or validate ownership,
-graph semantics or indexes. Discard its output after failure; split-creation
-and three-phase draft wrappers use it.
+graph semantics or indexes. Discard its output after failure; the standalone
+split-creation draft uses it through 79:56 and three-phase drafts use it.
 Library 79:56 composes logical creation encoding and split-capable physical
 staging on a disposable private write set. The caller supplies the exact
 physical stream size and validates ownership, mapping, reservations,
 graph semantics and indexes; discard private state on failure. It does not
-maintain indexes or publish, and wrappers do not yet use it.
+maintain indexes or publish. The standalone split-creation draft uses it;
+three-phase wrappers still use separately encoded creation frames.
 Library 80:6 collects exact-sized pre/post edge-pair snapshots around 79:21;
 it does not maintain indexes or publish.
 `stage_rooted_bitmap_indexed_create_edit_remove_gubid_draft` uses 80:4 for

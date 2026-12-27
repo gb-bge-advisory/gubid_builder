@@ -4428,8 +4428,9 @@ def _stage_rooted_bitmap_create_batch_split_gubid(
             return handle
 
         private, directory = buffer(size), buffer(4096)
-        source = _graph_split_creation_buffer(runtime, buffer, packed, logical_edges, node_encoding,
-                                              max_value_bytes=max_value_bytes, table_count=table_count)
+        node_fields, edge_fields = buffer(len(packed)), buffer(len(logical_edges))
+        runtime.write_buffer(node_fields, bytes(packed))
+        runtime.write_buffer(edge_fields, bytes(logical_edges))
         _invoke(runtime, 6, 15, write_set, 0, private, 0, size)
         validate_rooted_bitmap_catalog_gubid_draft(runtime, private, **validation)
         _invoke(runtime, 18, 4, private, 1, directory)
@@ -4441,11 +4442,13 @@ def _stage_rooted_bitmap_create_batch_split_gubid(
         ids = _invoke(runtime, 7, 1, len(descriptors) // 32)
         resources.callback(_invoke, runtime, 7, 10, ids)
         runtime.write_buffer(sequence, descriptors)
-        count = _invoke(runtime, 79, 7 if allocate_overflow else 4,
-                        private, directory, table_count, source, sequence, descriptor, ids, verify,
+        node_size, node_count, physical_count = node_encoding
+        count = _invoke(runtime, 79, 56,
+                        private, directory, table_count, node_fields, sequence, descriptor, ids, verify,
                         root, leaf, left, right, bitmap, target, indexes, images, planned, max_staged_pages,
                         work, physical_nodes + edges, max_total_bytes, max_splits,
-                        *((max_owned_pages,) if allocate_overflow else ()))
+                        max_owned_pages if allocate_overflow else 0, edge_fields, node_size + edges * 80,
+                        node_count, node_size - 24 * physical_count, max_value_bytes, edges, len(logical_edges))
         if count != physical_nodes + edges:
             raise ValueError("Graph creation count changed during staging")
         validate_rooted_bitmap_catalog_gubid_draft(runtime, private, **validation)
