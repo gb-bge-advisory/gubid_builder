@@ -188,6 +188,8 @@ Library 79:58 sizes logical creation streams for split-creation and
 split-capable three-phase drafts.
 Library 79:59 combines sizing and split-capable logical creation staging for
 the standalone split-creation draft.
+Low-level 79:60 combines creation sizing with graph and binding phases;
+wrapper integration remains separate.
 The library registry is in
 [`gubid/stdlib.py`](../gubid/stdlib.py); detailed contracts and limitations
 are in [DatabaseArchitecture.md](DatabaseArchitecture.md). These are

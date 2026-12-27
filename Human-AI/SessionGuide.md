@@ -112,6 +112,8 @@ Library 79:58 sizes logical creation streams without encoding, staging or
 graph validation; split-creation and split-capable three-phase drafts use it.
 Library 79:59 combines sizing and split-capable logical creation staging for
 the standalone split-creation draft.
+Low-level 79:60 combines creation sizing with graph and binding phases; draft
+wrappers do not yet use it.
 The experimental explicit-root and discovered indexed three-phase wrappers
 coordinate graph phases and index maintenance on private copies, checking
 initial and final parity. Update overflow allocation and replacement-chain

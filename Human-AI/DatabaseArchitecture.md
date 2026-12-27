@@ -4410,6 +4410,10 @@ Library 79:59 composes 79:58 sizing with 79:56 logical creation staging,
 including optional overflow. Callers validate ownership, mapping, reservations,
 graph semantics and indexes and discard private state on failure. It does not
 maintain indexes or publish; the standalone split-creation draft uses it.
+Library 79:60 composes 79:58 sizing with 79:57 graph and binding phases.
+Callers validate ownership, reservations and executable/library semantics
+and discard private drafts and outputs after failure. It does not maintain
+indexes or publish; wrapper integration remains separate.
 Library 80 operation 6 collects pre- and post-phase edge pairs around 79:21.
 The caller supplies exact-sized buffers, validates ownership and parity, and
 discards failed drafts; indexed wrappers pass its pairs to 80:2 for staging.

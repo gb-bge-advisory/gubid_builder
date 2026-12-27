@@ -2244,6 +2244,17 @@ class MultiBitmapTransactionTests(unittest.TestCase):
         self.assertEqual(self.call(80, 12, *logical_paired_args), (0, 63))
         self.assertEqual(self.contents(logical_pair_after, 56),
                          outgoing_key(0, 3, -1) + incoming_key(201, 0, 3, -1))
+        sized_binding_draft = self.buffer(size)
+        self.assertEqual(self.call(6, 15, binding_seed, 0, sized_binding_draft, 0, size), (0, 0))
+        sized_binding_args = logical_paired_args[:30]
+        sized_binding_args[0] = sized_binding_draft
+        for index, value in ((29, logical_source), (8, 0), (11, 1), (12, 87), (9, 55)):
+            invalid = sized_binding_args.copy()
+            invalid[index] = value
+            self.assertNotEqual(self.call(79, 60, *invalid)[0], 0)
+            self.assertEqual(self.contents(sized_binding_draft, size), binding_saved)
+        self.assertEqual(self.call(79, 60, *sized_binding_args), (0, 63))
+        self.assertEqual(self.contents(sized_binding_draft, size), self.contents(paired_logical, size))
         logical_pair_reference = self.buffer(size)
         self.assertEqual(self.call(6, 15, phase_binding_reference, 0, logical_pair_reference, 0, size), (0, 0))
         bitmap_directory.stage_rooted_bitmap_create_batch_gubid_draft(
@@ -4466,7 +4477,7 @@ class MultiBitmapTransactionTests(unittest.TestCase):
         self.assertEqual(json.loads((base.ROOT / "gubid/data/stdlib/graph-phase-coordinator.json").read_text()),
                          coordinator)
         self.assertEqual([item["external_id"] for item in read_library(self.loaded[79]._name)["exports"]],
-                         list(range(1, 60)))
+                         list(range(1, 61)))
         for exported in coordinator["public_functions"]:
             signature = inspect_function(self.root / "graph-phase-coordinator.sqlite",
                                          exported["node_id"])["functions"][0]["signature"]

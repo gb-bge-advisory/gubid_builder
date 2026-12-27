@@ -1247,6 +1247,10 @@ Library 79:59 composes sizing, encoding and split-capable creation staging on
 a disposable private write set. Callers validate ownership, reservations,
 graph semantics and indexes and discard private state on failure. It does not
 maintain indexes or publish; the standalone split-creation draft uses it.
+Library 79:60 combines logical creation sizing with graph and binding phases.
+Callers validate ownership, reservations and executable/library semantics and
+discard private drafts and outputs on failure. It does not maintain indexes or
+publish; draft wrappers do not yet use it.
 Library 80:6 collects exact-sized pre/post edge-pair snapshots around 79:21;
 it does not maintain indexes or publish.
 `stage_rooted_bitmap_indexed_create_edit_remove_gubid_draft` uses 80:4 for

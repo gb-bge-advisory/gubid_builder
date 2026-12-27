@@ -3117,7 +3117,7 @@ def build():
                       (body.block, release.block)))
         return v(result), s.position
 
-    g.function(
+    logical_binding_phase_function, logical_binding_phase_arguments = g.function(
         57, ("int64",) * 35, "int64", "Encode logical creations and stage graph and binding phases.",
         stage_logical_graph_binding_phases,
         parameter_intentions=("Disposable private active write set bound to a stable exclusively locked cache.",
@@ -3253,6 +3253,52 @@ def build():
                           "and reservations, validates graph semantics and indexes, and discards private "
                           "state on failure. No index maintenance or publication."),
         return_argument_intention="The number of newly staged physical records.")
+
+    def size_and_stage_logical_graph_binding_phases(block, args):
+        s = Steps(block)
+        result = s.declare(c(0), "Track staged graph operations and bindings.")
+        sizes = s.declare(g.native_call(6, 10, c(32)), "Allocate the creation sizing output.")
+        body, release = Steps(g.node(K.BLOCK)), Steps(g.node(K.BLOCK))
+        total = body.declare(g.call(creation_size_function, creation_size_arguments,
+                                    (a(args, 3), a(args, 29), v(sizes), a(args, 8), a(args, 11),
+                                     a(args, 12))), "Size the logical creation streams.")
+        node_bytes = body.declare(call(9, 14, v(sizes), c(8)), "Read the encoded node record bytes.")
+        edge_bytes = body.declare(g.native_call(6, 11, a(args, 29)), "Measure logical edge fields.")
+        edge_count = body.declare(g.binary("divide", v(edge_bytes), c(56)), "Count logical edges.")
+        body.edge(g.assign(result, g.call(logical_binding_phase_function, logical_binding_phase_arguments,
+                                         (*(a(args, index) for index in range(30)), v(total), a(args, 8),
+                                          v(node_bytes), v(edge_count), v(edge_bytes)))))
+        release.edge(g.native_call(6, 17, v(sizes)))
+        s.edge(g.call(BUILTINS["scoped_cleanup"],
+                      (BUILTINS["scoped_body_argument"], BUILTINS["scoped_finally_argument"]),
+                      (body.block, release.block)))
+        return v(result), s.position
+
+    g.function(
+        60, ("int64",) * 30, "int64", "Size logical creations and stage graph and binding phases.",
+        size_and_stage_logical_graph_binding_phases,
+        parameter_intentions=("Disposable private active write set bound to a stable exclusively locked cache.",
+                              "Distinct caller-validated catalog directory page.", "Catalog table count, nine or ten.",
+                              "Distinct tagged ordered logical node stream.", "Distinct logical node update stream.",
+                              "Distinct logical constant update stream.",
+                              "Distinct graph-update stream excluding node and constant families.",
+                              "Distinct logical removal stream.", "Nonnegative shared operation limit.",
+                              "Nonnegative maximum record bytes.", "Nonnegative maximum staged pages.",
+                              "Nonnegative maximum catalog records.", "Nonnegative maximum catalog bytes.",
+                              "Nonnegative per-tree footprint limit.", "Distinct 16-byte record totals output.",
+                              "Distinct 16-byte removal counts output.", "Nonnegative node intention byte limit.",
+                              "Nonnegative constant update byte limit.", "Distinct bitmap descriptor sequence.",
+                              "Nonnegative creation overflow-page limit.", "Nonnegative creation split limit.",
+                              "Nonnegative node update split limit.", "Nonnegative constant update split limit.",
+                              "Distinct 16-byte creation counts output.", "Nonnegative update overflow-page limit.",
+                              "Update overflow mode, zero through three.",
+                              "Zero or one to reclaim removed overflow chains.",
+                              "Distinct physical binding insertion stream.",
+                              "Nonnegative maximum binding leaf splits.", "Distinct logical edge creation stream."),
+        result_intention=("Number of graph operations and binding inserts. Caller validates ownership, "
+                          "reservations and executable/library semantics and discards private drafts and "
+                          "outputs on failure. No index edits or publication."),
+        return_argument_intention="The number of completed graph operations and binding inserts.")
     document = g.document()
     document["metadata"][0]["library_id"] = 79
     return document
