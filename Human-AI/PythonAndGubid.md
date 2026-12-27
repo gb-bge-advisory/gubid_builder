@@ -208,10 +208,9 @@ frames under a bounded segment plan.
 Library 79:67 sizes, encodes and inserts mixed bindings with bounded
 splits; the standalone binding draft uses it for mixed inputs.
 Library 79:68 composes self-sized graph phases and mixed binding insertion for
-unindexed drafts. Indexed drafts use 80:18 plus 80:2; callers discard failed
-drafts and outputs, and publication remains separate.
-Low-level library 80:19 composes mixed graph-binding phases with both index
-edits; wrapper integration and publication remain separate.
+unindexed drafts. Indexed drafts use 80:19 to compose those phases with both
+index edits, and refresh index reservations before draft validation. Callers
+discard failed drafts and outputs; publication remains separate.
 Library 79:61 combines creation sizing with split-capable joint graph phases
 for unindexed drafts. Library 80:14 collects edge pairs around it for indexed
 drafts, which use 80:2 for index maintenance. Neither operation publishes.

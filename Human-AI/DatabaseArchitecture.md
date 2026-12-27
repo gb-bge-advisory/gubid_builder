@@ -4474,11 +4474,11 @@ or publish.
 Library 80:18 collects pre- and post-phase edge-pair snapshots around 79:68.
 The caller validates graph/index parity, discards failed private drafts and
 outputs, and separately applies index edits and publishes. Indexed graph
-drafts use it with 80:2 for mixed bindings.
+drafts can use it with 80:2.
 Library 80:19 composes 80:18 with 80:2 on a disposable private write set.
 Callers validate ownership, reservations, graph semantics and initial/final
 index parity and discard failed drafts and outputs. It does not publish or
-resize; wrapper integration remains separate.
+resize; indexed mixed-binding drafts use it and refresh index reservations.
 Library 80 operation 6 collects pre- and post-phase edge pairs around 79:21.
 The caller supplies exact-sized buffers, validates ownership and parity, and
 discards failed drafts; indexed wrappers use 80:14 and 80:2 for staging.

@@ -16886,7 +16886,7 @@ class MultiBitmapTransactionTests(unittest.TestCase):
                               **(binding_phase_limits | overrides))
             self.assertEqual(self.contents(indexed_binding, size), binding_before)
         invoke_binding_phase = bitmap_directory._invoke
-        for failure in ((80, 18), (80, 2)):
+        for failure in ((80, 19),):
             def fail_binding_phase(call, library, selected, *values):
                 result = invoke_binding_phase(call, library, selected, *values)
                 if (library, selected) == failure:
@@ -16905,9 +16905,9 @@ class MultiBitmapTransactionTests(unittest.TestCase):
         self.assertEqual(indexed_binding_result["graph"]["created_bindings"], 2)
         self.assertEqual((indexed_binding_result["outgoing_changes"],
                           indexed_binding_result["incoming_changes"]), (1, 1))
-        self.assertEqual(sum(call.args[1:3] == (80, 18) for call in native.call_args_list), 1)
+        self.assertEqual(sum(call.args[1:3] == (80, 19) for call in native.call_args_list), 1)
         self.assertFalse(any(call.args[1:3] == (79, 58) for call in native.call_args_list))
-        self.assertEqual(sum(call.args[1:3] == (80, 2) for call in native.call_args_list), 1)
+        self.assertFalse(any(call.args[1:3] == (80, 2) for call in native.call_args_list))
         self.assertFalse(any(call.args[1:3] == (79, 66) for call in native.call_args_list))
         self.assertFalse(any(call.args[1:3] == (79, 55) for call in native.call_args_list))
         with CatalogSnapshot(binding_sqlite, multi_bitmap=True) as snapshot:
@@ -16935,6 +16935,30 @@ class MultiBitmapTransactionTests(unittest.TestCase):
         self.assertEqual(sum(call.args[1:3] == (80, 2) for call in native.call_args_list), 1)
         with CatalogSnapshot(binding_sqlite, multi_bitmap=True) as snapshot:
             self.assertEqual(compare(runtime, snapshot, logical_indexed, **snapshot_limits)["edges"], 2)
+        retired_mixed, retired_physical = self.buffer(size), self.buffer(size)
+        for target in (retired_mixed, retired_physical):
+            self.assertEqual(self.call(6, 15, indexed_binding, 0, target, 0, size), (0, 0))
+        next_node = max(node_id, *binding_result["aliases"].values()) + 100
+        retired_creations = [
+            {"op": "node", "id": next_node, "kind": int(NodeKind.FUNCTION_DEFINITION), "intention": ""},
+            {"op": "node", "id": next_node + 1, "kind": int(NodeKind.EXTERNAL_FUNCTION), "intention": ""}]
+        retired_bindings = [
+            {"op": "export", "node": next_node, "external_id": 43},
+            encode_catalog_row("library_imports", {"local_node_id": next_node + 1, "library_id": 123,
+                                                   "external_id": 10, "source": 0, "bundle_version": None})]
+        retired_removals = [{"op": "remove_edge", "id": edge_id}, {"op": "remove_edge", "id": binding_edge}]
+        retired_options = binding_phase_limits | {"binding_inserts": retired_bindings}
+        with patch.object(bitmap_directory, "_invoke", wraps=bitmap_directory._invoke) as native:
+            retired_result = binding_stage(runtime, retired_mixed, retired_creations, [], retired_removals,
+                                           **retired_options)
+        self.assertEqual((retired_result["outgoing_changes"], retired_result["incoming_changes"]), (2, 2))
+        self.assertEqual(sum(call.args[1:3] == (80, 19) for call in native.call_args_list), 1)
+        physical_options = retired_options | {"binding_inserts": [
+            encode_catalog_row("public_functions", {"node_id": next_node, "external_id": 43}),
+            retired_bindings[1]]}
+        binding_stage(runtime, retired_physical, retired_creations, [], retired_removals, **physical_options)
+        self.assertEqual(self.contents(retired_mixed, size), self.contents(retired_physical, size))
+        self.assertEqual(validate_native(runtime, retired_mixed, table_count=9, **snapshot_limits)["edges"], 0)
         discovered_combined = self.buffer(size)
         self.assertEqual(self.call(6, 15, phased, 0, discovered_combined, 0, size), (0, 0))
         discovered_updates = [{"op": "intention", "node": node_id, "value": "changed"},

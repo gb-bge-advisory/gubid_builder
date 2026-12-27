@@ -5983,7 +5983,7 @@ def stage_rooted_bitmap_create_edit_remove_gubid_draft(
         auto_split_creations=False, max_creation_splits=0,
         auto_split_node_updates=False, max_node_splits=0,
         auto_split_constant_updates=False, max_constant_splits=0, binding_inserts=None, max_binding_splits=0,
-        _reserved_pages=(), _pair_output=None):
+        _reserved_pages=(), _pair_output=None, _index_output=None):
     """Stage explicit creations, updates and removals in three valid draft phases.
 
     Creation stages nodes before edges, followed by updates and then removals.
@@ -6127,6 +6127,7 @@ def stage_rooted_bitmap_create_edit_remove_gubid_draft(
         if type(max_staged_pages) is not int or not 0 <= max_staged_pages < 2**63:
             raise ValueError("Invalid bitmap directory staged-page limit")
         with ExitStack() as resources:
+            index_reservations = None
             def buffer(length):
                 handle = _invoke(runtime, 6, 10, length)
                 resources.callback(_invoke, runtime, 6, 17, handle)
@@ -6184,8 +6185,13 @@ def stage_rooted_bitmap_create_edit_remove_gubid_draft(
                             pair_limit, before_pairs, after_pairs = _pair_output(
                                 edge_count, sum(item["op"] == "remove_edge" for item in removals))
                             operation = 18 if mixed_bindings else 17 if logical_bindings else 13
+                            index_arguments = ()
+                            if mixed_bindings and _index_output is not None:
+                                index_arguments, index_reservations = _index_output(sequence)
+                                operation = 19
                             count = _invoke(runtime, 80, operation,
-                                            *binding_arguments, pair_limit, before_pairs, after_pairs)
+                                            *binding_arguments, pair_limit, before_pairs, after_pairs,
+                                            *index_arguments)
                     elif _pair_output is None:
                         count = _invoke(runtime, 79, 61, *arguments, max_owned_pages, overflow_mode,
                                         int(reclaim_removed_overflow), edge_source)
@@ -6241,7 +6247,9 @@ def stage_rooted_bitmap_create_edit_remove_gubid_draft(
                 raise ValueError("Graph phase counts changed during staging")
             if prepared_bindings is not None:
                 outcome["created_bindings"] = binding_count
-            _rooted_catalog_tables(runtime, private, **validation)
+            final_validation = validation if index_reservations is None else (
+                validation | {"other_pages": index_reservations(private)})
+            _rooted_catalog_tables(runtime, private, **final_validation)
             _invoke(runtime, 6, 15, private, 0, write_set, 0, size)
             return outcome
     if allocate_creation_overflow:
@@ -6650,7 +6658,7 @@ def stage_rooted_bitmap_indexed_graph_batch(runtime, write_set, outgoing_root_pa
     original write set. The optional GUBID batch mode supports first-leaf
     allocation, full-leaf splits and last-leaf retirement.
     """
-    def stage_primary(private, reservations, pair_output):
+    def stage_primary(private, reservations, pair_output, index_output):
         return stage_rooted_bitmap_graph_batch(
             runtime, private, document, table_count=table_count, other_pages=reservations,
             max_directory_pages=max_directory_pages, max_ranges=max_ranges, max_file_pages=max_file_pages,
@@ -6759,7 +6767,7 @@ def _stage_rooted_bitmap_indexed_graph_batch(runtime, write_set, outgoing_root_p
         _, in_leaves = _read_rooted_bitmap_adjacency_tree_pages(
             runtime, private, incoming_root_page, max_children=max_children, max_file_pages=max_file_pages)
         reservations = (*other_pages, outgoing_root_page, *out_leaves, incoming_root_page, *in_leaves)
-        collected = []
+        collected, combined_summaries = [], []
 
         def pair_output(created, removed):
             before_size = _invoke(runtime, 6, 11, before)
@@ -6773,9 +6781,33 @@ def _stage_rooted_bitmap_indexed_graph_batch(runtime, write_set, outgoing_root_p
             collected.append(pairs)
             return max_scanned_edges, before, pairs
 
-        graph = stage_primary(private, reservations, pair_output if gubid_draft else None)
+        def index_output(sequence):
+            length = _invoke(runtime, 6, 11, sequence)
+            if length % 32:
+                raise ValueError("Invalid bitmap descriptor sequence")
+            ids = _invoke(runtime, 7, 1, length // 32)
+            resources.callback(_invoke, runtime, 7, 10, ids)
+            summary = _invoke(runtime, 6, 10, 32)
+            resources.callback(_invoke, runtime, 6, 17, summary)
+            combined_summaries.append(summary)
+
+            def updated_reservations(view):
+                _, outgoing = _read_rooted_bitmap_adjacency_tree_pages(
+                    runtime, view, outgoing_root_page, max_children=max_children, max_file_pages=max_file_pages)
+                _, incoming = _read_rooted_bitmap_adjacency_tree_pages(
+                    runtime, view, incoming_root_page, max_children=max_children, max_file_pages=max_file_pages)
+                return (*other_pages, outgoing_root_page, *outgoing, incoming_root_page, *incoming)
+
+            return (outgoing_root_page, incoming_root_page, max_children, max_staged_pages, ids, summary), \
+                updated_reservations
+
+        graph = stage_primary(private, reservations, pair_output if gubid_draft else None,
+                              index_output if gubid_draft else None)
         after = collected[0] if gubid_draft else keys(private, resources)
-        if gubid_draft:
+        if combined_summaries:
+            data = runtime.read_buffer(combined_summaries[0], 32)
+            counts = [int.from_bytes(data[offset:offset + 8], "little") for offset in range(0, 32, 8)]
+        elif gubid_draft:
             with ExitStack() as batch:
                 def buffer(length):
                     handle = _invoke(runtime, 6, 10, length)
@@ -6884,7 +6916,7 @@ def stage_rooted_bitmap_indexed_create_edit_remove_gubid_draft(
     overflow_mode = update_overflow_mode or (reclaim_removed_overflow and not split_updates)
     split_node_overflow = binding_inserts is not None or (update_overflow_mode and split_updates)
 
-    def stage_primary(private, reservations, pair_output):
+    def stage_primary(private, reservations, pair_output, index_output):
         outcome = stage_rooted_bitmap_create_edit_remove_gubid_draft(
             runtime, private, creations, updates, removals, table_count=table_count,
             max_directory_pages=max_directory_pages, max_ranges=max_ranges, max_file_pages=max_file_pages,
@@ -6900,7 +6932,7 @@ def stage_rooted_bitmap_indexed_create_edit_remove_gubid_draft(
             reclaim_overflow=reclaim_update_overflow, reclaim_removed_overflow=reclaim_removed_overflow,
             binding_inserts=binding_inserts, max_binding_splits=max_binding_splits,
             _reserved_pages=reservations,
-            _pair_output=pair_output)
+            _pair_output=pair_output, _index_output=index_output)
         return {"graph": outcome}
 
     return _stage_rooted_bitmap_indexed_graph_batch(
