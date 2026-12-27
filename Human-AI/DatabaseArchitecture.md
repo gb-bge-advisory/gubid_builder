@@ -4451,10 +4451,12 @@ inputs. Mixed and physical inputs retain their existing staging path.
 Library 79:65 sizes and encodes logical bindings before self-sized graph and
 binding phases. Callers validate standard-catalog membership, references,
 semantics, ownership and reservations and discard failed private drafts.
-It does not maintain indexes or publish; wrapper integration remains separate.
+It does not maintain indexes or publish; unindexed graph drafts use it for
+all-logical bindings.
 Library 80:17 collects pre/post edge-pair snapshots around 79:65. Callers
 validate parity and discard failed private drafts and outputs. It does not
-maintain indexes or publish; wrapper integration remains separate.
+maintain indexes or publish; indexed drafts use it with 80:2 for all-logical
+bindings. Mixed and physical binding streams continue through 79:60 or 80:13.
 Library 80 operation 6 collects pre- and post-phase edge pairs around 79:21.
 The caller supplies exact-sized buffers, validates ownership and parity, and
 discards failed drafts; indexed wrappers use 80:14 and 80:2 for staging.

@@ -118,10 +118,10 @@ for indexed drafts, which use 80:2 for index maintenance. Neither publishes.
 Library 79:64 sizes, encodes and inserts logical bindings with bounded
 splits. The standalone binding draft uses it for all-logical inputs;
 mixed and physical inputs retain their existing staging path.
-Low-level 79:65 composes self-sized graph phases and logical binding
-insertion; wrapper integration remains separate.
-Low-level 80:17 collects edge pairs around 79:65 without index maintenance
-or publication; wrapper integration remains separate.
+Library 79:65 composes self-sized graph phases and logical binding insertion
+for unindexed drafts. Indexed drafts use 80:17 plus 80:2 for all-logical
+bindings; mixed and physical bindings retain their existing staging path.
+Neither operation publishes.
 Library 79:61 combines creation sizing with split-capable joint graph phases
 for unindexed drafts. Library 80:14 collects edge pairs around it for indexed
 drafts, which use 80:2 for index maintenance. Neither operation publishes.
@@ -175,8 +175,8 @@ node and edge fields and node overflow pages on private write sets. Rooted
 catalog edit preflight validates canonical records in GUBID; final catalog validation and graph batch
 coordination remain Python/SQLite, not a direct GUBID graph-batch interface.
 The newest pinned Windows launcher
-`Windows-Validation/20270103-gubid-self-sized-graph-phases/validate.ps1`
-includes self-sized graph phases and earlier work; it validates the
+`Windows-Validation/20270104-gubid-logical-binding-phases/validate.ps1`
+includes logical binding phases and earlier work; it validates the
 commit that introduces the launcher. Its native result is pending.
 Native Windows snapshot `3957eb5` failed one
 knowledge-graph source-file check because the minimal snapshot omitted referenced

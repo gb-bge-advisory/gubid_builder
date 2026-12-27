@@ -6157,18 +6157,24 @@ def stage_rooted_bitmap_create_edit_remove_gubid_draft(
                                  max_creation_splits, max_node_splits, max_constant_splits, created)
                     overflow_mode = int(allocate_overflow) + 2 * int(reclaim_overflow)
                     if prepared_bindings is not None:
-                        binding_source = _binding_insert_buffer(runtime, buffer, prepared_bindings,
-                                                               max_edits=max_operations,
-                                                               max_edit_bytes=max_total_bytes)
+                        logical_bindings = prepared_bindings[2] is True
+                        if logical_bindings:
+                            binding_source = buffer(len(prepared_bindings[0]))
+                            runtime.write_buffer(binding_source, bytes(prepared_bindings[0]))
+                        else:
+                            binding_source = _binding_insert_buffer(runtime, buffer, prepared_bindings,
+                                                                   max_edits=max_operations,
+                                                                   max_edit_bytes=max_total_bytes)
                         binding_arguments = (*arguments, max_owned_pages, overflow_mode,
                                              int(reclaim_removed_overflow), binding_source, max_binding_splits)
                         binding_arguments += (edge_source,)
                         if _pair_output is None:
-                            count = _invoke(runtime, 79, 60, *binding_arguments)
+                            count = _invoke(runtime, 79, 65 if logical_bindings else 60, *binding_arguments)
                         else:
                             pair_limit, before_pairs, after_pairs = _pair_output(
                                 edge_count, sum(item["op"] == "remove_edge" for item in removals))
-                            count = _invoke(runtime, 80, 13, *binding_arguments, pair_limit, before_pairs, after_pairs)
+                            count = _invoke(runtime, 80, 17 if logical_bindings else 13,
+                                            *binding_arguments, pair_limit, before_pairs, after_pairs)
                     elif _pair_output is None:
                         count = _invoke(runtime, 79, 61, *arguments, max_owned_pages, overflow_mode,
                                         int(reclaim_removed_overflow), edge_source)

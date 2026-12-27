@@ -2494,6 +2494,28 @@ class MultiBitmapTransactionTests(unittest.TestCase):
              closing(bitmap_directory._iter_validated_rooted_catalog_records(
                 runtime, integrated_reference, range(1, table_count + 1), **large_binding_scan)) as b:
             self.assertEqual(list(a), list(b))
+        logical_only = [{"op": "export", "node": node, "external_id": node} for node in range(100, 160)]
+        logical_integrated = self.buffer(size)
+        self.assertEqual(self.call(6, 15, binding_seed, 0, logical_integrated, 0, size), (0, 0))
+        logical_options = integrated_options | {"binding_inserts": logical_only}
+        def fail_logical_graph(call, library, selected, *values):
+            result = invoke_integrated(call, library, selected, *values)
+            if (library, selected) == (79, 65):
+                raise RuntimeError("injected logical graph and binding failure")
+            return result
+        with patch.object(bitmap_directory, "_invoke", side_effect=fail_logical_graph):
+            with self.assertRaisesRegex(RuntimeError, "injected logical graph and binding"):
+                triple_wrapper(runtime, logical_integrated, phase_nodes, integrated_updates, [], **logical_options)
+        self.assertEqual(self.contents(logical_integrated, size), binding_saved)
+        with patch.object(bitmap_directory, "_invoke", wraps=bitmap_directory._invoke) as native:
+            result = triple_wrapper(runtime, logical_integrated, phase_nodes, integrated_updates, [], **logical_options)
+        self.assertEqual(result["created_bindings"], len(logical_only))
+        self.assertEqual(sum(call.args[1:3] == (79, 65) for call in native.call_args_list), 1)
+        with closing(bitmap_directory._iter_validated_rooted_catalog_records(
+                runtime, logical_integrated, range(1, table_count + 1), **large_binding_scan)) as a, \
+             closing(bitmap_directory._iter_validated_rooted_catalog_records(
+                runtime, integrated_reference, range(1, table_count + 1), **large_binding_scan)) as b:
+            self.assertEqual(list(a), [row for row in b if row[:2] != (7, 201)])
         validate_rooted_bitmap_directory(runtime, integrated_binding, **limits)
         indexed_binding_seed, indexed_binding_draft, indexed_binding_reference = (
             self.buffer(size) for _ in range(3))
@@ -16745,6 +16767,29 @@ class MultiBitmapTransactionTests(unittest.TestCase):
         self.assertFalse(any(call.args[1:3] == (79, 55) for call in native.call_args_list))
         with CatalogSnapshot(binding_sqlite, multi_bitmap=True) as snapshot:
             self.assertEqual(compare(runtime, snapshot, indexed_binding, **snapshot_limits)["edges"], 2)
+        logical_indexed = self.buffer(size)
+        self.assertEqual(self.call(6, 15, phased, 0, logical_indexed, 0, size), (0, 0))
+        logical_phase_limits = binding_phase_limits | {"binding_inserts": [
+            binding_record, {"op": "import", "node": foreign_id, "library_id": 123, "external_id": 9}]}
+        for failure in ((80, 17), (80, 2)):
+            def fail_logical_binding_phase(call, library, selected, *values):
+                result = invoke_binding_phase(call, library, selected, *values)
+                if (library, selected) == failure:
+                    raise RuntimeError("injected logical indexed binding failure")
+                return result
+            with patch.object(bitmap_directory, "_invoke", side_effect=fail_logical_binding_phase):
+                with self.assertRaisesRegex(RuntimeError, "injected logical indexed binding"):
+                    binding_stage(runtime, logical_indexed, binding_creations, binding_updates, [],
+                                  **logical_phase_limits)
+            self.assertEqual(self.contents(logical_indexed, size), binding_before)
+        with patch.object(bitmap_directory, "_invoke", wraps=bitmap_directory._invoke) as native:
+            logical_indexed_result = binding_stage(
+                runtime, logical_indexed, binding_creations, binding_updates, [], **logical_phase_limits)
+        self.assertEqual(logical_indexed_result["graph"]["created_bindings"], 2)
+        self.assertEqual(sum(call.args[1:3] == (80, 17) for call in native.call_args_list), 1)
+        self.assertEqual(sum(call.args[1:3] == (80, 2) for call in native.call_args_list), 1)
+        with CatalogSnapshot(binding_sqlite, multi_bitmap=True) as snapshot:
+            self.assertEqual(compare(runtime, snapshot, logical_indexed, **snapshot_limits)["edges"], 2)
         discovered_combined = self.buffer(size)
         self.assertEqual(self.call(6, 15, phased, 0, discovered_combined, 0, size), (0, 0))
         discovered_updates = [{"op": "intention", "node": node_id, "value": "changed"},
