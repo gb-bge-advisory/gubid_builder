@@ -889,6 +889,58 @@ def build():
                           "membership, ownership, reservations and graph/index parity and discards private drafts "
                           "and outputs on failure; no index edits or publication."),
         return_argument_intention="Number of successfully staged graph operations and binding inserts.")
+
+    function = g.node(K.EXTERNAL_FUNCTION, "Call storage library 79:68.")
+    prototype, definitions = g.prototype(("int64",) * 32, "int64")
+    g.edge(function, prototype, 1, 0)
+    g.imports.append({"local_node_id": function, "library_id": 79, "external_id": 68,
+                      "source": 0, "bundle_version": None})
+    imports[79, 68] = function, definitions
+
+    def stage_mixed_graph_bindings_with_pairs(block, args):
+        s = Steps(block)
+        state = s.declare(c(0), "Check the stable view and distinct caller buffers.")
+        s.require(op("equal", op("less", a(args, 32), c(0)), c(0)), state)
+        cache = s.declare(call(18, 9, a(args, 0)), "Borrow the active write set's cache.")
+        handles = (a(args, 0), v(cache), *(a(args, index) for index in
+                   (1, 3, 4, 5, 6, 7, 14, 15, 18, 23, 27, 29, 30, 31, 33, 34)))
+        for index, first in enumerate(handles):
+            for second in handles[index + 1:]:
+                s.require(op("equal", op("equal", first, second), c(0)), state)
+        s.edge(g.call(pair_function, pair_arguments, (a(args, 0), a(args, 1), a(args, 32), a(args, 33))))
+        staged = s.declare(call(79, 68, *(a(args, index) for index in range(32))),
+                           "Stage self-sized graph and mixed binding phases.")
+        s.edge(g.call(pair_function, pair_arguments, (a(args, 0), a(args, 1), a(args, 32), a(args, 34))))
+        return v(staged), s.position
+
+    g.function(
+        18, ("int64",) * 35, "int64",
+        "Collect pair snapshots around graph and mixed binding phases.",
+        stage_mixed_graph_bindings_with_pairs,
+        parameter_intentions=("Disposable private active write set bound to a stable exclusively locked cache.",
+                              "Distinct caller-validated directory page.", "Catalog table count, nine or ten.",
+                              "Distinct tagged ordered logical node stream.", "Distinct logical node update stream.",
+                              "Distinct logical constant update stream.",
+                              "Distinct graph-update stream excluding node and constant families.",
+                              "Distinct graph removal stream.", "Nonnegative shared operation limit.",
+                              "Nonnegative maximum record bytes.", "Nonnegative maximum staged pages.",
+                              "Nonnegative maximum catalog records.", "Nonnegative maximum catalog bytes.",
+                              "Nonnegative per-tree footprint limit.", "Distinct 16-byte record totals output.",
+                              "Distinct 16-byte removal counts output.", "Nonnegative node intention byte limit.",
+                              "Nonnegative constant update byte limit.", "Distinct validated bitmap sequence.",
+                              "Nonnegative creation overflow-page limit.", "Nonnegative creation split limit.",
+                              "Nonnegative node update split limit.", "Nonnegative constant update split limit.",
+                              "Distinct 16-byte creation counts output.", "Nonnegative update overflow-page limit.",
+                              "Update overflow mode, zero through three.",
+                              "Zero or one to reclaim removed overflow chains.",
+                              "Distinct 48-byte logical binding fields.", "Nonnegative maximum binding leaf splits.",
+                              "Distinct logical edge creation stream.", "Distinct framed physical bindings.",
+                              "Distinct 16-byte source-tag and frame-size plan.", "Nonnegative edge scan limit.",
+                              "Distinct exact pre-phase pair output.", "Distinct exact post-phase pair output."),
+        result_intention=("Number of graph operations and binding inserts. Caller validates standard-catalog "
+                          "membership, ownership, reservations and graph/index parity and discards private drafts "
+                          "and outputs on failure; no index edits or publication."),
+        return_argument_intention="Number of successfully staged graph operations and binding inserts.")
     document = g.document()
     document["metadata"][0]["library_id"] = 80
     return document

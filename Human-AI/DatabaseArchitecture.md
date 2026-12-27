@@ -4470,6 +4470,9 @@ Library 79:68 sizes and encodes mixed bindings before self-sized graph and
 binding phases. Callers validate standard-catalog membership, references,
 semantics, ownership and reservations and discard failed private drafts.
 It does not maintain indexes or publish; wrapper integration remains separate.
+Library 80:18 collects pre- and post-phase edge-pair snapshots around 79:68.
+The caller validates graph/index parity, discards failed private drafts and
+outputs, and separately applies index edits and publishes.
 Library 80 operation 6 collects pre- and post-phase edge pairs around 79:21.
 The caller supplies exact-sized buffers, validates ownership and parity, and
 discards failed drafts; indexed wrappers use 80:14 and 80:2 for staging.
