@@ -2532,7 +2532,7 @@ pre- and post-phase edge pairs and passes both outputs to 80:2 index maintenance
 Python packs operations, sizes the output, validates ownership and reserves index pages; experimental
 GUBID draft validation and index parity checks run without SQLite. Each graph
 phase must be valid. Optional update overflow allocation and replacement-chain
-reclamation use 80:23 with zero update split limits, 80:22 for node-only
+reclamation use 80:27 with zero update split limits, 80:26 for node-only
 splitting, and 80:25 for joint splitting without bindings. Binding inserts use 80:24.
 Publication remains separate.
 Library 80:2 combines 77:23 key differences and 77:33 dual-index staging with
@@ -4292,7 +4292,7 @@ reclamation-only or allocation-plus-reclamation constant updates in the
 unindexed graph-update draft. Operations 31 and 32 add removals and
 split-capable creations respectively; unindexed multi-phase drafts use them
 when update reclamation is enabled. Library 80:8 collects edge-pair snapshots
-around 79:32; indexed node-split drafts now use 80:22. New node overflow allocation with
+around 79:32; indexed node-split drafts now use 80:26. New node overflow allocation with
 splitting is available at low level in 79:33 (reject old overflow) and 79:34
 (reclaim old overflow). They require caller-validated ownership and disposal of
 failed private drafts. The standalone node-update draft uses them when
@@ -4300,7 +4300,7 @@ allocation and splitting are enabled. Operations 35 and 36 combine node and
 constant overflow allocation with splits, without or with old-chain
 reclamation respectively, in the unindexed graph-update draft. Operations 37
 and 38 add removals and creations respectively for unindexed multi-phase
-drafts; indexed node-split drafts use 80:22.
+drafts; indexed node-split drafts use 80:26.
 Low-level 79:39–41 combine split-capable constant replacements with old-chain
 reclamation, new overflow allocation, or both. Callers validate ownership
 and discard failed private drafts. The standalone constant-update draft uses
@@ -4484,8 +4484,7 @@ outputs. No publication or catalog resize.
 Libraries 80:22 and 80:23 respectively size and scope pair snapshots for
 node-split and unsplit-update graph phases, then stage both indexes. Callers
 validate ownership, reservations, graph semantics and initial/final index parity
-and discard failed drafts and outputs. Indexed drafts use these operations
-and refresh index reservations. No publication or catalog resize.
+and discard failed drafts and outputs. No publication or catalog resize.
 Library 80:24 collects bitmap directory descriptors and scopes their numeric
 vector in GUBID around 80:20. Callers validate ownership, reservations, graph
 semantics and initial/final index parity and discard failed drafts and outputs.
@@ -4493,14 +4492,14 @@ Indexed drafts use it for physical, logical, mixed and empty binding streams
 and refresh index reservations. No publication or catalog resize.
 Library 80:25 similarly scopes directory workspaces around 80:21. Indexed
 joint-split drafts without bindings use it and refresh index reservations.
-Low-level 80:26 and 80:27 similarly scope directory workspaces around 80:22
-and 80:23; wrapper integration remains separate.
+Libraries 80:26 and 80:27 similarly scope directory workspaces around 80:22
+and 80:23. Indexed drafts use them and refresh index reservations.
 Library 80 operation 6 collects pre- and post-phase edge pairs around 79:21.
 The caller supplies exact-sized buffers, validates ownership and parity, and
 discards failed drafts; indexed joint-split wrappers without bindings use 80:25.
 Neither operation publishes.
 Library 80 operation 7 similarly collects edge pairs around 79:26; indexed
-node-split wrappers now use 80:22.
+node-split wrappers now use 80:26.
 Operation 48 accepts packed 72-byte physical edge records, caller-validated
 roots and a staged-page budget. It rejects replacements, malformed records,
 aliases and overflowing limits. It does not establish ownership, endpoints,

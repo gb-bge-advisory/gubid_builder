@@ -66,14 +66,14 @@ publication. The standalone node-update draft uses 79:28 for splitting with
 old overflow reclamation. The unindexed graph-update draft uses 79:29 or 79:30
 to combine this with constant reclamation or allocation and reclamation;
 79:31 and 79:32 add removals and creations for unindexed multi-phase drafts.
-Node-split three-phase drafts now use 79:62 or indexed 80:22 to select the
+Node-split three-phase drafts now use 79:62 or indexed 80:26 to select the
 appropriate underlying coordinator.
 Low-level 79:33 and 79:34 additionally allocate overflow for oversized node
 replacements while allowing other node updates to split; only 79:34 reclaims
 old chains. The standalone node-update draft uses these operations. The
 unindexed graph-update draft uses 79:35 or 79:36 for combined node and constant
 overflow allocation with splits; 79:37 and 79:38 add removals and creations
-for unindexed multi-phase drafts. Node-split indexed drafts use 80:22.
+for unindexed multi-phase drafts. Node-split indexed drafts use 80:26.
 Low-level 79:39–41 combine constant splits with old overflow reclamation,
 new overflow allocation, or both. The standalone constant-update draft uses
 them. The unindexed graph-update draft uses 79:42–44 for joint node/constant
@@ -134,9 +134,8 @@ phases without bindings and stages both indexes.
 Library 80:25 additionally scopes their directory workspaces and is used by
 indexed drafts.
 Libraries 80:22 and 80:23 do the same for node-split and unsplit-update graph
-phases in indexed drafts.
-Low-level 80:26 and 80:27 additionally scope their directory workspaces;
-wrapper integration remains separate.
+phases. Libraries 80:26 and 80:27 additionally scope their directory
+workspaces and are used by indexed drafts.
 Library 79:61 combines creation sizing with split-capable joint graph phases
 for unindexed drafts. Library 80:14 collects edge pairs around it without
 index maintenance. Neither operation publishes.
@@ -150,8 +149,8 @@ maintenance. Neither operation publishes.
 The experimental explicit-root and discovered indexed three-phase wrappers
 coordinate graph phases and index maintenance on private copies, checking
 initial and final parity. Update overflow allocation and replacement-chain
-reclamation use 80:23 when update split limits are zero. Node-only and joint
-split updates without bindings use 80:22 and 80:25 respectively, selecting the existing
+reclamation use 80:27 when update split limits are zero. Node-only and joint
+split updates without bindings use 80:26 and 80:25 respectively, selecting the existing
 underlying overflow coordinators.
 Python still packs operations and validates ownership; experimental draft
 catalog and index validation runs without SQLite. Publication is separate.

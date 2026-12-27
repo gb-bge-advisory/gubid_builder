@@ -143,7 +143,7 @@ node and constant overflow allocation and reclamation, with optional constant
 splitting.
 The unindexed update/removal draft also supports these modes and independently
 selected removal-chain reclamation, as does the unindexed three-phase draft
-with split-capable creations. Indexed node-split three-phase drafts use 80:22
+with split-capable creations. Indexed node-split three-phase drafts use 80:26
 to collect edge pairs and maintain both indexes.
 Low-level library 79:28 additionally handles split-capable inline node
 replacements that reclaim old overflow records. The standalone node-update
@@ -154,7 +154,7 @@ Low-level 79:33 and 79:34 add new node overflow allocation alongside splits;
 the standalone node-update draft uses them. The unindexed graph-update draft
 uses 79:35 or 79:36 for node and constant overflow allocation with splits;
 79:37 and 79:38 add removals and creations for unindexed multi-phase drafts.
-Indexed node-split three-phase drafts use 80:22.
+Indexed node-split three-phase drafts use 80:26.
 Low-level 79:39–41 combine constant splits with overflow reclamation,
 allocation, or both. The standalone constant-update draft uses them;
 the unindexed graph-update draft uses 79:42–44 for joint node/constant splits
@@ -216,9 +216,8 @@ phases without bindings and stages both indexes.
 Library 80:25 additionally scopes their directory workspaces and is used by
 indexed drafts.
 Libraries 80:22 and 80:23 do the same for node-split and unsplit-update graph
-phases in indexed drafts.
-Low-level 80:26 and 80:27 additionally scope their directory workspaces;
-wrapper integration remains separate.
+phases. Libraries 80:26 and 80:27 additionally scope their directory
+workspaces and are used by indexed drafts.
 Library 79:61 combines creation sizing with split-capable joint graph phases
 for unindexed drafts. Library 80:14 collects edge pairs around it without
 index maintenance. Neither operation publishes.
