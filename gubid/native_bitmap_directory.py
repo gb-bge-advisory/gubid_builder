@@ -4892,22 +4892,15 @@ def _binding_insert_buffer(runtime, buffer, prepared, *, max_edits, max_edit_byt
     packed, frame_bytes, logical = prepared
     source = buffer(frame_bytes)
     if logical == "mixed":
-        logical_data, logical_size, physical_data, segments = packed
-        fields, encoded, physical = buffer(len(logical_data)), buffer(logical_size), buffer(len(physical_data))
+        logical_data, _, physical_data, segments = packed
+        plan = b"".join(int(is_logical).to_bytes(8, "little") + size.to_bytes(8, "little")
+                        for is_logical, size in segments)
+        fields, physical, plan_source = buffer(len(logical_data)), buffer(len(physical_data)), buffer(len(plan))
         runtime.write_buffer(fields, bytes(logical_data))
         runtime.write_buffer(physical, bytes(physical_data))
-        if _invoke(runtime, 79, 49, fields, encoded, max_edits, max_edit_bytes) != logical_size:
+        runtime.write_buffer(plan_source, plan)
+        if _invoke(runtime, 79, 66, fields, physical, plan_source, source, max_edits, max_edit_bytes) != frame_bytes:
             raise ValueError("Bitmap directory binding encoding length changed")
-        logical_offset = physical_offset = destination = 0
-        for is_logical, size in segments:
-            input_buffer = encoded if is_logical else physical
-            offset = logical_offset if is_logical else physical_offset
-            _invoke(runtime, 6, 15, input_buffer, offset, source, destination, size)
-            if is_logical:
-                logical_offset += size
-            else:
-                physical_offset += size
-            destination += size
     elif logical:
         fields = buffer(len(packed))
         runtime.write_buffer(fields, bytes(packed))

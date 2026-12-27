@@ -171,7 +171,7 @@ class MultiBitmapTransactionTests(unittest.TestCase):
             result = bitmap_directory._binding_insert_buffer(
                 runtime, self.buffer, prepared, max_edits=3, max_edit_bytes=104)
         self.assertEqual(self.contents(result, len(expected)), expected)
-        self.assertEqual(sum(call.args[1:3] == (79, 49) for call in native.call_args_list), 1)
+        self.assertEqual(sum(call.args[1:3] == (79, 66) for call in native.call_args_list), 1)
         logical_data, _, physical_data, segments = prepared[0]
         plan = b"".join(int(logical).to_bytes(8, "little") + size.to_bytes(8, "little")
                         for logical, size in segments)
@@ -2269,7 +2269,7 @@ class MultiBitmapTransactionTests(unittest.TestCase):
              patch.object(bitmap_directory, "_invoke", wraps=bitmap_directory._invoke) as native:
             self.assertEqual(binding_wrapper(runtime, binding_wrapped, mixed_inputs, **binding_limits), len(bindings))
         self.assertEqual(sum(call.args[1:3] == (79, 47) for call in native.call_args_list), 1)
-        self.assertEqual(sum(call.args[1:3] == (79, 49) for call in native.call_args_list), 1)
+        self.assertEqual(sum(call.args[1:3] == (79, 66) for call in native.call_args_list), 1)
         for table, key, value in bindings:
             self.assertEqual(bitmap_directory.stage_rooted_bitmap_inline_auto(
                 runtime, binding_reference, table, key, value, **edit_limits, max_value_bytes=1100,
@@ -16763,7 +16763,7 @@ class MultiBitmapTransactionTests(unittest.TestCase):
                               **(binding_phase_limits | overrides))
             self.assertEqual(self.contents(indexed_binding, size), binding_before)
         invoke_binding_phase = bitmap_directory._invoke
-        for failure in ((79, 49), (80, 13), (80, 2)):
+        for failure in ((79, 66), (80, 13), (80, 2)):
             def fail_binding_phase(call, library, selected, *values):
                 result = invoke_binding_phase(call, library, selected, *values)
                 if (library, selected) == failure:
@@ -16785,7 +16785,7 @@ class MultiBitmapTransactionTests(unittest.TestCase):
         self.assertEqual(sum(call.args[1:3] == (80, 13) for call in native.call_args_list), 1)
         self.assertFalse(any(call.args[1:3] == (79, 58) for call in native.call_args_list))
         self.assertEqual(sum(call.args[1:3] == (80, 2) for call in native.call_args_list), 1)
-        self.assertEqual(sum(call.args[1:3] == (79, 49) for call in native.call_args_list), 1)
+        self.assertEqual(sum(call.args[1:3] == (79, 66) for call in native.call_args_list), 1)
         self.assertFalse(any(call.args[1:3] == (79, 55) for call in native.call_args_list))
         with CatalogSnapshot(binding_sqlite, multi_bitmap=True) as snapshot:
             self.assertEqual(compare(runtime, snapshot, indexed_binding, **snapshot_limits)["edges"], 2)
