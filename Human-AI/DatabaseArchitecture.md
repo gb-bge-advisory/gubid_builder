@@ -4139,12 +4139,12 @@ and validates the complete private graph draft. Overflow allocation, graph
 phase coordination, persistent indexes and publication remain outside it.
 The experimental logical create-batch wrapper can opt in with
 `auto_split_creations` and an explicit `max_splits` budget. Python encodes
-constant records and validates the initial and final private graph; GUBID
+text and byte constant records and validates the initial and final private graph; GUBID
 stages the physical stream. Overflow allocation is separately opt-in, while
 separate creation-target precompaction cannot be combined with this mode.
 The three-phase draft wrapper can separately opt in to creation splits
 with `max_creation_splits`; the split-capable GUBID coordinator stages all
-three phases on a private copy. Python encodes constant records and
+three phases on a private copy. Python encodes text and byte constant records and
 checks ownership before and after; node-update splitting is separately opt-in, while other
 updates, removal splitting and publication remain unsupported.
 Library 79 operation 5 probes whether a proposed new envelope fits directly,
@@ -4353,16 +4353,16 @@ ID, kind, activation and intention-byte length followed by UTF-8 bytes.
 It bounds count, total record bytes, individual record size and output
 capacity; callers validate ownership, graph semantics and indexes and discard
 output after failure. It does not stage or publish. Split-creation and
-three-phase wrappers use it for non-constant nodes; Python still encodes
-constant records, preserving each constant node/value pair.
+three-phase wrappers use it for non-constant nodes.
 Library 79:52 converts bounded logical integer nodes into adjacent 79:4 or
 79:7 node and integer frames. Each input record contains checked
 little-endian node ID, activation, value sign and magnitude and
 intention-byte length followed by UTF-8 bytes; negative values use
 negative-one-minus-magnitude. It bounds count, total record bytes, individual
 record size and output capacity. Callers validate ownership, graph semantics
-and indexes and discard output after failure. It does not stage or publish,
-and split-creation wrappers do not yet use it.
+and indexes and discard output after failure. It does not stage or publish.
+Split-creation and three-phase wrappers use it for integers, preserving
+node/value adjacency; Python still encodes text and byte constant records.
 Library 80 operation 6 collects pre- and post-phase edge pairs around 79:21.
 The caller supplies exact-sized buffers, validates ownership and parity, and
 discards failed drafts; indexed wrappers pass its pairs to 80:2 for staging.

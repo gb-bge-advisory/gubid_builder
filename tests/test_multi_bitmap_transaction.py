@@ -280,6 +280,7 @@ class MultiBitmapTransactionTests(unittest.TestCase):
                 runtime, self.buffer, physical, logical_edges, node_encoding, max_value_bytes=256)
         self.assertEqual(self.contents(result, len(reference)), reference)
         self.assertEqual(sum(call.args[1:3] == (79, 51) for call in native.call_args_list), 1)
+        self.assertEqual(sum(call.args[1:3] == (79, 52) for call in native.call_args_list), 1)
         self.assertEqual(sum(call.args[1:3] == (79, 50) for call in native.call_args_list), 1)
         for count, total, maximum, capacity in ((2, 103, 37, len(expected)), (3, 102, 37, len(expected)),
                                                  (3, 103, 36, len(expected)), (3, 103, 37, len(expected) - 1),
@@ -2224,9 +2225,25 @@ class MultiBitmapTransactionTests(unittest.TestCase):
         self.assertEqual(bitmap_directory.stage_rooted_bitmap_create_batch(
             runtime, mixed_reference, mixed, **mixed_options, max_operations=5), {"nodes": 3, "edges": 2})
         with patch("sqlite3.connect", side_effect=AssertionError("SQLite must not be used")):
-            self.assertEqual(bitmap_directory.stage_rooted_bitmap_create_batch_gubid_draft(
-                runtime, mixed_wrapped, mixed, **mixed_options, max_operations=5,
-                auto_split_creations=True, max_splits=0), {"nodes": 3, "edges": 2})
+            invoke_integer_creation = bitmap_directory._invoke
+
+            def fail_integer_creation(call, library, selected, *values):
+                result = invoke_integer_creation(call, library, selected, *values)
+                if (library, selected) == (79, 52):
+                    raise RuntimeError("injected integer creation failure")
+                return result
+
+            with patch.object(bitmap_directory, "_invoke", side_effect=fail_integer_creation):
+                with self.assertRaisesRegex(RuntimeError, "injected integer creation"):
+                    bitmap_directory.stage_rooted_bitmap_create_batch_gubid_draft(
+                        runtime, mixed_wrapped, mixed, **mixed_options, max_operations=5,
+                        auto_split_creations=True, max_splits=0)
+            self.assertEqual(self.contents(mixed_wrapped, size), saved)
+            with patch.object(bitmap_directory, "_invoke", wraps=bitmap_directory._invoke) as native:
+                self.assertEqual(bitmap_directory.stage_rooted_bitmap_create_batch_gubid_draft(
+                    runtime, mixed_wrapped, mixed, **mixed_options, max_operations=5,
+                    auto_split_creations=True, max_splits=0), {"nodes": 3, "edges": 2})
+            self.assertEqual(sum(call.args[1:3] == (79, 52) for call in native.call_args_list), 1)
         with closing(bitmap_directory._iter_validated_rooted_catalog_records(
                 runtime, mixed_wrapped, range(1, table_count + 1), **(scan | {"max_records": 12}))) as a, \
              closing(bitmap_directory._iter_validated_rooted_catalog_records(
@@ -16130,6 +16147,19 @@ class MultiBitmapTransactionTests(unittest.TestCase):
             bitmap_directory.stage_discoverable_rooted_bitmap_create_edit_remove_gubid_draft(
                 runtime, phased, creations, [], [], **(phase_limits | {"max_scanned_edges": 0}))
         self.assertEqual(self.contents(phased, size), saved)
+        invoke_integer_encoding = bitmap_directory._invoke
+
+        def fail_integer_encoding(call, library, selected, *values):
+            result = invoke_integer_encoding(call, library, selected, *values)
+            if (library, selected) == (79, 52):
+                raise RuntimeError("injected integer encoding failure")
+            return result
+
+        with patch.object(bitmap_directory, "_invoke", side_effect=fail_integer_encoding):
+            with self.assertRaisesRegex(RuntimeError, "injected integer encoding"):
+                bitmap_directory.stage_discoverable_rooted_bitmap_create_edit_remove_gubid_draft(
+                    runtime, phased, creations, [], [], **phase_limits)
+        self.assertEqual(self.contents(phased, size), saved)
         with patch("sqlite3.connect", side_effect=AssertionError("SQLite must not be used")), \
              patch.object(bitmap_directory, "_invoke", wraps=bitmap_directory._invoke) as native:
             result = bitmap_directory.stage_discoverable_rooted_bitmap_create_edit_remove_gubid_draft(
@@ -16139,6 +16169,7 @@ class MultiBitmapTransactionTests(unittest.TestCase):
         self.assertEqual((result["outgoing_changes"], result["incoming_changes"]), (1, 1))
         self.assertEqual(sum(call.args[1:3] == (80, 4) for call in native.call_args_list), 1)
         self.assertEqual(sum(call.args[1:3] == (80, 2) for call in native.call_args_list), 1)
+        self.assertEqual(sum(call.args[1:3] == (79, 52) for call in native.call_args_list), 1)
         phase_sqlite = self.root / "discovered-index-phase-reference.sqlite"
         initialize(phase_sqlite)
         apply_batch(phase_sqlite, phase_document)

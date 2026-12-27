@@ -96,9 +96,8 @@ Library 79:50 encodes bounded signed logical edges into physical creation
 frames, without staging or graph/index validation. Split-creation and
 three-phase draft wrappers use it; discard its output after failure.
 Library 79:51 encodes bounded logical non-constant nodes into creation frames;
-split-creation and three-phase drafts use it, while Python encodes constants.
-Library 79:52 separately encodes bounded logical integer nodes and values into
-adjacent creation frames; wrapper integration and graph validation remain separate.
+79:52 encodes integer nodes and values into adjacent frames. Split-creation and
+three-phase drafts use both; Python still encodes text and byte constants.
 The experimental explicit-root and discovered indexed three-phase wrappers
 coordinate graph phases and index maintenance on private copies, checking
 initial and final parity. Update overflow allocation and replacement-chain
