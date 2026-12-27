@@ -1255,6 +1255,11 @@ Library 80:13 collects pre/post edge-pair snapshots around 79:60. It does not
 maintain indexes or publish; callers validate parity and discard failed private
 drafts and outputs. Explicit-root and discovered indexed graph-and-binding
 drafts use it with 80:2 for index edits.
+Library 79:61 sizes and encodes logical creations before split-capable joint
+graph phases, selecting existing coordinators for the requested overflow
+modes. Callers validate ownership and reservations and discard private drafts
+and outputs after failure. No index edits or publication; wrappers do not
+yet use it.
 Library 80:6 collects exact-sized pre/post edge-pair snapshots around 79:21;
 it does not maintain indexes or publish.
 `stage_rooted_bitmap_indexed_create_edit_remove_gubid_draft` uses 80:4 for
