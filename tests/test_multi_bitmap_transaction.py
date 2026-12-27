@@ -4215,6 +4215,26 @@ class MultiBitmapTransactionTests(unittest.TestCase):
             self.assertEqual(self.contents(dense, size), dense_before)
         self.assertEqual(self.call(79, 63, *sized_args), (0, 4))
         self.assertEqual(self.contents(sized_phase, size), self.contents(coordinated, size))
+        sized_indexed = self.buffer(size)
+        self.assertEqual(self.call(6, 15, dense, 0, sized_indexed, 0, size), (0, 0))
+        sized_pairs = [sized_indexed, *sized_args[1:], 1, self.buffer(0), self.buffer(0)]
+        sized_pairs[12], sized_pairs[13], sized_pairs[25] = (self.buffer(16) for _ in range(3))
+        for index, replacement in ((27, -1), (28, logical_edges_source), (29, sized_pairs[28]),
+                                   (29, self.buffer(56))):
+            disposable = self.buffer(size)
+            self.assertEqual(self.call(6, 15, dense, 0, disposable, 0, size), (0, 0))
+            invalid = sized_pairs.copy()
+            invalid[0], invalid[index] = disposable, replacement
+            self.assertNotEqual(self.call(80, 16, *invalid)[0], 0)
+            self.assertEqual(self.contents(dense, size), dense_before)
+        self.assertEqual(self.call(80, 16, *sized_pairs), (0, 4))
+        self.assertEqual(self.contents(sized_indexed, size), self.contents(coordinated, size))
+        pair_with_edge = sized_pairs.copy()
+        pair_with_edge[0], pair_with_edge[5], pair_with_edge[29] = self.buffer(size), self.buffer(0), self.buffer(56)
+        self.assertEqual(self.call(6, 15, dense, 0, pair_with_edge[0], 0, size), (0, 0))
+        self.assertEqual(self.call(80, 16, *pair_with_edge), (0, 3))
+        self.assertEqual(self.contents(pair_with_edge[29], 56),
+                         outgoing_key(0, 0, -1) + incoming_key(25, 0, 0, -1))
         self.assertEqual(self.contents(overflow_coordinated, size), self.contents(coordinated, size))
         self.assertEqual(self.contents(created, 16), (1).to_bytes(8, "little") * 2)
         self.assertEqual(self.contents(removed, 16), bytes(8) + (1).to_bytes(8, "little"))
@@ -4626,7 +4646,7 @@ class MultiBitmapTransactionTests(unittest.TestCase):
         self.assertEqual(json.loads((base.ROOT / "gubid/data/stdlib/indexed-graph-coordinator.json").read_text()),
                          indexed_coordinator)
         self.assertEqual([item["external_id"] for item in read_library(self.loaded[80]._name)["exports"]],
-                         list(range(1, 16)))
+                         list(range(1, 17)))
         for exported in indexed_coordinator["public_functions"]:
             signature = inspect_function(self.root / "indexed-graph-coordinator.sqlite",
                                          exported["node_id"])["functions"][0]["signature"]

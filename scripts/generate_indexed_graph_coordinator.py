@@ -790,6 +790,54 @@ def build():
                           "graph/index parity and discards private drafts and outputs on failure; "
                           "no index edits or publication."),
         return_argument_intention="Number of successfully staged graph operations.")
+
+    function = g.node(K.EXTERNAL_FUNCTION, "Call storage library 79:63.")
+    prototype, definitions = g.prototype(("int64",) * 27, "int64")
+    g.edge(function, prototype, 1, 0)
+    g.imports.append({"local_node_id": function, "library_id": 79, "external_id": 63,
+                      "source": 0, "bundle_version": None})
+    imports[79, 63] = function, definitions
+
+    def stage_sized_phases_with_pairs(block, args):
+        s = Steps(block)
+        state = s.declare(c(0), "Check the stable view and distinct caller buffers.")
+        s.require(op("equal", op("less", a(args, 27), c(0)), c(0)), state)
+        cache = s.declare(call(18, 9, a(args, 0)), "Borrow the active write set's cache.")
+        handles = (a(args, 0), v(cache), *(a(args, index) for index in
+                   (1, 3, 4, 5, 12, 13, 16, 25, 26, 28, 29)))
+        for index, first in enumerate(handles):
+            for second in handles[index + 1:]:
+                s.require(op("equal", op("equal", first, second), c(0)), state)
+        s.edge(g.call(pair_function, pair_arguments, (a(args, 0), a(args, 1), a(args, 27), a(args, 28))))
+        staged = s.declare(call(79, 63, *(a(args, index) for index in range(27))),
+                           "Stage self-sized logical graph phases.")
+        s.edge(g.call(pair_function, pair_arguments, (a(args, 0), a(args, 1), a(args, 27), a(args, 29))))
+        return v(staged), s.position
+
+    g.function(
+        16, ("int64",) * 30, "int64", "Collect pair snapshots around self-sized graph phases.",
+        stage_sized_phases_with_pairs,
+        parameter_intentions=("Disposable private active write set bound to a stable exclusively locked cache.",
+                              "Distinct caller-validated directory page.", "Catalog table count, nine or ten.",
+                              "Distinct tagged ordered logical node stream.", "Distinct packed graph update stream.",
+                              "Distinct packed graph removal stream.", "Nonnegative shared operation limit.",
+                              "Nonnegative maximum record bytes.", "Nonnegative maximum staged pages.",
+                              "Nonnegative maximum catalog records.", "Nonnegative maximum catalog bytes.",
+                              "Nonnegative per-tree footprint limit.", "Distinct 16-byte record totals output.",
+                              "Distinct 16-byte removal counts output.", "Nonnegative node intention byte limit.",
+                              "Nonnegative constant update byte limit.", "Distinct validated bitmap sequence.",
+                              "Nonnegative maximum allocated or retired overflow pages per record.",
+                              "Zero or one to compact update targets.", "Zero or one to allocate update overflow.",
+                              "Zero or one to retire replaced overflow chains.", "Zero or one to compact replacements.",
+                              "Zero or one to retire removed overflow chains.",
+                              "Nonnegative update-target compaction limit.", "Nonnegative creation split limit.",
+                              "Distinct 16-byte creation counts output.", "Distinct logical edge creation stream.",
+                              "Nonnegative edge scan limit.", "Distinct exact pre-phase pair output.",
+                              "Distinct exact post-phase pair output."),
+        result_intention=("Number of graph operations. Update/removal leaf splitting is unsupported. "
+                          "Caller validates ownership, complete reservations and graph/index parity and "
+                          "discards the private set and outputs after failure; no index edits or publication."),
+        return_argument_intention="Number of successfully staged graph operations.")
     document = g.document()
     document["metadata"][0]["library_id"] = 80
     return document

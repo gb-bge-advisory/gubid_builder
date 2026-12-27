@@ -196,6 +196,8 @@ for unindexed drafts. Library 80:15 collects edge pairs around it for indexed
 drafts, which use 80:2 for index maintenance. Neither operation publishes.
 Low-level 79:63 combines creation sizing with graph phases without update
 splitting; wrapper integration remains separate.
+Low-level 80:16 collects edge pairs around 79:63 without index maintenance
+or publication; wrapper integration remains separate.
 Library 79:61 combines creation sizing with split-capable joint graph phases
 for unindexed drafts. Library 80:14 collects edge pairs around it for indexed
 drafts, which use 80:2 for index maintenance. Neither operation publishes.

@@ -1273,6 +1273,9 @@ Library 79:63 sizes and encodes logical creations before graph phases without
 update splitting. Callers validate ownership and reservations and discard
 failed private drafts and outputs. It does not maintain indexes or publish;
 wrapper integration remains separate.
+Library 80:16 collects pre/post edge-pair snapshots around 79:63. It does not
+maintain indexes or publish; callers validate parity and discard failed
+private drafts and outputs. Wrapper integration remains separate.
 Library 80:6 collects exact-sized pre/post edge-pair snapshots around 79:21;
 it does not maintain indexes or publish.
 `stage_rooted_bitmap_indexed_create_edit_remove_gubid_draft` uses 80:4 for
