@@ -58,6 +58,8 @@ and bitmap ownership validation in indexed draft catalog validators.
 Library 77:42 scopes explicit indexed draft ownership, catalog validation and
 index parity together; explicit-root draft validators use it. Discovered-index
 validation retains its separate version-three parity path.
+Low-level 77:43 discovers a present version-three index manifest and scopes
+private projection and indexed draft validation; wrapper integration remains separate.
 Library 68 also provides direct node and signed-edge field encoding, inline
 staging, integer/text/byte-constant, metadata and export/import field staging,
 private creation of inline integer, text or byte nodes with their constants,

@@ -8989,6 +8989,12 @@ class MultiBitmapTransactionTests(unittest.TestCase):
             max_write_set_bytes=size, max_staged_pages=28)
         self.assertEqual(empty_migration, {"outgoing_root": 22, "incoming_root": 23, "manifest_page": 24, "edges": 0})
         indexed_before = self.contents(empty_clone, size)
+        discovered_summary = self.buffer(24)
+        discovered_draft = [empty_clone, self.buffer(0), 1, 1, 30, 27, 0, 0, 9, 50, 256, 5000,
+                            ROUTING_CAPACITY * (PAGE_SIZE - LEAF_HEADER), size, discovered_summary]
+        self.assertEqual(self.call(77, 43, *discovered_draft), (0, 1))
+        self.assertEqual(int.from_bytes(self.contents(discovered_summary, 24)[16:], "little"), 0)
+        self.assertEqual(self.contents(empty_clone, size), indexed_before)
         with self.assertRaises(ValueError):
             bitmap_directory.stage_rooted_bitmap_edge(
                 runtime, empty_clone, 1, 0, 1, 1, 0, **validation,
@@ -9266,6 +9272,9 @@ class MultiBitmapTransactionTests(unittest.TestCase):
         self.assertNotEqual(self.call(77, 38, cyclic_projection, cycle_directory, 22, 23, 1, 1)[0], 0)
         self.assertEqual(self.call(18, 4, clone, 1, cycle_directory)[0], 0)
         self.assertEqual(self.call(18, 5, cyclic_projection, 1, cycle_directory)[0], 0)
+        cycle_draft = discovered_draft.copy()
+        cycle_draft[0], cycle_draft[6], cycle_draft[7] = cyclic_projection, 1, 1
+        self.assertNotEqual(self.call(77, 43, *cycle_draft)[0], 0)
         cycle_native = native.copy()
         cycle_native[0] = cyclic_projection
         self.assertEqual(self.call(77, 13, *cycle_native), (0, 1))
@@ -9279,6 +9288,20 @@ class MultiBitmapTransactionTests(unittest.TestCase):
         with patch.object(bitmap_directory, "_invoke", wraps=bitmap_directory._invoke) as discover_calls:
             self.assertEqual(discovered(runtime, clone, **discovery_limits)["edges"], 1)
         self.assertEqual(sum(call.args[1:3] == (77, 39) for call in discover_calls.call_args_list), 1)
+        discovered_result = bitmap_directory.validate_discovered_rooted_bitmap_catalog_gubid_draft(
+            runtime, clone, **discovery_limits)
+        discovered_draft[0], discovered_draft[6], discovered_draft[7] = clone, 1, 1
+        self.assertEqual(self.call(77, 43, *discovered_draft), (0, discovered_result["catalog"]["record_count"]))
+        self.assertEqual(self.contents(discovered_summary, 24),
+                         b"".join(number.to_bytes(8, "little") for number in
+                                  (discovered_result["catalog"]["record_count"],
+                                   discovered_result["catalog"]["record_bytes"], discovered_result["edges"])))
+        for index, replacement in ((0, ws), (1, clone), (2, 0), (3, 0), (4, 29), (5, 3), (6, 0), (7, 0),
+                                   (8, 10), (9, 3), (13, size - 1), (14, self.buffer(23))):
+            invalid = discovered_draft.copy()
+            invalid[index] = replacement
+            self.assertNotEqual(self.call(77, 43, *invalid)[0], 0)
+            self.assertEqual(self.contents(clone, size), migrated_state)
         read_discovered = bitmap_directory.discovered_rooted_bitmap_indexed_graph_edges_page
         read_limits = discovery_limits | {"max_results": 1, "max_scanned_index_keys": 1}
         outgoing, next_cursor = read_discovered(runtime, clone, edge["source_id"], **read_limits)

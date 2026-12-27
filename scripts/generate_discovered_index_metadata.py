@@ -934,7 +934,7 @@ def build():
         s.edge(call(18, 5, a(args, 0), c(1), a(args, 2)))
         return v(count), s.position
 
-    g.function(
+    projection_function, projection_arguments = g.function(
         14, ("int64",) * 3, "int64",
         "Project a version-three root directory to version two on a private write set.",
         project_legacy_directory,
@@ -2677,7 +2677,7 @@ def build():
         allocate(s, (c(4096), c(24), c(16)), validate)
         return v(result), s.position
 
-    g.function(
+    explicit_draft_function, explicit_draft_arguments = g.function(
         42, ("int64",) * 16, "int64", "Validate an explicitly indexed draft catalog with scoped workspaces.",
         validate_explicit_indexed_draft,
         parameter_intentions=("Active version-two write set bound to a stable exclusively locked cache.",
@@ -2693,6 +2693,78 @@ def build():
         result_intention=("Number of validated draft records. Caller supplies complete non-index reservations "
                           "and holds a stable exclusive view; discard outputs on failure. No executable or "
                           "library semantics or publication authorization."),
+        return_argument_intention="Number of validated canonical draft records.")
+
+    def validate_discovered_indexed_draft(block, args):
+        s = Steps(block)
+        state = s.declare(c(0), "Check the stable view and distinct caller buffers.")
+        cache = s.declare(call(18, 9, a(args, 0)), "Borrow the active write set's cache.")
+        handles = (a(args, 0), v(cache), a(args, 1), a(args, 14))
+        for index, first in enumerate(handles):
+            for second in handles[index + 1:]:
+                s.require(op("equal", op("equal", first, second), c(0)), state, "bounds_exception")
+        s.require(op("equal", g.native_call(6, 11, a(args, 14)), c(24)), state, "bounds_exception")
+        size = s.declare(g.native_call(6, 11, a(args, 0)), "Measure the stable write set.")
+        s.require(op("less", c(0), a(args, 13)), state, "bounds_exception")
+        s.require(op("equal", op("less", a(args, 13), v(size)), c(0)), state, "bounds_exception")
+        external_bytes = s.declare(g.native_call(6, 11, a(args, 1)), "Measure external reservations.")
+        s.require(op("equal", op("remainder", v(external_bytes), c(8)), c(0)), state, "bounds_exception")
+        s.require(op("equal", op("less", c(2**63 - 9), v(external_bytes)), c(0)), state, "bounds_exception")
+        result = s.declare(c(0), "Return the number of validated catalog records.")
+
+        def allocate(steps, sizes, callback, scratch=()):
+            if not sizes:
+                callback(steps, scratch)
+                return
+            handle = steps.declare(g.native_call(6, 10, sizes[0]), "Allocate a scoped discovery workspace.")
+            body, cleanup = Steps(g.node(K.BLOCK)), Steps(g.node(K.BLOCK))
+            allocate(body, sizes[1:], callback, (*scratch, v(handle)))
+            cleanup.edge(g.native_call(6, 17, v(handle)))
+            steps.edge(g.call(BUILTINS["scoped_cleanup"],
+                              (BUILTINS["scoped_body_argument"], BUILTINS["scoped_finally_argument"]),
+                              (body.block, cleanup.block)))
+
+        def discover_and_validate(steps, work):
+            directory, manifest_page, outgoing_page, incoming_page = work
+            manifest = steps.declare(g.call(
+                discover_function, discover_args,
+                (a(args, 0), directory, manifest_page, outgoing_page, incoming_page, a(args, 6))),
+                "Discover the version-three indexed catalog.")
+            steps.require(op("less", c(0), v(manifest)), state)
+            outgoing = steps.declare(call(75, 3, manifest_page), "Read the outgoing index root.")
+            incoming = steps.declare(call(75, 4, manifest_page), "Read the incoming index root.")
+
+            def validate(body, outputs):
+                private, reservations = outputs
+                body.edge(g.native_call(6, 15, a(args, 0), c(0), private, c(0), v(size)))
+                body.edge(g.call(projection_function, projection_arguments, (private, directory, outgoing_page)))
+                body.edge(g.native_call(6, 15, a(args, 1), c(0), reservations, c(0), v(external_bytes)))
+                body.edge(call(9, 15, reservations, v(external_bytes), v(manifest)))
+                body.edge(g.assign(result, g.call(
+                    explicit_draft_function, explicit_draft_arguments,
+                    (private, reservations, *(a(args, i) for i in range(2, 6)), v(outgoing), v(incoming),
+                     *(a(args, i) for i in range(6, 13)), a(args, 14)))))
+
+            allocate(steps, (v(size), op("add", v(external_bytes), c(8))), validate)
+
+        allocate(s, (c(4096), c(4096), c(4096), c(4096)), discover_and_validate)
+        return v(result), s.position
+
+    g.function(
+        43, ("int64",) * 15, "int64", "Discover and validate an indexed draft catalog with scoped workspaces.",
+        validate_discovered_indexed_draft,
+        parameter_intentions=("Active version-three write set bound to a stable exclusively locked cache.",
+                              "Distinct packed complete external non-index reservations.",
+                              "Positive maximum directory pages.", "Positive maximum bitmap descriptors.",
+                              "Positive maximum fixed-size file pages.", "Positive maximum ordinary owned pages.",
+                              "Nonnegative maximum index children.", "Nonnegative maximum scanned edges.",
+                              "Catalog table count, either nine or ten.", "Nonnegative maximum records.",
+                              "Nonnegative maximum record bytes.", "Nonnegative maximum total record bytes.",
+                              "Nonnegative per-tree logical footprint limit.", "Positive write-set byte limit.",
+                              "Distinct 24-byte output receiving record count, record bytes and edge count."),
+        result_intention=("Number of validated draft records. Requires a present index manifest, complete external "
+                          "reservations and a stable exclusive view; discard outputs on failure. The version-two "
+                          "projection is private; no executable or library validation or publication."),
         return_argument_intention="Number of validated canonical draft records.")
     document = g.document()
     document["metadata"][0]["library_id"] = 77

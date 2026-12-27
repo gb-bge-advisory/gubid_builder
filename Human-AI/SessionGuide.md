@@ -44,6 +44,8 @@ and bitmap ownership validation in indexed draft catalog validators.
 Library 77:42 scopes explicit indexed draft ownership, catalog validation and
 index parity together; explicit-root draft validators use it. Discovered-index
 validation retains its separate version-three parity path.
+Low-level 77:43 discovers a present version-three index manifest and scopes
+private projection and indexed draft validation; wrapper integration remains separate.
 Eligible inserts and deletes in existing nonempty index leaves now use GUBID
 batch staging. Full-leaf split and insertion also use GUBID on private pages;
 first-leaf creation and last-key removal now do as well. GUBID also validates
