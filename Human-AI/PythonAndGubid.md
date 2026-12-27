@@ -196,6 +196,8 @@ drafts, which use 80:2 for index maintenance. Neither operation publishes.
 Library 79:63 combines creation sizing with graph phases without update
 splitting for unindexed drafts. Library 80:16 collects edge pairs around it
 for indexed drafts, which use 80:2 for index maintenance. Neither publishes.
+Low-level 79:64 sizes, encodes and inserts logical bindings with bounded
+splits; wrapper integration remains separate.
 Library 79:61 combines creation sizing with split-capable joint graph phases
 for unindexed drafts. Library 80:14 collects edge pairs around it for indexed
 drafts, which use 80:2 for index maintenance. Neither operation publishes.

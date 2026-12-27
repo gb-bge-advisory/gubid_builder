@@ -4443,6 +4443,10 @@ unindexed drafts use it.
 Library 80:16 collects pre/post edge-pair snapshots around 79:63. It does not
 maintain indexes or publish; callers validate parity and discard failed
 private drafts and outputs. Indexed drafts use it with 80:2.
+Library 79:64 sizes and encodes logical binding fields before split-capable
+insertion. Callers validate standard-catalog membership, references,
+semantics, ownership and reservations and discard failed private drafts.
+It does not publish; wrapper integration remains separate.
 Library 80 operation 6 collects pre- and post-phase edge pairs around 79:21.
 The caller supplies exact-sized buffers, validates ownership and parity, and
 discards failed drafts; indexed wrappers use 80:14 and 80:2 for staging.

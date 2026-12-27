@@ -2152,6 +2152,33 @@ class MultiBitmapTransactionTests(unittest.TestCase):
         no_bindings[3], no_bindings[19], no_bindings[20], no_bindings[21] = self.buffer(0), 0, 0, 0
         self.assertEqual(self.call(79, 47, *no_bindings), (0, 0))
         self.assertEqual(self.call(79, 47, *binding_args), (0, len(bindings)))
+        fields = b"".join(value.to_bytes(8, "little") for row in
+                          ([(6, node, node, 0, 0, 0) for node in range(100, 160)] + [(7, 200, 1, 123, 0, 0)])
+                          for value in row)
+        logical_source, logical_binding_set = self.buffer(len(fields)), self.buffer(size)
+        self.write(logical_source, fields)
+        self.assertEqual(self.call(6, 15, ws, 0, logical_binding_set, 0, size), (0, 0))
+        logical_args = binding_args.copy()
+        logical_args[0], logical_args[3] = logical_binding_set, logical_source
+        for index, replacement in ((1, logical_source), (3, descriptor), (19, len(bindings) - 1),
+                                   (20, binding_payload - 1), (21, -1)):
+            failed = self.buffer(size)
+            self.assertEqual(self.call(6, 15, ws, 0, failed, 0, size), (0, 0))
+            invalid = logical_args.copy()
+            invalid[0], invalid[index] = failed, replacement
+            self.assertNotEqual(self.call(79, 64, *invalid)[0], 0)
+            self.assertEqual(self.contents(ws, size), saved)
+        for data in (fields[:-1], (8).to_bytes(8, "little") + fields[8:]):
+            bad_fields = self.buffer(len(data))
+            self.write(bad_fields, data)
+            invalid = logical_args.copy()
+            invalid[3] = bad_fields
+            self.assertNotEqual(self.call(79, 64, *invalid)[0], 0)
+        empty_logical = logical_args.copy()
+        empty_logical[3], empty_logical[19], empty_logical[20], empty_logical[21] = self.buffer(0), 0, 0, 0
+        self.assertEqual(self.call(79, 64, *empty_logical), (0, 0))
+        self.assertEqual(self.call(79, 64, *logical_args), (0, len(bindings)))
+        self.assertEqual(self.contents(logical_binding_set, size), self.contents(binding_draft, size))
         self.assertEqual(self.call(18, 4, binding_draft, 14, root), (0, 1))
         self.assertGreater(self.call(14, 2, root)[1], 1)
         for table, key, value in bindings:
@@ -4636,7 +4663,7 @@ class MultiBitmapTransactionTests(unittest.TestCase):
         self.assertEqual(json.loads((base.ROOT / "gubid/data/stdlib/graph-phase-coordinator.json").read_text()),
                          coordinator)
         self.assertEqual([item["external_id"] for item in read_library(self.loaded[79]._name)["exports"]],
-                         list(range(1, 64)))
+                         list(range(1, 65)))
         for exported in coordinator["public_functions"]:
             signature = inspect_function(self.root / "graph-phase-coordinator.sqlite",
                                          exported["node_id"])["functions"][0]["signature"]

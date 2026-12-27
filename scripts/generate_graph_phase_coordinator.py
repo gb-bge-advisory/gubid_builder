@@ -2568,7 +2568,7 @@ def build():
                       (outer.block, release_export.block)))
         return v(output), s.position
 
-    g.function(
+    binding_encode_function, binding_encode_arguments = g.function(
         49, ("int64",) * 4, "int64", "Encode bounded logical binding fields as physical insertion frames.",
         encode_bindings,
         parameter_intentions=("Distinct input of 48-byte table, node, external, library, source and version fields.",
@@ -3503,6 +3503,63 @@ def build():
                           "graph phases. Caller validates ownership and reservations and discards private drafts "
                           "and outputs on failure. No update/removal splitting, index edits or publication."),
         return_argument_intention="The number of completed graph operations.")
+
+    def stage_logical_bindings(block, args):
+        s = Steps(block)
+        state = s.declare(c(0), "Check the logical binding stream and distinct buffers.")
+        s.require(le(c(0), a(args, 19)), state)
+        s.require(le(c(0), a(args, 20)), state)
+        cache = s.declare(call(18, 9, a(args, 0)), "Borrow the active write set's cache.")
+        for handle in (a(args, 0), v(cache), *(a(args, index) for index in
+                       (1, 4, 5, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 18))):
+            s.require(eq(eq(a(args, 3), handle), c(0)), state)
+        length = s.declare(g.native_call(6, 11, a(args, 3)), "Measure logical binding fields.")
+        s.require(eq(g.binary("remainder", v(length), c(48)), c(0)), state)
+        count = s.declare(g.binary("divide", v(length), c(48)), "Count logical bindings.")
+        s.require(le(v(count), a(args, 19)), state)
+        offset = s.declare(c(0), "Track the next logical binding.")
+        total = s.declare(c(0), "Measure the physical binding stream.")
+        entries = s.loop(g.binary("less", v(offset), v(length)))
+        table = entries.declare(call(9, 14, a(args, 3), v(offset)), "Read the binding table.")
+        entries.require(eq(g.binary("add", eq(v(table), c(6)), eq(v(table), c(7))), c(1)), state)
+        entries.require(le(v(total), c(2**63 - 65)), state)
+        export, imported = entries.branch(eq(v(table), c(6)))
+        export.edge(g.assign(total, g.binary("add", v(total), c(48))))
+        imported.edge(g.assign(total, g.binary("add", v(total), c(64))))
+        entries.edge(g.assign(offset, g.binary("add", v(offset), c(48))))
+        result = s.declare(c(0), "Track inserted bindings.")
+        frames = s.declare(g.native_call(6, 10, v(total)), "Allocate the exact physical binding stream.")
+        body, release = Steps(g.node(K.BLOCK)), Steps(g.node(K.BLOCK))
+        body.require(eq(g.call(binding_encode_function, binding_encode_arguments,
+                               (a(args, 3), v(frames), a(args, 19), a(args, 20))), v(total)), state)
+        body.edge(g.assign(result, g.call(binding_insert_function, binding_insert_arguments,
+                                         (*(a(args, index) if index != 3 else v(frames)
+                                            for index in range(22)),))))
+        release.edge(g.native_call(6, 17, v(frames)))
+        s.edge(g.call(BUILTINS["scoped_cleanup"],
+                      (BUILTINS["scoped_body_argument"], BUILTINS["scoped_finally_argument"]),
+                      (body.block, release.block)))
+        return v(result), s.position
+
+    g.function(
+        64, ("int64",) * 22, "int64", "Encode and insert logical bindings with bounded splits.",
+        stage_logical_bindings,
+        parameter_intentions=("Disposable private active write set bound to a stable exclusively locked cache.",
+                              "Distinct caller-validated catalog directory page.", "Catalog table count, nine or ten.",
+                              "Distinct 48-byte logical binding fields.", "Distinct validated bitmap sequence.",
+                              "Distinct 32-byte descriptor scratch.", "Numeric vector for bitmap IDs.",
+                              "Distinct 4096-byte verification scratch.", "Distinct 4096-byte root scratch.",
+                              "Distinct 4096-byte leaf scratch.", "Distinct 4096-byte left leaf scratch.",
+                              "Distinct 4096-byte right leaf scratch.", "Distinct 4096-byte bitmap scratch.",
+                              "Distinct 4096-byte target scratch.", "Distinct 16-byte index batch scratch.",
+                              "Distinct 8192-byte image batch scratch.", "Distinct 8-byte planned-page scratch.",
+                              "Nonnegative maximum staged pages.", "Distinct 4096-byte leaf workspace.",
+                              "Nonnegative maximum record count.", "Nonnegative maximum total record bytes.",
+                              "Nonnegative maximum newly split leaves."),
+        result_intention=("Number of newly inserted bindings. Caller checks standard-catalog membership, "
+                          "binding semantics, references, ownership and reservations and discards private "
+                          "state and scratch on failure. No publication."),
+        return_argument_intention="The number of inserted binding records.")
     document = g.document()
     document["metadata"][0]["library_id"] = 79
     return document
