@@ -2348,8 +2348,8 @@ incoming root and children; no manifest yields an empty result. It requires a
 stable exclusive view, distinct output and scratch buffers, bounded children
 and reservations, and an empty count buffer or exactly sized collection buffer.
 Discard output and scratch after failure; the write set is not modified. The
-inspector retains Python bounds and direction diagnostics, coordinates these
-two passes and performs the complete bitmap ownership check, including
+inspector retains Python bounds and direction diagnostics; 77:48 coordinates
+reservation collection and the complete bitmap ownership check, including
 caller-supplied reservations. Collection alone does not establish ownership,
 cross-tree disjointness or index parity.
 

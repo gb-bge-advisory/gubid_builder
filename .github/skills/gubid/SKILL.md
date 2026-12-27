@@ -143,7 +143,8 @@ autopilot inbox and question/answer file protocol.
   indexes. Library 75 and `gubid.adjacency_manifest` implement a proposed
   checksummed index-root manifest. Library 76 implements the separate
   `GUBIDD03` directory codec and buffer-only conversion from `GUBIDD02`;
-  neither format is integrated with catalog operations. See
+  discovered-format validation and staging are experimental; ordinary catalog
+  operations do not yet support version 3. See
   `Human-AI/DatabaseArchitecture.md` for required ownership, atomic migration
   and fail-closed mutation gates.
   `inspect_rooted_bitmap_index_metadata` separately reads version 2 or 3
@@ -152,8 +153,8 @@ autopilot inbox and question/answer file protocol.
   exclusive lock. It does not validate graph records or primary/index parity
   and does not permit catalog mutations. GUBID library 77 additionally reads
   the version 3 directory, manifest and routing roots with bounded child
-  counts and basic root conflict checks. The inspector still performs Python
-  ownership checks before using that result. Library 77 operation 2 validates
+  counts and basic root conflict checks. The inspector uses 77:48 for
+  ownership validation and directory-page collection. Library 77 operation 2 validates
   an explicitly located two-level tree by reading leaves directly from the
   staged view; rooted tree reads use it for leaf/range consistency. Python
   still collects pages and validates ownership; neither operation validates
