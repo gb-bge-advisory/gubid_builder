@@ -4379,6 +4379,12 @@ record size and output capacity, and allocates temporary buffers per entry.
 Callers validate ownership, graph semantics and indexes and discard output on
 failure. It does not stage or publish; split-creation and three-phase draft
 wrappers use it for ordered node streams.
+Library 79:55 combines ordered logical node and edge streams using 79:54 and
+79:50. It writes ordered node frames followed by ordered edge frames, bounds
+their counts and record bytes separately, checks individual record limits and
+output capacity, and uses temporary buffers. Callers validate ownership,
+graph semantics and indexes and discard output on failure. It does not stage
+or publish; wrapper integration remains separate.
 Library 80 operation 6 collects pre- and post-phase edge pairs around 79:21.
 The caller supplies exact-sized buffers, validates ownership and parity, and
 discards failed drafts; indexed wrappers pass its pairs to 80:2 for staging.

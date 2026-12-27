@@ -177,6 +177,8 @@ physical frames.
 Library 79:50 encodes signed edges for split-creation drafts. Library 79:54
 encodes ordered node streams via 79:51–53, preserving constant node/value
 adjacency. Python validates and packs logical fields and sizes the output.
+Low-level library 79:55 combines node and edge encoding; wrapper integration
+remains separate.
 The library registry is in
 [`gubid/stdlib.py`](../gubid/stdlib.py); detailed contracts and limitations
 are in [DatabaseArchitecture.md](DatabaseArchitecture.md). These are

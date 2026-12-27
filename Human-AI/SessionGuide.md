@@ -100,6 +100,8 @@ Library 79:51 encodes bounded logical non-constant nodes into creation frames;
 or byte node/value frames with UTF-8 and table-count checks. Library 79:54
 encodes ordered tagged node streams via 79:51–53, without staging or
 graph/index validation. Split-creation and three-phase draft wrappers use it.
+Low-level 79:55 combines node and edge encoding with separate limits; it does
+not stage or validate graph/index semantics, and wrappers do not yet use it.
 The experimental explicit-root and discovered indexed three-phase wrappers
 coordinate graph phases and index maintenance on private copies, checking
 initial and final parity. Update overflow allocation and replacement-chain

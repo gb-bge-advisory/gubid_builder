@@ -439,6 +439,43 @@ class MultiBitmapTransactionTests(unittest.TestCase):
             self.assertNotEqual(self.call(79, 54, invalid, output, 5, total, 100, 10)[0], 0)
         self.assertEqual(self.call(79, 54, self.buffer(0), self.buffer(0), 0, 0, 0, 9), (0, 0))
 
+    def test_gubid_encodes_ordered_creation_streams(self):
+        operations = [
+            {"op": "edge", "id": -(2**63), "source": 0, "target": 1000001, "kind": 1, "position": -1},
+            {"op": "node", "id": 1000001, "kind": int(NodeKind.BLOCK), "intention": "\u00e9"},
+            {"op": "integer", "id": 1000002, "value": -(2**63), "intention": "integer"},
+            {"op": "constant", "id": 1000003, "value": b"\x00\xff", "intention": "bytes"},
+            {"op": "edge", "id": 0, "source": 0, "target": 1000003, "kind": 1, "position": 0}]
+        limits = dict(table_count=10, max_value_bytes=100, max_records=7, max_total_bytes=1000,
+                      max_operations=5, allocate_overflow=False)
+        logical_nodes, logical_edges, count, edges, physical_count = bitmap_directory._pack_graph_creations(
+            operations, 5, 100, 10, max_total_bytes=1000)
+        expected, _, _, _ = bitmap_directory._pack_graph_physical_split_creations(operations, **limits)
+        node_bytes = len(expected) - (physical_count + edges) * 24 - edges * 56
+        nodes, edge_input, output = (self.buffer(len(logical_nodes)), self.buffer(len(logical_edges)),
+                                     self.buffer(len(expected)))
+        self.write(nodes, bytes(logical_nodes))
+        self.write(edge_input, bytes(logical_edges))
+        args = [nodes, edge_input, output, count, node_bytes, 100, 10, edges, edges * 56]
+        self.assertEqual(self.call(79, 55, *args), (0, len(expected)))
+        self.assertEqual(self.contents(output, len(expected)), bytes(expected))
+        self.assertEqual(self.contents(nodes, len(logical_nodes)), bytes(logical_nodes))
+        self.assertEqual(self.contents(edge_input, len(logical_edges)), bytes(logical_edges))
+        for index, replacement in ((0, edge_input), (1, nodes), (2, nodes), (2, edge_input),
+                                   (3, count - 1), (4, node_bytes - 1), (5, 55), (6, 9),
+                                   (6, 8), (7, edges - 1), (8, edges * 56 - 1),
+                                   (2, self.buffer(len(expected) - 1))):
+            bad = args.copy()
+            bad[index] = replacement
+            with self.subTest(index=index, replacement=replacement):
+                self.assertNotEqual(self.call(79, 55, *bad)[0], 0)
+        malformed = self.buffer(len(logical_edges) - 1)
+        self.write(malformed, bytes(logical_edges[:-1]))
+        self.assertNotEqual(self.call(79, 55, nodes, malformed, output, count, node_bytes, 100, 10,
+                                      edges, edges * 56)[0], 0)
+        self.assertEqual(self.call(79, 55, self.buffer(0), self.buffer(0), self.buffer(0), 0, 0, 0, 9, 0, 0),
+                         (0, 0))
+
     @classmethod
     def setUpClass(cls):
         tree.TreeInventoryTests.setUpClass.__func__(cls)
@@ -4298,7 +4335,7 @@ class MultiBitmapTransactionTests(unittest.TestCase):
         self.assertEqual(json.loads((base.ROOT / "gubid/data/stdlib/graph-phase-coordinator.json").read_text()),
                          coordinator)
         self.assertEqual([item["external_id"] for item in read_library(self.loaded[79]._name)["exports"]],
-                         list(range(1, 55)))
+                         list(range(1, 56)))
         for exported in coordinator["public_functions"]:
             signature = inspect_function(self.root / "graph-phase-coordinator.sqlite",
                                          exported["node_id"])["functions"][0]["signature"]

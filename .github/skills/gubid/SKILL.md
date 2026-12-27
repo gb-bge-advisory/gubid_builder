@@ -1218,6 +1218,11 @@ creation frames, preserving adjacent constant node/value pairs. It allocates
 temporary buffers per node, does not stage or validate graph/index semantics,
 and requires output disposal on failure. Split-creation and three-phase draft
 wrappers use it for ordered node streams.
+Library 79:55 combines ordered node and edge streams through 79:54 and 79:50,
+writing node frames before edge frames. It bounds the streams separately,
+uses temporary buffers and does not stage, publish or validate ownership,
+graph semantics or indexes. Discard its output after failure; draft wrappers
+do not yet use it.
 Library 80:6 collects exact-sized pre/post edge-pair snapshots around 79:21;
 it does not maintain indexes or publish.
 `stage_rooted_bitmap_indexed_create_edit_remove_gubid_draft` uses 80:4 for
