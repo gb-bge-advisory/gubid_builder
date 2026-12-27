@@ -4899,6 +4899,18 @@ def _mixed_binding_input_buffers(runtime, buffer, packed):
     return fields, physical, plan_source
 
 
+def _uniform_binding_input_buffers(runtime, buffer, prepared, bindings):
+    packed, frame_bytes, kind = prepared
+    if kind == "mixed":
+        mixed = packed
+    elif kind is True:
+        mixed = (packed, frame_bytes, b"",
+                 [(True, 48 if binding["op"] == "export" else 64) for binding in bindings])
+    else:
+        mixed = (b"", 0, packed, [(False, 24 + len(binding[2])) for binding in bindings])
+    return _mixed_binding_input_buffers(runtime, buffer, mixed)
+
+
 def _binding_insert_buffer(runtime, buffer, prepared, *, max_edits, max_edit_bytes):
     packed, frame_bytes, logical = prepared
     source = buffer(frame_bytes)
@@ -6163,7 +6175,11 @@ def stage_rooted_bitmap_create_edit_remove_gubid_draft(
                     if prepared_bindings is not None:
                         logical_bindings = prepared_bindings[2] is True
                         mixed_bindings = prepared_bindings[2] == "mixed"
-                        if logical_bindings:
+                        combined_indexes = _pair_output is not None and _index_output is not None
+                        if combined_indexes:
+                            binding_source, physical_bindings, binding_plan = _uniform_binding_input_buffers(
+                                runtime, buffer, prepared_bindings, binding_inserts)
+                        elif logical_bindings:
                             binding_source = buffer(len(prepared_bindings[0]))
                             runtime.write_buffer(binding_source, bytes(prepared_bindings[0]))
                         elif mixed_bindings:
@@ -6176,12 +6192,12 @@ def stage_rooted_bitmap_create_edit_remove_gubid_draft(
                         binding_arguments = (*arguments, max_owned_pages, overflow_mode,
                                              int(reclaim_removed_overflow), binding_source, max_binding_splits)
                         binding_arguments += (edge_source,)
-                        if mixed_bindings:
+                        if mixed_bindings or combined_indexes:
                             binding_arguments += (physical_bindings, binding_plan)
                         if _pair_output is None:
                             operation = 68 if mixed_bindings else 65 if logical_bindings else 60
                             count = _invoke(runtime, 79, operation, *binding_arguments)
-                        elif mixed_bindings and _index_output is not None:
+                        elif combined_indexes:
                             index_arguments, index_reservations = _index_output(sequence)
                             count = _invoke(runtime, 80, 20, *binding_arguments, *index_arguments)
                         else:

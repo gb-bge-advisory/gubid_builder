@@ -85,8 +85,7 @@ wrapper adds private-copy and draft validation without publication.
 Low-level 79:48 coordinates graph phases followed by binding inserts; the
 unindexed three-phase draft wrapper reaches it through 79:60.
 Low-level 80:11 collects pre/post edge pairs around 79:48 without index edits
-or publication. Explicit-root and discovered indexed draft wrappers use it
-through 80:13 with 80:2 for index staging.
+or publication.
 Binding-insert inputs may be logical export/import dictionaries with explicit
 node IDs; Python checks standard imports against the bundle.
 Library 79:49 offers bounded GUBID encoding of logical fields to physical
@@ -119,18 +118,17 @@ Library 79:64 sizes, encodes and inserts logical bindings with bounded
 splits. The standalone binding draft uses it for all-logical inputs;
 physical inputs retain their existing staging path.
 Library 79:65 composes self-sized graph phases and logical binding insertion
-for unindexed drafts. Indexed drafts use 80:17 plus 80:2 for all-logical
-bindings; physical bindings retain their existing staging path.
+for unindexed drafts. Library 80:17 collects edge-pair snapshots around it.
 Neither operation publishes.
 Library 79:66 encodes logical binding fields and interleaves physical
 frames under a bounded segment plan.
 Library 79:67 sizes, encodes and inserts mixed bindings with bounded
 splits; the standalone binding draft uses it for mixed inputs.
 Library 79:68 composes self-sized graph phases and mixed binding insertion for
-unindexed drafts. Indexed drafts use 80:20 to size and scope edge-pair snapshots
-in GUBID and compose both index edits, then refresh index reservations before
-draft validation. Callers discard failed drafts and outputs; publication remains
-separate.
+unindexed drafts. Indexed drafts use 80:20 for all binding stream forms to
+size and scope edge-pair snapshots in GUBID and compose both index edits, then
+refresh index reservations before draft validation. Callers discard failed
+drafts and outputs; publication remains separate.
 Library 79:61 combines creation sizing with split-capable joint graph phases
 for unindexed drafts. Library 80:14 collects edge pairs around it for indexed
 drafts, which use 80:2 for index maintenance. Neither operation publishes.
@@ -139,8 +137,8 @@ graph validation; split-creation and split-capable three-phase drafts use it.
 Library 79:59 combines sizing and split-capable logical creation staging for
 the standalone split-creation draft.
 Library 79:60 combines creation sizing with graph and binding phases for the
-unindexed draft. Library 80:13 collects edge pairs around it for indexed
-drafts, which use 80:2 for index maintenance. Neither operation publishes.
+unindexed draft. Library 80:13 collects edge pairs around it without index
+maintenance. Neither operation publishes.
 The experimental explicit-root and discovered indexed three-phase wrappers
 coordinate graph phases and index maintenance on private copies, checking
 initial and final parity. Update overflow allocation and replacement-chain

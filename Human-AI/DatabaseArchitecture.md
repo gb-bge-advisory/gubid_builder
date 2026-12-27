@@ -2533,7 +2533,7 @@ Python packs operations, sizes the output, validates ownership and reserves inde
 GUBID draft validation and index parity checks run without SQLite. Each graph
 phase must be valid. Optional update overflow allocation and replacement-chain
 reclamation use 80:16 with zero update split limits, 80:15 for node-only
-splitting, and 80:14 for joint splitting. Binding inserts use 80:13.
+splitting, and 80:14 for joint splitting. Binding inserts use 80:20.
 Publication remains separate.
 Library 80:2 combines 77:23 key differences and 77:33 dual-index staging with
 scoped native workspaces. It is a low-level private-draft operation;
@@ -4321,8 +4321,7 @@ The unindexed three-phase draft wrapper supports
 physical binding inserts when creation, node and constant split modes are enabled.
 Low-level 80:11 collects exact pre/post edge-pair snapshots around 79:48;
 callers validate parity and discard failed drafts and outputs. It does not
-itself maintain indexes or publish. Explicit-root and discovered indexed
-draft wrappers use 80:13 and 80:2 for index staging.
+itself maintain indexes or publish.
 Binding inserts also accept logical export/import dictionaries with explicit
 node IDs. Python checks standard imports against the bundled
 catalog; draft validation does not establish executable/library semantics.
@@ -4398,8 +4397,7 @@ failure. It does not maintain indexes or publish; the unindexed split-capable
 graph-and-binding draft uses it through 79:60.
 Library 80:12 collects pre- and post-phase edge-pair snapshots around 79:57.
 It does not edit indexes or publish; callers validate graph/index parity and
-discard private state and outputs after failure. Explicit-root and discovered
-indexed graph-and-binding drafts use it through 80:13, with 80:2 for index edits.
+discard private state and outputs after failure.
 Library 79:58 computes exact physical creation-stream size from tagged node
 and fixed-width edge framing, plus node frame/record bytes and node counts.
 It checks framing and count/byte limits but not field semantics, ownership,
@@ -4415,8 +4413,7 @@ and discard private drafts and outputs after failure. It does not maintain
 indexes or publish; the unindexed graph-and-binding draft uses it.
 Library 80:13 collects pre/post edge-pair snapshots around 79:60 without
 index maintenance or publication. Callers validate graph/index parity and
-discard failed private drafts and outputs. Explicit-root and discovered indexed
-graph-and-binding drafts use it with 80:2 for index edits.
+discard failed private drafts and outputs.
 Library 79:61 sizes and encodes logical creations before split-capable joint
 graph phases, selecting 79:19, 79:21 or 79:46 according to update and removal
 overflow modes. Callers validate ownership and reservations and discard failed
@@ -4455,8 +4452,7 @@ It does not maintain indexes or publish; unindexed graph drafts use it for
 all-logical bindings.
 Library 80:17 collects pre/post edge-pair snapshots around 79:65. Callers
 validate parity and discard failed private drafts and outputs. It does not
-maintain indexes or publish; indexed drafts use it with 80:2 for all-logical
-bindings. Physical binding streams continue through 79:60 or 80:13.
+maintain indexes or publish. Unindexed physical binding streams use 79:60.
 Library 79:66 encodes logical binding fields and interleaves them with
 physical frames according to a bounded segment plan. It checks framing and
 limits, not physical record semantics, standard-catalog membership or graph
@@ -4483,7 +4479,8 @@ Library 80:20 sizes and scopes its own pre/post edge-pair snapshots before
 staging both indexes around mixed graph-binding phases. Callers validate
 ownership, reservations, graph semantics and initial/final index parity and
 discard failed drafts and outputs. No publication or catalog resize; indexed
-mixed-binding drafts use it and refresh index reservations.
+drafts use it for physical, logical, mixed and empty binding streams and refresh
+index reservations.
 Library 80 operation 6 collects pre- and post-phase edge pairs around 79:21.
 The caller supplies exact-sized buffers, validates ownership and parity, and
 discards failed drafts; indexed wrappers use 80:14 and 80:2 for staging.

@@ -1183,8 +1183,7 @@ under one shared operation limit. The unindexed three-phase draft wrapper
 supports physical binding inserts with all three split modes enabled. Callers
 discard failed private drafts; publication remains separate.
 Low-level 80:11 captures pre/post edge-pair snapshots around 79:48; it does
-not maintain indexes or publish. Explicit-root and discovered indexed draft
-wrappers use 80:13 with 80:2 for index staging.
+not maintain indexes or publish.
 Binding-insert inputs may be physical tuples or logical `export`/`import`
 dictionaries with explicit node IDs. Standard imports are checked against the
 bundled catalog; draft validation is not executable/library validation.
@@ -1233,8 +1232,7 @@ drafts and outputs after failure. It neither maintains indexes nor publishes. Th
 unindexed split-capable graph-and-binding draft uses it through 79:60.
 Library 80:12 collects pre- and post-phase edge pairs around 79:57. It neither
 maintains indexes nor publishes; callers validate parity and discard failed
-private drafts and outputs. Explicit-root and discovered indexed
-graph-and-binding drafts use it through 80:13, with 80:2 for index edits.
+private drafts and outputs.
 Library 79:58 sizes ordered logical creation streams, reporting node frame and
 record bytes and logical and physical node counts. It checks framing and
 budgets, not field or graph semantics; discard outputs on failure. Draft
@@ -1250,8 +1248,7 @@ discard private drafts and outputs on failure. It does not maintain indexes or
 publish; the unindexed graph-and-binding draft uses it.
 Library 80:13 collects pre/post edge-pair snapshots around 79:60. It does not
 maintain indexes or publish; callers validate parity and discard failed private
-drafts and outputs. Explicit-root and discovered indexed graph-and-binding
-drafts use it with 80:2 for index edits.
+drafts and outputs.
 Library 79:61 sizes and encodes logical creations before split-capable joint
 graph phases, selecting existing coordinators for the requested overflow
 modes. Callers validate ownership and reservations and discard private drafts
@@ -1287,8 +1284,7 @@ It does not maintain indexes or publish; unindexed graph drafts use it for
 all-logical bindings.
 Library 80:17 collects pre/post edge-pair snapshots around 79:65. Callers
 validate parity and discard failed private drafts and outputs. It does not
-maintain indexes or publish; indexed drafts use it with 80:2 for all-logical
-bindings. Physical binding streams continue through 79:60 or 80:13.
+maintain indexes or publish. Unindexed physical binding streams use 79:60.
 Library 79:66 encodes logical binding fields and interleaves them with
 physical frames according to a bounded segment plan. It checks framing and
 limits, not physical record semantics, standard-catalog membership or graph
@@ -1315,7 +1311,8 @@ Library 80:20 sizes and scopes its own pre/post edge-pair snapshots before
 staging both indexes around mixed graph-binding phases. Callers validate
 ownership, reservations, graph semantics and initial/final index parity and
 discard failed drafts and outputs. No publication or catalog resize; indexed
-mixed-binding drafts use it and refresh index reservations.
+drafts use it for physical, logical, mixed and empty binding streams and refresh
+index reservations.
 Library 80:6 collects exact-sized pre/post edge-pair snapshots around 79:21;
 it does not maintain indexes or publish.
 `stage_rooted_bitmap_indexed_create_edit_remove_gubid_draft` uses 80:4 for
