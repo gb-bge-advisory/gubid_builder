@@ -110,6 +110,8 @@ the unindexed draft. Library 80:12 collects edge pairs around 79:57 for indexed
 drafts, which use 80:2 for index maintenance. Neither operation publishes.
 Low-level 79:62 combines creation sizing with split-capable node graph phases;
 draft wrappers do not yet use it.
+Low-level 80:15 collects edge pairs around 79:62 without index maintenance or
+publication; draft wrappers do not yet use it.
 Library 79:61 combines creation sizing with split-capable joint graph phases
 for unindexed drafts. Library 80:14 collects edge pairs around it for indexed
 drafts, which use 80:2 for index maintenance. Neither operation publishes.

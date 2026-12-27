@@ -743,6 +743,53 @@ def build():
                           "graph/index parity and discards private drafts and outputs on failure; "
                           "no index edits or publication."),
         return_argument_intention="Number of successfully staged graph operations.")
+
+    function = g.node(K.EXTERNAL_FUNCTION, "Call storage library 79:62.")
+    prototype, definitions = g.prototype(("int64",) * 26, "int64")
+    g.edge(function, prototype, 1, 0)
+    g.imports.append({"local_node_id": function, "library_id": 79, "external_id": 62,
+                      "source": 0, "bundle_version": None})
+    imports[79, 62] = function, definitions
+
+    def stage_sized_node_phases_with_pairs(block, args):
+        s = Steps(block)
+        state = s.declare(c(0), "Check the stable view and distinct caller buffers.")
+        s.require(op("equal", op("less", a(args, 26), c(0)), c(0)), state)
+        cache = s.declare(call(18, 9, a(args, 0)), "Borrow the active write set's cache.")
+        handles = (a(args, 0), v(cache), *(a(args, index) for index in
+                   (1, 3, 4, 5, 6, 13, 14, 17, 21, 25, 27, 28)))
+        for index, first in enumerate(handles):
+            for second in handles[index + 1:]:
+                s.require(op("equal", op("equal", first, second), c(0)), state)
+        s.edge(g.call(pair_function, pair_arguments, (a(args, 0), a(args, 1), a(args, 26), a(args, 27))))
+        staged = s.declare(call(79, 62, *(a(args, index) for index in range(26))),
+                           "Stage self-sized logical node graph phases.")
+        s.edge(g.call(pair_function, pair_arguments, (a(args, 0), a(args, 1), a(args, 26), a(args, 28))))
+        return v(staged), s.position
+
+    g.function(
+        15, ("int64",) * 29, "int64", "Collect pair snapshots around self-sized node graph phases.",
+        stage_sized_node_phases_with_pairs,
+        parameter_intentions=("Disposable private active write set bound to a stable exclusively locked cache.",
+                              "Distinct caller-validated directory page.", "Catalog table count, nine or ten.",
+                              "Distinct tagged ordered logical node stream.", "Distinct logical node update stream.",
+                              "Distinct graph-update stream excluding node updates.", "Distinct graph removal stream.",
+                              "Nonnegative shared operation limit.", "Nonnegative maximum record bytes.",
+                              "Nonnegative maximum staged pages.", "Nonnegative maximum catalog records.",
+                              "Nonnegative maximum catalog bytes.", "Nonnegative per-tree footprint limit.",
+                              "Distinct 16-byte record totals output.", "Distinct 16-byte removal counts output.",
+                              "Nonnegative node intention byte limit.", "Nonnegative constant update byte limit.",
+                              "Distinct validated bitmap sequence.", "Nonnegative creation overflow-page limit.",
+                              "Nonnegative creation split limit.", "Nonnegative node update split limit.",
+                              "Distinct 16-byte creation counts output.", "Nonnegative update overflow-page limit.",
+                              "Update overflow mode, zero through three.",
+                              "Zero or one to reclaim removed overflow chains.",
+                              "Distinct logical edge creation stream.", "Nonnegative edge scan limit.",
+                              "Distinct exact pre-phase pair output.", "Distinct exact post-phase pair output."),
+        result_intention=("Number of graph operations. Caller validates ownership, complete reservations and "
+                          "graph/index parity and discards private drafts and outputs on failure; "
+                          "no index edits or publication."),
+        return_argument_intention="Number of successfully staged graph operations.")
     document = g.document()
     document["metadata"][0]["library_id"] = 80
     return document
