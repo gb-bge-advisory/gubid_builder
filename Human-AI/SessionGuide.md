@@ -106,6 +106,8 @@ Split-creation and three-phase draft wrappers use 79:55.
 Library 79:56 composes logical creation encoding and split-capable staging,
 with optional overflow allocation. The standalone split-creation draft uses it;
 three-phase drafts still pass separately encoded physical frames.
+Low-level 79:57 combines creation encoding with graph and binding phases;
+draft wrappers do not yet use it.
 The experimental explicit-root and discovered indexed three-phase wrappers
 coordinate graph phases and index maintenance on private copies, checking
 initial and final parity. Update overflow allocation and replacement-chain

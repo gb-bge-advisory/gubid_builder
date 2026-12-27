@@ -4393,6 +4393,11 @@ reservations and validates graph semantics and indexes; discard private state
 after failure. This operation does not maintain indexes or publish; the
 standalone split-creation draft uses it, while three-phase wrappers still use
 separately encoded physical frames.
+Library 79:57 combines 79:55 encoding with 79:48 graph and binding phases.
+Callers supply the exact physical stream size, validate ownership, reservations
+and executable/library semantics, and discard private drafts and outputs on
+failure. It does not maintain indexes or publish; wrapper integration remains
+separate.
 Library 80 operation 6 collects pre- and post-phase edge pairs around 79:21.
 The caller supplies exact-sized buffers, validates ownership and parity, and
 discards failed drafts; indexed wrappers pass its pairs to 80:2 for staging.
