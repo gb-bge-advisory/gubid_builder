@@ -70,10 +70,10 @@ Library 77:46 combines discovered index reservations with directory and
 bitmap ownership in version-three metadata inspection.
 Library 77:47 scopes versioned metadata discovery, root collection and
 ownership validation in metadata inspection.
-Library 77:48 composes versioned ownership inspection and directory-page
-collection in metadata inspection; both passes revalidate ownership.
-Low-level 77:49 collects page IDs using an unchanged, previously validated
-77:47 summary on the same stable exclusive view; wrapper integration is separate.
+Library 77:48 composes ownership inspection and directory-page collection,
+revalidating ownership on each pass. The inspector uses 77:49 to collect page
+IDs from an unchanged 77:47 summary on the same stable exclusive view without
+repeating ownership validation.
 Library 68 also provides direct node and signed-edge field encoding, inline
 staging, integer/text/byte-constant, metadata and export/import field staging,
 private creation of inline integer, text or byte nodes with their constants,

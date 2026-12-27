@@ -2348,7 +2348,7 @@ incoming root and children; no manifest yields an empty result. It requires a
 stable exclusive view, distinct output and scratch buffers, bounded children
 and reservations, and an empty count buffer or exactly sized collection buffer.
 Discard output and scratch after failure; the write set is not modified. The
-inspector retains Python bounds and direction diagnostics; 77:48 coordinates
+inspector retains Python bounds and direction diagnostics; 77:47 coordinates
 reservation collection and the complete bitmap ownership check, including
 caller-supplied reservations. Collection alone does not establish ownership,
 cross-tree disjointness or index parity.
@@ -2407,15 +2407,14 @@ Library 77:46 combines discovered index reservations with directory and
 bitmap ownership in version-three metadata inspection.
 Library 77:47 scopes versioned metadata discovery, root collection and
 ownership validation in metadata inspection.
-Library 77:48 composes versioned ownership inspection and directory-page
-collection in metadata inspection; both passes revalidate ownership.
-Low-level 77:49 collects directory page IDs from the unchanged result of a
-successful 77:47 ownership inspection on the same stable exclusive view. It
-does not validate ownership independently and its output must be discarded on
-failure; wrapper integration remains separate.
+Library 77:48 composes ownership inspection and directory-page collection,
+revalidating ownership on each pass. The inspector instead uses 77:49 to
+collect directory page IDs from the unchanged result of a successful 77:47
+inspection on the same stable exclusive view. Operation 49 does not validate
+ownership independently; its output must be discarded on failure.
 Callers must supply complete roots and external reservations, separately
 validate graph semantics, and discard output on failure. Collection alone
-does not validate ownership. The index metadata inspector uses both passes.
+does not validate ownership.
 
 Library 77 operation 18 validates packed ordinary page IDs against the file
 page count and transfers them to an exactly sized numeric vector. The

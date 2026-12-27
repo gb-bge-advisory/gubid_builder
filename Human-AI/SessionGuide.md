@@ -17,7 +17,7 @@ directory and manifest pointers and validates their page ownership. Separate
 a GUBID-staged private projection and discovered primary/index parity on the original view.
 GUBID library 77 discovers version 3 directory, manifest and routing-root
 metadata and validates explicitly located staged adjacency trees. The inspector
-uses 77:48 for ownership checks and directory-page collection. Library 77 also
+uses 77:47 and 77:49 for ownership checks and directory-page collection. Library 77 also
 supports staged-tree lower-bound and bounded key-page operations; one-shot
 indexed graph reads now use the latter, while cached views retain Python pages.
 The GUBID-backed bitmap-directory reader uses 77:34 scoped native workspaces
@@ -54,10 +54,10 @@ Library 77:46 combines discovered index reservations with directory and
 bitmap ownership in version-three metadata inspection.
 Library 77:47 scopes versioned metadata discovery, root collection and
 ownership validation in metadata inspection.
-Library 77:48 composes versioned ownership inspection and directory-page
-collection in metadata inspection; both passes revalidate ownership.
-Low-level 77:49 collects page IDs from an unchanged 77:47 ownership summary
-under the same stable exclusive view; wrapper integration remains separate.
+Library 77:48 composes ownership inspection and directory-page collection,
+revalidating ownership on each pass. The inspector uses 77:49 to collect page
+IDs from an unchanged 77:47 ownership summary under the same stable exclusive
+view, without repeating ownership validation.
 Eligible inserts and deletes in existing nonempty index leaves now use GUBID
 batch staging. Full-leaf split and insertion also use GUBID on private pages;
 first-leaf creation and last-key removal now do as well. GUBID also validates

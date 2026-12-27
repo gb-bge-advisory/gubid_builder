@@ -632,11 +632,9 @@ def inspect_rooted_bitmap_index_metadata(runtime, write_set, *, max_children, ot
         if other_pages:
             runtime.write_buffer(packed, b"".join(page.to_bytes(8, "little") for page in other_pages))
         version = 2 if library == 70 else 3
-        empty = _invoke(runtime, 6, 10, 0)
-        resources.callback(_invoke, runtime, 6, 17, empty)
         arguments = (write_set, version, packed, max_directory_pages, max_ranges,
                      max_file_pages, max_owned_pages, max_children)
-        ordinary = _invoke(runtime, 77, 48, *arguments, 0, summary, empty)
+        ordinary = _invoke(runtime, 77, 47, *arguments, summary)
         data = runtime.read_buffer(summary, 64)
         count, head, found_manifest, found_outgoing, found_incoming, found_ordinary, directory_count, range_count = (
             int.from_bytes(data[offset:offset + 8], "little") for offset in range(0, 64, 8))
@@ -647,7 +645,8 @@ def inspect_rooted_bitmap_index_metadata(runtime, write_set, *, max_children, ot
             raise ValueError("Invalid bitmap directory page count")
         packed_pages = _invoke(runtime, 6, 10, directory_count * 8)
         resources.callback(_invoke, runtime, 6, 17, packed_pages)
-        if (_invoke(runtime, 77, 48, *arguments, 1, summary, packed_pages) != ordinary or
+        if (_invoke(runtime, 77, 49, write_set, summary, max_directory_pages, max_ranges, packed_pages)
+                != directory_count or
                 runtime.read_buffer(summary, 64) != data):
             raise ValueError("Bitmap directory changed during validation")
         page_data = runtime.read_buffer(packed_pages, directory_count * 8)
