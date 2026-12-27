@@ -9517,9 +9517,12 @@ class MultiBitmapTransactionTests(unittest.TestCase):
         self.assertEqual(result["edges"], 1)
         self.assertEqual(result["catalog"]["record_count"], 4)
         validate_native = bitmap_directory.validate_rooted_bitmap_catalog_adjacency_gubid_draft
-        with patch("sqlite3.connect", side_effect=AssertionError("SQLite must not be used")):
+        with patch("sqlite3.connect", side_effect=AssertionError("SQLite must not be used")), \
+             patch.object(bitmap_directory, "_invoke", wraps=bitmap_directory._invoke) as draft_invoke:
             self.assertEqual(validate_native(
                 runtime, ws, 22, 23, **validation, max_children=1, max_scanned_edges=1), result)
+        self.assertEqual(sum(call.args[1:3] == (77, 41) for call in draft_invoke.call_args_list), 1)
+        self.assertFalse(any(call.args[1:3] == (77, 40) for call in draft_invoke.call_args_list))
         self.assertEqual(self.contents(ws, size), saved)
         with self.assertRaises(ValueError):
             validate_rooted_bitmap_catalog_adjacency(
@@ -9781,7 +9784,8 @@ class MultiBitmapTransactionTests(unittest.TestCase):
         coordinator_calls = [call for call in native.call_args_list if call.args[1:3] == (80, 25)]
         self.assertEqual(len(coordinator_calls), 1)
         self.assertEqual(sum(call.args[1:3] == (77, 38) for call in native.call_args_list), 2)
-        self.assertGreaterEqual(sum(call.args[1:3] == (77, 40) for call in native.call_args_list), 6)
+        self.assertEqual(sum(call.args[1:3] == (77, 41) for call in native.call_args_list), 2)
+        self.assertGreaterEqual(sum(call.args[1:3] == (77, 40) for call in native.call_args_list), 2)
         self.assertFalse(any(call.args[1:3] == (80, 2) for call in native.call_args_list))
         self.assertFalse(any(call.args[1:3] in ((77, 23), (77, 33)) for call in native.call_args_list))
         equivalent = {"format": "gubid-graph-batch", "version": 1, "operations": [
@@ -9815,6 +9819,22 @@ class MultiBitmapTransactionTests(unittest.TestCase):
                 bitmap_directory.stage_rooted_bitmap_indexed_create_edit_remove_gubid_draft(
                     runtime, ws, 22, 23, creations, updates, removals, **phased_limits)
         self.assertEqual(len(parity_calls), 2)
+        self.assertEqual(self.contents(ws, size), saved)
+        ownership_calls = []
+
+        def fail_final_indexed_ownership(call, library, operation, *values):
+            result = invoke_parity(call, library, operation, *values)
+            if (library, operation) == (77, 41):
+                ownership_calls.append(1)
+                if len(ownership_calls) == 2:
+                    raise RuntimeError("injected final indexed ownership failure")
+            return result
+
+        with patch.object(bitmap_directory, "_invoke", side_effect=fail_final_indexed_ownership):
+            with self.assertRaisesRegex(RuntimeError, "injected final indexed ownership"):
+                bitmap_directory.stage_rooted_bitmap_indexed_create_edit_remove_gubid_draft(
+                    runtime, ws, 22, 23, creations, updates, removals, **phased_limits)
+        self.assertEqual(len(ownership_calls), 2)
         self.assertEqual(self.contents(ws, size), saved)
         invoke_reservations = bitmap_directory._invoke
         reservations_after_phase = []

@@ -439,7 +439,8 @@ def _validate_bitmap_directory(runtime, write_set, roots, first_page, *, other_p
 
 
 def _validate_bitmap_directory_gubid(runtime, write_set, roots, first_page, *, other_pages,
-                                     max_directory_pages, max_ranges, max_file_pages, max_owned_pages):
+                                     max_directory_pages, max_ranges, max_file_pages, max_owned_pages,
+                                     index_roots=None):
     for value, name in ((roots, "roots"), (first_page, "first page"),
                         (max_directory_pages, "maximum directory pages"), (max_ranges, "maximum ranges"),
                         (max_file_pages, "maximum file pages"),
@@ -450,6 +451,12 @@ def _validate_bitmap_directory_gubid(runtime, write_set, roots, first_page, *, o
         raise ValueError("Invalid bitmap directory reservations")
     if any(type(page) is not int or not 2 <= page < 2**63 for page in other_pages):
         raise ValueError("Invalid bitmap directory reservation")
+    if index_roots is not None:
+        outgoing, incoming, max_children = index_roots
+        if any(type(root) is not int or not 2 <= root < 2**63 for root in (outgoing, incoming)):
+            raise ValueError("Invalid adjacency root page ID")
+        if type(max_children) is not int or not 0 <= max_children < 2**63:
+            raise ValueError("Invalid adjacency child limit")
     with ExitStack() as resources:
         def buffer(length):
             handle = _invoke(runtime, 6, 10, length)
@@ -459,8 +466,10 @@ def _validate_bitmap_directory_gubid(runtime, write_set, roots, first_page, *, o
         packed, summary = buffer(len(other_pages) * 8), buffer(24)
         if other_pages:
             runtime.write_buffer(packed, b"".join(page.to_bytes(8, "little") for page in other_pages))
-        count = _invoke(runtime, 77, 36, write_set, roots, first_page, packed,
-                        max_directory_pages, max_ranges, max_file_pages, max_owned_pages, summary)
+        args = (write_set, roots, first_page, packed, max_directory_pages, max_ranges,
+                max_file_pages, max_owned_pages, summary)
+        count = (_invoke(runtime, 77, 36, *args) if index_roots is None else
+                 _invoke(runtime, 77, 41, *args, *index_roots))
         data = runtime.read_buffer(summary, 24)
         ordinary, directory_count, range_count = (int.from_bytes(data[offset:offset + 8], "little")
                                                    for offset in (0, 8, 16))
@@ -826,14 +835,19 @@ def validate_rooted_bitmap_catalog_adjacency(runtime, write_set, outgoing_root_p
     if (type(max_owned_pages) is not int or not 1 <= max_owned_pages < 2**63 or
             not isinstance(other_pages, (tuple, list)) or len(other_pages) > max_owned_pages):
         raise ValueError("Invalid bitmap directory reservations")
-    index_pages = _collect_rooted_bitmap_index_reservations_gubid(
-        runtime, write_set, outgoing_root_page, incoming_root_page, max_children=max_children,
-        max_file_pages=max_file_pages, max_owned_pages=max_owned_pages)
-    reservations = (*other_pages, *index_pages)
+    if _gubid_draft:
+        reservations = other_pages
+    else:
+        index_pages = _collect_rooted_bitmap_index_reservations_gubid(
+            runtime, write_set, outgoing_root_page, incoming_root_page, max_children=max_children,
+            max_file_pages=max_file_pages, max_owned_pages=max_owned_pages)
+        reservations = (*other_pages, *index_pages)
     options = dict(table_count=table_count, other_pages=reservations, max_directory_pages=max_directory_pages,
                    max_ranges=max_ranges, max_file_pages=max_file_pages, max_owned_pages=max_owned_pages,
                    max_value_bytes=max_value_bytes, max_records=max_records, max_total_bytes=max_total_bytes)
-    catalog = (validate_rooted_bitmap_catalog_gubid_draft(runtime, write_set, **options) if _gubid_draft
+    catalog = (validate_rooted_bitmap_catalog_gubid_draft(
+        runtime, write_set, _index_roots=(outgoing_root_page, incoming_root_page, max_children), **options)
+        if _gubid_draft
                else validate_rooted_bitmap_catalog(runtime, write_set, profile=profile, **options))
     if _discovered_write_set is not None:
         count = _invoke(runtime, 77, 39, _discovered_write_set, max_children, max_scanned_edges)
@@ -1702,7 +1716,8 @@ def _iter_validated_rooted_catalog_records(runtime, write_set, tables, *, max_va
 
 def _rooted_catalog_tables(runtime, write_set, *, table_count, other_pages, max_directory_pages,
                            max_ranges, max_file_pages, max_owned_pages,
-                           max_value_bytes, max_records, max_total_bytes, _gubid_directory=False):
+                           max_value_bytes, max_records, max_total_bytes, _gubid_directory=False,
+                           _gubid_index_roots=None):
     if type(table_count) is not int or table_count not in (9, 10):
         raise ValueError("Native catalog requires nine or ten tables")
     for number, name in ((max_value_bytes, "value byte limit"), (max_records, "record limit"),
@@ -1713,7 +1728,8 @@ def _rooted_catalog_tables(runtime, write_set, *, table_count, other_pages, max_
                   max_ranges=max_ranges, max_file_pages=max_file_pages, max_owned_pages=max_owned_pages)
     if _gubid_directory:
         with _rooted_view(runtime, write_set) as (roots, head, count):
-            view = _validate_bitmap_directory_gubid(runtime, write_set, roots, head, **limits)
+            view = _validate_bitmap_directory_gubid(
+                runtime, write_set, roots, head, index_roots=_gubid_index_roots, **limits)
             view["table_count"] = count
     else:
         view = validate_rooted_bitmap_directory(runtime, write_set, **limits)
@@ -1777,7 +1793,7 @@ def validate_rooted_bitmap_catalog(runtime, write_set, *, table_count, profile="
 
 def validate_rooted_bitmap_catalog_gubid_draft(runtime, write_set, *, table_count, other_pages=(),
                                                max_directory_pages, max_ranges, max_file_pages, max_owned_pages,
-                                               max_value_bytes, max_records, max_total_bytes):
+                                               max_value_bytes, max_records, max_total_bytes, _index_roots=None):
     """Experimentally validate a draft rooted catalog without SQLite.
 
     The exclusive view and complete external reservations must remain stable.
@@ -1787,7 +1803,7 @@ def validate_rooted_bitmap_catalog_gubid_draft(runtime, write_set, *, table_coun
         runtime, write_set, table_count=table_count, other_pages=other_pages,
         max_directory_pages=max_directory_pages, max_ranges=max_ranges, max_file_pages=max_file_pages,
         max_owned_pages=max_owned_pages, max_value_bytes=max_value_bytes, max_records=max_records,
-        max_total_bytes=max_total_bytes, _gubid_directory=True)
+        max_total_bytes=max_total_bytes, _gubid_directory=True, _gubid_index_roots=_index_roots)
     count, total = _validate_rooted_catalog_gubid(
         runtime, write_set, table_count=table_count, max_records=max_records,
         max_value_bytes=max_value_bytes, max_total_bytes=max_total_bytes)
