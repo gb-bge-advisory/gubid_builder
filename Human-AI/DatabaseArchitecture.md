@@ -4427,6 +4427,11 @@ Library 80:14 collects pre/post edge-pair snapshots around 79:61 without index
 maintenance or publication. Callers validate graph/index parity and discard
 failed private drafts and outputs. Indexed joint split-capable graph drafts
 use it with 80:2 for index edits.
+Library 79:62 sizes and encodes logical creations before split-capable node
+graph phases, selecting 79:14, 79:26, 79:32 or 79:38 for the requested update
+and removal overflow modes. Callers validate ownership and reservations and
+discard failed private drafts and outputs. No index edits or publication;
+wrapper integration remains separate.
 Library 80 operation 6 collects pre- and post-phase edge pairs around 79:21.
 The caller supplies exact-sized buffers, validates ownership and parity, and
 discards failed drafts; indexed wrappers pass its pairs to 80:2 for staging.
