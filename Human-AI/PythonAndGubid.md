@@ -76,7 +76,8 @@ IDs from an unchanged 77:47 summary on the same stable exclusive view without
 repeating ownership validation.
 Library 68:254 finds the greatest physical key at or below a positive bound in
 a previously validated staged tree. Library 68:255 plans automatic node IDs,
-skipping all supplied explicit requests; it does not reserve or stage them.
+skipping all supplied explicit requests. A Python test-facing wrapper validates
+version-two drafts and calls it; planning does not reserve or stage IDs.
 Library 68 also provides direct node and signed-edge field encoding, inline
 staging, integer/text/byte-constant, metadata and export/import field staging,
 private creation of inline integer, text or byte nodes with their constants,

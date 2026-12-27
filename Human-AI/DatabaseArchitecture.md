@@ -2424,6 +2424,9 @@ exhaustion. The caller must supply all explicit IDs, validate the node tree,
 requested IDs and ownership, and hold the exclusive view stable through
 staging. Plans are not reservations; discard output on failure. Edge IDs,
 aliases, graph staging and publication remain separate.
+`plan_rooted_bitmap_node_ids_gubid` exposes the planner for a version-two
+draft after GUBID ownership and catalog validation. It does not check whether
+explicitly requested IDs already exist.
 Callers must supply complete roots and external reservations, separately
 validate graph semantics, and discard output on failure. Collection alone
 does not validate ownership.

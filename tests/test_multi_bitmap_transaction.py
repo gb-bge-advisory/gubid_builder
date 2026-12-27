@@ -17444,6 +17444,7 @@ class MultiBitmapTransactionTests(unittest.TestCase):
 
     def test_seeded_discovered_indexed_graph_batches_match_sqlite(self):
         from gubid.database import initialize
+        from gubid.spec import RESERVED_NODE_ID_MAX
 
         ranges = [(2, 78, 2)]
         _, _, file_id, cache = self.database(80, ranges, releases={2: tuple(range(3, 80))})
@@ -17477,6 +17478,42 @@ class MultiBitmapTransactionTests(unittest.TestCase):
         expected_validation = validate_versioned(runtime, ws, table_count=9, **snapshot_limits)
         with patch("sqlite3.connect", side_effect=AssertionError("SQLite must not be used")):
             self.assertEqual(validate_native(runtime, ws, table_count=9, **snapshot_limits), expected_validation)
+        planner = bitmap_directory.plan_rooted_bitmap_node_ids_gubid
+        plan_limits = {key: value for key, value in (limits | validation).items()
+                       if key in ("table_count", "max_directory_pages", "max_ranges", "max_file_pages",
+                                  "max_owned_pages", "max_value_bytes", "max_records", "max_total_bytes")}
+        base = RESERVED_NODE_ID_MAX
+        plan_reference = self.root / "node-identity-reference.sqlite"
+        initialize(plan_reference)
+        plan_document = {"format": "gubid-graph-batch", "version": 1, "operations": [
+            {"op": "node", "as": "first", "kind": int(NodeKind.FUNCTION_DEFINITION)},
+            {"op": "node", "id": base + 1, "kind": int(NodeKind.FUNCTION_DEFINITION)},
+            {"op": "node", "as": "second", "kind": int(NodeKind.FUNCTION_DEFINITION)},
+            {"op": "node", "id": base + 3, "kind": int(NodeKind.FUNCTION_DEFINITION)},
+            {"op": "node", "as": "third", "kind": int(NodeKind.FUNCTION_DEFINITION)}]}
+        aliases = apply_batch(plan_reference, plan_document)["aliases"]
+        saved = self.contents(ws, size)
+        with patch("sqlite3.connect", side_effect=AssertionError("SQLite must not be used")):
+            self.assertEqual(planner(runtime, ws, (base + 3, base + 1), 3, **plan_limits, max_operations=5),
+                             tuple(aliases[name] for name in ("first", "second", "third")))
+            self.assertEqual(planner(runtime, ws, (), 0, **plan_limits, max_operations=0), ())
+        for requested, count, limit in (((base + 1, base + 1), 1, 3), ((True,), 0, 1),
+                                        ((base + 1,), True, 2), ((base + 1,), 2, 2)):
+            with self.assertRaises((ValueError, NativeCatalogError)):
+                planner(runtime, ws, requested, count, **plan_limits, max_operations=limit)
+            self.assertEqual(self.contents(ws, size), saved)
+        invoke = bitmap_directory._invoke
+
+        def fail_identity_plan(call, library, operation, *values):
+            result = invoke(call, library, operation, *values)
+            if (library, operation) == (68, 255):
+                raise RuntimeError("injected identity plan failure")
+            return result
+
+        with patch.object(bitmap_directory, "_invoke", side_effect=fail_identity_plan):
+            with self.assertRaisesRegex(RuntimeError, "injected identity plan"):
+                planner(runtime, ws, (), 1, **plan_limits, max_operations=1)
+        self.assertEqual(self.contents(ws, size), saved)
         legacy_export = self.root / "discovered-legacy-export.sqlite"
         exporter = bitmap_directory.export_discovered_rooted_bitmap_catalog_sqlite
         self.assertEqual(exporter(runtime, ws, legacy_export, table_count=9,

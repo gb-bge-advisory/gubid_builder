@@ -206,9 +206,11 @@ autopilot inbox and question/answer file protocol.
   Low-level 68:254 finds the greatest physical tree key at or below a positive
   bound. It requires a previously validated tree and stable exclusive view;
   it does not allocate identities or validate ownership.
-  Low-level 68:255 plans automatic node IDs above the existing and reserved
-  IDs while skipping complete, distinct explicit requests. The plan does not
-  reserve or stage IDs, and requires the same stable exclusive view.
+  Library 68:255 plans automatic node IDs above the existing and reserved
+  IDs while skipping complete, distinct explicit requests. The version-two
+  draft wrapper `plan_rooted_bitmap_node_ids_gubid` validates ownership and
+  draft catalog semantics first. The plan reserves and stages nothing and requires
+  the same stable exclusive view.
   Callers supply complete roots and external reservations. It does not validate
   graph semantics or publish.
   Library 77 operation 3 returns an inclusive lower-bound key from a staged

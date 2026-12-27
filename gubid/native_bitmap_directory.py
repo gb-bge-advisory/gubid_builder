@@ -1953,6 +1953,42 @@ def validate_rooted_bitmap_catalog_gubid_draft(runtime, write_set, *, table_coun
     return {"table_count": table_count, "record_count": count, "record_bytes": total, "profile": "draft"}
 
 
+def plan_rooted_bitmap_node_ids_gubid(runtime, write_set, explicit_ids, auto_count, *, table_count,
+                                      other_pages=(), max_directory_pages, max_ranges, max_file_pages,
+                                      max_owned_pages, max_value_bytes, max_records, max_total_bytes, max_operations):
+    """Plan automatic node IDs in a validated, stable version-two draft.
+
+    The caller supplies every explicit node ID and keeps the exclusive view
+    unchanged through staging. The result reserves nothing and does not check
+    whether explicitly requested IDs already exist.
+    """
+    if (type(auto_count) is not int or type(max_operations) is not int or
+            not 0 <= auto_count <= max_operations < 2**63 or
+            not isinstance(explicit_ids, (list, tuple)) or len(explicit_ids) > max_operations - auto_count or
+            max(auto_count, len(explicit_ids)) > (2**63 - 1) // 8 or
+            any(type(value) is not int or not 1 <= value < 2**63 for value in explicit_ids)):
+        raise ValueError("Invalid graph node identity plan")
+    validate_rooted_bitmap_catalog_gubid_draft(
+        runtime, write_set, table_count=table_count, other_pages=other_pages,
+        max_directory_pages=max_directory_pages, max_ranges=max_ranges, max_file_pages=max_file_pages,
+        max_owned_pages=max_owned_pages, max_value_bytes=max_value_bytes, max_records=max_records,
+        max_total_bytes=max_total_bytes)
+    with ExitStack() as resources:
+        def buffer(length):
+            handle = _invoke(runtime, 6, 10, length)
+            resources.callback(_invoke, runtime, 6, 17, handle)
+            return handle
+
+        directory, requested, output = buffer(4096), buffer(len(explicit_ids) * 8), buffer(auto_count * 8)
+        _invoke(runtime, 18, 4, write_set, 1, directory)
+        root = _invoke(runtime, 70, 4, directory, 2)
+        runtime.write_buffer(requested, b"".join(value.to_bytes(8, "little") for value in explicit_ids))
+        if _invoke(runtime, 68, 255, write_set, root, requested, auto_count, max_operations, output) != auto_count:
+            raise ValueError("Graph node identity plan changed during collection")
+        data = runtime.read_buffer(output, auto_count * 8)
+        return tuple(int.from_bytes(data[offset:offset + 8], "little") for offset in range(0, len(data), 8))
+
+
 def _validate_rooted_catalog_gubid(runtime, write_set, *, table_count, max_records,
                                    max_value_bytes, max_total_bytes):
     from .migration import LEAF_HEADER, PAGE_SIZE, ROUTING_CAPACITY
