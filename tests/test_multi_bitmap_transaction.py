@@ -2734,6 +2734,48 @@ class MultiBitmapTransactionTests(unittest.TestCase):
         self.assertEqual(self.contents(joint_remove[0], size), self.contents(joint_remove_reference[0], size))
         self.assertEqual(self.contents(joint_remove[34], 32),
                          b"".join(value.to_bytes(8, "little") for value in (1, 0, 1, 0)))
+
+        def alternative_index_args(operation):
+            joint = joint_index_args()
+            if operation == 22:
+                graph = [joint[index] for index in range(28) if index not in (5, 22)]
+            else:
+                graph = [joint[index] for index in (0, 1, 2, 3, 6, 7, 8, 9, 10, 11, 12, 13,
+                                                    14, 15, 16, 17, 18, 24)]
+                graph += [0, 0, 0, 0, 0, 0, joint[20], joint[23], joint[27]]
+            return graph + joint[28:]
+
+        for alternative_operation, graph_count, sequence_index, removal_index in ((22, 26, 17, 6), (23, 27, 16, 5)):
+            for alt_index, alt_value in ((graph_count, -1), (graph_count, 0),
+                                         (graph_count + 2, binding_roots["outgoing_root"]),
+                                         (graph_count + 6, logical_source)):
+                invalid = alternative_index_args(alternative_operation)
+                invalid[alt_index] = alt_value
+                self.assertNotEqual(self.call(80, alternative_operation, *invalid)[0], 0)
+                self.assertEqual(self.contents(indexed_binding_seed, size), indexed_mixed_saved)
+            alt_actual = alternative_index_args(alternative_operation)
+            alt_reference = alternative_index_args(alternative_operation)
+            self.assertEqual(self.call(80, alternative_operation, *alt_actual), (0, 2))
+            before_pair, after_pair = self.buffer(0), self.buffer(56)
+            self.assertEqual(self.call(80, alternative_operation - 7, *alt_reference[:graph_count + 1],
+                                       before_pair, after_pair), (0, 2))
+            self.assertEqual(self.call(80, 2, alt_reference[0], alt_reference[graph_count + 1],
+                                       alt_reference[graph_count + 2], before_pair, after_pair,
+                                       alt_reference[graph_count], alt_reference[graph_count + 3],
+                                       alt_reference[graph_count + 4], alt_reference[sequence_index],
+                                       alt_reference[graph_count + 5], alt_reference[graph_count + 6]), (0, 2))
+            self.assertEqual(self.contents(alt_actual[0], size), self.contents(alt_reference[0], size))
+            self.assertEqual(self.contents(alt_actual[graph_count + 6], 32),
+                             self.contents(alt_reference[graph_count + 6], 32))
+            alt_removed = alternative_index_args(alternative_operation)
+            self.assertEqual(self.call(6, 15, alt_actual[0], 0, alt_removed[0], 0, size), (0, 0))
+            alt_removed[3], alt_removed[graph_count - 1], alt_removed[removal_index] = (
+                self.buffer(0), self.buffer(0), self.buffer(len(removal_bytes)))
+            self.write(alt_removed[removal_index], removal_bytes)
+            self.assertEqual(self.call(80, alternative_operation, *alt_removed), (0, 1))
+            self.assertEqual(self.contents(alt_removed[0], size), self.contents(joint_remove[0], size))
+            self.assertEqual(self.contents(alt_removed[graph_count + 6], 32),
+                             b"".join(value.to_bytes(8, "little") for value in (1, 0, 1, 0)))
         self.assertEqual(self.call(6, 15, indexed_binding_seed, 0, indexed_binding_draft, 0, size), (0, 0))
         indexed_binding_before = self.contents(indexed_binding_seed, size)
         self.assertEqual(self.call(6, 15, integrated_reference, 0, indexed_binding_reference, 0, size), (0, 0))
@@ -4939,7 +4981,7 @@ class MultiBitmapTransactionTests(unittest.TestCase):
         self.assertEqual(json.loads((base.ROOT / "gubid/data/stdlib/indexed-graph-coordinator.json").read_text()),
                          indexed_coordinator)
         self.assertEqual([item["external_id"] for item in read_library(self.loaded[80]._name)["exports"]],
-                         list(range(1, 22)))
+                         list(range(1, 24)))
         for exported in indexed_coordinator["public_functions"]:
             signature = inspect_function(self.root / "indexed-graph-coordinator.sqlite",
                                          exported["node_id"])["functions"][0]["signature"]

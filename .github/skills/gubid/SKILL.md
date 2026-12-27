@@ -1318,6 +1318,11 @@ without bindings and stages both indexes. Callers validate ownership, reservatio
 graph semantics and initial/final index parity and discard failed drafts and
 outputs. No publication or catalog resize; indexed joint-split drafts without
 bindings use it and refresh index reservations.
+Libraries 80:22 and 80:23 respectively size and scope pair snapshots for
+node-split and unsplit-update graph phases, then stage both indexes. Callers
+validate ownership, reservations, graph semantics and initial/final index parity
+and discard failed drafts and outputs. No publication or catalog resize;
+wrapper integration remains separate.
 Library 80:6 collects exact-sized pre/post edge-pair snapshots around 79:21;
 it does not maintain indexes or publish.
 `stage_rooted_bitmap_indexed_create_edit_remove_gubid_draft` stages graph

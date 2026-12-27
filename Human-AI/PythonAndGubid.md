@@ -213,6 +213,8 @@ refresh index reservations before draft validation. Callers discard failed
 drafts and outputs; publication remains separate.
 Library 80:21 sizes and scopes edge-pair snapshots for joint-split graph
 phases without bindings and stages both indexes in indexed drafts.
+Low-level 80:22 and 80:23 do the same for node-split and unsplit-update graph
+phases; wrapper integration remains separate.
 Library 79:61 combines creation sizing with split-capable joint graph phases
 for unindexed drafts. Library 80:14 collects edge pairs around it without
 index maintenance. Neither operation publishes.
