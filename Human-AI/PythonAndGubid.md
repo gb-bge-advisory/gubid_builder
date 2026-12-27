@@ -74,6 +74,8 @@ Library 77:48 composes ownership inspection and directory-page collection,
 revalidating ownership on each pass. The inspector uses 77:49 to collect page
 IDs from an unchanged 77:47 summary on the same stable exclusive view without
 repeating ownership validation.
+Library 68:254 finds the greatest physical key at or below a positive bound in
+a previously validated staged tree. Identity allocation remains separate.
 Library 68 also provides direct node and signed-edge field encoding, inline
 staging, integer/text/byte-constant, metadata and export/import field staging,
 private creation of inline integer, text or byte nodes with their constants,

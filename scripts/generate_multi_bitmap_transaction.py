@@ -7646,6 +7646,63 @@ def build():
                           "does not guarantee fit. No splitting, indexes or publication."),
         return_argument_intention="Number of staged graph operations.")
 
+    function = g.node(K.EXTERNAL_FUNCTION, "Call source library 13:9.")
+    prototype, definitions = g.prototype(("int64",) * 2, "int64")
+    g.edge(function, prototype, 1, 0)
+    g.imports.append({"local_node_id": function, "library_id": 13,
+                      "external_id": 9, "source": 0, "bundle_version": None})
+    imports[13, 9] = function, definitions
+
+    def previous_rooted_key(block, args):
+        s = Steps(block)
+        state = s.declare(c(0), "Check the stable view, tree root and inclusive bound.")
+        s.edge(call(18, 9, a(args, 0)))
+        s.require(op("less", c(1), a(args, 1)), state, "bounds_exception")
+        s.require(op("less", c(0), a(args, 2)), state, "bounds_exception")
+        result = s.declare(c(0), "Return zero when no key qualifies.")
+
+        def allocate(steps, sizes, scratch=()):
+            if not sizes:
+                root, leaf = scratch
+                steps.edge(call(18, 4, a(args, 0), a(args, 1), root))
+                routes = steps.declare(call(14, 2, root), "Validate and count the ordered leaf routes.")
+                target = steps.declare(call(14, 3, root, a(args, 2)), "Route the inclusive bound.")
+                index = steps.declare(c(0), "Locate the routed leaf.")
+                found = steps.declare(c(-1), "Record the routed leaf index.")
+                scan = steps.loop(op("multiply", op("less", v(index), v(routes)),
+                                     eq(v(found), c(-1))))
+                match, _ = scan.branch(eq(call(14, 5, root, v(index)), v(target)))
+                match.edge(g.assign(found, v(index)))
+                scan.edge(g.assign(index, op("add", v(index), c(1))))
+                steps.require(op("less", c(-1), v(found)), state, "binary_format_exception")
+                search = steps.loop(op("multiply", op("less", c(-1), v(found)), eq(v(result), c(0))))
+                child = search.declare(call(14, 5, root, v(found)), "Read the preceding leaf page ID.")
+                search.edge(call(18, 4, a(args, 0), v(child), leaf))
+                search.edge(g.assign(result, call(13, 9, leaf, a(args, 2))))
+                search.edge(g.assign(found, op("subtract", v(found), c(1))))
+                return
+            handle = steps.declare(g.native_call(6, 10, sizes[0]), "Allocate a scoped tree workspace.")
+            body, cleanup = Steps(g.node(K.BLOCK)), Steps(g.node(K.BLOCK))
+            allocate(body, sizes[1:], (*scratch, v(handle)))
+            cleanup.edge(g.native_call(6, 17, v(handle)))
+            steps.edge(g.call(BUILTINS["scoped_cleanup"],
+                              (BUILTINS["scoped_body_argument"], BUILTINS["scoped_finally_argument"]),
+                              (body.block, cleanup.block)))
+
+        allocate(s, (c(4096), c(4096)))
+        return v(result), s.position
+
+    g.function(
+        254, ("int64",) * 3, "int64", "Find the greatest staged tree key at or below a bound.",
+        previous_rooted_key,
+        parameter_intentions=("Active write set bound to a stable exclusively locked cache.",
+                              "Root page ID of a previously validated tree.",
+                              "Positive inclusive physical-key bound."),
+        result_intention=("Greatest qualifying physical key, or zero when absent. Caller validates tree routing "
+                          "and ownership, keeps the exclusive view stable and interprets keys separately; "
+                          "this neither allocates an identity nor publishes."),
+        return_argument_intention="Greatest qualifying physical key, or zero when absent.")
+
     document = g.document()
     document["metadata"][0]["library_id"] = 68
     return document

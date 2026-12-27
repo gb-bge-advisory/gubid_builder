@@ -5181,7 +5181,7 @@ class MultiBitmapTransactionTests(unittest.TestCase):
             signature = next(function["signature"] for function in functions if function["node_id"] == item["node_id"])
             self.assertTrue(all(argument["intention"] for argument in signature["parameters"]))
             self.assertTrue(signature["returns"][0]["intention"])
-        expected_exports = list(range(1, 254))
+        expected_exports = list(range(1, 255))
         self.assertEqual(json.loads(self.transaction_manifests["shared"].read_text())["exports"], expected_exports)
         intentions = read_library(self.loaded[68]._name)
         self.assertEqual([item["external_id"] for item in intentions["exports"]], expected_exports)
@@ -18626,6 +18626,14 @@ class MultiBitmapTransactionTests(unittest.TestCase):
         self.assertEqual(rooted_bitmap_values_reverse_page(runtime, ws, 1, start_key=41, **page_limits), ([], None))
         with self.assertRaises(ValueError):
             rooted_bitmap_values_reverse_page(runtime, ws, 1, **(page_limits | {"start_key": 0}))
+        for bound, key in ((2**63 - 1, 44), (44, 44), (42, 42), (41, 0)):
+            self.assertEqual(self.call(68, 254, ws, 2, bound), (0, key))
+        for root, bound in ((1, 44), (2, 0), (2, -1)):
+            self.assertNotEqual(self.call(68, 254, ws, root, bound)[0], 0)
+        boundary = self.buffer(size)
+        self.assertEqual(self.call(6, 15, ws, 0, boundary, 0, size), (0, 0))
+        self.assertEqual(stage_rooted_bitmap_inline(runtime, boundary, 1, 2**63 - 1, b"", **edit_limits), 1)
+        self.assertEqual(self.call(68, 254, boundary, 2, 2**63 - 1), (0, 2**63 - 1))
         self.assertEqual(self.contents(ws, size), saved)
         self.assertEqual(self.read_locked(file_id), before)
         self.assertEqual(self.call(18, 2, ws), (0, 0))
@@ -19371,6 +19379,23 @@ class MultiBitmapTransactionTests(unittest.TestCase):
             max_total_bytes=1006, **limits)
         self.assertEqual(page_rows, [scanned[4], scanned[3]])
         self.assertEqual(cursor, 30)
+        saved = self.contents(ws, self.call(6, 11, ws)[1])
+        for bound, key in ((2**63 - 1, 70), (70, 70), (69, 60), (49, 42), (41, 40), (9, 0)):
+            self.assertEqual(self.call(68, 254, ws, 2, bound), (0, key))
+        empty_last = self.buffer(len(saved))
+        self.assertEqual(self.call(6, 15, ws, 0, empty_last, 0, len(saved)), (0, 0))
+        self.assertEqual(stage_rooted_bitmap_inline(
+            runtime, empty_last, 1, 42, b"", **edit_limits, reclaim_overflow=True), 0)
+        self.assertEqual(self.call(18, 4, empty_last, 2, page)[0], 0)
+        last_index = self.call(14, 2, page)[1] - 1
+        last_leaf = self.call(14, 5, page, last_index)[1]
+        remaining = [key for key, _ in scanned if self.call(14, 3, page, key)[1] != last_leaf]
+        self.assertTrue(remaining)
+        self.assertEqual(self.call(13, 10, leaf), (0, 0))
+        self.assertEqual(self.call(18, 5, empty_last, last_leaf, leaf)[0], 0)
+        validate_rooted_bitmap_directory(runtime, empty_last, **limits)
+        self.assertEqual(self.call(68, 254, empty_last, 2, 2**63 - 1), (0, max(remaining)))
+        self.assertEqual(self.contents(ws, len(saved)), saved)
         self.assertEqual(self.read_locked(file_id), before)
         self.assertEqual(self.call(18, 4, ws, 2, page), (0, 1))
         envelope, output = self.buffer(1032), self.buffer(1000)

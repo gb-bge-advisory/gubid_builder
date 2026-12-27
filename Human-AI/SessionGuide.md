@@ -58,6 +58,9 @@ Library 77:48 composes ownership inspection and directory-page collection,
 revalidating ownership on each pass. The inspector uses 77:49 to collect page
 IDs from an unchanged 77:47 ownership summary under the same stable exclusive
 view, without repeating ownership validation.
+Low-level 68:254 finds a staged tree's greatest physical key at or below a
+positive bound, using a previously validated tree and stable exclusive view.
+It is a building block for identity planning, not an allocator.
 Eligible inserts and deletes in existing nonempty index leaves now use GUBID
 batch staging. Full-leaf split and insertion also use GUBID on private pages;
 first-leaf creation and last-key removal now do as well. GUBID also validates

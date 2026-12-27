@@ -2412,6 +2412,11 @@ revalidating ownership on each pass. The inspector instead uses 77:49 to
 collect directory page IDs from the unchanged result of a successful 77:47
 inspection on the same stable exclusive view. Operation 49 does not validate
 ownership independently; its output must be discarded on failure.
+Library 68:254 finds the greatest positive physical key at or below a bound in
+a previously validated staged tree, returning zero when absent. It reads
+backwards through routed leaves with scoped buffers; the caller must keep the
+exclusive view stable and validate tree routing and ownership separately. It
+does not interpret signed edge IDs or allocate graph identities.
 Callers must supply complete roots and external reservations, separately
 validate graph semantics, and discard output on failure. Collection alone
 does not validate ownership.
