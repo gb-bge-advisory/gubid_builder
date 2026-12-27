@@ -393,6 +393,41 @@ class MultiBitmapTransactionTests(unittest.TestCase):
         self.write(text_only, pack(rows[0]))
         self.assertEqual(self.call(79, 53, text_only, output, 1, total, 41, 9)[0], 0)
 
+    def test_gubid_encodes_ordered_logical_node_stream(self):
+        operations = [{"op": "node", "id": 1000001, "kind": int(NodeKind.BLOCK), "intention": "start"},
+                      {"op": "integer", "id": 1000002, "value": -(2**63), "intention": "\u00e9"},
+                      {"op": "constant", "id": 1000003, "value": b"\x00\xff", "intention": ""},
+                      {"op": "node", "id": 1000004, "kind": int(NodeKind.FUNCTION_DEFINITION), "intention": ""},
+                      {"op": "constant", "id": 1000005, "value": "text", "intention": "last"}]
+        limits = dict(table_count=10, max_value_bytes=100, max_records=8, max_total_bytes=1000,
+                      max_operations=5, allocate_overflow=False)
+        logical, _, node_count, edge_count, physical_count = bitmap_directory._pack_graph_creations(
+            operations, 5, 100, 10, max_total_bytes=1000)
+        expected, _, _, _ = bitmap_directory._pack_graph_physical_split_creations(operations, **limits)
+        total = len(expected) - physical_count * 24
+        self.assertEqual((node_count, edge_count, physical_count), (5, 0, 8))
+        source, output = self.buffer(len(logical)), self.buffer(len(expected))
+        self.write(source, bytes(logical))
+        self.assertEqual(self.call(79, 54, source, output, 5, total, 100, 10), (0, len(expected)))
+        self.assertEqual(self.contents(output, len(expected)), bytes(expected))
+        self.assertEqual(self.contents(source, len(logical)), bytes(logical))
+        for count, budget, maximum, capacity, tables in (
+                (4, total, 100, len(expected), 10), (5, total - 1, 100, len(expected), 10),
+                (5, total, 1, len(expected), 10), (5, total, 100, len(expected) - 1, 10),
+                (-1, total, 100, len(expected), 10), (5, -1, 100, len(expected), 10),
+                (5, total, -1, len(expected), 10), (5, total, 100, len(expected), 9),
+                (5, total, 100, len(expected), 8)):
+            with self.subTest(count=count, budget=budget, maximum=maximum, capacity=capacity, tables=tables):
+                self.assertNotEqual(self.call(79, 54, source, self.buffer(capacity), count, budget,
+                                              maximum, tables)[0], 0)
+        self.assertNotEqual(self.call(79, 54, source, source, 5, total, 100, 10)[0], 0)
+        for invalid_data in (b"\x00" * 15, bytes([3]) + bytes(logical[1:]), bytes(logical[:-1]),
+                             bytes(8) + (31).to_bytes(8, "little") + b"\x00" * 31):
+            invalid = self.buffer(len(invalid_data))
+            self.write(invalid, invalid_data)
+            self.assertNotEqual(self.call(79, 54, invalid, output, 5, total, 100, 10)[0], 0)
+        self.assertEqual(self.call(79, 54, self.buffer(0), self.buffer(0), 0, 0, 0, 9), (0, 0))
+
     @classmethod
     def setUpClass(cls):
         tree.TreeInventoryTests.setUpClass.__func__(cls)
@@ -2321,15 +2356,14 @@ class MultiBitmapTransactionTests(unittest.TestCase):
         many_records = [encode_catalog_row("raw_nodes", {
             "id": item["id"], "kind": item["kind"], "intention": item["intention"], "activated": 1},
             table_count=table_count) for item in many]
-        logical_nodes = b"".join(
-            b"".join(value.to_bytes(8, "little") for value in (item["id"], item["kind"], 1, 1000)) +
-            item["intention"].encode("utf-8") for item in many)
+        logical_nodes, _, _, _, _ = bitmap_directory._pack_graph_creations(
+            many, 5, 1100, table_count, max_total_bytes=10000)
         node_bytes = sum(len(record[2]) for record in many_records)
         node_source, node_frames, native_nodes = (
             self.buffer(len(logical_nodes)), self.buffer(node_bytes + 5 * 24), self.buffer(size))
-        self.write(node_source, logical_nodes)
+        self.write(node_source, bytes(logical_nodes))
         self.assertEqual(self.call(6, 15, ws, 0, native_nodes, 0, size), (0, 0))
-        self.assertEqual(self.call(79, 51, node_source, node_frames, 5, node_bytes, 1032),
+        self.assertEqual(self.call(79, 54, node_source, node_frames, 5, node_bytes, 1032, table_count),
                          (0, node_bytes + 5 * 24))
         encoded_node_insert_args = args.copy()
         encoded_node_insert_args[0], encoded_node_insert_args[3] = native_nodes, node_frames
@@ -4254,7 +4288,7 @@ class MultiBitmapTransactionTests(unittest.TestCase):
         self.assertEqual(json.loads((base.ROOT / "gubid/data/stdlib/graph-phase-coordinator.json").read_text()),
                          coordinator)
         self.assertEqual([item["external_id"] for item in read_library(self.loaded[79]._name)["exports"]],
-                         list(range(1, 54)))
+                         list(range(1, 55)))
         for exported in coordinator["public_functions"]:
             signature = inspect_function(self.root / "graph-phase-coordinator.sqlite",
                                          exported["node_id"])["functions"][0]["signature"]

@@ -2708,7 +2708,7 @@ def build():
         entries.edge(g.assign(count, g.binary("add", v(count), c(1))))
         return v(output), s.position
 
-    g.function(
+    node_encode_function, node_encode_arguments = g.function(
         51, ("int64",) * 5, "int64", "Encode bounded logical non-constant nodes as physical creation frames.",
         encode_nodes,
         parameter_intentions=("Distinct input of node ID, kind, activation, intention length and UTF-8 bytes.",
@@ -2795,7 +2795,7 @@ def build():
                       (outer.block, release_integer.block)))
         return v(output), s.position
 
-    g.function(
+    integer_encode_function, integer_encode_arguments = g.function(
         52, ("int64",) * 5, "int64", "Encode bounded logical integer nodes as physical creation frames.",
         encode_integer_nodes,
         parameter_intentions=("Distinct input of node ID, activation, signed value and UTF-8 intention fields.",
@@ -2894,7 +2894,7 @@ def build():
         entries.edge(g.assign(count, g.binary("add", v(count), c(1))))
         return v(output), s.position
 
-    g.function(
+    constant_encode_function, constant_encode_arguments = g.function(
         53, ("int64",) * 6, "int64", "Encode bounded logical text or byte nodes as physical creation frames.",
         encode_constant_nodes,
         parameter_intentions=("Distinct input of node ID, activation, table, lengths, intention and value bytes.",
@@ -2906,6 +2906,87 @@ def build():
         result_intention=("Bytes written as adjacent node and constant frames for 79:4 or 79:7. "
                           "Text and intentions must be UTF-8. Caller validates ownership, graph semantics "
                           "and indexes and discards output on failure. No staging or publication."),
+        return_argument_intention="Number of physical frame bytes written.")
+
+    def encode_node_stream(block, args):
+        s = Steps(block)
+        state = s.declare(c(0), "Check the ordered node stream and output limits.")
+        s.require(eq(eq(a(args, 0), a(args, 1)), c(0)), state)
+        for index in (2, 3, 4):
+            s.require(le(c(0), a(args, index)), state)
+        s.require(eq(g.binary("add", eq(a(args, 5), c(9)), eq(a(args, 5), c(10))), c(1)), state)
+        length = s.declare(g.native_call(6, 11, a(args, 0)), "Measure ordered logical nodes.")
+        capacity = s.declare(g.native_call(6, 11, a(args, 1)), "Measure physical output capacity.")
+        offset = s.declare(c(0), "Track the next logical node.")
+        output = s.declare(c(0), "Track the next physical frame.")
+        count = s.declare(c(0), "Count encoded logical nodes.")
+        total = s.declare(c(0), "Count encoded record bytes.")
+        entries = s.loop(g.binary("less", v(offset), v(length)))
+        entries.require(g.binary("less", v(count), a(args, 2)), state)
+        entries.require(le(c(16), g.binary("subtract", v(length), v(offset))), state)
+        tag = entries.declare(call(9, 14, a(args, 0), v(offset)), "Read the node category.")
+        payload_size = entries.declare(call(9, 14, a(args, 0), g.binary("add", v(offset), c(8))),
+                                       "Read the logical payload size.")
+        entries.edge(g.assign(offset, g.binary("add", v(offset), c(16))))
+        entries.require(le(v(payload_size), g.binary("subtract", v(length), v(offset))), state)
+        entries.require(le(v(tag), c(2)), state)
+        extra = entries.declare(c(24), "Select the output framing overhead.")
+        header_bytes = entries.declare(c(24), "Select the physical frame-header bytes.")
+        ordinary, other = entries.branch(eq(v(tag), c(0)))
+        ordinary.require(le(c(32), v(payload_size)), state)
+        other.require(le(c(40), v(payload_size)), state)
+        other.edge(g.assign(header_bytes, c(48)))
+        integer, constant = other.branch(eq(v(tag), c(1)))
+        integer.edge(g.assign(extra, c(64)))
+        constant.edge(g.assign(extra, c(56)))
+        entries.require(le(v(extra), g.binary("subtract", v(capacity), v(output))), state)
+        entries.require(le(v(payload_size),
+                           g.binary("subtract", g.binary("subtract", v(capacity), v(output)), v(extra))), state)
+        frame_size = entries.declare(g.binary("add", v(payload_size), v(extra)), "Measure the physical frames.")
+        record_bytes = entries.declare(g.binary("subtract", v(frame_size), v(header_bytes)),
+                                       "Measure encoded record bytes.")
+        entries.require(le(v(record_bytes), g.binary("subtract", a(args, 3), v(total))), state)
+        payload = entries.declare(g.native_call(6, 10, v(payload_size)), "Allocate one logical payload.")
+        outer, release_payload = Steps(g.node(K.BLOCK)), Steps(g.node(K.BLOCK))
+        frames = outer.declare(g.native_call(6, 10, v(frame_size)), "Allocate its physical frames.")
+        body, release_frames = Steps(g.node(K.BLOCK)), Steps(g.node(K.BLOCK))
+        body.edge(g.native_call(6, 15, a(args, 0), v(offset), v(payload), c(0), v(payload_size)))
+        ordinary, other = body.branch(eq(v(tag), c(0)))
+        ordinary.require(eq(g.call(node_encode_function, node_encode_arguments,
+                                   (v(payload), v(frames), c(1), v(record_bytes), a(args, 4))), v(frame_size)), state)
+        integer, constant = other.branch(eq(v(tag), c(1)))
+        integer.require(eq(g.call(integer_encode_function, integer_encode_arguments,
+                                  (v(payload), v(frames), c(1), v(record_bytes), a(args, 4))), v(frame_size)), state)
+        constant.require(eq(g.call(constant_encode_function, constant_encode_arguments,
+                                   (v(payload), v(frames), c(1), v(record_bytes), a(args, 4), a(args, 5))),
+                            v(frame_size)), state)
+        body.edge(g.native_call(6, 15, v(frames), c(0), a(args, 1), v(output), v(frame_size)))
+        release_frames.edge(g.native_call(6, 17, v(frames)))
+        outer.edge(g.call(BUILTINS["scoped_cleanup"],
+                          (BUILTINS["scoped_body_argument"], BUILTINS["scoped_finally_argument"]),
+                          (body.block, release_frames.block)))
+        release_payload.edge(g.native_call(6, 17, v(payload)))
+        entries.edge(g.call(BUILTINS["scoped_cleanup"],
+                            (BUILTINS["scoped_body_argument"], BUILTINS["scoped_finally_argument"]),
+                            (outer.block, release_payload.block)))
+        entries.edge(g.assign(offset, g.binary("add", v(offset), v(payload_size))))
+        entries.edge(g.assign(output, g.binary("add", v(output), v(frame_size))))
+        entries.edge(g.assign(total, g.binary("add", v(total), v(record_bytes))))
+        entries.edge(g.assign(count, g.binary("add", v(count), c(1))))
+        return v(output), s.position
+
+    g.function(
+        54, ("int64",) * 6, "int64", "Encode an ordered stream of logical nodes into physical creation frames.",
+        encode_node_stream,
+        parameter_intentions=("Distinct input of tagged, length-framed logical node payloads.",
+                              "Distinct output buffer large enough for all physical frames.",
+                              "Nonnegative maximum logical node count.",
+                              "Nonnegative maximum total encoded record bytes, excluding frame headers.",
+                              "Nonnegative maximum bytes per encoded node or constant record.",
+                              "Catalog table count, nine or ten; byte constants require ten."),
+        result_intention=("Bytes written as ordered 79:4 or 79:7-compatible frames. Tags zero, one and two "
+                          "contain the respective 79:51, 79:52 and 79:53 inputs. Caller validates ownership, "
+                          "graph semantics and indexes and discards output on failure. No staging or publication."),
         return_argument_intention="Number of physical frame bytes written.")
     document = g.document()
     document["metadata"][0]["library_id"] = 79
