@@ -118,6 +118,8 @@ for indexed drafts, which use 80:2 for index maintenance. Neither publishes.
 Library 79:64 sizes, encodes and inserts logical bindings with bounded
 splits. The standalone binding draft uses it for all-logical inputs;
 mixed and physical inputs retain their existing staging path.
+Low-level 79:65 composes self-sized graph phases and logical binding
+insertion; wrapper integration remains separate.
 Library 79:61 combines creation sizing with split-capable joint graph phases
 for unindexed drafts. Library 80:14 collects edge pairs around it for indexed
 drafts, which use 80:2 for index maintenance. Neither operation publishes.
@@ -190,6 +192,8 @@ skips and no failures or errors.
 Snapshot `1ec14e7` also passed 1,029 tests with 132 skips.
 Native Windows snapshot `a756352` passed 1,037 tests with 132 skips and no
 failures or errors; later snapshots remain pending.
+Snapshot `21bf27d` also passed 1,037 tests with 132 skips and no failures or
+errors; later snapshots remain pending.
 These results do not qualify later commits. Native validation of newer snapshots remains pending. POSIX-only
 publication and recovery remain skipped or unsupported on Windows.
 Native Windows snapshot `0176b5c` passed 943 tests with 130 skipped, including
