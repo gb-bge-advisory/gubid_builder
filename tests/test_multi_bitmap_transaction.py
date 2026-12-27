@@ -8912,6 +8912,24 @@ class MultiBitmapTransactionTests(unittest.TestCase):
                                "max_total_bytes": 5000}
         directory = self.buffer()
         self.assertEqual(self.call(18, 4, ws, 1, directory)[0], 0)
+        version3_unindexed = self.buffer(size)
+        self.assertEqual(self.call(6, 15, ws, 0, version3_unindexed, 0, size), (0, 0))
+        version3_directory = self.buffer()
+        self.assertEqual(self.call(76, 12, directory, version3_directory), (0, 0))
+        self.assertEqual(self.call(18, 5, version3_unindexed, 1, version3_directory)[0], 0)
+        unindexed_before = self.contents(version3_unindexed, size)
+        discovered_unindexed = [version3_unindexed, self.buffer(0), 1, 1, 30, 27, 9, 50, 256, 5000,
+                                ROUTING_CAPACITY * (PAGE_SIZE - LEAF_HEADER), size, self.buffer(16)]
+        self.assertEqual(self.call(77, 45, *discovered_unindexed), (0, 1))
+        self.assertEqual(self.contents(discovered_unindexed[12], 16),
+                         (1).to_bytes(8, "little") + (40).to_bytes(8, "little"))
+        for index, replacement in ((0, ws), (1, version3_unindexed), (2, 0), (3, 0), (4, 29),
+                                   (5, 3), (6, 10), (7, 0), (8, 39), (9, 39),
+                                   (11, size - 1), (12, self.buffer(15))):
+            invalid = discovered_unindexed.copy()
+            invalid[index] = replacement
+            self.assertNotEqual(self.call(77, 45, *invalid)[0], 0)
+            self.assertEqual(self.contents(version3_unindexed, size), unindexed_before)
         empty_edges = [ws, directory, 0, self.buffer(0), self.buffer(0),
                        self.buffer(), self.buffer(), self.buffer(), self.buffer(32),
                        self.buffer(88), self.buffer(56), self.buffer(0)]
@@ -9005,6 +9023,9 @@ class MultiBitmapTransactionTests(unittest.TestCase):
                             ROUTING_CAPACITY * (PAGE_SIZE - LEAF_HEADER), size, discovered_summary]
         self.assertEqual(self.call(77, 43, *discovered_draft), (0, 1))
         self.assertEqual(int.from_bytes(self.contents(discovered_summary, 24)[16:], "little"), 0)
+        self.assertEqual(self.contents(empty_clone, size), indexed_before)
+        discovered_unindexed[0] = empty_clone
+        self.assertNotEqual(self.call(77, 45, *discovered_unindexed)[0], 0)
         self.assertEqual(self.contents(empty_clone, size), indexed_before)
         with self.assertRaises(ValueError):
             bitmap_directory.stage_rooted_bitmap_edge(

@@ -48,6 +48,8 @@ private projection and indexed draft validation in discovered draft validators.
 Non-draft discovered validation retains its separate version-three parity path.
 Library 77:44 scopes unindexed directory ownership and draft catalog
 validation in rooted draft catalog validators.
+Low-level 77:45 scopes private projection and draft validation for version-three
+catalogs without an index manifest; wrapper integration remains separate.
 Eligible inserts and deletes in existing nonempty index leaves now use GUBID
 batch staging. Full-leaf split and insertion also use GUBID on private pages;
 first-leaf creation and last-key removal now do as well. GUBID also validates
