@@ -1176,7 +1176,7 @@ class MultiBitmapTransactionTests(unittest.TestCase):
             ownership = bitmap_directory.inspect_rooted_bitmap_index_metadata(
                 runtime, discovered_indexes, max_children=2, **ownership_limits)["ownership"]
         self.assertEqual(ownership, reference_ownership | {"table_count": table_count, "directory_head": head})
-        self.assertEqual(sum(call.args[1:3] == (77, 47) for call in native.call_args_list), 1)
+        self.assertEqual(sum(call.args[1:3] == (77, 48) for call in native.call_args_list), 2)
         metadata_summary = self.buffer(64)
         metadata_args = [discovered_indexes, 3, self.buffer(0), len(directory_pages), 2, pages, 48, 2, metadata_summary]
         self.assertEqual(self.call(77, 47, *metadata_args), (0, ownership["ordinary_pages"]))
@@ -6612,7 +6612,7 @@ class MultiBitmapTransactionTests(unittest.TestCase):
                  "incoming_root": None, "ownership": expected}
         with patch.object(bitmap_directory, "_invoke", wraps=bitmap_directory._invoke) as legacy_calls:
             self.assertEqual(inspect(runtime, ws, max_children=0, **limits), empty)
-        self.assertEqual(sum(call.args[1:3] == (77, 47) for call in legacy_calls.call_args_list), 1)
+        self.assertEqual(sum(call.args[1:3] == (77, 48) for call in legacy_calls.call_args_list), 2)
         for overrides in ({"max_directory_pages": True}, {"max_ranges": "2"}, {"other_pages": (True,)}):
             with self.assertRaises(ValueError):
                 inspect(runtime, ws, max_children=0, **(limits | overrides))
@@ -6700,8 +6700,8 @@ class MultiBitmapTransactionTests(unittest.TestCase):
         saved = self.contents(ws, size)
         with patch.object(bitmap_directory, "_invoke", wraps=bitmap_directory._invoke) as native:
             self.assertEqual(inspect(runtime, ws, max_children=0, **limits), result)
-        self.assertEqual(sum(call.args[1:3] == (77, 47) for call in native.call_args_list), 1)
-        self.assertFalse(any(call.args[1:3] in ((77, 15), (77, 37), (77, 46))
+        self.assertEqual(sum(call.args[1:3] == (77, 48) for call in native.call_args_list), 2)
+        self.assertFalse(any(call.args[1:3] in ((77, 15), (77, 34), (77, 37), (77, 46), (77, 47))
                              for call in native.call_args_list))
         self.assertEqual(self.call(77, 47, *scoped_metadata), (0, result["ownership"]["ordinary_pages"]))
         self.assertEqual(self.contents(scoped_summary, 64),
@@ -6737,12 +6737,23 @@ class MultiBitmapTransactionTests(unittest.TestCase):
 
         def fail_discovered_ownership(call, library, operation, *values):
             output = underlying(call, library, operation, *values)
-            if (library, operation) == (77, 47):
+            if (library, operation) == (77, 48) and values[8] == 1:
                 raise RuntimeError("injected discovered ownership failure")
             return output
 
         with patch.object(bitmap_directory, "_invoke", side_effect=fail_discovered_ownership):
             with self.assertRaisesRegex(RuntimeError, "injected discovered ownership"):
+                inspect(runtime, ws, max_children=0, **limits)
+        self.assertEqual(self.contents(ws, size), saved)
+
+        def change_collection_summary(call, library, operation, *values):
+            output = underlying(call, library, operation, *values)
+            if (library, operation) == (77, 48) and values[8] == 1:
+                runtime.write_buffer(values[9], bytes(64))
+            return output
+
+        with patch.object(bitmap_directory, "_invoke", side_effect=change_collection_summary):
+            with self.assertRaisesRegex(ValueError, "changed during validation"):
                 inspect(runtime, ws, max_children=0, **limits)
         self.assertEqual(self.contents(ws, size), saved)
         reserve_args[2], reserve_args[3] = 3, 0

@@ -632,18 +632,27 @@ def inspect_rooted_bitmap_index_metadata(runtime, write_set, *, max_children, ot
         if other_pages:
             runtime.write_buffer(packed, b"".join(page.to_bytes(8, "little") for page in other_pages))
         version = 2 if library == 70 else 3
-        ordinary = _invoke(runtime, 77, 47, write_set, version, packed, max_directory_pages, max_ranges,
-                           max_file_pages, max_owned_pages, max_children, summary)
+        empty = _invoke(runtime, 6, 10, 0)
+        resources.callback(_invoke, runtime, 6, 17, empty)
+        arguments = (write_set, version, packed, max_directory_pages, max_ranges,
+                     max_file_pages, max_owned_pages, max_children)
+        ordinary = _invoke(runtime, 77, 48, *arguments, 0, summary, empty)
         data = runtime.read_buffer(summary, 64)
         count, head, found_manifest, found_outgoing, found_incoming, found_ordinary, directory_count, range_count = (
             int.from_bytes(data[offset:offset + 8], "little") for offset in range(0, 64, 8))
         if ((found_manifest, found_outgoing or None, found_incoming or None, found_ordinary) !=
                 (manifest, outgoing, incoming, ordinary)):
             raise ValueError("Bitmap directory metadata changed during validation")
-        descriptors, directory_pages = read_bitmap_directory_gubid(
-            runtime, write_set, head, max_pages=max_directory_pages, max_ranges=max_ranges)
-        if range_count != len(descriptors) // 32 or directory_count != len(directory_pages):
+        if not 1 <= directory_count <= min(max_directory_pages, max_owned_pages, (2**63 - 1) // 8):
+            raise ValueError("Invalid bitmap directory page count")
+        packed_pages = _invoke(runtime, 6, 10, directory_count * 8)
+        resources.callback(_invoke, runtime, 6, 17, packed_pages)
+        if (_invoke(runtime, 77, 48, *arguments, 1, summary, packed_pages) != ordinary or
+                runtime.read_buffer(summary, 64) != data):
             raise ValueError("Bitmap directory changed during validation")
+        page_data = runtime.read_buffer(packed_pages, directory_count * 8)
+        directory_pages = tuple(int.from_bytes(page_data[offset:offset + 8], "little")
+                                for offset in range(0, len(page_data), 8))
         ownership = {"ordinary_pages": ordinary, "bitmap_ranges": range_count, "directory_pages": directory_pages}
         return {"version": version, "manifest_page": manifest or None, "outgoing_root": outgoing,
                 "incoming_root": incoming, "ownership": {**ownership, "table_count": count, "directory_head": head}}

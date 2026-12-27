@@ -197,8 +197,8 @@ autopilot inbox and question/answer file protocol.
   bitmap ownership in version-three metadata inspection.
   Library 77:47 scopes versioned metadata discovery, root collection and
   ownership validation in metadata inspection.
-  Low-level 77:48 composes versioned ownership inspection and directory-page
-  collection; wrapper integration remains separate.
+  Library 77:48 composes versioned ownership inspection and directory-page
+  collection in metadata inspection; both passes revalidate ownership.
   Callers supply complete roots and external reservations. It does not validate
   graph semantics or publish.
   Library 77 operation 3 returns an inclusive lower-bound key from a staged
