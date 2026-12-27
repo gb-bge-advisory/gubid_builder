@@ -2741,6 +2741,22 @@ class MultiBitmapTransactionTests(unittest.TestCase):
                                    joint_reference[34]), (0, 2))
         self.assertEqual(self.contents(joint_index[0], size), self.contents(joint_reference[0], size))
         self.assertEqual(self.contents(joint_index[34], 32), self.contents(joint_reference[34], 32))
+        def joint_directory_args():
+            directory_joint_args = joint_index_args()
+            directory_joint_args[18] = large_binding_options["max_directory_pages"]
+            directory_joint_args[33] = large_binding_options["max_ranges"]
+            return directory_joint_args
+
+        for joint_directory_index, joint_directory_value in (
+                (18, 0), (33, 0), (34, logical_source), (34, self.buffer(31)), (28, 0)):
+            invalid = joint_directory_args()
+            invalid[joint_directory_index] = joint_directory_value
+            self.assertNotEqual(self.call(80, 25, *invalid)[0], 0)
+            self.assertEqual(self.contents(indexed_binding_seed, size), indexed_mixed_saved)
+        directory_joint = joint_directory_args()
+        self.assertEqual(self.call(80, 25, *directory_joint), (0, 2))
+        self.assertEqual(self.contents(directory_joint[0], size), self.contents(joint_index[0], size))
+        self.assertEqual(self.contents(directory_joint[34], 32), self.contents(joint_index[34], 32))
         joint_remove, joint_remove_reference = joint_index_args(), joint_index_args()
         for joint_args, source in ((joint_remove, joint_index[0]), (joint_remove_reference, joint_reference[0])):
             self.assertEqual(self.call(6, 15, source, 0, joint_args[0], 0, size), (0, 0))
@@ -2757,6 +2773,14 @@ class MultiBitmapTransactionTests(unittest.TestCase):
         self.assertEqual(self.contents(joint_remove[0], size), self.contents(joint_remove_reference[0], size))
         self.assertEqual(self.contents(joint_remove[34], 32),
                          b"".join(value.to_bytes(8, "little") for value in (1, 0, 1, 0)))
+        directory_joint_remove = joint_directory_args()
+        self.assertEqual(self.call(6, 15, directory_joint[0], 0, directory_joint_remove[0], 0, size), (0, 0))
+        directory_joint_remove[3], directory_joint_remove[27], directory_joint_remove[7] = (
+            self.buffer(0), self.buffer(0), self.buffer(len(removal_bytes)))
+        self.write(directory_joint_remove[7], removal_bytes)
+        self.assertEqual(self.call(80, 25, *directory_joint_remove), (0, 1))
+        self.assertEqual(self.contents(directory_joint_remove[0], size), self.contents(joint_remove[0], size))
+        self.assertEqual(self.contents(directory_joint_remove[34], 32), self.contents(joint_remove[34], 32))
 
         def alternative_index_args(operation):
             joint = joint_index_args()
@@ -5004,7 +5028,7 @@ class MultiBitmapTransactionTests(unittest.TestCase):
         self.assertEqual(json.loads((base.ROOT / "gubid/data/stdlib/indexed-graph-coordinator.json").read_text()),
                          indexed_coordinator)
         self.assertEqual([item["external_id"] for item in read_library(self.loaded[80]._name)["exports"]],
-                         list(range(1, 25)))
+                         list(range(1, 26)))
         for exported in indexed_coordinator["public_functions"]:
             signature = inspect_function(self.root / "indexed-graph-coordinator.sqlite",
                                          exported["node_id"])["functions"][0]["signature"]

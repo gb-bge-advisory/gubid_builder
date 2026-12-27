@@ -2533,7 +2533,7 @@ Python packs operations, sizes the output, validates ownership and reserves inde
 GUBID draft validation and index parity checks run without SQLite. Each graph
 phase must be valid. Optional update overflow allocation and replacement-chain
 reclamation use 80:23 with zero update split limits, 80:22 for node-only
-splitting, and 80:21 for joint splitting without bindings. Binding inserts use 80:20.
+splitting, and 80:21 for joint splitting without bindings. Binding inserts use 80:24.
 Publication remains separate.
 Library 80:2 combines 77:23 key differences and 77:33 dual-index staging with
 scoped native workspaces. It is a low-level private-draft operation;
@@ -4492,6 +4492,8 @@ vector in GUBID around 80:20. Callers validate ownership, reservations, graph
 semantics and initial/final index parity and discard failed drafts and outputs.
 Indexed drafts use it for physical, logical, mixed and empty binding streams
 and refresh index reservations. No publication or catalog resize.
+Low-level 80:25 similarly scopes directory workspaces around joint-split
+graph/index phases without bindings; wrapper integration remains separate.
 Library 80 operation 6 collects pre- and post-phase edge pairs around 79:21.
 The caller supplies exact-sized buffers, validates ownership and parity, and
 discards failed drafts; indexed joint-split wrappers without bindings use 80:21.
