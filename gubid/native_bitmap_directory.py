@@ -6155,7 +6155,8 @@ def stage_rooted_bitmap_create_edit_remove_gubid_draft(
             _invoke(runtime, 18, 4, private, 1, directory)
             for handle, data in ((update_source, packed_updates), (removal_source, packed_removals)):
                 runtime.write_buffer(handle, bytes(data))
-            directory_scoped = prepared_bindings is not None and _pair_output is not None and _index_output is not None
+            directory_scoped = (auto_split_node_updates and auto_split_constant_updates and
+                                _pair_output is not None and _index_output is not None)
             if directory_scoped:
                 sequence = max_directory_pages
             else:
@@ -6214,8 +6215,8 @@ def stage_rooted_bitmap_create_edit_remove_gubid_draft(
                         count = _invoke(runtime, 79, 61, *arguments, max_owned_pages, overflow_mode,
                                         int(reclaim_removed_overflow), edge_source)
                     elif _index_output is not None:
-                        index_arguments, index_reservations = _index_output(sequence)
-                        count = _invoke(runtime, 80, 21, *arguments, max_owned_pages, overflow_mode,
+                        index_arguments, index_reservations = _index_output(None)
+                        count = _invoke(runtime, 80, 25, *arguments, max_owned_pages, overflow_mode,
                                         int(reclaim_removed_overflow), edge_source, *index_arguments)
                     else:
                         pair_limit, before_pairs, after_pairs = _pair_output(

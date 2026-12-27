@@ -159,7 +159,7 @@ Low-level 79:39–41 combine constant splits with overflow reclamation,
 allocation, or both. The standalone constant-update draft uses them;
 the unindexed graph-update draft uses 79:42–44 for joint node/constant splits
 with those modes. Operations 79:45–46 add removals and creations for unindexed
-multi-phase drafts; indexed joint-split drafts without bindings use 80:21.
+multi-phase drafts; indexed joint-split drafts without bindings use 80:25.
 Low-level 79:47 inserts physical export and import records with bounded
 splits; the unindexed binding-insert draft wrapper adds private-copy and draft
 validation. It does not validate executable/library semantics or publish.
@@ -212,9 +212,9 @@ collect directory descriptors and scope their numeric vector and edge-pair
 snapshots in GUBID, then refresh index reservations before draft validation.
 Callers discard failed drafts and outputs; publication remains separate.
 Library 80:21 sizes and scopes edge-pair snapshots for joint-split graph
-phases without bindings and stages both indexes in indexed drafts.
-Low-level 80:25 additionally scopes their directory workspaces; wrapper
-integration remains separate.
+phases without bindings and stages both indexes.
+Library 80:25 additionally scopes their directory workspaces and is used by
+indexed drafts.
 Libraries 80:22 and 80:23 do the same for node-split and unsplit-update graph
 phases in indexed drafts.
 Library 79:61 combines creation sizing with split-capable joint graph phases

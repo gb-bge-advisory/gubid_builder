@@ -1172,7 +1172,7 @@ ownership and discard failed private drafts; the standalone constant-update
 draft uses these operations. Operations 79:42–44 combine node and constant
 splits with allocation, reclamation, or both in the unindexed graph-update
 draft. Operations 79:45–46 add removals and creations for unindexed
-multi-phase drafts; indexed joint-split drafts without bindings use 80:21.
+multi-phase drafts; indexed joint-split drafts without bindings use 80:25.
 Low-level 79:47 inserts physical export and import records with bounded
 splits. The caller validates references, binding semantics, ownership and
 reservations and discards a failed private draft. The unindexed
@@ -1314,8 +1314,7 @@ discard failed drafts and outputs. No publication or catalog resize.
 Library 80:21 sizes and scopes edge-pair snapshots for joint-split graph phases
 without bindings and stages both indexes. Callers validate ownership, reservations,
 graph semantics and initial/final index parity and discard failed drafts and
-outputs. No publication or catalog resize; indexed joint-split drafts without
-bindings use it and refresh index reservations.
+outputs. No publication or catalog resize.
 Libraries 80:22 and 80:23 respectively size and scope pair snapshots for
 node-split and unsplit-update graph phases, then stage both indexes. Callers
 validate ownership, reservations, graph semantics and initial/final index parity
@@ -1326,8 +1325,8 @@ vector in GUBID around 80:20. Callers validate ownership, reservations, graph
 semantics and initial/final index parity and discard failed drafts and outputs.
 Indexed drafts use it for physical, logical, mixed and empty binding streams
 and refresh index reservations. No publication or catalog resize.
-Low-level 80:25 similarly scopes directory workspaces around joint-split
-graph/index phases without bindings; wrapper integration remains separate.
+Library 80:25 similarly scopes directory workspaces around 80:21. Indexed
+joint-split drafts without bindings use it and refresh index reservations.
 Library 80:6 collects exact-sized pre/post edge-pair snapshots around 79:21;
 it does not maintain indexes or publish.
 `stage_rooted_bitmap_indexed_create_edit_remove_gubid_draft` stages graph
@@ -1336,7 +1335,7 @@ validates ownership and reserves both indexes; experimental
 GUBID draft validation and index parity checks run without SQLite. Every graph
 phase must be valid. With creation splitting but no node-update splitting, indexed phases use
 80:23 and unindexed phases use 79:63. Node-only and joint update splitting use
-80:22 and 80:21 respectively for indexed drafts without bindings; their underlying graph
+80:22 and 80:25 respectively for indexed drafts without bindings; their underlying graph
 coordinators select the appropriate overflow modes.
 Publication is separate.
 Library 80:2 combines sorted edge-pair differences and split-capable dual-index

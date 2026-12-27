@@ -2533,7 +2533,7 @@ Python packs operations, sizes the output, validates ownership and reserves inde
 GUBID draft validation and index parity checks run without SQLite. Each graph
 phase must be valid. Optional update overflow allocation and replacement-chain
 reclamation use 80:23 with zero update split limits, 80:22 for node-only
-splitting, and 80:21 for joint splitting without bindings. Binding inserts use 80:24.
+splitting, and 80:25 for joint splitting without bindings. Binding inserts use 80:24.
 Publication remains separate.
 Library 80:2 combines 77:23 key differences and 77:33 dual-index staging with
 scoped native workspaces. It is a low-level private-draft operation;
@@ -4307,7 +4307,7 @@ and discard failed private drafts. The standalone constant-update draft uses
 these operations. Operations 79:42–44 combine node and constant splits with
 allocation, reclamation, or both in the unindexed graph-update draft.
 Operations 79:45–46 add removals and creations for unindexed multi-phase
-drafts; indexed joint-split drafts without bindings use 80:21.
+drafts; indexed joint-split drafts without bindings use 80:25.
 Low-level 79:47 inserts physical export and import records with bounded
 splits. It rejects existing keys; callers validate references, binding
 semantics, ownership and reservations and discard failed private drafts.
@@ -4480,8 +4480,7 @@ discard failed drafts and outputs. No publication or catalog resize.
 Library 80:21 sizes and scopes edge-pair snapshots for joint-split graph phases
 without bindings and stages both indexes. Callers validate ownership, reservations,
 graph semantics and initial/final index parity and discard failed drafts and
-outputs. No publication or catalog resize; indexed joint-split drafts without
-bindings use it and refresh index reservations.
+outputs. No publication or catalog resize.
 Libraries 80:22 and 80:23 respectively size and scope pair snapshots for
 node-split and unsplit-update graph phases, then stage both indexes. Callers
 validate ownership, reservations, graph semantics and initial/final index parity
@@ -4492,11 +4491,11 @@ vector in GUBID around 80:20. Callers validate ownership, reservations, graph
 semantics and initial/final index parity and discard failed drafts and outputs.
 Indexed drafts use it for physical, logical, mixed and empty binding streams
 and refresh index reservations. No publication or catalog resize.
-Low-level 80:25 similarly scopes directory workspaces around joint-split
-graph/index phases without bindings; wrapper integration remains separate.
+Library 80:25 similarly scopes directory workspaces around 80:21. Indexed
+joint-split drafts without bindings use it and refresh index reservations.
 Library 80 operation 6 collects pre- and post-phase edge pairs around 79:21.
 The caller supplies exact-sized buffers, validates ownership and parity, and
-discards failed drafts; indexed joint-split wrappers without bindings use 80:21.
+discards failed drafts; indexed joint-split wrappers without bindings use 80:25.
 Neither operation publishes.
 Library 80 operation 7 similarly collects edge pairs around 79:26; indexed
 node-split wrappers now use 80:22.

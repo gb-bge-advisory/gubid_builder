@@ -50,7 +50,7 @@ Low-level library 79:20 combines inline node/constant update splitting with
 removed-overflow reclamation; 79:21 adds split-capable creations before those
 phases, and 80:6 adds edge-pair snapshots. The unindexed update/removal wrapper
 uses 79:20; the unindexed and indexed three-phase wrappers reach the applicable
-coordinator through 79:61 and 80:21 for joint split updates without bindings.
+coordinator through 79:61 and 80:25 for joint split updates without bindings.
 Library 79:22 combines inline node splitting with overflow allocation and
 reclamation for constant updates; 79:23 and 79:24 provide allocation-only
 and reclamation-only variants. The update-only graph draft supports these
@@ -78,7 +78,7 @@ Low-level 79:39–41 combine constant splits with old overflow reclamation,
 new overflow allocation, or both. The standalone constant-update draft uses
 them. The unindexed graph-update draft uses 79:42–44 for joint node/constant
 splits with those modes; 79:45–46 add removals and creations for unindexed
-multi-phase drafts. Joint-split indexed drafts without bindings use 80:21.
+multi-phase drafts. Joint-split indexed drafts without bindings use 80:25.
 Low-level 79:47 adds split-capable physical export/import insertion; callers
 validate binding semantics and ownership. The unindexed binding-insert draft
 wrapper adds private-copy and draft validation without publication.
@@ -130,9 +130,9 @@ collect directory descriptors and scope their numeric vector and edge-pair
 snapshots in GUBID, then refresh index reservations before draft validation.
 Callers discard failed drafts and outputs; publication remains separate.
 Library 80:21 sizes and scopes edge-pair snapshots for joint-split graph
-phases without bindings and stages both indexes in indexed drafts.
-Low-level 80:25 additionally scopes their directory workspaces; wrapper
-integration remains separate.
+phases without bindings and stages both indexes.
+Library 80:25 additionally scopes their directory workspaces and is used by
+indexed drafts.
 Libraries 80:22 and 80:23 do the same for node-split and unsplit-update graph
 phases in indexed drafts.
 Library 79:61 combines creation sizing with split-capable joint graph phases
@@ -149,7 +149,7 @@ The experimental explicit-root and discovered indexed three-phase wrappers
 coordinate graph phases and index maintenance on private copies, checking
 initial and final parity. Update overflow allocation and replacement-chain
 reclamation use 80:23 when update split limits are zero. Node-only and joint
-split updates without bindings use 80:22 and 80:21 respectively, selecting the existing
+split updates without bindings use 80:22 and 80:25 respectively, selecting the existing
 underlying overflow coordinators.
 Python still packs operations and validates ownership; experimental draft
 catalog and index validation runs without SQLite. Publication is separate.
