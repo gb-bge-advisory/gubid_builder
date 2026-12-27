@@ -110,6 +110,8 @@ the unindexed draft. Library 80:12 collects edge pairs around 79:57 for indexed
 drafts, which use 80:2 for index maintenance. Neither operation publishes.
 Library 79:58 sizes logical creation streams without encoding, staging or
 graph validation; split-creation and split-capable three-phase drafts use it.
+Low-level 79:59 combines sizing and split-capable logical creation staging;
+draft wrappers do not yet use it.
 The experimental explicit-root and discovered indexed three-phase wrappers
 coordinate graph phases and index maintenance on private copies, checking
 initial and final parity. Update overflow allocation and replacement-chain

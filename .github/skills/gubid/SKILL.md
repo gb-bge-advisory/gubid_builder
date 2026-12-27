@@ -1242,6 +1242,10 @@ Library 79:58 sizes ordered logical creation streams, reporting node frame and
 record bytes and logical and physical node counts. It checks framing and
 budgets, not field or graph semantics; discard outputs on failure. Draft
 split-creation and split-capable three-phase wrappers use it.
+Library 79:59 composes sizing, encoding and split-capable creation staging on
+a disposable private write set. Callers validate ownership, reservations,
+graph semantics and indexes and discard private state on failure. It does not
+maintain indexes or publish; draft wrappers do not yet use it.
 Library 80:6 collects exact-sized pre/post edge-pair snapshots around 79:21;
 it does not maintain indexes or publish.
 `stage_rooted_bitmap_indexed_create_edit_remove_gubid_draft` uses 80:4 for

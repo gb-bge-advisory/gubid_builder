@@ -3073,7 +3073,7 @@ def build():
                       (body.block, release.block)))
         return v(result), s.position
 
-    g.function(
+    logical_creation_function, logical_creation_arguments = g.function(
         56, ("int64",) * 30, "int64", "Encode and stage bounded logical graph creations with splits.",
         stage_logical_creations,
         parameter_intentions=creation_intentions[:3] + ("Distinct tagged ordered logical node stream.",) +
@@ -3205,7 +3205,7 @@ def build():
             s.edge(call(9, 15, a(args, 2), c(index * 8), value))
         return g.binary("add", v(output), g.binary("multiply", v(edges), c(80))), s.position
 
-    g.function(
+    creation_size_function, creation_size_arguments = g.function(
         58, ("int64",) * 6, "int64", "Size bounded logical node and edge creation streams.",
         size_creation_streams,
         parameter_intentions=("Distinct input buffer of tagged logical nodes.",
@@ -3218,6 +3218,41 @@ def build():
                           "validate node or edge field semantics, ownership, references or indexes. "
                           "Caller discards outputs on failure; no encoding, staging or publication."),
         return_argument_intention="Exact physical frame bytes for nodes followed by edges.")
+
+    def size_and_stage_logical_creations(block, args):
+        s = Steps(block)
+        result = s.declare(c(0), "Track staged physical records.")
+        sizes = s.declare(g.native_call(6, 10, c(32)), "Allocate the creation sizing output.")
+        body, release = Steps(g.node(K.BLOCK)), Steps(g.node(K.BLOCK))
+        total = body.declare(g.call(creation_size_function, creation_size_arguments,
+                                    (a(args, 3), a(args, 23), v(sizes), a(args, 24), a(args, 19),
+                                     a(args, 20))), "Size the logical creation streams.")
+        node_bytes = body.declare(call(9, 14, v(sizes), c(8)), "Read the encoded node record bytes.")
+        edge_bytes = body.declare(g.native_call(6, 11, a(args, 23)), "Measure logical edge fields.")
+        edge_count = body.declare(g.binary("divide", v(edge_bytes), c(56)), "Count logical edges.")
+        body.edge(g.assign(result, g.call(logical_creation_function, logical_creation_arguments,
+                                         (*(a(args, index) for index in range(24)), v(total), a(args, 24),
+                                          v(node_bytes), a(args, 25), v(edge_count), v(edge_bytes)))))
+        release.edge(g.native_call(6, 17, v(sizes)))
+        s.edge(g.call(BUILTINS["scoped_cleanup"],
+                      (BUILTINS["scoped_body_argument"], BUILTINS["scoped_finally_argument"]),
+                      (body.block, release.block)))
+        return v(result), s.position
+
+    g.function(
+        59, ("int64",) * 26, "int64", "Size, encode and stage logical graph creations with splits.",
+        size_and_stage_logical_creations,
+        parameter_intentions=creation_intentions[:3] + ("Distinct tagged ordered logical node stream.",) +
+                             creation_intentions[4:] + (
+                                 "Nonnegative maximum overflow pages per record; zero disables overflow.",
+                                 "Distinct ordered fixed-width logical edge stream.",
+                                 "Nonnegative maximum logical node count.",
+                                 "Nonnegative maximum bytes per encoded record."),
+        result_intention=("Number of newly staged physical records. Sizes and encodes nodes before edges, "
+                          "then stages into a disposable private write set. Caller proves ownership, mapping "
+                          "and reservations, validates graph semantics and indexes, and discards private "
+                          "state on failure. No index maintenance or publication."),
+        return_argument_intention="The number of newly staged physical records.")
     document = g.document()
     document["metadata"][0]["library_id"] = 79
     return document

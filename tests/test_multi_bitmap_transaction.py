@@ -2508,6 +2508,17 @@ class MultiBitmapTransactionTests(unittest.TestCase):
             self.assertEqual(self.contents(logical_stage, size), saved)
         self.assertEqual(self.call(79, 56, *logical_stage_args), (0, 5))
         self.assertEqual(self.contents(logical_stage, size), self.contents(native_nodes, size))
+        sized_stage = self.buffer(size)
+        self.assertEqual(self.call(6, 15, ws, 0, sized_stage, 0, size), (0, 0))
+        sized_stage_args = logical_stage_args[:24] + [5, 1032]
+        sized_stage_args[0] = sized_stage
+        for index, invalid in ((19, 4), (20, node_bytes - 1), (23, node_source), (24, 4), (25, 1031)):
+            failed = sized_stage_args.copy()
+            failed[index] = invalid
+            self.assertNotEqual(self.call(79, 59, *failed)[0], 0)
+            self.assertEqual(self.contents(sized_stage, size), saved)
+        self.assertEqual(self.call(79, 59, *sized_stage_args), (0, 5))
+        self.assertEqual(self.contents(sized_stage, size), self.contents(native_nodes, size))
         self.assertEqual(stage_rooted_bitmap_catalog_edits(
             runtime, many_reference, [("put", *record) for record in many_records], **options,
             max_edits=5, max_edit_bytes=sum(len(record[2]) for record in many_records)), [1] * 5)
@@ -2679,6 +2690,12 @@ class MultiBitmapTransactionTests(unittest.TestCase):
                                   len(physical_fields) - (physical_count + 1) * 24 - 56,
                                   4061, 1, 56]
         self.assertEqual(self.call(79, 56, *logical_overflow_args), (0, 3))
+        sized_overflow = self.buffer(size)
+        self.assertEqual(self.call(6, 15, dense, 0, sized_overflow, 0, size), (0, 0))
+        sized_overflow_args = logical_overflow_args[:24] + [1, 4061]
+        sized_overflow_args[0] = sized_overflow
+        self.assertEqual(self.call(79, 59, *sized_overflow_args), (0, 3))
+        self.assertEqual(self.contents(sized_overflow, size), self.contents(logical_overflow, size))
         with closing(bitmap_directory._iter_validated_rooted_catalog_records(
                 runtime, logical_overflow, range(1, 11), **overflow_scan)) as a, \
              closing(bitmap_directory._iter_validated_rooted_catalog_records(
@@ -4449,7 +4466,7 @@ class MultiBitmapTransactionTests(unittest.TestCase):
         self.assertEqual(json.loads((base.ROOT / "gubid/data/stdlib/graph-phase-coordinator.json").read_text()),
                          coordinator)
         self.assertEqual([item["external_id"] for item in read_library(self.loaded[79]._name)["exports"]],
-                         list(range(1, 59)))
+                         list(range(1, 60)))
         for exported in coordinator["public_functions"]:
             signature = inspect_function(self.root / "graph-phase-coordinator.sqlite",
                                          exported["node_id"])["functions"][0]["signature"]

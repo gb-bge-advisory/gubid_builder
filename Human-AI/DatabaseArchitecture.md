@@ -4406,6 +4406,10 @@ and fixed-width edge framing, plus node frame/record bytes and node counts.
 It checks framing and count/byte limits but not field semantics, ownership,
 references or indexes. Discard its outputs after failure; it does not encode,
 stage or publish. Split-creation and split-capable three-phase drafts use it.
+Library 79:59 composes 79:58 sizing with 79:56 logical creation staging,
+including optional overflow. Callers validate ownership, mapping, reservations,
+graph semantics and indexes and discard private state on failure. It does not
+maintain indexes or publish; wrapper integration remains separate.
 Library 80 operation 6 collects pre- and post-phase edge pairs around 79:21.
 The caller supplies exact-sized buffers, validates ownership and parity, and
 discards failed drafts; indexed wrappers pass its pairs to 80:2 for staging.
