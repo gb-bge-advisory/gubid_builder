@@ -6125,9 +6125,8 @@ def stage_rooted_bitmap_create_edit_remove_gubid_draft(
 
             private, directory, update_source, removal_source, totals, summary, created = (
                 buffer(length) for length in (size, PAGE_SIZE, len(packed_updates), len(packed_removals), 16, 16, 16))
-            logical_binding_phase = (prepared_bindings is not None and auto_split_node_updates and
-                                     auto_split_constant_updates)
-            if logical_binding_phase:
+            logical_joint_phase = auto_split_node_updates and auto_split_constant_updates
+            if logical_joint_phase:
                 source, edge_source = buffer(len(packed_physical)), buffer(len(packed_logical_edges))
                 runtime.write_buffer(source, bytes(packed_physical))
                 runtime.write_buffer(edge_source, bytes(packed_logical_edges))
@@ -6157,9 +6156,6 @@ def stage_rooted_bitmap_create_edit_remove_gubid_draft(
                                  totals, summary, max_intention_bytes, max_constant_bytes, sequence, max_owned_pages,
                                  max_creation_splits, max_node_splits, max_constant_splits, created)
                     overflow_mode = int(allocate_overflow) + 2 * int(reclaim_overflow)
-                    coordinated = bool(overflow_mode)
-                    extra = ((max_owned_pages, overflow_mode, int(reclaim_removed_overflow)) if coordinated else
-                             (max_owned_pages,) if reclaim_removed_overflow else ())
                     if prepared_bindings is not None:
                         binding_source = _binding_insert_buffer(runtime, buffer, prepared_bindings,
                                                                max_edits=max_operations,
@@ -6174,13 +6170,13 @@ def stage_rooted_bitmap_create_edit_remove_gubid_draft(
                                 edge_count, sum(item["op"] == "remove_edge" for item in removals))
                             count = _invoke(runtime, 80, 13, *binding_arguments, pair_limit, before_pairs, after_pairs)
                     elif _pair_output is None:
-                        operation = 46 if coordinated else 21 if reclaim_removed_overflow else 19
-                        count = _invoke(runtime, 79, operation, *arguments, *extra)
+                        count = _invoke(runtime, 79, 61, *arguments, max_owned_pages, overflow_mode,
+                                        int(reclaim_removed_overflow), edge_source)
                     else:
                         pair_limit, before_pairs, after_pairs = _pair_output(
                             edge_count, sum(item["op"] == "remove_edge" for item in removals))
-                        operation = 10 if coordinated else 6 if reclaim_removed_overflow else 4
-                        count = _invoke(runtime, 80, operation, *arguments, *extra,
+                        count = _invoke(runtime, 80, 14, *arguments, max_owned_pages, overflow_mode,
+                                        int(reclaim_removed_overflow), edge_source,
                                         pair_limit, before_pairs, after_pairs)
                 else:
                     overflow_mode = int(allocate_overflow) + 2 * int(reclaim_overflow)

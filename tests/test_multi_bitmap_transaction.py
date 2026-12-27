@@ -1834,7 +1834,7 @@ class MultiBitmapTransactionTests(unittest.TestCase):
                                             mixed_removals, **triple_wrapper_options),
                              {"created_nodes": 1, "created_edges": 0, "updates": 4,
                               "removed_nodes": 0, "removed_edges": 1, "removed_bindings": 0})
-            self.assertEqual(sum(call.args[1:3] == (79, 19) for call in native.call_args_list), 1)
+            self.assertEqual(sum(call.args[1:3] == (79, 61) for call in native.call_args_list), 1)
         self.assertEqual(self.contents(triple_wrapped, size), self.contents(triple_reference, size))
         empty_triple = split_triple_args.copy()
         empty_triple[0], empty_triple[3], empty_triple[4], empty_triple[5], empty_triple[6], empty_triple[7] = (
@@ -3046,7 +3046,7 @@ class MultiBitmapTransactionTests(unittest.TestCase):
             if allocate and reclaim:
                 def fail_joint_triple(call, library, selected, *values):
                     result = invoke_joint(call, library, selected, *values)
-                    if (library, selected) == (79, 46):
+                    if (library, selected) == (79, 61):
                         raise RuntimeError("injected joint creation failure")
                     return result
 
@@ -3062,7 +3062,7 @@ class MultiBitmapTransactionTests(unittest.TestCase):
                     removals, **triple_options)
             self.assertEqual((triple_result["created_nodes"], triple_result["updates"],
                               triple_result["removed_edges"]), (1, 5, 1))
-            self.assertEqual(sum(call.args[1:3] == (79, 46) for call in native.call_args_list), 1)
+            self.assertEqual(sum(call.args[1:3] == (79, 61) for call in native.call_args_list), 1)
             with closing(bitmap_directory._iter_validated_rooted_catalog_records(
                     runtime, triple_actual, range(1, 11), **constant_overflow_scan)) as a, \
                  closing(bitmap_directory._iter_validated_rooted_catalog_records(
@@ -3089,7 +3089,7 @@ class MultiBitmapTransactionTests(unittest.TestCase):
                                   **(indexed_joint_options | {limit: 0}))
                 self.assertEqual(self.contents(indexed_actual, size), indexed_saved)
             if allocate and reclaim:
-                for failing in ((80, 10), (80, 2)):
+                for failing in ((80, 14), (80, 2)):
                     invoke_indexed_joint = bitmap_directory._invoke
 
                     def fail_indexed_joint(call, library, selected, *values):
@@ -3107,16 +3107,16 @@ class MultiBitmapTransactionTests(unittest.TestCase):
                 checked_pair_arguments = []
 
                 def check_joint_pair_arguments(call, library, selected, *values):
-                    if (library, selected) == (80, 10):
+                    if (library, selected) == (80, 14):
                         checked_pair_arguments.append(True)
-                        for index, value in ((27, -1), (27, 0), (28, values[3]),
-                                             (29, values[28]), (28, self.buffer(0)),
-                                             (29, self.buffer(56))):
+                        for index, value in ((28, -1), (28, 0), (29, values[3]),
+                                             (30, values[29]), (29, self.buffer(0)),
+                                             (30, self.buffer(56))):
                             failed = self.buffer(size)
                             self.assertEqual(self.call(6, 15, values[0], 0, failed, 0, size), (0, 0))
                             invalid = list(values)
                             invalid[0], invalid[index] = failed, value
-                            self.assertNotEqual(self.call(80, 10, *invalid)[0], 0)
+                            self.assertNotEqual(self.call(80, 14, *invalid)[0], 0)
                     return invoke_indexed_joint(call, library, selected, *values)
 
                 with patch.object(bitmap_directory, "_invoke", side_effect=check_joint_pair_arguments):
@@ -3132,7 +3132,7 @@ class MultiBitmapTransactionTests(unittest.TestCase):
                     runtime, indexed_actual, roots["outgoing_root"], roots["incoming_root"], creations,
                     node_replacements + constant_replacements + other_updates, removals, **indexed_joint_options)
             self.assertEqual((indexed_result["outgoing_changes"], indexed_result["incoming_changes"]), (1, 1))
-            self.assertEqual(sum(call.args[1:3] == (80, 10) for call in native.call_args_list), 1)
+            self.assertEqual(sum(call.args[1:3] == (80, 14) for call in native.call_args_list), 1)
             with closing(bitmap_directory._iter_validated_rooted_catalog_records(
                     runtime, indexed_actual, range(1, 11), **constant_overflow_scan)) as a, \
                  closing(bitmap_directory._iter_validated_rooted_catalog_records(
@@ -3166,7 +3166,7 @@ class MultiBitmapTransactionTests(unittest.TestCase):
                     creations, constant_replacements + other_updates, removals, **constant_only_options)
             self.assertEqual((constant_only_result["outgoing_changes"],
                               constant_only_result["incoming_changes"]), (1, 1))
-            self.assertEqual(sum(call.args[1:3] == (80, 10) for call in native.call_args_list), 1)
+            self.assertEqual(sum(call.args[1:3] == (80, 14) for call in native.call_args_list), 1)
             with closing(bitmap_directory._iter_validated_rooted_catalog_records(
                     runtime, constant_only_indexed, range(1, 11), **constant_overflow_scan)) as a, \
                  closing(bitmap_directory._iter_validated_rooted_catalog_records(
@@ -3819,7 +3819,7 @@ class MultiBitmapTransactionTests(unittest.TestCase):
                 max_creation_splits=2, max_node_splits=2, max_constant_splits=0, reclaim_removed_overflow=True)
         self.assertEqual((result["created_nodes"], result["updates"], result["removed_nodes"],
                           result["removed_edges"]), (1, 1, 1, 1))
-        self.assertEqual(sum(call.args[1:3] == (79, 21) for call in native.call_args_list), 1)
+        self.assertEqual(sum(call.args[1:3] == (79, 61) for call in native.call_args_list), 1)
         self.assertGreaterEqual(sum(call.args[1:3] == (77, 34) for call in native.call_args_list), 2)
         self.assertGreaterEqual(sum(call.args[1:3] == (77, 36) for call in native.call_args_list), 2)
         with closing(bitmap_directory._iter_validated_rooted_catalog_records(
@@ -3980,7 +3980,7 @@ class MultiBitmapTransactionTests(unittest.TestCase):
                           indexed_result["graph"]["removed_nodes"], indexed_result["graph"]["removed_edges"]),
                          (1, 1, 1, 1))
         self.assertEqual((indexed_result["outgoing_changes"], indexed_result["incoming_changes"]), (1, 1))
-        self.assertEqual(sum(call.args[1:3] == (80, 6) for call in native.call_args_list), 1)
+        self.assertEqual(sum(call.args[1:3] == (80, 14) for call in native.call_args_list), 1)
         with closing(bitmap_directory._iter_validated_rooted_catalog_records(
                 runtime, indexed_split, range(1, 11), **overflow_scan)) as a, \
              closing(bitmap_directory._iter_validated_rooted_catalog_records(
@@ -4396,7 +4396,7 @@ class MultiBitmapTransactionTests(unittest.TestCase):
                 auto_split_constant_updates=True),
                 {"created_nodes": 1, "created_edges": 0, "updates": 5,
                  "removed_nodes": 0, "removed_edges": 1, "removed_bindings": 0})
-            self.assertEqual(sum(call.args[1:3] == (79, 19) for call in native.call_args_list), 1)
+            self.assertEqual(sum(call.args[1:3] == (79, 61) for call in native.call_args_list), 1)
         with closing(bitmap_directory._iter_validated_rooted_catalog_records(
                 runtime, triple_wrapped, range(1, 10), **scan)) as a, \
              closing(bitmap_directory._iter_validated_rooted_catalog_records(
@@ -9093,7 +9093,7 @@ class MultiBitmapTransactionTests(unittest.TestCase):
         self.assertEqual(phased_result, {"graph": {"created_nodes": 0, "created_edges": 1, "updates": 1,
                                                     "removed_nodes": 0, "removed_edges": 1, "removed_bindings": 0},
                                          "outgoing_changes": 2, "incoming_changes": 2})
-        coordinator_calls = [call for call in native.call_args_list if call.args[1:3] == (80, 4)]
+        coordinator_calls = [call for call in native.call_args_list if call.args[1:3] == (80, 14)]
         self.assertEqual(len(coordinator_calls), 1)
         pair_output = coordinator_calls[0].args[-1]
         index_calls = [call for call in native.call_args_list if call.args[1:3] == (80, 2)]
@@ -9117,7 +9117,7 @@ class MultiBitmapTransactionTests(unittest.TestCase):
                     runtime, ws, 22, 23, creations, updates, removals, **(phased_limits | overrides))
             self.assertEqual(self.contents(ws, size), saved)
         invoke = bitmap_directory._invoke
-        for library_operation in ((80, 4), (80, 2)):
+        for library_operation in ((80, 14), (80, 2)):
             failed = self.buffer(size)
             self.assertEqual(self.call(6, 15, ws, 0, failed, 0, size), (0, 0))
 
@@ -16504,7 +16504,7 @@ class MultiBitmapTransactionTests(unittest.TestCase):
 
         def fail_integer_encoding(call, library, selected, *values):
             result = invoke_integer_encoding(call, library, selected, *values)
-            if (library, selected) == (79, 55):
+            if (library, selected) == (80, 14):
                 raise RuntimeError("injected integer encoding failure")
             return result
 
@@ -16520,9 +16520,9 @@ class MultiBitmapTransactionTests(unittest.TestCase):
         self.assertEqual(result["graph"]["created_nodes"], 1)
         self.assertEqual(result["graph"]["created_edges"], 1)
         self.assertEqual((result["outgoing_changes"], result["incoming_changes"]), (1, 1))
-        self.assertEqual(sum(call.args[1:3] == (80, 4) for call in native.call_args_list), 1)
+        self.assertEqual(sum(call.args[1:3] == (80, 14) for call in native.call_args_list), 1)
         self.assertEqual(sum(call.args[1:3] == (80, 2) for call in native.call_args_list), 1)
-        self.assertEqual(sum(call.args[1:3] == (79, 55) for call in native.call_args_list), 1)
+        self.assertFalse(any(call.args[1:3] == (79, 55) for call in native.call_args_list))
         phase_sqlite = self.root / "discovered-index-phase-reference.sqlite"
         initialize(phase_sqlite)
         apply_batch(phase_sqlite, phase_document)
@@ -16691,7 +16691,7 @@ class MultiBitmapTransactionTests(unittest.TestCase):
                     allocate_update_overflow=True, reclaim_update_overflow=True, reclaim_removed_overflow=True)
             self.assertEqual((joint_overflow_result["outgoing_changes"],
                               joint_overflow_result["incoming_changes"]), (2, 2))
-            self.assertEqual(sum(call.args[1:3] == (80, 10) for call in native.call_args_list), 1)
+            self.assertEqual(sum(call.args[1:3] == (80, 14) for call in native.call_args_list), 1)
             with CatalogSnapshot(overflow_sqlite, multi_bitmap=True) as snapshot:
                 self.assertEqual(compare(runtime, snapshot, joint_overflow_draft,
                                          **overflow_snapshot_limits)["edges"], 1)
@@ -16724,7 +16724,7 @@ class MultiBitmapTransactionTests(unittest.TestCase):
         split_removed = self.buffer(size)
         self.assertEqual(self.call(6, 15, overflow_draft, 0, split_removed, 0, size), (0, 0))
         split_removal_limits = removal_limits | {"max_node_splits": 1, "max_constant_splits": 1}
-        for failing_operation in ((80, 6), (80, 2)):
+        for failing_operation in ((80, 14), (80, 2)):
             def fail_after_split(call, library, operation, *values):
                 result = invoke(call, library, operation, *values)
                 if (library, operation) == failing_operation:
@@ -16743,7 +16743,7 @@ class MultiBitmapTransactionTests(unittest.TestCase):
         self.assertEqual((split_result["graph"]["removed_nodes"], split_result["graph"]["removed_edges"]),
                          (1, 1))
         self.assertEqual((split_result["outgoing_changes"], split_result["incoming_changes"]), (1, 1))
-        self.assertEqual(sum(call.args[1:3] == (80, 6) for call in native.call_args_list), 1)
+        self.assertEqual(sum(call.args[1:3] == (80, 14) for call in native.call_args_list), 1)
         with CatalogSnapshot(removal_sqlite, multi_bitmap=True) as snapshot:
             self.assertEqual(compare(runtime, snapshot, split_removed, **overflow_snapshot_limits)["edges"], 0)
         self.assertLess(validate_native(runtime, split_removed, table_count=9,
@@ -16790,7 +16790,7 @@ class MultiBitmapTransactionTests(unittest.TestCase):
             self.assertEqual(compare(runtime, snapshot, phased, **snapshot_limits)["edges"], 0)
         original = self.contents(ws, size)
         invoke = bitmap_directory._invoke
-        for library_operation in ((80, 4), (80, 2)):
+        for library_operation in ((80, 14), (80, 2)):
             failed = self.buffer(size)
             self.assertEqual(self.call(6, 15, ws, 0, failed, 0, size), (0, 0))
 
