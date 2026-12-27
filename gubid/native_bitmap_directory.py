@@ -6229,6 +6229,9 @@ def stage_rooted_bitmap_create_edit_remove_gubid_draft(
                     extra = (max_owned_pages, overflow_mode, int(reclaim_removed_overflow), edge_source)
                     if _pair_output is None:
                         count = _invoke(runtime, 79, 62, *arguments, *extra)
+                    elif _index_output is not None:
+                        index_arguments, index_reservations = _index_output(sequence)
+                        count = _invoke(runtime, 80, 22, *arguments, *extra, *index_arguments)
                     else:
                         pair_limit, before_pairs, after_pairs = _pair_output(
                             edge_count, sum(item["op"] == "remove_edge" for item in removals))
@@ -6244,6 +6247,9 @@ def stage_rooted_bitmap_create_edit_remove_gubid_draft(
                              max_creation_splits, created, edge_source)
                 if _pair_output is None:
                     count = _invoke(runtime, 79, 63, *arguments)
+                elif _index_output is not None:
+                    index_arguments, index_reservations = _index_output(sequence)
+                    count = _invoke(runtime, 80, 23, *arguments, *index_arguments)
                 else:
                     pair_limit, before_pairs, after_pairs = _pair_output(
                         edge_count, sum(item["op"] == "remove_edge" for item in removals))

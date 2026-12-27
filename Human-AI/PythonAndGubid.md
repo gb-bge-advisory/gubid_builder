@@ -143,8 +143,8 @@ node and constant overflow allocation and reclamation, with optional constant
 splitting.
 The unindexed update/removal draft also supports these modes and independently
 selected removal-chain reclamation, as does the unindexed three-phase draft
-with split-capable creations. Indexed node-split three-phase drafts use 80:15
-to collect edge pairs before maintaining both indexes.
+with split-capable creations. Indexed node-split three-phase drafts use 80:22
+to collect edge pairs and maintain both indexes.
 Low-level library 79:28 additionally handles split-capable inline node
 replacements that reclaim old overflow records. The standalone node-update
 draft uses it, while the unindexed graph-update draft uses 79:29 or 79:30 to
@@ -154,7 +154,7 @@ Low-level 79:33 and 79:34 add new node overflow allocation alongside splits;
 the standalone node-update draft uses them. The unindexed graph-update draft
 uses 79:35 or 79:36 for node and constant overflow allocation with splits;
 79:37 and 79:38 add removals and creations for unindexed multi-phase drafts.
-Indexed node-split three-phase drafts use 80:15.
+Indexed node-split three-phase drafts use 80:22.
 Low-level 79:39–41 combine constant splits with overflow reclamation,
 allocation, or both. The standalone constant-update draft uses them;
 the unindexed graph-update draft uses 79:42–44 for joint node/constant splits
@@ -191,11 +191,11 @@ Library 79:60 combines creation sizing with graph and binding phases for the
 unindexed draft. Library 80:13 collects edge pairs around it without index
 maintenance. Neither operation publishes.
 Library 79:62 combines creation sizing with split-capable node graph phases
-for unindexed drafts. Library 80:15 collects edge pairs around it for indexed
-drafts, which use 80:2 for index maintenance. Neither operation publishes.
+for unindexed drafts. Library 80:15 collects edge pairs around it without index
+maintenance. Neither operation publishes.
 Library 79:63 combines creation sizing with graph phases without update
 splitting for unindexed drafts. Library 80:16 collects edge pairs around it
-for indexed drafts, which use 80:2 for index maintenance. Neither publishes.
+without index maintenance. Neither publishes.
 Library 79:64 sizes, encodes and inserts logical bindings with bounded
 splits. The standalone binding draft uses it for all-logical inputs;
 physical inputs retain their existing staging path.
@@ -213,8 +213,8 @@ refresh index reservations before draft validation. Callers discard failed
 drafts and outputs; publication remains separate.
 Library 80:21 sizes and scopes edge-pair snapshots for joint-split graph
 phases without bindings and stages both indexes in indexed drafts.
-Low-level 80:22 and 80:23 do the same for node-split and unsplit-update graph
-phases; wrapper integration remains separate.
+Libraries 80:22 and 80:23 do the same for node-split and unsplit-update graph
+phases in indexed drafts.
 Library 79:61 combines creation sizing with split-capable joint graph phases
 for unindexed drafts. Library 80:14 collects edge pairs around it without
 index maintenance. Neither operation publishes.
