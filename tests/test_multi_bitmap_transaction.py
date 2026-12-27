@@ -5181,7 +5181,7 @@ class MultiBitmapTransactionTests(unittest.TestCase):
             signature = next(function["signature"] for function in functions if function["node_id"] == item["node_id"])
             self.assertTrue(all(argument["intention"] for argument in signature["parameters"]))
             self.assertTrue(signature["returns"][0]["intention"])
-        expected_exports = list(range(1, 255))
+        expected_exports = list(range(1, 256))
         self.assertEqual(json.loads(self.transaction_manifests["shared"].read_text())["exports"], expected_exports)
         intentions = read_library(self.loaded[68]._name)
         self.assertEqual([item["external_id"] for item in intentions["exports"]], expected_exports)
@@ -18550,6 +18550,59 @@ class MultiBitmapTransactionTests(unittest.TestCase):
              redirect_stdout(output), redirect_stderr(errors):
             self.assertEqual(main(["rooted-validate", str(published), *validation[2:]]), 0, errors.getvalue())
         self.assertEqual(json.loads(output.getvalue())["record_count"], 1)
+
+    def test_gubid_plans_automatic_node_ids(self):
+        from gubid.spec import RESERVED_NODE_ID_MAX
+
+        _, before, file_id, cache, ws, runtime, _, _, limits, _ = self.rooted_overflow_fixture()
+        size = self.call(6, 11, ws)[1]
+        saved = self.contents(ws, size)
+        base = RESERVED_NODE_ID_MAX
+
+        def packed(values):
+            output = self.buffer(len(values) * 8)
+            self.write(output, b"".join(value.to_bytes(8, "little", signed=True) for value in values))
+            return output
+
+        explicit = packed((base + 3, base + 1))
+        output = self.buffer(24)
+        self.assertEqual(self.call(68, 255, ws, 2, explicit, 3, 5, output), (0, 3))
+        self.assertEqual(self.contents(output, 24),
+                         b"".join(value.to_bytes(8, "little") for value in (base + 2, base + 4, base + 5)))
+        duplicate, negative = packed((base + 1, base + 1)), packed((-1,))
+        for requested, count, limit, destination in (
+                (duplicate, 3, 5, output), (negative, 1, 2, self.buffer(8)),
+                (self.buffer(7), 1, 2, self.buffer(8)), (explicit, 3, 4, output),
+                (explicit, 3, 5, self.buffer(23)), (explicit, -1, 5, output),
+                (explicit, 2, 4, explicit), (ws, 1, 2, self.buffer(8))):
+            self.assertNotEqual(self.call(68, 255, ws, 2, requested, count, limit, destination)[0], 0)
+            self.assertEqual(self.contents(ws, size), saved)
+
+        advanced = self.buffer(size)
+        self.assertEqual(self.call(6, 15, ws, 0, advanced, 0, size), (0, 0))
+        edit_limits = limits | {"max_write_set_bytes": size, "max_staged_pages": 10, "max_value_bytes": 6}
+        self.assertEqual(stage_rooted_bitmap_inline(runtime, advanced, 1, base + 20, b"", **edit_limits), 1)
+        requested, planned = packed((base + 23, base + 21)), self.buffer(16)
+        self.assertEqual(self.call(68, 255, advanced, 2, requested, 2, 4, planned), (0, 2))
+        self.assertEqual(self.contents(planned, 16),
+                         b"".join(value.to_bytes(8, "little") for value in (base + 22, base + 24)))
+        self.assertEqual(stage_rooted_bitmap_inline(runtime, advanced, 1, 2**63 - 3, b"", **edit_limits), 1)
+        empty_ids = self.buffer(0)
+        self.assertEqual(self.call(68, 255, advanced, 2, empty_ids, 2, 2, planned), (0, 2))
+        self.assertEqual(self.contents(planned, 16),
+                         b"".join(value.to_bytes(8, "little") for value in (2**63 - 2, 2**63 - 1)))
+        self.assertNotEqual(self.call(68, 255, advanced, 2, empty_ids, 3, 3, self.buffer(24))[0], 0)
+        requested_max = packed((2**63 - 2, 2**63 - 1))
+        self.assertNotEqual(self.call(68, 255, advanced, 2, requested_max, 1, 3, self.buffer(8))[0], 0)
+        self.assertEqual(stage_rooted_bitmap_inline(runtime, advanced, 1, 2**63 - 1, b"", **edit_limits), 1)
+        empty_output = self.buffer(0)
+        self.assertEqual(self.call(68, 255, advanced, 2, empty_ids, 0, 0, empty_output), (0, 0))
+        self.assertNotEqual(self.call(68, 255, advanced, 2, empty_ids, 1, 1, self.buffer(8))[0], 0)
+        self.assertEqual(self.contents(ws, size), saved)
+        self.assertEqual(self.read_locked(file_id), before)
+        self.assertEqual(self.call(18, 2, ws), (0, 0))
+        self.assertEqual(self.call(11, 2, cache), (0, 0))
+        self.assertEqual(self.call(6, 2, file_id)[0], 0)
 
     def test_read_rooted_inline_and_overflow_values(self):
         _, before, file_id, cache, ws, runtime, _, _, limits, _ = self.rooted_overflow_fixture()

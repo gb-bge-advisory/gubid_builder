@@ -2417,6 +2417,13 @@ a previously validated staged tree, returning zero when absent. It reads
 backwards through routed leaves with scoped buffers; the caller must keep the
 exclusive view stable and validate tree routing and ownership separately. It
 does not interpret signed edge IDs or allocate graph identities.
+Library 68:255 plans automatic node IDs above both the current maximum and the
+reserved node range, skipping every supplied explicit ID. It rejects duplicate
+or nonpositive requests, enforces a combined count limit and detects int64
+exhaustion. The caller must supply all explicit IDs, validate the node tree,
+requested IDs and ownership, and hold the exclusive view stable through
+staging. Plans are not reservations; discard output on failure. Edge IDs,
+aliases, graph staging and publication remain separate.
 Callers must supply complete roots and external reservations, separately
 validate graph semantics, and discard output on failure. Collection alone
 does not validate ownership.
