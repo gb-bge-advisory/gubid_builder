@@ -4139,12 +4139,12 @@ and validates the complete private graph draft. Overflow allocation, graph
 phase coordination, persistent indexes and publication remain outside it.
 The experimental logical create-batch wrapper can opt in with
 `auto_split_creations` and an explicit `max_splits` budget. Python encodes
-node and constant records and validates the initial and final private graph; GUBID
+constant records and validates the initial and final private graph; GUBID
 stages the physical stream. Overflow allocation is separately opt-in, while
 separate creation-target precompaction cannot be combined with this mode.
 The three-phase draft wrapper can separately opt in to creation splits
 with `max_creation_splits`; the split-capable GUBID coordinator stages all
-three phases on a private copy. Python encodes node and constant records and
+three phases on a private copy. Python encodes constant records and
 checks ownership before and after; node-update splitting is separately opt-in, while other
 updates, removal splitting and publication remain unsupported.
 Library 79 operation 5 probes whether a proposed new envelope fits directly,
@@ -4346,15 +4346,15 @@ ID sign and magnitude, source, target, kind, and position sign and magnitude;
 negative values use negative-one-minus-magnitude. It bounds count, record
 bytes and output capacity. It neither stages nor checks ownership, endpoints,
 cycles or index parity, and callers discard output on failure. Split-creation
-and three-phase draft wrappers use it for edge creations; Python still encodes
-node and constant creation records.
+and three-phase draft wrappers use it for edge creations.
 Library 79:51 converts bounded logical non-constant node fields into 79:4 or
 79:7 creation frames. Each input record contains checked little-endian node
 ID, kind, activation and intention-byte length followed by UTF-8 bytes.
 It bounds count, total record bytes, individual record size and output
 capacity; callers validate ownership, graph semantics and indexes and discard
-output after failure. It does not stage or publish, and split-creation
-wrappers do not yet use it.
+output after failure. It does not stage or publish. Split-creation and
+three-phase wrappers use it for non-constant nodes; Python still encodes
+constant records, preserving each constant node/value pair.
 Library 80 operation 6 collects pre- and post-phase edge pairs around 79:21.
 The caller supplies exact-sized buffers, validates ownership and parity, and
 discards failed drafts; indexed wrappers pass its pairs to 80:2 for staging.

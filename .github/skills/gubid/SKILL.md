@@ -1029,7 +1029,7 @@ split and staged-page limits; the caller owns the private draft and validates
 the complete graph, ownership and reservations.
 `stage_rooted_bitmap_create_batch_gubid_draft` can opt in to bounded inline
 creation splitting with `auto_split_creations` and `max_splits`. Python encodes
-node and constant records and validates the initial and final private graph; this
+constant records and validates the initial and final private graph; this
 mode can separately opt in to overflow allocation but not precompaction.
 The experimental three-phase wrapper also offers this creation mode through
 `auto_split_creations` and `max_creation_splits`; GUBID coordinates it with
@@ -1048,8 +1048,8 @@ Operation 8 validates the initial graph, stages split-capable physical
 creations and invokes the validated update/removal phases in one GUBID call.
 Its physical stream requires each constant-kind node to be immediately
 followed by its matching constant. The split-creation wrapper invokes operation
-8 unless node-update splitting is also enabled; Python encodes node and
-constant records and performs pre/post ownership checks.
+8 unless node-update splitting is also enabled; Python encodes constant
+records and performs pre/post ownership checks.
 Operation 9 replaces one existing inline record with compact-and-split retry.
 When needed, it temporarily removes the old record from the disposable draft
 before replanning the split. Callers coordinate old overflow reclamation,
@@ -1201,11 +1201,11 @@ streams. Python validates standard imports and packs supplied physical frames.
 Library 79:50 encodes bounded logical signed edges into physical creation
 frames, including the zero and minimum-ID special keys. It does not stage,
 validate graph references or indexes, or publish; discard output on failure.
-Split-creation and three-phase draft wrappers use it for edge creations;
-Python still encodes node and constant creation records.
+Split-creation and three-phase draft wrappers use it for edge creations.
 Library 79:51 encodes bounded logical non-constant nodes into physical
 creation frames, validating UTF-8. It does not stage or validate graph/index
-semantics; discard output on failure. Split-creation wrappers do not yet use it.
+semantics; discard output on failure. Split-creation and three-phase draft
+wrappers use it for non-constant nodes; Python still encodes constant records.
 Library 80:6 collects exact-sized pre/post edge-pair snapshots around 79:21;
 it does not maintain indexes or publish.
 `stage_rooted_bitmap_indexed_create_edit_remove_gubid_draft` uses 80:4 for
