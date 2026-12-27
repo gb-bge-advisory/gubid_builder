@@ -1172,7 +1172,7 @@ ownership and discard failed private drafts; the standalone constant-update
 draft uses these operations. Operations 79:42–44 combine node and constant
 splits with allocation, reclamation, or both in the unindexed graph-update
 draft. Operations 79:45–46 add removals and creations for unindexed
-multi-phase drafts; indexed joint-split drafts use 80:14.
+multi-phase drafts; indexed joint-split drafts without bindings use 80:21.
 Low-level 79:47 inserts physical export and import records with bounded
 splits. The caller validates references, binding semantics, ownership and
 reservations and discards a failed private draft. The unindexed
@@ -1256,7 +1256,7 @@ and outputs after failure. No index edits or publication; unindexed joint
 split-capable graph drafts use it.
 Library 80:14 collects edge-pair snapshots around 79:61. It does not maintain
 indexes or publish; callers validate parity and discard failed private drafts
-and outputs. Indexed joint split-capable graph drafts use it with 80:2.
+and outputs.
 Library 79:62 sizes and encodes logical creations before split-capable node
 graph phases, selecting existing coordinators for the requested overflow
 modes. Callers validate ownership and reservations and discard private drafts
@@ -1316,17 +1316,17 @@ index reservations.
 Library 80:21 sizes and scopes edge-pair snapshots for joint-split graph phases
 without bindings and stages both indexes. Callers validate ownership, reservations,
 graph semantics and initial/final index parity and discard failed drafts and
-outputs. No publication or catalog resize; wrapper integration remains separate.
+outputs. No publication or catalog resize; indexed joint-split drafts without
+bindings use it and refresh index reservations.
 Library 80:6 collects exact-sized pre/post edge-pair snapshots around 79:21;
 it does not maintain indexes or publish.
-`stage_rooted_bitmap_indexed_create_edit_remove_gubid_draft` uses 80:4 for
-pre-phase key pairs, graph phases and post-phase key pairs, passing both
-buffers to 80:2 for index maintenance on private copies. Python packs inputs,
-sizes the output, validates ownership and reserves both indexes; experimental
+`stage_rooted_bitmap_indexed_create_edit_remove_gubid_draft` stages graph
+phases and index maintenance on private copies. Python packs inputs,
+validates ownership and reserves both indexes; experimental
 GUBID draft validation and index parity checks run without SQLite. Every graph
 phase must be valid. With creation splitting but no node-update splitting, indexed phases use
 80:16 and unindexed phases use 79:63. Node-only and joint update splitting use
-80:15 and 80:14 respectively for indexed drafts; their underlying graph
+80:15 and 80:21 respectively for indexed drafts without bindings; their underlying graph
 coordinators select the appropriate overflow modes.
 Publication is separate.
 Library 80:2 combines sorted edge-pair differences and split-capable dual-index
