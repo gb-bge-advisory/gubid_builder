@@ -440,7 +440,7 @@ def _validate_bitmap_directory(runtime, write_set, roots, first_page, *, other_p
 
 def _validate_bitmap_directory_gubid(runtime, write_set, roots, first_page, *, other_pages,
                                      max_directory_pages, max_ranges, max_file_pages, max_owned_pages,
-                                     index_roots=None, discovered_index_children=None):
+                                     index_roots=None):
     for value, name in ((roots, "roots"), (first_page, "first page"),
                         (max_directory_pages, "maximum directory pages"), (max_ranges, "maximum ranges"),
                         (max_file_pages, "maximum file pages"),
@@ -457,10 +457,6 @@ def _validate_bitmap_directory_gubid(runtime, write_set, roots, first_page, *, o
             raise ValueError("Invalid adjacency root page ID")
         if type(max_children) is not int or not 0 <= max_children < 2**63:
             raise ValueError("Invalid adjacency child limit")
-    if discovered_index_children is not None:
-        if (index_roots is not None or type(discovered_index_children) is not int or
-                not 0 <= discovered_index_children < 2**63):
-            raise ValueError("Invalid adjacency child limit")
     with ExitStack() as resources:
         def buffer(length):
             handle = _invoke(runtime, 6, 10, length)
@@ -472,12 +468,8 @@ def _validate_bitmap_directory_gubid(runtime, write_set, roots, first_page, *, o
             runtime.write_buffer(packed, b"".join(page.to_bytes(8, "little") for page in other_pages))
         args = (write_set, roots, first_page, packed, max_directory_pages, max_ranges,
                 max_file_pages, max_owned_pages, summary)
-        if index_roots is not None:
-            count = _invoke(runtime, 77, 41, *args, *index_roots)
-        elif discovered_index_children is not None:
-            count = _invoke(runtime, 77, 46, *args, discovered_index_children)
-        else:
-            count = _invoke(runtime, 77, 36, *args)
+        count = (_invoke(runtime, 77, 36, *args) if index_roots is None else
+                 _invoke(runtime, 77, 41, *args, *index_roots))
         data = runtime.read_buffer(summary, 24)
         ordinary, directory_count, range_count = (int.from_bytes(data[offset:offset + 8], "little")
                                                    for offset in (0, 8, 16))
@@ -582,9 +574,14 @@ def inspect_rooted_bitmap_index_metadata(runtime, write_set, *, max_children, ot
         raise ValueError("Invalid bitmap directory maximum file pages")
     if type(max_children) is not int or not 0 <= max_children < 2**63:
         raise ValueError("Invalid adjacency child limit")
+    for value, name in ((max_directory_pages, "maximum pages"), (max_ranges, "maximum ranges")):
+        if type(value) is not int or not 1 <= value < 2**63:
+            raise ValueError(f"Invalid bitmap directory {name}")
     if (type(max_owned_pages) is not int or not 1 <= max_owned_pages < 2**63 or
             not isinstance(other_pages, (tuple, list)) or len(other_pages) > max_owned_pages):
         raise ValueError("Invalid bitmap directory reservations")
+    if any(type(page) is not int or not 2 <= page < 2**63 for page in other_pages):
+        raise ValueError("Invalid bitmap directory reservation")
     cache = _invoke(runtime, 18, 9, write_set)
     pages = _invoke(runtime, 11, 6, cache)
     if pages > max_file_pages:
@@ -600,13 +597,8 @@ def inspect_rooted_bitmap_index_metadata(runtime, write_set, *, max_children, ot
             library = 76
         else:
             raise ValueError("Unsupported bitmap root directory version")
-        count = _invoke(runtime, library, 2, page)
-        if not count:
+        if not _invoke(runtime, library, 2, page):
             raise ValueError("Bitmap root directory has no trees")
-        head = _invoke(runtime, library, 8, page)
-        roots = _invoke(runtime, 6, 10, count * 8)
-        resources.callback(_invoke, runtime, 6, 17, roots)
-        _invoke(runtime, 77, 15, 2 if library == 70 else 3, page, roots)
         manifest = 0
         outgoing = incoming = None
         if library == 76:
@@ -633,27 +625,28 @@ def inspect_rooted_bitmap_index_metadata(runtime, write_set, *, max_children, ot
                         raise ValueError("Adjacency index direction mismatch")
                 outgoing = _invoke(runtime, 75, 3, scratch[0])
                 incoming = _invoke(runtime, 75, 4, scratch[0])
-            summary = _validate_bitmap_directory_gubid(
-                runtime, write_set, roots, head, other_pages=other_pages, max_directory_pages=max_directory_pages,
-                max_ranges=max_ranges, max_file_pages=max_file_pages, max_owned_pages=max_owned_pages,
-                discovered_index_children=max_children)
-            descriptors, directory_pages = read_bitmap_directory_gubid(
-                runtime, write_set, head, max_pages=max_directory_pages, max_ranges=max_ranges)
-            if (summary["bitmap_ranges"] != len(descriptors) // 32 or
-                    summary["directory_page_count"] != len(directory_pages)):
-                raise ValueError("Bitmap directory changed during validation")
-            ownership = {"ordinary_pages": summary["ordinary_pages"], "bitmap_ranges": summary["bitmap_ranges"],
-                         "directory_pages": directory_pages}
-        else:
-            ownership = _validate_bitmap_directory(
-                runtime, write_set, roots, head, other_pages=other_pages,
-                max_directory_pages=max_directory_pages, max_ranges=max_ranges,
-                max_file_pages=max_file_pages, max_owned_pages=max_owned_pages,
-                directory_reader=read_bitmap_directory_gubid,
-                reservation_loader=lambda rt, packed, ids, pages: _invoke(rt, 77, 18, packed, ids, pages))
-        return {"version": 2 if library == 70 else 3, "manifest_page": manifest or None,
-                "outgoing_root": outgoing, "incoming_root": incoming,
-                "ownership": {**ownership, "table_count": count, "directory_head": head}}
+        packed = _invoke(runtime, 6, 10, len(other_pages) * 8)
+        resources.callback(_invoke, runtime, 6, 17, packed)
+        summary = _invoke(runtime, 6, 10, 64)
+        resources.callback(_invoke, runtime, 6, 17, summary)
+        if other_pages:
+            runtime.write_buffer(packed, b"".join(page.to_bytes(8, "little") for page in other_pages))
+        version = 2 if library == 70 else 3
+        ordinary = _invoke(runtime, 77, 47, write_set, version, packed, max_directory_pages, max_ranges,
+                           max_file_pages, max_owned_pages, max_children, summary)
+        data = runtime.read_buffer(summary, 64)
+        count, head, found_manifest, found_outgoing, found_incoming, found_ordinary, directory_count, range_count = (
+            int.from_bytes(data[offset:offset + 8], "little") for offset in range(0, 64, 8))
+        if ((found_manifest, found_outgoing or None, found_incoming or None, found_ordinary) !=
+                (manifest, outgoing, incoming, ordinary)):
+            raise ValueError("Bitmap directory metadata changed during validation")
+        descriptors, directory_pages = read_bitmap_directory_gubid(
+            runtime, write_set, head, max_pages=max_directory_pages, max_ranges=max_ranges)
+        if range_count != len(descriptors) // 32 or directory_count != len(directory_pages):
+            raise ValueError("Bitmap directory changed during validation")
+        ownership = {"ordinary_pages": ordinary, "bitmap_ranges": range_count, "directory_pages": directory_pages}
+        return {"version": version, "manifest_page": manifest or None, "outgoing_root": outgoing,
+                "incoming_root": incoming, "ownership": {**ownership, "table_count": count, "directory_head": head}}
 
 
 def _read_rooted_bitmap_adjacency_tree_pages(runtime, write_set, root_page, *, max_children, max_file_pages):
