@@ -4085,7 +4085,7 @@ class MultiBitmapTransactionTests(unittest.TestCase):
                     **overflow_options, **phase_options),
                     {"created_nodes": 1, "created_edges": 1, "updates": 1,
                      "removed_nodes": 0, "removed_edges": 1, "removed_bindings": 0})
-                self.assertEqual(sum(call.args[1:3] == (79, 8) for call in native.call_args_list), 1)
+                self.assertEqual(sum(call.args[1:3] == (79, 63) for call in native.call_args_list), 1)
         with closing(bitmap_directory._iter_validated_rooted_catalog_records(
                 runtime, overflow_phase, range(1, 11), **overflow_scan)) as a, \
              closing(bitmap_directory._iter_validated_rooted_catalog_records(
@@ -4547,7 +4547,7 @@ class MultiBitmapTransactionTests(unittest.TestCase):
                     self.assertEqual(sum(call.args[1:3] == (79, 62) for call in native.call_args_list),
                                      int(target == phased_both))
                     if target != phased_both:
-                        self.assertEqual(sum(call.args[1:3] == (79, 8) for call in native.call_args_list),
+                        self.assertEqual(sum(call.args[1:3] == (79, 63) for call in native.call_args_list),
                                          int(bool(mode)))
                 with closing(bitmap_directory._iter_validated_rooted_catalog_records(
                         runtime, phased_reference, range(1, 10), **scan)) as a, \
@@ -9062,7 +9062,7 @@ class MultiBitmapTransactionTests(unittest.TestCase):
                 **overflow_options, allocate_update_overflow=True)
         self.assertEqual(overflow_result["graph"]["updates"], 1)
         self.assertEqual((overflow_result["outgoing_changes"], overflow_result["incoming_changes"]), (0, 0))
-        self.assertEqual(sum(call.args[1:3] == (80, 5) for call in native.call_args_list), 1)
+        self.assertEqual(sum(call.args[1:3] == (80, 16) for call in native.call_args_list), 1)
         self.assertIn(b"i" * 6000, get_rooted_bitmap_value(
             runtime, overflow_explicit, 2, edge["target_id"], **limits,
             other_pages=(22, 23, 24, 25), max_value_bytes=6100))
@@ -16738,7 +16738,7 @@ class MultiBitmapTransactionTests(unittest.TestCase):
 
         def fail_after_overflow(call, library, operation, *values):
             value = invoke(call, library, operation, *values)
-            if (library, operation) == (80, 5):
+            if (library, operation) == (80, 16):
                 raise RuntimeError("injected overflow phase failure")
             return value
 
@@ -16756,7 +16756,7 @@ class MultiBitmapTransactionTests(unittest.TestCase):
         self.assertEqual((overflow_result["graph"]["created_edges"], overflow_result["graph"]["updates"],
                           overflow_result["graph"]["removed_edges"]), (1, 2, 1))
         self.assertEqual((overflow_result["outgoing_changes"], overflow_result["incoming_changes"]), (2, 2))
-        self.assertEqual(sum(call.args[1:3] == (80, 5) for call in native.call_args_list), 1)
+        self.assertEqual(sum(call.args[1:3] == (80, 16) for call in native.call_args_list), 1)
         overflow_snapshot_limits = snapshot_limits | {"max_value_bytes": 6100, "max_total_bytes": 12000}
         with CatalogSnapshot(overflow_sqlite, multi_bitmap=True) as snapshot:
             self.assertEqual(compare(runtime, snapshot, overflow_draft, **overflow_snapshot_limits)["edges"], 1)

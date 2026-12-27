@@ -1047,9 +1047,9 @@ overall split budgets. The caller validates and owns the complete draft.
 Operation 8 validates the initial graph, stages split-capable physical
 creations and invokes the validated update/removal phases in one GUBID call.
 Its physical stream requires each constant-kind node to be immediately
-followed by its matching constant. The split-creation wrapper invokes operation
-8 unless node-update splitting is also enabled; Python packs logical fields
-and performs pre/post ownership checks.
+followed by its matching constant. The split-creation wrapper reaches it
+through 79:63 when node-update splitting is disabled; Python packs logical
+fields and performs pre/post ownership checks.
 Operation 9 replaces one existing inline record with compact-and-split retry.
 When needed, it temporarily removes the old record from the disposable draft
 before replanning the split. Callers coordinate old overflow reclamation,
@@ -1157,23 +1157,22 @@ reclamation-only and allocation-plus-reclamation constant updates,
 respectively, in the unindexed graph-update draft. Operations 31 and 32 add
 removals and split-capable creations respectively; unindexed multi-phase drafts
 use them when update reclamation is enabled. Library 80:8 collects edge-pair snapshots
-around 79:32 for indexed drafts. New node overflow allocation with splitting
+around 79:32; indexed node-split drafts now use 80:15. New node overflow allocation with splitting
 is available at low level in 79:33 (reject old overflow) and 79:34 (reclaim
 old overflow). The standalone node-update draft uses these when allocation and
 splitting are enabled. Operations 35 and 36 combine node and constant overflow
 allocation with splitting, without or with old-chain reclamation respectively;
-the unindexed graph-update draft uses them. Multi-phase graph drafts do not yet
-use these operations directly: 79:37 and 79:38 add removals and creations,
-respectively, for the unindexed multi-phase drafts. Indexed integration remains
-in 80:9, which collects edge-pair snapshots around 79:38. None publishes.
+the unindexed graph-update draft uses them. Operations 79:37 and 79:38 add
+removals and creations respectively for unindexed multi-phase drafts. The
+node-split three-phase draft selects 79:38 through 79:62 when appropriate;
+indexed drafts use 80:15. None publishes.
 Low-level operations 79:39–41 combine split-capable constant replacements
 with old-chain reclamation, new overflow allocation, or both. Callers validate
 ownership and discard failed private drafts; the standalone constant-update
 draft uses these operations. Operations 79:42–44 combine node and constant
 splits with allocation, reclamation, or both in the unindexed graph-update
 draft. Operations 79:45–46 add removals and creations for unindexed
-multi-phase drafts; indexed drafts use 80:10 for edge-pair snapshots around
-79:46.
+multi-phase drafts; indexed joint-split drafts use 80:14.
 Low-level 79:47 inserts physical export and import records with bounded
 splits. The caller validates references, binding semantics, ownership and
 reservations and discards a failed private draft. The unindexed
@@ -1185,7 +1184,7 @@ supports physical binding inserts with all three split modes enabled. Callers
 discard failed private drafts; publication remains separate.
 Low-level 80:11 captures pre/post edge-pair snapshots around 79:48; it does
 not maintain indexes or publish. Explicit-root and discovered indexed draft
-wrappers use it with 80:2 for index staging.
+wrappers use 80:13 with 80:2 for index staging.
 Binding-insert inputs may be physical tuples or logical `export`/`import`
 dictionaries with explicit node IDs. Standard imports are checked against the
 bundled catalog; draft validation is not executable/library validation.
@@ -1272,10 +1271,10 @@ and outputs. Indexed node-split graph drafts use it with 80:2.
 Library 79:63 sizes and encodes logical creations before graph phases without
 update splitting. Callers validate ownership and reservations and discard
 failed private drafts and outputs. It does not maintain indexes or publish;
-wrapper integration remains separate.
+unindexed drafts use it.
 Library 80:16 collects pre/post edge-pair snapshots around 79:63. It does not
 maintain indexes or publish; callers validate parity and discard failed
-private drafts and outputs. Wrapper integration remains separate.
+private drafts and outputs. Indexed drafts use it with 80:2.
 Library 80:6 collects exact-sized pre/post edge-pair snapshots around 79:21;
 it does not maintain indexes or publish.
 `stage_rooted_bitmap_indexed_create_edit_remove_gubid_draft` uses 80:4 for
@@ -1284,7 +1283,7 @@ buffers to 80:2 for index maintenance on private copies. Python packs inputs,
 sizes the output, validates ownership and reserves both indexes; experimental
 GUBID draft validation and index parity checks run without SQLite. Every graph
 phase must be valid. With creation splitting but no node-update splitting, indexed phases use
-80:5 and unindexed phases use 79:8. Node-only and joint update splitting use
+80:16 and unindexed phases use 79:63. Node-only and joint update splitting use
 80:15 and 80:14 respectively for indexed drafts; their underlying graph
 coordinators select the appropriate overflow modes.
 Publication is separate.

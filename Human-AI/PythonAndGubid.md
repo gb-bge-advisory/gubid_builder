@@ -143,32 +143,31 @@ node and constant overflow allocation and reclamation, with optional constant
 splitting.
 The unindexed update/removal draft also supports these modes and independently
 selected removal-chain reclamation, as does the unindexed three-phase draft
-with split-capable creations. Indexed three-phase drafts use library 80:7 to
-collect edge pairs around the latter operation before maintaining both indexes.
+with split-capable creations. Indexed node-split three-phase drafts use 80:15
+to collect edge pairs before maintaining both indexes.
 Low-level library 79:28 additionally handles split-capable inline node
 replacements that reclaim old overflow records. The standalone node-update
 draft uses it, while the unindexed graph-update draft uses 79:29 or 79:30 to
 combine it with constant reclamation or allocation and reclamation. Unindexed
-multi-phase drafts use 79:31 or 79:32 to add removals and creations. Indexed
-three-phase drafts use 80:8 for their edge-pair snapshots around 79:32.
+multi-phase drafts use 79:31 or 79:32 to add removals and creations.
 Low-level 79:33 and 79:34 add new node overflow allocation alongside splits;
 the standalone node-update draft uses them. The unindexed graph-update draft
 uses 79:35 or 79:36 for node and constant overflow allocation with splits;
 79:37 and 79:38 add removals and creations for unindexed multi-phase drafts.
-Indexed three-phase drafts use 80:9 around 79:38.
+Indexed node-split three-phase drafts use 80:15.
 Low-level 79:39–41 combine constant splits with overflow reclamation,
 allocation, or both. The standalone constant-update draft uses them;
 the unindexed graph-update draft uses 79:42–44 for joint node/constant splits
 with those modes. Operations 79:45–46 add removals and creations for unindexed
-multi-phase drafts; indexed drafts use 80:10 around 79:46.
+multi-phase drafts; indexed joint-split drafts use 80:14.
 Low-level 79:47 inserts physical export and import records with bounded
 splits; the unindexed binding-insert draft wrapper adds private-copy and draft
 validation. It does not validate executable/library semantics or publish.
 Low-level 79:48 stages graph phases followed by binding insertion with a shared
 operation limit; the unindexed three-phase draft wrapper supports it with all
-three split modes enabled. Publication remains separate.
+three split modes enabled through 79:60. Publication remains separate.
 Low-level 80:11 collects edge pairs around 79:48 but does not itself maintain
-indexes or publish; indexed draft wrappers use it alongside 80:2.
+indexes or publish; indexed draft wrappers use 80:13 alongside 80:2.
 Python checks logical export/import dictionaries with explicit node IDs,
 including standard imports against the bundled catalog.
 Draft wrappers use library 79:49 to encode logical binding frames in GUBID,
@@ -194,10 +193,9 @@ drafts, which use 80:2 for index maintenance. Neither operation publishes.
 Library 79:62 combines creation sizing with split-capable node graph phases
 for unindexed drafts. Library 80:15 collects edge pairs around it for indexed
 drafts, which use 80:2 for index maintenance. Neither operation publishes.
-Low-level 79:63 combines creation sizing with graph phases without update
-splitting; wrapper integration remains separate.
-Low-level 80:16 collects edge pairs around 79:63 without index maintenance
-or publication; wrapper integration remains separate.
+Library 79:63 combines creation sizing with graph phases without update
+splitting for unindexed drafts. Library 80:16 collects edge pairs around it
+for indexed drafts, which use 80:2 for index maintenance. Neither publishes.
 Library 79:61 combines creation sizing with split-capable joint graph phases
 for unindexed drafts. Library 80:14 collects edge pairs around it for indexed
 drafts, which use 80:2 for index maintenance. Neither operation publishes.

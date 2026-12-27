@@ -6066,7 +6066,7 @@ def stage_rooted_bitmap_create_edit_remove_gubid_draft(
             raise ValueError("Invalid graph compaction table")
         packed_compactions.extend(_number(table) + _number(key, positive=True))
     if auto_split_creations:
-        packed_physical, packed_logical_edges, node_count, edge_count, _, node_encoding = (
+        packed_logical_nodes, packed_logical_edges, node_count, edge_count, _, _ = (
             _pack_graph_physical_split_creations(
                 creations, table_count=table_count, max_value_bytes=max_value_bytes, max_records=max_records,
                 max_total_bytes=max_total_bytes, max_operations=max_operations,
@@ -6125,14 +6125,9 @@ def stage_rooted_bitmap_create_edit_remove_gubid_draft(
 
             private, directory, update_source, removal_source, totals, summary, created = (
                 buffer(length) for length in (size, PAGE_SIZE, len(packed_updates), len(packed_removals), 16, 16, 16))
-            if auto_split_node_updates:
-                source, edge_source = buffer(len(packed_physical)), buffer(len(packed_logical_edges))
-                runtime.write_buffer(source, bytes(packed_physical))
-                runtime.write_buffer(edge_source, bytes(packed_logical_edges))
-            else:
-                source = _graph_split_creation_buffer(runtime, buffer, packed_physical, packed_logical_edges,
-                                                     node_encoding, max_value_bytes=max_value_bytes,
-                                                     table_count=table_count, max_total_bytes=max_total_bytes)
+            source, edge_source = buffer(len(packed_logical_nodes)), buffer(len(packed_logical_edges))
+            runtime.write_buffer(source, bytes(packed_logical_nodes))
+            runtime.write_buffer(edge_source, bytes(packed_logical_edges))
             _invoke(runtime, 6, 15, write_set, 0, private, 0, size)
             _rooted_catalog_tables(runtime, private, **validation)
             _invoke(runtime, 18, 4, private, 1, directory)
@@ -6199,13 +6194,13 @@ def stage_rooted_bitmap_create_edit_remove_gubid_draft(
                              max_intention_bytes, max_constant_bytes, sequence, max_owned_pages,
                              int(auto_compact_updates), int(allocate_overflow), int(reclaim_overflow),
                              int(reclaim_replaced_inline), int(reclaim_removed_overflow), max_update_compactions,
-                             max_creation_splits, created)
+                             max_creation_splits, created, edge_source)
                 if _pair_output is None:
-                    count = _invoke(runtime, 79, 8, *arguments)
+                    count = _invoke(runtime, 79, 63, *arguments)
                 else:
                     pair_limit, before_pairs, after_pairs = _pair_output(
                         edge_count, sum(item["op"] == "remove_edge" for item in removals))
-                    count = _invoke(runtime, 80, 5, *arguments, pair_limit, before_pairs, after_pairs)
+                    count = _invoke(runtime, 80, 16, *arguments, pair_limit, before_pairs, after_pairs)
             creation_data, removal_data = runtime.read_buffer(created, 16), runtime.read_buffer(summary, 16)
             created_nodes, created_edges = (int.from_bytes(creation_data[offset:offset + 8], "little")
                                             for offset in (0, 8))
