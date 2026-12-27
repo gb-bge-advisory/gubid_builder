@@ -196,6 +196,8 @@ Native Windows snapshot `a756352` passed 1,037 tests with 132 skips and no
 failures or errors; later snapshots remain pending.
 Snapshot `21bf27d` also passed 1,037 tests with 132 skips and no failures or
 errors; later snapshots remain pending.
+Snapshot `0d1c96c` passed 1,037 tests with 132 skips and no failures or errors;
+later snapshots remain pending.
 These results do not qualify later commits. Native validation of newer snapshots remains pending. POSIX-only
 publication and recovery remain skipped or unsupported on Windows.
 Native Windows snapshot `0176b5c` passed 943 tests with 130 skipped, including
