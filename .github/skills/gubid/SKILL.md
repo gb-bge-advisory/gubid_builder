@@ -180,6 +180,8 @@ autopilot inbox and question/answer file protocol.
   containment checks; explicit-root validators use it after catalog validation.
   Library 77:39 similarly scopes discovered-format parity and graph-edge
   checks; discovered validators use it after projected catalog validation.
+  Low-level 77:40 collects explicit index root and leaf reservations with
+  scoped workspaces; wrapper integration remains separate.
   Callers supply complete roots and external reservations. It does not validate
   graph semantics or publish.
   Library 77 operation 3 returns an inclusive lower-bound key from a staged

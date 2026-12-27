@@ -36,6 +36,8 @@ Library 77:38 scopes explicit-root primary/index parity, endpoint and
 containment checks; explicit-root validators use it after catalog validation.
 Library 77:39 similarly scopes discovered-format parity and graph-edge
 checks; discovered validators use it after projected catalog validation.
+Low-level 77:40 collects explicit index root and leaf reservations with
+scoped workspaces; wrapper integration remains separate.
 Eligible inserts and deletes in existing nonempty index leaves now use GUBID
 batch staging. Full-leaf split and insertion also use GUBID on private pages;
 first-leaf creation and last-key removal now do as well. GUBID also validates

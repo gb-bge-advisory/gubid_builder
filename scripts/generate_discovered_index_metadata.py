@@ -2460,6 +2460,90 @@ def build():
         result_intention=("Number of parity-validated edges. Caller validates complete ownership, reservations "
                           "and catalog semantics and keeps the exclusive view stable; no publication."),
         return_argument_intention="Number of discovered parity-validated primary edges.")
+
+    def collect_explicit_index_reservations_scoped(block, args):
+        s = Steps(block)
+        state = s.declare(c(0), "Check the stable view, limits and distinct output buffer.")
+        for index in (1, 2):
+            s.require(op("less", c(1), a(args, index)), state, "bounds_exception")
+        s.require(op("equal", op("equal", a(args, 1), a(args, 2)), c(0)), state, "bounds_exception")
+        s.require(op("equal", op("less", a(args, 3), c(0)), c(0)), state, "bounds_exception")
+        for index in (4, 5):
+            s.require(op("less", c(0), a(args, index)), state, "bounds_exception")
+        mode = op("add", op("equal", a(args, 6), c(0)), op("equal", a(args, 6), c(1)))
+        s.require(op("equal", mode, c(1)), state, "bounds_exception")
+        cache = s.declare(call(18, 9, a(args, 0)), "Borrow the active write set's cache.")
+        s.require(op("equal", op("equal", a(args, 7), a(args, 0)), c(0)), state, "bounds_exception")
+        s.require(op("equal", op("equal", a(args, 7), v(cache)), c(0)), state, "bounds_exception")
+        pages = s.declare(call(11, 6, v(cache)), "Bound page IDs to the fixed-size file.")
+        s.require(op("equal", op("less", a(args, 4), v(pages)), c(0)), state, "bounds_exception")
+        for index in (1, 2):
+            s.require(op("less", a(args, index), v(pages)), state, "bounds_exception")
+        result = s.declare(c(0), "Return the number of explicit index reservations.")
+
+        def allocate(steps, sizes, scratch=()):
+            if not sizes:
+                outgoing, incoming, leaf, out_min, out_first, out_last, in_min, in_first, in_last = scratch
+                for root, page, keys, direction in (
+                        (1, outgoing, (out_min, out_first, out_last), 1),
+                        (2, incoming, (in_min, in_first, in_last), 2)):
+                    steps.edge(g.call(tree_function, tree_args,
+                                      (a(args, 0), a(args, root), page, leaf, *keys, a(args, 3))))
+                    steps.require(op("equal", g.native_call(6, 12, page, c(8)), c(direction)), state)
+                out_count = steps.declare(call(73, 2, outgoing), "Count outgoing index leaves.")
+                in_count = steps.declare(call(73, 2, incoming), "Count incoming index leaves.")
+                total = steps.declare(op("add", c(2), op("add", v(out_count), v(in_count))),
+                                      "Count index roots and leaves.")
+                steps.require(op("equal", op("less", a(args, 5), v(total)), c(0)), state, "bounds_exception")
+                steps.require(op("equal", op("less", c((2**63 - 1) // 8), v(total)), c(0)),
+                              state, "bounds_exception")
+                for page, count in ((outgoing, out_count), (incoming, in_count)):
+                    index = steps.declare(c(0), "Bound every index leaf page ID.")
+                    loop = steps.loop(op("less", v(index), v(count)))
+                    loop.require(op("less", call(73, 7, page, v(index)), v(pages)), state, "bounds_exception")
+                    loop.edge(g.assign(index, op("add", v(index), c(1))))
+                length = steps.declare(g.native_call(6, 11, a(args, 7)), "Measure the reservation output.")
+                counting, collecting = steps.branch(op("equal", a(args, 6), c(0)))
+                counting.require(op("equal", v(length), c(0)), state, "bounds_exception")
+                collecting.require(op("equal", v(length), op("multiply", v(total), c(8))),
+                                   state, "bounds_exception")
+                collecting.edge(call(9, 15, a(args, 7), c(0), a(args, 1)))
+                offset = collecting.declare(c(1), "Write roots and their leaves in tree order.")
+                for page, root, count in ((outgoing, 1, out_count), (incoming, 2, in_count)):
+                    if root == 2:
+                        collecting.edge(call(9, 15, a(args, 7), op("multiply", v(offset), c(8)), a(args, 2)))
+                        collecting.edge(g.assign(offset, op("add", v(offset), c(1))))
+                    index = collecting.declare(c(0), "Visit index leaves.")
+                    loop = collecting.loop(op("less", v(index), v(count)))
+                    child = loop.declare(call(73, 7, page, v(index)), "Read an index leaf page ID.")
+                    loop.require(op("less", v(child), v(pages)), state, "bounds_exception")
+                    loop.edge(call(9, 15, a(args, 7), op("multiply", v(offset), c(8)), v(child)))
+                    loop.edge(g.assign(offset, op("add", v(offset), c(1))))
+                    loop.edge(g.assign(index, op("add", v(index), c(1))))
+                steps.edge(g.assign(result, v(total)))
+                return
+            handle = steps.declare(g.native_call(6, 10, c(sizes[0])), "Allocate a scoped index workspace.")
+            body, cleanup = Steps(g.node(K.BLOCK)), Steps(g.node(K.BLOCK))
+            allocate(body, sizes[1:], (*scratch, v(handle)))
+            cleanup.edge(g.native_call(6, 17, v(handle)))
+            steps.edge(g.call(BUILTINS["scoped_cleanup"],
+                              (BUILTINS["scoped_body_argument"], BUILTINS["scoped_finally_argument"]),
+                              (body.block, cleanup.block)))
+
+        allocate(s, (4096, 4096, 4096, 24, 24, 24, 32, 32, 32))
+        return v(result), s.position
+
+    g.function(
+        40, ("int64",) * 8, "int64", "Collect explicit index reservations with scoped workspaces.",
+        collect_explicit_index_reservations_scoped,
+        parameter_intentions=("Active write set bound to a stable exclusively locked cache.",
+                              "Outgoing index root page ID.", "Distinct incoming index root page ID.",
+                              "Nonnegative maximum index children.", "Positive maximum fixed-size file pages.",
+                              "Positive maximum reserved index pages.", "Zero to count, one to collect.",
+                              "Distinct empty count-mode buffer or exact eight-byte-per-page output."),
+        result_intention=("Number of index roots and leaves. Caller keeps the exclusive view stable across passes, "
+                          "validates complete ownership and catalog semantics, and discards output on failure."),
+        return_argument_intention="Number of explicit index reservation page IDs.")
     document = g.document()
     document["metadata"][0]["library_id"] = 77
     return document

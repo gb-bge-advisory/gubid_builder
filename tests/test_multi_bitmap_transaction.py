@@ -8919,6 +8919,11 @@ class MultiBitmapTransactionTests(unittest.TestCase):
         self.assertEqual(self.call(18, 4, empty_clone, 1, empty_pair_directory)[0], 0)
         self.assertEqual(self.call(80, 3, empty_clone, empty_pair_directory, 0, no_pairs), (0, 0))
         self.assertEqual(self.call(77, 38, empty_clone, empty_pair_directory, 22, 23, 0, 0), (0, 0))
+        empty_reservations = self.buffer(16)
+        self.assertEqual(self.call(77, 40, empty_clone, 22, 23, 0, 30, 2, 0, self.buffer(0)), (0, 2))
+        self.assertEqual(self.call(77, 40, empty_clone, 22, 23, 0, 30, 2, 1, empty_reservations), (0, 2))
+        self.assertEqual(self.contents(empty_reservations, 16),
+                         b"".join(page.to_bytes(8, "little") for page in (22, 23)))
         indexed_before = self.contents(empty_clone, size)
         with patch.object(bitmap_directory, "_invoke", wraps=bitmap_directory._invoke) as native:
             with self.assertRaises(ValueError):
@@ -9546,6 +9551,18 @@ class MultiBitmapTransactionTests(unittest.TestCase):
             invalid_scoped = scoped_parity.copy()
             invalid_scoped[scoped_index] = scoped_value
             self.assertNotEqual(self.call(77, 38, *invalid_scoped)[0], 0)
+            self.assertEqual(self.contents(ws, size), saved)
+        scoped_reservations = [ws, 22, 23, 1, 30, 4, 0, self.buffer(0)]
+        self.assertEqual(self.call(77, 40, *scoped_reservations), (0, 4))
+        scoped_reservations[6:] = [1, self.buffer(32)]
+        self.assertEqual(self.call(77, 40, *scoped_reservations), (0, 4))
+        self.assertEqual(self.contents(scoped_reservations[7], 32),
+                         b"".join(page.to_bytes(8, "little") for page in (22, 24, 23, 25)))
+        for scoped_index, scoped_value in ((1, 1), (2, 22), (1, 23), (3, 0), (4, 29), (5, 3),
+                                          (6, 2), (7, ws), (7, cache), (7, self.buffer(31))):
+            invalid_scoped = scoped_reservations.copy()
+            invalid_scoped[scoped_index] = scoped_value
+            self.assertNotEqual(self.call(77, 40, *invalid_scoped)[0], 0)
             self.assertEqual(self.contents(ws, size), saved)
         empty = [self.buffer(0) for _ in range(4)]
         native_scratch = [self.buffer(), self.buffer(), self.buffer(), self.buffer(32),
