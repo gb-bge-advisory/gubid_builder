@@ -8918,6 +8918,7 @@ class MultiBitmapTransactionTests(unittest.TestCase):
         empty_pair_directory, no_pairs = self.buffer(), self.buffer(0)
         self.assertEqual(self.call(18, 4, empty_clone, 1, empty_pair_directory)[0], 0)
         self.assertEqual(self.call(80, 3, empty_clone, empty_pair_directory, 0, no_pairs), (0, 0))
+        self.assertEqual(self.call(77, 38, empty_clone, empty_pair_directory, 22, 23, 0, 0), (0, 0))
         indexed_before = self.contents(empty_clone, size)
         with patch.object(bitmap_directory, "_invoke", wraps=bitmap_directory._invoke) as native:
             with self.assertRaises(ValueError):
@@ -9476,6 +9477,23 @@ class MultiBitmapTransactionTests(unittest.TestCase):
             with self.assertRaises((ValueError, NativeCatalogError)):
                 validator(runtime, invalid_catalog, 22, 23, **validation, max_children=1, max_scanned_edges=1)
             self.assertEqual(self.contents(invalid_catalog, size), bad_catalog)
+        self.assertEqual(self.call(77, 38, invalid_catalog, directory, 22, 23, 1, 1), (0, 1))
+        self.assertEqual(self.contents(invalid_catalog, size), bad_catalog)
+        missing_endpoint = self.buffer(size)
+        self.assertEqual(self.call(6, 15, ws, 0, missing_endpoint, 0, size), (0, 0))
+        self.assertEqual(bitmap_directory.delete_rooted_bitmap_value(
+            runtime, missing_endpoint, 2, edge["target_id"], **limits, other_pages=(22, 23, 24, 25),
+            max_write_set_bytes=size, max_staged_pages=28), 1)
+        missing_before = self.contents(missing_endpoint, size)
+        self.assertNotEqual(self.call(77, 38, missing_endpoint, directory, 22, 23, 1, 1)[0], 0)
+        self.assertEqual(self.contents(missing_endpoint, size), missing_before)
+        scoped_parity = [ws, directory, 22, 23, 1, 1]
+        self.assertEqual(self.call(77, 38, *scoped_parity), (0, 1))
+        for scoped_index, scoped_value in ((1, ws), (1, cache), (3, 22), (4, -1), (5, 0), (5, -1)):
+            invalid_scoped = scoped_parity.copy()
+            invalid_scoped[scoped_index] = scoped_value
+            self.assertNotEqual(self.call(77, 38, *invalid_scoped)[0], 0)
+            self.assertEqual(self.contents(ws, size), saved)
         empty = [self.buffer(0) for _ in range(4)]
         native_scratch = [self.buffer(), self.buffer(), self.buffer(), self.buffer(32),
                           self.buffer(88), self.buffer(56)]
@@ -9521,6 +9539,7 @@ class MultiBitmapTransactionTests(unittest.TestCase):
             self.write(image, content)
             self.assertEqual(self.call(18, 5, ws, page_id, image)[0], 0)
         mismatched = self.contents(ws, size)
+        self.assertNotEqual(self.call(77, 38, *scoped_parity)[0], 0)
         for validator in (validate_rooted_bitmap_catalog_adjacency, validate_native):
             with self.assertRaises(NativeCatalogError):
                 validator(runtime, ws, 22, 23, **validation, max_children=1, max_scanned_edges=1)

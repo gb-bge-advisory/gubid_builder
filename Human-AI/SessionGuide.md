@@ -32,6 +32,8 @@ Library 77:36 combines bounded directory collection with scoped ownership
 validation and is used in experimental GUBID draft validation and graph drafts.
 Library 77:37 scopes the scratch buffers for bounded version-three index
 reservation discovery and is used by the index metadata inspector.
+Low-level 77:38 scopes explicit-root primary/index parity, endpoint and
+containment checks; wrapper integration remains separate.
 Eligible inserts and deletes in existing nonempty index leaves now use GUBID
 batch staging. Full-leaf split and insertion also use GUBID on private pages;
 first-leaf creation and last-key removal now do as well. GUBID also validates

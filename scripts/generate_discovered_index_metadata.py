@@ -2332,6 +2332,78 @@ def build():
         result_intention=("Number of discovered page IDs. Caller keeps the exclusive view stable across "
                           "passes, validates ownership and graph semantics, and discards output on failure."),
         return_argument_intention="Number of discovered index reservation IDs.")
+
+    for library, operation, count in ((70, 4, 2), (68, 20, 6), (68, 24, 3)):
+        function = g.node(K.EXTERNAL_FUNCTION, f"Call storage library {library}:{operation}.")
+        prototype, definitions = g.prototype(("int64",) * count, "int64")
+        g.edge(function, prototype, 1, 0)
+        g.imports.append({"local_node_id": function, "library_id": library, "external_id": operation,
+                          "source": 0, "bundle_version": None})
+        imports[library, operation] = function, definitions
+
+    def validate_catalog_index_parity_scoped(block, args):
+        s = Steps(block)
+        state = s.declare(c(0), "Check the stable view and distinct caller buffers.")
+        cache = s.declare(call(18, 9, a(args, 0)), "Borrow the active write set's cache.")
+        handles = (a(args, 0), v(cache), a(args, 1))
+        for index, first in enumerate(handles):
+            for second in handles[index + 1:]:
+                s.require(op("equal", op("equal", first, second), c(0)), state, "bounds_exception")
+        roots = [s.declare(call(70, 4, a(args, 1), c(table)), "Locate a validated catalog tree.")
+                 for table in (2, 3, 8, 9)]
+        result = s.declare(c(0), "Return the number of parity-validated edges.")
+
+        def allocate(steps, sizes, callback, scratch=()):
+            if not sizes:
+                callback(steps, scratch)
+                return
+            handle = steps.declare(g.native_call(6, 10, sizes[0]), "Allocate a scoped parity workspace.")
+            body, cleanup = Steps(g.node(K.BLOCK)), Steps(g.node(K.BLOCK))
+            allocate(body, sizes[1:], callback, (*scratch, v(handle)))
+            cleanup.edge(g.native_call(6, 17, v(handle)))
+            steps.edge(g.call(BUILTINS["scoped_cleanup"],
+                              (BUILTINS["scoped_body_argument"], BUILTINS["scoped_finally_argument"]),
+                              (body.block, cleanup.block)))
+
+        def count_edges(steps, work):
+            empty, scratch = work[:4], work[4:]
+            arguments = (a(args, 0), *(v(root) for root in roots[1:]), a(args, 2), a(args, 3),
+                         a(args, 4), a(args, 5))
+            count = steps.declare(g.call(catalog_parity_function, catalog_parity_args,
+                                         (*arguments, c(0), *empty, *scratch)),
+                                  "Count primary edges under the caller's scan limit.")
+            steps.require(op("equal", op("less", c((2**63 - 1) // 72), v(count)), c(0)),
+                          state, "bounds_exception")
+
+            def validate(body, outputs):
+                physical, packed, sort, pairs, containment = outputs
+                actual = body.declare(g.call(catalog_parity_function, catalog_parity_args,
+                                             (*arguments, c(1), physical, packed, sort, pairs, *scratch)),
+                                      "Validate primary and index parity.")
+                body.require(op("equal", v(actual), v(count)), state)
+                body.require(op("equal", call(68, 20, a(args, 0), v(roots[0]), physical,
+                                               scratch[0], scratch[1], scratch[5]), v(count)), state)
+                body.require(op("equal", call(68, 24, physical, scratch[5], containment), v(count)), state)
+                body.edge(g.assign(result, v(count)))
+
+            allocate(steps, tuple(op("multiply", v(count), c(length)) for length in (72, 40, 40, 56, 34)),
+                     validate)
+
+        allocate(s, tuple(c(size) for size in (0, 0, 0, 0, 4096, 4096, 4096, 32, 88, 56,
+                                               24, 24, 24, 24, 24, 32, 32, 32, 32, 32)),
+                 count_edges)
+        return v(result), s.position
+
+    g.function(
+        38, ("int64",) * 6, "int64", "Validate primary and index parity with scoped workspaces.",
+        validate_catalog_index_parity_scoped,
+        parameter_intentions=("Active write set bound to a stable exclusively locked cache.",
+                              "Distinct caller-validated rooted catalog directory page.",
+                              "Already-owned outgoing index root.", "Distinct already-owned incoming index root.",
+                              "Nonnegative maximum index children.", "Nonnegative maximum scanned edges."),
+        result_intention=("Number of parity-validated edges. Caller validates complete ownership, reservations "
+                          "and catalog semantics and keeps the exclusive view stable; no publication."),
+        return_argument_intention="Number of parity-validated primary edges.")
     document = g.document()
     document["metadata"][0]["library_id"] = 77
     return document
