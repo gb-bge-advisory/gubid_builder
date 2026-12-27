@@ -2766,6 +2766,70 @@ def build():
                           "reservations and a stable exclusive view; discard outputs on failure. The version-two "
                           "projection is private; no executable or library validation or publication."),
         return_argument_intention="Number of validated canonical draft records.")
+
+    def validate_unindexed_draft(block, args):
+        s = Steps(block)
+        state = s.declare(c(0), "Check the stable view and distinct caller buffers.")
+        cache = s.declare(call(18, 9, a(args, 0)), "Borrow the active write set's cache.")
+        handles = (a(args, 0), v(cache), a(args, 1), a(args, 11))
+        for index, first in enumerate(handles):
+            for second in handles[index + 1:]:
+                s.require(op("equal", op("equal", first, second), c(0)), state, "bounds_exception")
+        s.require(op("equal", g.native_call(6, 11, a(args, 11)), c(16)), state, "bounds_exception")
+        result = s.declare(c(0), "Return the number of validated catalog records.")
+
+        def allocate(steps, sizes, callback, scratch=()):
+            if not sizes:
+                callback(steps, scratch)
+                return
+            handle = steps.declare(g.native_call(6, 10, sizes[0]), "Allocate a scoped validation workspace.")
+            body, cleanup = Steps(g.node(K.BLOCK)), Steps(g.node(K.BLOCK))
+            allocate(body, sizes[1:], callback, (*scratch, v(handle)))
+            cleanup.edge(g.native_call(6, 17, v(handle)))
+            steps.edge(g.call(BUILTINS["scoped_cleanup"],
+                              (BUILTINS["scoped_body_argument"], BUILTINS["scoped_finally_argument"]),
+                              (body.block, cleanup.block)))
+
+        def validate(steps, work):
+            directory, ownership, totals = work
+            steps.edge(call(18, 4, a(args, 0), c(1), directory))
+            steps.edge(call(68, 57, directory, a(args, 6)))
+            head = steps.declare(call(70, 8, directory), "Read the validated bitmap-directory head.")
+
+            def validate_roots(body, roots_work):
+                roots = roots_work[0]
+                body.require(op("equal", g.call(sorted_roots_function, sorted_roots_arguments,
+                                                (c(2), directory, roots)), a(args, 6)), state)
+                body.edge(g.call(directory_ownership_function, directory_ownership_arguments,
+                                 (a(args, 0), roots, v(head), a(args, 1), *(a(args, i) for i in range(2, 6)),
+                                  ownership)))
+                records = body.declare(call(68, 56, a(args, 0), directory, *(a(args, i) for i in range(6, 11)),
+                                            totals), "Validate canonical draft catalog records and graph semantics.")
+                body.require(op("equal", call(9, 14, totals, c(8)), v(records)), state)
+                body.edge(call(9, 15, a(args, 11), c(0), v(records)))
+                body.edge(call(9, 15, a(args, 11), c(8), call(9, 14, totals, c(0))))
+                body.edge(g.assign(result, v(records)))
+
+            allocate(steps, (op("multiply", a(args, 6), c(8)),), validate_roots)
+
+        allocate(s, (c(4096), c(24), c(16)), validate)
+        return v(result), s.position
+
+    g.function(
+        44, ("int64",) * 12, "int64", "Validate an unindexed draft catalog with scoped workspaces.",
+        validate_unindexed_draft,
+        parameter_intentions=("Active version-two write set bound to a stable exclusively locked cache.",
+                              "Distinct packed complete external reservations.",
+                              "Positive maximum directory pages.", "Positive maximum bitmap descriptors.",
+                              "Positive maximum fixed-size file pages.", "Positive maximum ordinary owned pages.",
+                              "Catalog table count, either nine or ten.", "Nonnegative maximum records.",
+                              "Nonnegative maximum record bytes.", "Nonnegative maximum total record bytes.",
+                              "Nonnegative per-tree logical footprint limit.",
+                              "Distinct 16-byte output receiving record count and record bytes."),
+        result_intention=("Number of validated draft records. Caller supplies complete external reservations "
+                          "and holds a stable exclusive view; discard outputs on failure. No index parity, "
+                          "executable or library semantics, or publication authorization."),
+        return_argument_intention="Number of validated canonical draft records.")
     document = g.document()
     document["metadata"][0]["library_id"] = 77
     return document

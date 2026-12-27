@@ -189,6 +189,8 @@ autopilot inbox and question/answer file protocol.
   and index parity together; explicit-root draft validators use it.
   Library 77:43 discovers a present version-three index manifest and scopes
   private projection and indexed draft validation in discovered draft validators.
+  Low-level 77:44 scopes unindexed directory ownership and draft catalog
+  validation; wrapper integration remains separate.
   Callers supply complete roots and external reservations. It does not validate
   graph semantics or publish.
   Library 77 operation 3 returns an inclusive lower-bound key from a staged

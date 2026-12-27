@@ -10256,6 +10256,19 @@ class MultiBitmapTransactionTests(unittest.TestCase):
                                                      **edit_limits, max_value_bytes=100), 1)
         size = self.call(6, 11, ws)[1]
         saved = self.contents(ws, size)
+        scoped_catalog = [ws, self.buffer(0), 1, 1, 25, 19, 9, 1, 100, 40,
+                          ROUTING_CAPACITY * (PAGE_SIZE - LEAF_HEADER), self.buffer(16)]
+        self.assertEqual(self.call(77, 44, *scoped_catalog), (0, 1))
+        self.assertEqual(self.contents(scoped_catalog[11], 16), (1).to_bytes(8, "little") +
+                         (40).to_bytes(8, "little"))
+        reserved_directory = self.buffer(8)
+        self.write(reserved_directory, (3).to_bytes(8, "little"))
+        for index, replacement in ((1, ws), (1, reserved_directory), (2, 0), (3, 0), (4, 24), (5, 18),
+                                   (6, 10), (7, 0), (8, 39), (9, 39), (11, self.buffer(15))):
+            invalid = scoped_catalog.copy()
+            invalid[index] = replacement
+            self.assertNotEqual(self.call(77, 44, *invalid)[0], 0)
+            self.assertEqual(self.contents(ws, size), saved)
         self.assertEqual(self.call(68, 23, *metadata_args), (0, 0))
         self.assertEqual(self.call(68, 53, *combined), (0, 0))
         record_args = [ws, 4, 9, 1, 1, 40, *(self.buffer() for _ in range(3))]
@@ -10382,6 +10395,9 @@ class MultiBitmapTransactionTests(unittest.TestCase):
                                                      **edit_limits, max_value_bytes=100), 0)
         metadata_args[0] = clone
         dangling_before = self.contents(clone, size)
+        invalid_draft = scoped_catalog.copy()
+        invalid_draft[0] = clone
+        self.assertNotEqual(self.call(77, 44, *invalid_draft)[0], 0)
         self.assertNotEqual(self.call(68, 23, *metadata_args)[0], 0)
         self.assertEqual(self.contents(clone, size), dangling_before)
         with self.assertRaises(ValueError):
@@ -10392,6 +10408,7 @@ class MultiBitmapTransactionTests(unittest.TestCase):
                                                      **edit_limits, max_value_bytes=100), 0)
         record_args[0] = clone
         malformed_before = self.contents(clone, size)
+        self.assertNotEqual(self.call(77, 44, *invalid_draft)[0], 0)
         self.assertNotEqual(self.call(68, 26, *record_args)[0], 0)
         self.assertEqual(self.contents(clone, size), malformed_before)
         with self.assertRaises(ValueError):

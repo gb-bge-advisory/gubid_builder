@@ -2398,6 +2398,8 @@ index parity together; explicit-root draft validators use it.
 Library 77:43 discovers a present version-three index manifest and scopes
 private projection and indexed draft validation in discovered draft validators.
 Non-draft discovered validation retains its separate version-three parity path.
+Low-level 77:44 scopes unindexed directory ownership and draft catalog
+validation; wrapper integration remains separate.
 Callers must supply complete roots and external reservations, separately
 validate graph semantics, and discard output on failure. Collection alone
 does not validate ownership. The index metadata inspector uses both passes.
