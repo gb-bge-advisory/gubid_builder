@@ -1089,10 +1089,8 @@ split-capable inline node updates and validated removals, using separate
 split budgets and a shared logical operation budget. Callers must validate
 ownership and discard failed private drafts; indexed mutation and publication
 remain unsupported.
-The three-phase draft wrapper exposes operation 14 when both
-`auto_split_creations` and `auto_split_node_updates` are enabled, using
-`max_creation_splits` and `max_node_splits`. Creation overflow is optional;
-update/removal overflow modes and update precompaction are incompatible.
+The three-phase draft wrapper uses 79:62 for node-only split phases, including
+the case formerly routed directly to operation 14.
 Operation 15 stages an ordered physical replacement stream across catalog
 trees with a shared split budget, validating each record for the catalog
 version. The caller coordinates old overflow reclamation and validates
@@ -1129,9 +1127,8 @@ and constant updates, and validated removals, with three independent split
 budgets and one shared logical operation budget. Callers validate ownership
 and discard failed private drafts and outputs; update overflow modes, indexes
 and publication remain unsupported.
-The three-phase wrapper invokes operation 19 when creation, node update and
-constant update splitting are enabled, validating ownership around a private
-copy.
+The three-phase wrapper uses 79:61 for these joint split phases, validating
+ownership around a private copy.
 Operation 20 combines split-capable inline node and constant updates with
 removal-chain overflow reclamation under one operation budget. It is a
 low-level private-draft operation: callers validate ownership and discard
@@ -1139,8 +1136,8 @@ failed drafts and outputs. Update overflow, indexes and publication remain
 unsupported.
 Operation 21 adds split-capable inline/overflow creations before operation 20,
 with independent split and overflow limits. The unindexed three-phase
-wrapper invokes it when split node and constant updates and removal
-reclamation are enabled; callers still require ownership validation.
+wrapper reaches it through 79:61 when applicable; callers still require
+ownership validation.
 Operation 22 combines inline node splitting with constant overflow allocation
 and reclamation; operations 23 and 24 provide allocation-only and
 reclamation-only variants. The update-only graph draft supports these modes.
@@ -1223,7 +1220,7 @@ writing node frames before edge frames. It bounds the streams separately,
 uses temporary buffers and does not stage, publish or validate ownership,
 graph semantics or indexes. Discard its output after failure; the standalone
 split-creation draft uses it through 79:56, graph-and-binding drafts through
-79:57 and other split-capable three-phase drafts directly.
+79:57 and split-capable three-phase drafts through their respective coordinators.
 Library 79:56 composes logical creation encoding and split-capable physical
 staging on a disposable private write set. The caller supplies the exact
 physical stream size and validates ownership, mapping, reservations,
@@ -1242,7 +1239,8 @@ graph-and-binding drafts use it through 80:13, with 80:2 for index edits.
 Library 79:58 sizes ordered logical creation streams, reporting node frame and
 record bytes and logical and physical node counts. It checks framing and
 budgets, not field or graph semantics; discard outputs on failure. Draft
-split-creation and split-capable three-phase wrappers use it.
+split-creation and split-capable three-phase wrappers use it directly or
+through their coordinators.
 Library 79:59 composes sizing, encoding and split-capable creation staging on
 a disposable private write set. Callers validate ownership, reservations,
 graph semantics and indexes and discard private state on failure. It does not
@@ -1266,11 +1264,11 @@ and outputs. Indexed joint split-capable graph drafts use it with 80:2.
 Library 79:62 sizes and encodes logical creations before split-capable node
 graph phases, selecting existing coordinators for the requested overflow
 modes. Callers validate ownership and reservations and discard private drafts
-and outputs after failure. No index edits or publication; draft wrappers do not
-yet use it.
+and outputs after failure. No index edits or publication; unindexed node-split
+graph drafts use it.
 Library 80:15 collects edge-pair snapshots around 79:62. It does not maintain
 indexes or publish; callers validate parity and discard failed private drafts
-and outputs. Draft wrappers do not yet use it.
+and outputs. Indexed node-split graph drafts use it with 80:2.
 Library 80:6 collects exact-sized pre/post edge-pair snapshots around 79:21;
 it does not maintain indexes or publish.
 `stage_rooted_bitmap_indexed_create_edit_remove_gubid_draft` uses 80:4 for
@@ -1278,11 +1276,10 @@ pre-phase key pairs, graph phases and post-phase key pairs, passing both
 buffers to 80:2 for index maintenance on private copies. Python packs inputs,
 sizes the output, validates ownership and reserves both indexes; experimental
 GUBID draft validation and index parity checks run without SQLite. Every graph
-phase must be valid. Opt-in update overflow allocation and reclamation use
-80:5 and 79:8 when update split limits are zero. With inline node splitting,
-80:7 and 79:26 support constant overflow modes with constant splitting disabled.
-Removal reclamation can be combined with split-capable inline updates using
-80:6, or uses 80:5 when both update split limits are zero.
+phase must be valid. With creation splitting but no node-update splitting, indexed phases use
+80:5 and unindexed phases use 79:8. Node-only and joint update splitting use
+80:15 and 80:14 respectively for indexed drafts; their underlying graph
+coordinators select the appropriate overflow modes.
 Publication is separate.
 Library 80:2 combines sorted edge-pair differences and split-capable dual-index
 staging on a private write set using scoped native workspaces. It does not

@@ -40,17 +40,17 @@ and 71 sort and encode their keys in a batch; library 68 scans staged edge
 trees and extracts fields from physical records. GUBID also collects and
 sorts directory roots for ownership checks. Python still coordinates ownership, allocation, staging and
 graph edits.
-The experimental unindexed three-phase draft wrapper now uses GUBID library
+The experimental unindexed three-phase draft wrapper uses GUBID library
 79:8 for split-capable inline/overflow creations followed by validated
-updates and removals, 79:14 when inline node-update splitting is also
-enabled, or 79:19 when constant-update splitting is additionally enabled.
+updates and removals, 79:62 when node-update splitting is also enabled,
+or 79:61 when constant-update splitting is additionally enabled.
 Python still packs inputs and validates ownership
 around a private copy; this does not maintain indexes or publish.
 Low-level library 79:20 combines inline node/constant update splitting with
 removed-overflow reclamation; 79:21 adds split-capable creations before those
 phases, and 80:6 adds edge-pair snapshots. The unindexed update/removal wrapper
-uses 79:20, and the unindexed and indexed three-phase wrappers use 79:21 and
-80:6 respectively for split updates with removal reclamation.
+uses 79:20; the unindexed and indexed three-phase wrappers reach the applicable
+coordinator through 79:61 and 80:14 for joint split updates.
 Library 79:22 combines inline node splitting with overflow allocation and
 reclamation for constant updates; 79:23 and 79:24 provide allocation-only
 and reclamation-only variants. The update-only graph draft supports these
@@ -66,26 +66,27 @@ publication. The standalone node-update draft uses 79:28 for splitting with
 old overflow reclamation. The unindexed graph-update draft uses 79:29 or 79:30
 to combine this with constant reclamation or allocation and reclamation;
 79:31 and 79:32 add removals and creations for unindexed multi-phase drafts.
-Indexed three-phase drafts use 80:8 to collect edge pairs around 79:32.
+Node-split three-phase drafts now use 79:62 or indexed 80:15 to select the
+appropriate underlying coordinator.
 Low-level 79:33 and 79:34 additionally allocate overflow for oversized node
 replacements while allowing other node updates to split; only 79:34 reclaims
 old chains. The standalone node-update draft uses these operations. The
 unindexed graph-update draft uses 79:35 or 79:36 for combined node and constant
 overflow allocation with splits; 79:37 and 79:38 add removals and creations
-for unindexed multi-phase drafts. Indexed drafts use 80:9 around 79:38.
+for unindexed multi-phase drafts. Node-split indexed drafts use 80:15.
 Low-level 79:39–41 combine constant splits with old overflow reclamation,
 new overflow allocation, or both. The standalone constant-update draft uses
 them. The unindexed graph-update draft uses 79:42–44 for joint node/constant
 splits with those modes; 79:45–46 add removals and creations for unindexed
-multi-phase drafts. Indexed three-phase drafts use 80:10 around 79:46.
+multi-phase drafts. Joint-split indexed drafts use 80:14.
 Low-level 79:47 adds split-capable physical export/import insertion; callers
 validate binding semantics and ownership. The unindexed binding-insert draft
 wrapper adds private-copy and draft validation without publication.
 Low-level 79:48 coordinates graph phases followed by binding inserts; the
-unindexed three-phase draft wrapper supports it with all split modes enabled.
+unindexed three-phase draft wrapper reaches it through 79:60.
 Low-level 80:11 collects pre/post edge pairs around 79:48 without index edits
 or publication. Explicit-root and discovered indexed draft wrappers use it
-with 80:2 for index staging.
+through 80:13 with 80:2 for index staging.
 Binding-insert inputs may be logical export/import dictionaries with explicit
 node IDs; Python checks standard imports against the bundle.
 Library 79:49 offers bounded GUBID encoding of logical fields to physical
@@ -108,10 +109,9 @@ with optional overflow allocation. The standalone split-creation draft uses it.
 Library 79:57 combines creation encoding with graph and binding phases for
 the unindexed draft. Library 80:12 collects edge pairs around 79:57 for indexed
 drafts, which use 80:2 for index maintenance. Neither operation publishes.
-Low-level 79:62 combines creation sizing with split-capable node graph phases;
-draft wrappers do not yet use it.
-Low-level 80:15 collects edge pairs around 79:62 without index maintenance or
-publication; draft wrappers do not yet use it.
+Library 79:62 combines creation sizing with split-capable node graph phases
+for unindexed drafts. Library 80:15 collects edge pairs around it for indexed
+drafts, which use 80:2 for index maintenance. Neither operation publishes.
 Library 79:61 combines creation sizing with split-capable joint graph phases
 for unindexed drafts. Library 80:14 collects edge pairs around it for indexed
 drafts, which use 80:2 for index maintenance. Neither operation publishes.
@@ -125,10 +125,9 @@ drafts, which use 80:2 for index maintenance. Neither operation publishes.
 The experimental explicit-root and discovered indexed three-phase wrappers
 coordinate graph phases and index maintenance on private copies, checking
 initial and final parity. Update overflow allocation and replacement-chain
-reclamation use 80:5 when update split limits are zero. With inline node
-splitting, 80:7 supports constant overflow modes while constant splitting
-remains disabled. Removal-chain reclamation also supports split-capable inline
-updates through 80:6.
+reclamation use 80:5 when update split limits are zero. Node-only and joint
+split updates use 80:15 and 80:14 respectively, selecting the existing
+underlying overflow coordinators.
 Python still packs operations and validates ownership; experimental draft
 catalog and index validation runs without SQLite. Publication is separate.
 Explicit-root and discovered draft validators do not authorize a switch.
@@ -166,9 +165,9 @@ node and edge fields and node overflow pages on private write sets. Rooted
 catalog edit preflight validates canonical records in GUBID; final catalog validation and graph batch
 coordination remain Python/SQLite, not a direct GUBID graph-batch interface.
 The newest pinned Windows launcher
-`Windows-Validation/20261226-gubid-indexed-binding-phases/validate.ps1`
-includes indexed graph and binding phases and earlier work; it
-validates the commit that introduces the launcher.
+`Windows-Validation/20270102-gubid-self-sized-node-phases/validate.ps1`
+includes self-sized node graph phases and earlier work; it validates the
+commit that introduces the launcher. Its native result is pending.
 Native Windows snapshot `3957eb5` failed one
 knowledge-graph source-file check because the minimal snapshot omitted referenced
 documents. Native Windows snapshot `a079882` passed 950 tests with 131 skipped,
@@ -182,6 +181,7 @@ tests with 132 skips and no failures or errors. Indexed overflow snapshot
 `b069898` also passed 1,029 tests with 132 skips and no failures or errors.
 Combined directory/ownership snapshot `e168148` passed 1,029 tests with 132
 skips and no failures or errors.
+Snapshot `1ec14e7` also passed 1,029 tests with 132 skips.
 These results do not qualify later commits. Native validation of newer snapshots remains pending. POSIX-only
 publication and recovery remain skipped or unsupported on Windows.
 Native Windows snapshot `0176b5c` passed 943 tests with 130 skipped, including
