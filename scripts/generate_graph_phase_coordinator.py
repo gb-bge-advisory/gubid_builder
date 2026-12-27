@@ -3030,7 +3030,7 @@ def build():
                       (outer.block, release_nodes.block)))
         return g.binary("add", v(node_size), v(edge_size)), s.position
 
-    g.function(
+    creation_encode_function, creation_encode_arguments = g.function(
         55, ("int64",) * 9, "int64", "Encode ordered logical nodes and edges as physical creation frames.",
         encode_creation_stream,
         parameter_intentions=("Distinct input buffer of tagged logical nodes.",
@@ -3046,6 +3046,51 @@ def build():
                           "Caller validates ownership, graph semantics and indexes and discards output on failure. "
                           "No staging or publication."),
         return_argument_intention="Number of physical frame bytes written.")
+
+    def stage_logical_creations(block, args):
+        s = Steps(block)
+        state = s.declare(c(0), "Check the logical creation inputs and physical stream size.")
+        for index in range(23, 30):
+            s.require(le(c(0), a(args, index)), state)
+        cache = s.declare(call(18, 9, a(args, 0)), "Borrow the active write set's cache.")
+        others = (a(args, 0), v(cache), *(a(args, index) for index in
+                  (1, 4, 5, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 18)))
+        s.require(eq(eq(a(args, 3), a(args, 23)), c(0)), state)
+        for handle in others:
+            s.require(eq(eq(a(args, 3), handle), c(0)), state)
+            s.require(eq(eq(a(args, 23), handle), c(0)), state)
+        result = s.declare(c(0), "Track staged physical records.")
+        frames = s.declare(g.native_call(6, 10, a(args, 24)), "Allocate the exact physical creation stream.")
+        body, release = Steps(g.node(K.BLOCK)), Steps(g.node(K.BLOCK))
+        body.require(eq(g.call(creation_encode_function, creation_encode_arguments,
+                               (a(args, 3), a(args, 23), v(frames), a(args, 25), a(args, 26),
+                                a(args, 27), a(args, 2), a(args, 28), a(args, 29))), a(args, 24)), state)
+        body.edge(g.assign(result, g.call(creation_function, creation_arguments,
+                                         (*(a(args, index) if index != 3 else v(frames) for index in range(23)),))))
+        release.edge(g.native_call(6, 17, v(frames)))
+        s.edge(g.call(BUILTINS["scoped_cleanup"],
+                      (BUILTINS["scoped_body_argument"], BUILTINS["scoped_finally_argument"]),
+                      (body.block, release.block)))
+        return v(result), s.position
+
+    g.function(
+        56, ("int64",) * 30, "int64", "Encode and stage bounded logical graph creations with splits.",
+        stage_logical_creations,
+        parameter_intentions=creation_intentions[:3] + ("Distinct tagged ordered logical node stream.",) +
+                             creation_intentions[4:] + (
+                                 "Nonnegative maximum overflow pages per record; zero disables overflow.",
+                                 "Distinct ordered fixed-width logical edge stream.",
+                                 "Exact physical creation-stream size in bytes.",
+                                 "Nonnegative maximum logical node count.",
+                                 "Nonnegative maximum node record bytes, excluding frame headers.",
+                                 "Nonnegative maximum bytes per encoded record.",
+                                 "Nonnegative maximum logical edge count.",
+                                 "Nonnegative maximum edge record bytes, excluding frame headers."),
+        result_intention=("Number of newly staged physical records. Encodes nodes before edges and stages into "
+                          "a disposable private write set. Caller proves ownership, mapping and reservations, "
+                          "validates graph semantics and indexes, and discards private state on failure. "
+                          "No index maintenance or publication."),
+        return_argument_intention="The number of newly staged physical records.")
     document = g.document()
     document["metadata"][0]["library_id"] = 79
     return document

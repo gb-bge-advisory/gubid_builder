@@ -4385,6 +4385,12 @@ their counts and record bytes separately, checks individual record limits and
 output capacity, and uses temporary buffers. Callers validate ownership,
 graph semantics and indexes and discard output on failure. It does not stage
 or publish; split-creation and three-phase draft wrappers use it.
+Library 79:56 composes 79:55 encoding with 79:7 split-capable creation staging
+on a disposable private write set, with optional overflow allocation. The
+caller supplies the exact physical stream size, checks ownership, mapping and
+reservations and validates graph semantics and indexes; discard private state
+after failure. This operation does not maintain indexes or publish, and wrapper
+integration remains separate.
 Library 80 operation 6 collects pre- and post-phase edge pairs around 79:21.
 The caller supplies exact-sized buffers, validates ownership and parity, and
 discards failed drafts; indexed wrappers pass its pairs to 80:2 for staging.

@@ -2415,6 +2415,19 @@ class MultiBitmapTransactionTests(unittest.TestCase):
         encoded_node_insert_args[0], encoded_node_insert_args[3] = native_nodes, node_frames
         encoded_node_insert_args[19:22] = [5, node_bytes, 4]
         self.assertEqual(self.call(79, 4, *encoded_node_insert_args), (0, 5))
+        logical_stage = self.buffer(size)
+        self.assertEqual(self.call(6, 15, ws, 0, logical_stage, 0, size), (0, 0))
+        logical_stage_args = encoded_node_insert_args.copy()
+        logical_stage_args[0], logical_stage_args[3] = logical_stage, node_source
+        logical_stage_args += [0, self.buffer(0), node_bytes + 5 * 24, 5, node_bytes, 1032, 0, 0]
+        for index, invalid in ((23, node_source), (24, node_bytes + 5 * 24 - 1), (25, 4),
+                               (26, node_bytes - 1), (27, 1031), (28, -1), (29, -1)):
+            failed = logical_stage_args.copy()
+            failed[index] = invalid
+            self.assertNotEqual(self.call(79, 56, *failed)[0], 0)
+            self.assertEqual(self.contents(logical_stage, size), saved)
+        self.assertEqual(self.call(79, 56, *logical_stage_args), (0, 5))
+        self.assertEqual(self.contents(logical_stage, size), self.contents(native_nodes, size))
         self.assertEqual(stage_rooted_bitmap_catalog_edits(
             runtime, many_reference, [("put", *record) for record in many_records], **options,
             max_edits=5, max_edit_bytes=sum(len(record[2]) for record in many_records)), [1] * 5)
@@ -2569,6 +2582,28 @@ class MultiBitmapTransactionTests(unittest.TestCase):
         bitmap_directory.stage_rooted_bitmap_create_batch_gubid_draft(
             runtime, split_base, split_creations, **overflow_options, max_operations=2,
             auto_split_creations=True, allocate_overflow=True, max_splits=2)
+        logical_fields, edge_fields, _, _, physical_count = bitmap_directory._pack_graph_creations(
+            split_creations, 2, 4061, table_count, allocate_overflow=True, max_total_bytes=16000)
+        physical_fields, _, _, _ = bitmap_directory._pack_graph_physical_split_creations(
+            split_creations, table_count=table_count, max_value_bytes=4061, max_records=10,
+            max_total_bytes=16000, max_operations=2, allocate_overflow=True)
+        logical_input, edge_input, logical_overflow = (
+            self.buffer(len(logical_fields)), self.buffer(len(edge_fields)), self.buffer(size))
+        self.write(logical_input, bytes(logical_fields))
+        self.write(edge_input, bytes(edge_fields))
+        self.assertEqual(self.call(6, 15, dense, 0, logical_overflow, 0, size), (0, 0))
+        logical_overflow_args = overflow_args.copy()
+        logical_overflow_args[0], logical_overflow_args[3] = logical_overflow, logical_input
+        logical_overflow_args[19:23] = [3, 16000, 2, 2]
+        logical_overflow_args += [edge_input, len(physical_fields), 1,
+                                  len(physical_fields) - (physical_count + 1) * 24 - 56,
+                                  4061, 1, 56]
+        self.assertEqual(self.call(79, 56, *logical_overflow_args), (0, 3))
+        with closing(bitmap_directory._iter_validated_rooted_catalog_records(
+                runtime, logical_overflow, range(1, 11), **overflow_scan)) as a, \
+             closing(bitmap_directory._iter_validated_rooted_catalog_records(
+                runtime, split_base, range(1, 11), **overflow_scan)) as b:
+            self.assertEqual(list(a), list(b))
         split_updates = [{"op": "intention", "node": 31, "value": "u" * 3000}]
         split_removals = [{"op": "remove_edge", "id": -1}, {"op": "remove_node", "node": 1000000}]
         split_nodes = bitmap_directory._pack_node_updates(split_updates, 1, 3000)
@@ -4334,7 +4369,7 @@ class MultiBitmapTransactionTests(unittest.TestCase):
         self.assertEqual(json.loads((base.ROOT / "gubid/data/stdlib/graph-phase-coordinator.json").read_text()),
                          coordinator)
         self.assertEqual([item["external_id"] for item in read_library(self.loaded[79]._name)["exports"]],
-                         list(range(1, 56)))
+                         list(range(1, 57)))
         for exported in coordinator["public_functions"]:
             signature = inspect_function(self.root / "graph-phase-coordinator.sqlite",
                                          exported["node_id"])["functions"][0]["signature"]
