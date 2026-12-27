@@ -341,6 +341,56 @@ class MultiBitmapTransactionTests(unittest.TestCase):
             self.assertNotEqual(self.call(79, 52, invalid, output, 3, total, 37)[0], 0)
         self.assertEqual(self.call(79, 52, self.buffer(0), self.buffer(0), 0, 0, 0), (0, 0))
 
+    def test_gubid_encodes_logical_text_and_byte_node_frames(self):
+        rows = [(1000001, 1, 5, "intention", "\u00e9"), (1000002, 0, 10, "", b"\x00\xff"),
+                (1000003, 1, 5, "", "")]
+
+        def pack(row):
+            node, active, table, intention, value = row
+            text = intention.encode("utf-8")
+            value = value.encode("utf-8") if isinstance(value, str) else value
+            return (b"".join(field.to_bytes(8, "little") for field in (node, active, table, len(text), len(value))) +
+                    text + value)
+
+        data = b"".join(pack(row) for row in rows)
+        records = []
+        for node, active, table, intention, value in rows:
+            kind = NodeKind.TEXT_CONSTANT if table == 5 else NodeKind.BYTES_CONSTANT
+            name = "text_constants" if table == 5 else "bytes_constants"
+            records.extend((encode_catalog_row("raw_nodes", {
+                "id": node, "kind": int(kind), "activated": active, "intention": intention}, table_count=10),
+                            encode_catalog_row(name, {"node_id": node, "value": value}, table_count=10)))
+        expected = b"".join(table.to_bytes(8, "little") + key.to_bytes(8, "little") +
+                            len(record).to_bytes(8, "little") + record for table, key, record in records)
+        total = sum(len(record) for _, _, record in records)
+        source, output = self.buffer(len(data)), self.buffer(len(expected))
+        self.write(source, data)
+        self.assertEqual(self.call(79, 53, source, output, 3, total, 41, 10), (0, len(expected)))
+        self.assertEqual(self.contents(output, len(expected)), expected)
+        self.assertEqual(self.contents(source, len(data)), data)
+        for count, budget, maximum, capacity, tables in (
+                (2, total, 41, len(expected), 10), (3, total - 1, 41, len(expected), 10),
+                (3, total, 40, len(expected), 10), (3, total, 41, len(expected) - 1, 10),
+                (-1, total, 41, len(expected), 10), (3, -1, 41, len(expected), 10),
+                (3, total, -1, len(expected), 10), (3, total, 41, len(expected), 9),
+                (3, total, 41, len(expected), 8)):
+            with self.subTest(count=count, budget=budget, maximum=maximum, capacity=capacity, tables=tables):
+                self.assertNotEqual(self.call(79, 53, source, self.buffer(capacity), count, budget,
+                                              maximum, tables)[0], 0)
+        self.assertNotEqual(self.call(79, 53, source, source, 3, total, 41, 10)[0], 0)
+        for invalid_data in (pack((0, 1, 5, "", "")), pack((1, 2, 5, "", "")),
+                             pack((1, 1, 4, "", "")),
+                             b"".join(field.to_bytes(8, "little") for field in (1, 1, 5, 1, 0)) + b"\xff",
+                             b"".join(field.to_bytes(8, "little") for field in (1, 1, 5, 0, 1)) + b"\xff",
+                             data[:-1], b"\x00" * 39):
+            invalid = self.buffer(len(invalid_data))
+            self.write(invalid, invalid_data)
+            self.assertNotEqual(self.call(79, 53, invalid, output, 3, total, 41, 10)[0], 0)
+        self.assertEqual(self.call(79, 53, self.buffer(0), self.buffer(0), 0, 0, 0, 9), (0, 0))
+        text_only = self.buffer(len(pack(rows[0])))
+        self.write(text_only, pack(rows[0]))
+        self.assertEqual(self.call(79, 53, text_only, output, 1, total, 41, 9)[0], 0)
+
     @classmethod
     def setUpClass(cls):
         tree.TreeInventoryTests.setUpClass.__func__(cls)
@@ -1788,6 +1838,16 @@ class MultiBitmapTransactionTests(unittest.TestCase):
         packed = b"".join(table.to_bytes(8, "little") + key.to_bytes(8, "little") +
                           len(record).to_bytes(8, "little") + record for table, key, record in records)
         record_bytes = sum(len(record) for _, _, record in records)
+        logical_text_fields = (25, 1, 5, 1000, 5)
+        logical_text_data = (b"".join(value.to_bytes(8, "little") for value in logical_text_fields) +
+                             b"b" * 1000 + b"hello")
+        text_pair_size = sum(len(record[2]) + 24 for record in records[:2])
+        text_pair_source, text_pair_frames = self.buffer(len(logical_text_data)), self.buffer(text_pair_size)
+        self.write(text_pair_source, logical_text_data)
+        self.assertEqual(self.call(79, 53, text_pair_source, text_pair_frames, 1, record_bytes - 56, 1032, table_count),
+                         (0, text_pair_size))
+        self.assertEqual(self.contents(text_pair_frames, text_pair_size), packed[:text_pair_size])
+        packed = self.contents(text_pair_frames, text_pair_size) + packed[text_pair_size:]
         edge_fields = (0, 1, 0, 25, 1, 0, 0)
         edge_data = b"".join(value.to_bytes(8, "little") for value in edge_fields)
         edge_source, edge_frame = self.buffer(len(edge_data)), self.buffer(80)
@@ -4190,7 +4250,7 @@ class MultiBitmapTransactionTests(unittest.TestCase):
         self.assertEqual(json.loads((base.ROOT / "gubid/data/stdlib/graph-phase-coordinator.json").read_text()),
                          coordinator)
         self.assertEqual([item["external_id"] for item in read_library(self.loaded[79]._name)["exports"]],
-                         list(range(1, 53)))
+                         list(range(1, 54)))
         for exported in coordinator["public_functions"]:
             signature = inspect_function(self.root / "graph-phase-coordinator.sqlite",
                                          exported["node_id"])["functions"][0]["signature"]

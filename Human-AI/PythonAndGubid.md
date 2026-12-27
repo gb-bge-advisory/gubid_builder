@@ -177,6 +177,8 @@ physical frames.
 Libraries 79:50–52 encode signed edges, non-constant nodes and integer
 node/value pairs for split-creation drafts. Python still encodes text and byte
 constant records.
+Low-level library 79:53 encodes text and byte node/value pairs in GUBID;
+wrapper integration remains separate.
 The library registry is in
 [`gubid/stdlib.py`](../gubid/stdlib.py); detailed contracts and limitations
 are in [DatabaseArchitecture.md](DatabaseArchitecture.md). These are

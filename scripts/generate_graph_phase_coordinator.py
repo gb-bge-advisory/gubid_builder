@@ -2807,6 +2807,106 @@ def build():
                           "use sign and negative-one-minus-magnitude. Caller validates ownership, graph "
                           "semantics and indexes and discards output on failure. No staging or publication."),
         return_argument_intention="Number of physical frame bytes written.")
+
+    for operation in (3, 7):
+        function = g.node(K.EXTERNAL_FUNCTION, f"Call constant codec 32:{operation}.")
+        prototype, arguments = g.prototype(("int64",) * 4, "int64")
+        g.edge(function, prototype, 1, 0)
+        g.imports.append({"local_node_id": function, "library_id": 32, "external_id": operation,
+                          "source": 0, "bundle_version": None})
+        split_imports[32, operation] = function, arguments
+
+    def encode_constant_nodes(block, args):
+        s = Steps(block)
+        state = s.declare(c(0), "Check the logical constant stream and output limits.")
+        s.require(eq(eq(a(args, 0), a(args, 1)), c(0)), state)
+        for index in (2, 3, 4):
+            s.require(le(c(0), a(args, index)), state)
+        s.require(eq(g.binary("add", eq(a(args, 5), c(9)), eq(a(args, 5), c(10))), c(1)), state)
+        length = s.declare(g.native_call(6, 11, a(args, 0)), "Measure logical constant-node fields.")
+        capacity = s.declare(g.native_call(6, 11, a(args, 1)), "Measure physical output capacity.")
+        offset = s.declare(c(0), "Track the next logical constant node.")
+        output = s.declare(c(0), "Track the next physical frame.")
+        count = s.declare(c(0), "Count encoded constant nodes.")
+        total = s.declare(c(0), "Count encoded record bytes.")
+        entries = s.loop(g.binary("less", v(offset), v(length)))
+        entries.require(g.binary("less", v(count), a(args, 2)), state)
+        entries.require(le(c(40), g.binary("subtract", v(length), v(offset))), state)
+        fields = [entries.declare(call(9, 14, a(args, 0), g.binary("add", v(offset), c(index * 8))),
+                                  "Read a logical constant-node field.") for index in range(5)]
+        entries.edge(g.assign(offset, g.binary("add", v(offset), c(40))))
+        entries.require(g.binary("less", c(0), v(fields[0])), state)
+        entries.require(eq(g.binary("add", eq(v(fields[2]), c(5)), eq(v(fields[2]), c(10))), c(1)), state)
+        byte_value, _ = entries.branch(eq(v(fields[2]), c(10)))
+        byte_value.require(eq(a(args, 5), c(10)), state)
+        entries.require(le(v(fields[3]), g.binary("subtract", v(length), v(offset))), state)
+        value_offset = entries.declare(g.binary("add", v(offset), v(fields[3])), "Locate the constant value.")
+        entries.require(le(v(fields[4]), g.binary("subtract", v(length), v(value_offset))), state)
+        entries.require(le(v(fields[3]), c(2**63 - 33)), state)
+        entries.require(le(v(fields[4]), c(2**63 - 17)), state)
+        node_size = entries.declare(g.binary("add", v(fields[3]), c(32)), "Measure the node record.")
+        value_size = entries.declare(g.binary("add", v(fields[4]), c(16)), "Measure the constant record.")
+        entries.require(le(v(node_size), a(args, 4)), state)
+        entries.require(le(v(value_size), a(args, 4)), state)
+        entries.require(le(v(node_size), g.binary("subtract", a(args, 3), v(total))), state)
+        entries.require(le(v(value_size),
+                           g.binary("subtract", g.binary("subtract", a(args, 3), v(total)), v(node_size))), state)
+        entries.require(le(c(48), g.binary("subtract", v(capacity), v(output))), state)
+        available = entries.declare(g.binary("subtract", g.binary("subtract", v(capacity), v(output)), c(48)),
+                                    "Measure output capacity after frame headers.")
+        entries.require(le(v(node_size), v(available)), state)
+        entries.require(le(v(value_size), g.binary("subtract", v(available), v(node_size))), state)
+        kind = entries.declare(c(int(K.TEXT_CONSTANT)), "Select the constant node kind.")
+        byte_kind, _ = entries.branch(eq(v(fields[2]), c(10)))
+        byte_kind.edge(g.assign(kind, c(int(K.BYTES_CONSTANT))))
+        node_record = entries.declare(g.native_call(6, 10, v(node_size)), "Allocate the exact node record.")
+        outer, release_node = Steps(g.node(K.BLOCK)), Steps(g.node(K.BLOCK))
+        value_record = outer.declare(g.native_call(6, 10, v(value_size)), "Allocate the exact constant record.")
+        body, release_value = Steps(g.node(K.BLOCK)), Steps(g.node(K.BLOCK))
+        body.edge(call(27, 14, v(kind), v(fields[1]), a(args, 0), v(offset), v(fields[3]), v(node_record)))
+        text, binary = body.branch(eq(v(fields[2]), c(5)))
+        text.edge(call(32, 3, a(args, 0), v(value_offset), v(fields[4]), v(value_record)))
+        binary.edge(call(32, 7, a(args, 0), v(value_offset), v(fields[4]), v(value_record)))
+        body.edge(call(9, 15, a(args, 1), v(output), c(2)))
+        body.edge(call(9, 15, a(args, 1), g.binary("add", v(output), c(8)), v(fields[0])))
+        body.edge(call(9, 15, a(args, 1), g.binary("add", v(output), c(16)), v(node_size)))
+        body.edge(g.native_call(6, 15, v(node_record), c(0), a(args, 1),
+                                g.binary("add", v(output), c(24)), v(node_size)))
+        constant_offset = body.declare(g.binary("add", g.binary("add", v(output), c(24)), v(node_size)),
+                                       "Locate the constant frame.")
+        body.edge(call(9, 15, a(args, 1), v(constant_offset), v(fields[2])))
+        body.edge(call(9, 15, a(args, 1), g.binary("add", v(constant_offset), c(8)), v(fields[0])))
+        body.edge(call(9, 15, a(args, 1), g.binary("add", v(constant_offset), c(16)), v(value_size)))
+        body.edge(g.native_call(6, 15, v(value_record), c(0), a(args, 1),
+                                g.binary("add", v(constant_offset), c(24)), v(value_size)))
+        release_value.edge(g.native_call(6, 17, v(value_record)))
+        outer.edge(g.call(BUILTINS["scoped_cleanup"],
+                          (BUILTINS["scoped_body_argument"], BUILTINS["scoped_finally_argument"]),
+                          (body.block, release_value.block)))
+        release_node.edge(g.native_call(6, 17, v(node_record)))
+        entries.edge(g.call(BUILTINS["scoped_cleanup"],
+                            (BUILTINS["scoped_body_argument"], BUILTINS["scoped_finally_argument"]),
+                            (outer.block, release_node.block)))
+        entries.edge(g.assign(offset, g.binary("add", v(value_offset), v(fields[4]))))
+        entries.edge(g.assign(output, g.binary("add", g.binary("add", g.binary("add", v(output), c(48)),
+                                                                   v(node_size)), v(value_size))))
+        entries.edge(g.assign(total, g.binary("add", g.binary("add", v(total), v(node_size)), v(value_size))))
+        entries.edge(g.assign(count, g.binary("add", v(count), c(1))))
+        return v(output), s.position
+
+    g.function(
+        53, ("int64",) * 6, "int64", "Encode bounded logical text or byte nodes as physical creation frames.",
+        encode_constant_nodes,
+        parameter_intentions=("Distinct input of node ID, activation, table, lengths, intention and value bytes.",
+                              "Distinct output buffer large enough for all physical frames.",
+                              "Nonnegative maximum constant-node count.",
+                              "Nonnegative maximum total encoded record bytes, excluding frame headers.",
+                              "Nonnegative maximum bytes per encoded node or constant record.",
+                              "Catalog table count, nine or ten; byte constants require ten."),
+        result_intention=("Bytes written as adjacent node and constant frames for 79:4 or 79:7. "
+                          "Text and intentions must be UTF-8. Caller validates ownership, graph semantics "
+                          "and indexes and discards output on failure. No staging or publication."),
+        return_argument_intention="Number of physical frame bytes written.")
     document = g.document()
     document["metadata"][0]["library_id"] = 79
     return document
