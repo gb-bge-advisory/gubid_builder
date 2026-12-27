@@ -17940,7 +17940,10 @@ class MultiBitmapTransactionTests(unittest.TestCase):
         self.assertEqual(len(scoped_checks), 2)
         self.assertEqual(self.contents(ws, size), original)
 
-        for position in positions:
+        native_seeded = self.buffer(size)
+        self.assertEqual(self.call(6, 15, ws, 0, native_seeded, 0, size), (0, 0))
+        native_limits = phase_limits | {"max_intention_bytes": 32}
+        for iteration, position in enumerate(positions, 1):
             document = {"format": "gubid-graph-batch", "version": 1, "operations": [
                 {"op": "node", "as": "n", "kind": int(NodeKind.INTEGER_CONSTANT),
                  "value": rng.randrange(-1000, 1000), "intention": f"case {position}"},
@@ -17953,6 +17956,18 @@ class MultiBitmapTransactionTests(unittest.TestCase):
             expected = apply_batch(sqlite, document)
             actual = bitmap_directory.stage_discoverable_rooted_bitmap_graph_batch(runtime, ws, document, **graph_limits)
             self.assertEqual(actual["graph"], expected)
+            node = document["operations"][0]
+            direct_creations = [
+                {"op": "integer", "id": expected["aliases"]["n"], "value": node["value"],
+                 "intention": node["intention"]},
+                {"op": "edge", "id": expected["edges"][0], "source": 0, "target": expected["aliases"]["n"],
+                 "kind": 1, "position": position}]
+            with patch("sqlite3.connect", side_effect=AssertionError("SQLite must not be used")):
+                direct = bitmap_directory.stage_discoverable_rooted_bitmap_create_edit_remove_gubid_draft(
+                    runtime, native_seeded, direct_creations, [], [], **native_limits)
+            self.assertEqual((direct["graph"]["created_nodes"], direct["graph"]["created_edges"]), (1, 1))
+            with CatalogSnapshot(sqlite, multi_bitmap=True) as snapshot:
+                self.assertEqual(compare(runtime, snapshot, native_seeded, **snapshot_limits)["edges"], iteration)
             verify_edges()
         edge_ids = [row[0] for row in verify_edges()]
         before = self.contents(ws, size)
@@ -17998,6 +18013,15 @@ class MultiBitmapTransactionTests(unittest.TestCase):
                     runtime, ws, document, **graph_limits, batch_existing_index_leaves=True)
             self.assertEqual(sum(call.args[1:3] == (77, 33) for call in native.call_args_list), 1)
             self.assertEqual(actual["graph"], expected)
+            updates = [item] if operation == "update_edge" else []
+            removals = [item] if operation == "remove_edge" else []
+            with patch("sqlite3.connect", side_effect=AssertionError("SQLite must not be used")):
+                direct = bitmap_directory.stage_discoverable_rooted_bitmap_create_edit_remove_gubid_draft(
+                    runtime, native_seeded, [], updates, removals, **native_limits)
+            self.assertEqual((direct["graph"]["updates"], direct["graph"]["removed_edges"]),
+                             (len(updates), len(removals)))
+            with CatalogSnapshot(sqlite, multi_bitmap=True) as snapshot:
+                compare(runtime, snapshot, native_seeded, **snapshot_limits)
             verify_edges()
         destination = self.root / "discovered-index-export.sqlite"
         exporter = bitmap_directory.export_discovered_rooted_bitmap_catalog_sqlite
