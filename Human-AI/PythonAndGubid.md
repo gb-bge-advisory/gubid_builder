@@ -211,6 +211,9 @@ unindexed drafts. Indexed drafts use 80:20 for all binding stream forms to
 size and scope edge-pair snapshots in GUBID and compose both index edits, then
 refresh index reservations before draft validation. Callers discard failed
 drafts and outputs; publication remains separate.
+Low-level 80:21 sizes and scopes edge-pair snapshots for joint-split graph
+phases without bindings and stages both indexes; wrapper integration remains
+separate.
 Library 79:61 combines creation sizing with split-capable joint graph phases
 for unindexed drafts. Library 80:14 collects edge pairs around it for indexed
 drafts, which use 80:2 for index maintenance. Neither operation publishes.

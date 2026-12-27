@@ -1313,6 +1313,10 @@ ownership, reservations, graph semantics and initial/final index parity and
 discard failed drafts and outputs. No publication or catalog resize; indexed
 drafts use it for physical, logical, mixed and empty binding streams and refresh
 index reservations.
+Library 80:21 sizes and scopes edge-pair snapshots for joint-split graph phases
+without bindings and stages both indexes. Callers validate ownership, reservations,
+graph semantics and initial/final index parity and discard failed drafts and
+outputs. No publication or catalog resize; wrapper integration remains separate.
 Library 80:6 collects exact-sized pre/post edge-pair snapshots around 79:21;
 it does not maintain indexes or publish.
 `stage_rooted_bitmap_indexed_create_edit_remove_gubid_draft` uses 80:4 for

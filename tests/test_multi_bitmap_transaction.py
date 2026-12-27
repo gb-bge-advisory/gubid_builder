@@ -2697,6 +2697,43 @@ class MultiBitmapTransactionTests(unittest.TestCase):
         self.assertEqual(self.contents(sized_removal[0], size), self.contents(separate_removal[0], size))
         self.assertEqual(self.contents(sized_removal[40], 32),
                          b"".join(value.to_bytes(8, "little") for value in (1, 0, 1, 0)))
+
+        def joint_index_args():
+            args = mixed_index_args()
+            return args[:27] + [args[29], args[32]] + args[35:]
+
+        for index, value in ((34, logical_source), (28, -1), (28, 0), (31, -1),
+                             (30, binding_roots["outgoing_root"])):
+            invalid = joint_index_args()
+            invalid[index] = value
+            self.assertNotEqual(self.call(80, 21, *invalid)[0], 0)
+            self.assertEqual(self.contents(indexed_binding_seed, size), indexed_mixed_saved)
+        joint_index, joint_reference = joint_index_args(), joint_index_args()
+        self.assertEqual(self.call(80, 21, *joint_index), (0, 2))
+        pair_before, pair_after = self.buffer(0), self.buffer(56)
+        self.assertEqual(self.call(80, 14, *joint_reference[:29], pair_before, pair_after), (0, 2))
+        self.assertEqual(self.call(80, 2, joint_reference[0], joint_reference[29], joint_reference[30],
+                                   pair_before, pair_after, joint_reference[28], joint_reference[31],
+                                   joint_reference[32], joint_reference[18], joint_reference[33],
+                                   joint_reference[34]), (0, 2))
+        self.assertEqual(self.contents(joint_index[0], size), self.contents(joint_reference[0], size))
+        self.assertEqual(self.contents(joint_index[34], 32), self.contents(joint_reference[34], 32))
+        joint_remove, joint_remove_reference = joint_index_args(), joint_index_args()
+        for joint_args, source in ((joint_remove, joint_index[0]), (joint_remove_reference, joint_reference[0])):
+            self.assertEqual(self.call(6, 15, source, 0, joint_args[0], 0, size), (0, 0))
+            joint_args[3], joint_args[27], joint_args[7] = (
+                self.buffer(0), self.buffer(0), self.buffer(len(removal_bytes)))
+            self.write(joint_args[7], removal_bytes)
+        self.assertEqual(self.call(80, 21, *joint_remove), (0, 1))
+        pair_before, pair_after = self.buffer(56), self.buffer(0)
+        self.assertEqual(self.call(80, 14, *joint_remove_reference[:29], pair_before, pair_after), (0, 1))
+        self.assertEqual(self.call(80, 2, joint_remove_reference[0], joint_remove_reference[29],
+                                   joint_remove_reference[30], pair_before, pair_after, joint_remove_reference[28],
+                                   joint_remove_reference[31], joint_remove_reference[32], joint_remove_reference[18],
+                                   joint_remove_reference[33], joint_remove_reference[34]), (0, 2))
+        self.assertEqual(self.contents(joint_remove[0], size), self.contents(joint_remove_reference[0], size))
+        self.assertEqual(self.contents(joint_remove[34], 32),
+                         b"".join(value.to_bytes(8, "little") for value in (1, 0, 1, 0)))
         self.assertEqual(self.call(6, 15, indexed_binding_seed, 0, indexed_binding_draft, 0, size), (0, 0))
         indexed_binding_before = self.contents(indexed_binding_seed, size)
         self.assertEqual(self.call(6, 15, integrated_reference, 0, indexed_binding_reference, 0, size), (0, 0))
@@ -4903,7 +4940,7 @@ class MultiBitmapTransactionTests(unittest.TestCase):
         self.assertEqual(json.loads((base.ROOT / "gubid/data/stdlib/indexed-graph-coordinator.json").read_text()),
                          indexed_coordinator)
         self.assertEqual([item["external_id"] for item in read_library(self.loaded[80]._name)["exports"]],
-                         list(range(1, 21)))
+                         list(range(1, 22)))
         for exported in indexed_coordinator["public_functions"]:
             signature = inspect_function(self.root / "indexed-graph-coordinator.sqlite",
                                          exported["node_id"])["functions"][0]["signature"]
