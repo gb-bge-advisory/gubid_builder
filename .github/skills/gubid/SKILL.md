@@ -1028,8 +1028,8 @@ signed-edge inline records using that primitive. It enforces record, byte,
 split and staged-page limits; the caller owns the private draft and validates
 the complete graph, ownership and reservations.
 `stage_rooted_bitmap_create_batch_gubid_draft` can opt in to bounded inline
-creation splitting with `auto_split_creations` and `max_splits`. Python encodes
-text and byte constant records and validates the initial and final private graph; this
+creation splitting with `auto_split_creations` and `max_splits`. Python packs
+logical fields and validates the initial and final private graph; this
 mode can separately opt in to overflow allocation but not precompaction.
 The experimental three-phase wrapper also offers this creation mode through
 `auto_split_creations` and `max_creation_splits`; GUBID coordinates it with
@@ -1048,8 +1048,8 @@ Operation 8 validates the initial graph, stages split-capable physical
 creations and invokes the validated update/removal phases in one GUBID call.
 Its physical stream requires each constant-kind node to be immediately
 followed by its matching constant. The split-creation wrapper invokes operation
-8 unless node-update splitting is also enabled; Python encodes text and byte
-constant records and performs pre/post ownership checks.
+8 unless node-update splitting is also enabled; Python packs logical fields
+and performs pre/post ownership checks.
 Operation 9 replaces one existing inline record with compact-and-split retry.
 When needed, it temporarily removes the old record from the disposable draft
 before replanning the split. Callers coordinate old overflow reclamation,
@@ -1209,11 +1209,11 @@ wrappers use it for non-constant nodes.
 Library 79:52 encodes bounded logical integer nodes into adjacent node and
 integer creation frames. It does not stage or validate graph/index semantics;
 discard output on failure. Split-creation and three-phase draft wrappers use
-it for integers; Python still encodes text and byte constant records.
+it for integers.
 Library 79:53 encodes bounded text or byte nodes into adjacent node/value
 creation frames, checking UTF-8 and requiring ten tables for bytes. It does
 not stage or validate graph/index semantics; discard output on failure.
-Split-creation wrappers do not yet use it.
+Split-creation and three-phase draft wrappers use it for text and bytes.
 Library 80:6 collects exact-sized pre/post edge-pair snapshots around 79:21;
 it does not maintain indexes or publish.
 `stage_rooted_bitmap_indexed_create_edit_remove_gubid_draft` uses 80:4 for

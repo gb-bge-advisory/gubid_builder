@@ -4314,7 +4314,8 @@ def _pack_graph_physical_split_creations(operations, *, table_count, max_value_b
         raise ValueError("Graph creation record limit exceeded")
     if _logical_nodes and not _logical_edges:
         raise ValueError("Logical node encoding requires logical edge encoding")
-    records, node_fields, integer_fields, segments, logical_count = [], bytearray(), bytearray(), [], 0
+    records, node_fields, integer_fields, constant_fields, segments, logical_count = (
+        [], bytearray(), bytearray(), bytearray(), [], 0)
     for operation in operations:
         category = operation["op"]
         if category == "edge":
@@ -4322,7 +4323,7 @@ def _pack_graph_physical_split_creations(operations, *, table_count, max_value_b
         kind = (operation["kind"] if category == "node" else NodeKind.INTEGER_CONSTANT if category == "integer"
                 else NodeKind.TEXT_CONSTANT if isinstance(operation["value"], str) else NodeKind.BYTES_CONSTANT)
         node_id = operation["id"]
-        if _logical_nodes and category in ("node", "integer"):
+        if _logical_nodes:
             active = operation.get("active", 1)
             if active not in (0, 1):
                 raise ValueError("Invalid node activation")
@@ -4332,11 +4333,19 @@ def _pack_graph_physical_split_creations(operations, *, table_count, max_value_b
                                    _number(len(intention)) + intention)
                 segments.append(("node", 56 + len(intention)))
                 logical_count += 1
-            else:
+            elif category == "integer":
                 sign, magnitude = _signed(operation["value"])
                 integer_fields.extend(_number(node_id, positive=True) + _number(active) + _number(sign) + magnitude +
                                       _number(len(intention)) + intention)
                 segments.append(("integer", 104 + len(intention)))
+                logical_count += 2
+            else:
+                value = operation["value"]
+                table = 5 if isinstance(value, str) else 10
+                value = value.encode("utf-8") if isinstance(value, str) else value
+                constant_fields.extend(_number(node_id, positive=True) + _number(active) + _number(table) +
+                                       _number(len(intention)) + _number(len(value)) + intention + value)
+                segments.append(("constant", 96 + len(intention) + len(value)))
                 logical_count += 2
             continue
         node_record = encode_catalog_row("raw_nodes", {
@@ -4375,31 +4384,33 @@ def _pack_graph_physical_split_creations(operations, *, table_count, max_value_b
             raise ValueError("Graph creation stream exceeds limit")
         if _logical_nodes:
             return packed, logical_edges, nodes, edges, physical_nodes, (
-                node_fields, integer_fields, segments, logical_size)
+                node_fields, integer_fields, constant_fields, segments, logical_size)
         return packed, logical_edges, nodes, edges, physical_nodes
     return packed, nodes, edges, physical_nodes
 
 
-def _graph_split_creation_buffer(runtime, buffer, nodes, edges, node_encoding=None, *, max_value_bytes=None):
+def _graph_split_creation_buffer(runtime, buffer, nodes, edges, node_encoding=None, *,
+                                 max_value_bytes=None, table_count=None):
     edge_count = len(edges) // 56
-    logical_fields, integer_fields, segments, logical_size = (
-        node_encoding if node_encoding is not None else (b"", b"", (), 0))
+    logical_fields, integer_fields, constant_fields, segments, logical_size = (
+        node_encoding if node_encoding is not None else (b"", b"", b"", (), 0))
     node_size = len(nodes) + logical_size
     source = buffer(node_size + edge_count * 80)
-    if logical_fields or integer_fields:
+    if logical_fields or integer_fields or constant_fields:
         physical_nodes = buffer(len(nodes))
         runtime.write_buffer(physical_nodes, bytes(nodes))
         inputs, offsets = {"physical": physical_nodes}, {"physical": 0}
         for category, data, operation, headers in (("node", logical_fields, 51, 24),
-                                                    ("integer", integer_fields, 52, 48)):
+                                                    ("integer", integer_fields, 52, 48),
+                                                    ("constant", constant_fields, 53, 48)):
             if not data:
                 continue
             length = sum(size for selected, size in segments if selected == category)
             count = sum(1 for selected, _ in segments if selected == category)
             fields, encoded = buffer(len(data)), buffer(length)
             runtime.write_buffer(fields, bytes(data))
-            if _invoke(runtime, 79, operation, fields, encoded, count, length - headers * count,
-                       max_value_bytes) != length:
+            arguments = (fields, encoded, count, length - headers * count, max_value_bytes)
+            if _invoke(runtime, 79, operation, *arguments, *((table_count,) if operation == 53 else ())) != length:
                 raise ValueError("Graph node encoding length changed")
             inputs[category], offsets[category] = encoded, 0
         destination = 0
@@ -4444,7 +4455,7 @@ def _stage_rooted_bitmap_create_batch_split_gubid(
 
         private, directory = buffer(size), buffer(4096)
         source = _graph_split_creation_buffer(runtime, buffer, packed, logical_edges, node_encoding,
-                                              max_value_bytes=max_value_bytes)
+                                              max_value_bytes=max_value_bytes, table_count=table_count)
         _invoke(runtime, 6, 15, write_set, 0, private, 0, size)
         validate_rooted_bitmap_catalog_gubid_draft(runtime, private, **validation)
         _invoke(runtime, 18, 4, private, 1, directory)
@@ -6136,7 +6147,7 @@ def stage_rooted_bitmap_create_edit_remove_gubid_draft(
             private, directory, update_source, removal_source, totals, summary, created = (
                 buffer(length) for length in (size, PAGE_SIZE, len(packed_updates), len(packed_removals), 16, 16, 16))
             source = _graph_split_creation_buffer(runtime, buffer, packed_physical, packed_logical_edges,
-                                                   node_encoding, max_value_bytes=max_value_bytes)
+                                                   node_encoding, max_value_bytes=max_value_bytes, table_count=table_count)
             _invoke(runtime, 6, 15, write_set, 0, private, 0, size)
             _rooted_catalog_tables(runtime, private, **validation)
             _invoke(runtime, 18, 4, private, 1, directory)

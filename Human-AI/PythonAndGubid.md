@@ -174,11 +174,9 @@ including standard imports against the bundled catalog.
 Draft wrappers use library 79:49 to encode logical binding frames in GUBID,
 including in mixed streams. Python validates logical inputs and packs supplied
 physical frames.
-Libraries 79:50–52 encode signed edges, non-constant nodes and integer
-node/value pairs for split-creation drafts. Python still encodes text and byte
-constant records.
-Low-level library 79:53 encodes text and byte node/value pairs in GUBID;
-wrapper integration remains separate.
+Libraries 79:50–53 encode signed edges, non-constant nodes and constant
+node/value pairs for split-creation drafts. Python still packs logical fields
+and coordinates their ordered streams.
 The library registry is in
 [`gubid/stdlib.py`](../gubid/stdlib.py); detailed contracts and limitations
 are in [DatabaseArchitecture.md](DatabaseArchitecture.md). These are
