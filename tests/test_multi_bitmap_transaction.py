@@ -2814,6 +2814,24 @@ class MultiBitmapTransactionTests(unittest.TestCase):
             self.assertEqual(self.contents(alt_actual[0], size), self.contents(alt_reference[0], size))
             self.assertEqual(self.contents(alt_actual[graph_count + 6], 32),
                              self.contents(alt_reference[graph_count + 6], 32))
+            def alternative_directory_args():
+                directory_alternative = alternative_index_args(alternative_operation)
+                directory_alternative[sequence_index] = large_binding_options["max_directory_pages"]
+                directory_alternative[graph_count + 5] = large_binding_options["max_ranges"]
+                return directory_alternative
+
+            for directory_alt_index, directory_alt_value in (
+                    (sequence_index, 0), (graph_count + 5, 0),
+                    (graph_count + 6, logical_source), (graph_count + 6, self.buffer(31)), (graph_count, 0)):
+                invalid = alternative_directory_args()
+                invalid[directory_alt_index] = directory_alt_value
+                self.assertNotEqual(self.call(80, alternative_operation + 4, *invalid)[0], 0)
+                self.assertEqual(self.contents(indexed_binding_seed, size), indexed_mixed_saved)
+            directory_alt_actual = alternative_directory_args()
+            self.assertEqual(self.call(80, alternative_operation + 4, *directory_alt_actual), (0, 2))
+            self.assertEqual(self.contents(directory_alt_actual[0], size), self.contents(alt_actual[0], size))
+            self.assertEqual(self.contents(directory_alt_actual[graph_count + 6], 32),
+                             self.contents(alt_actual[graph_count + 6], 32))
             alt_removed = alternative_index_args(alternative_operation)
             self.assertEqual(self.call(6, 15, alt_actual[0], 0, alt_removed[0], 0, size), (0, 0))
             alt_removed[3], alt_removed[graph_count - 1], alt_removed[removal_index] = (
@@ -2823,6 +2841,15 @@ class MultiBitmapTransactionTests(unittest.TestCase):
             self.assertEqual(self.contents(alt_removed[0], size), self.contents(joint_remove[0], size))
             self.assertEqual(self.contents(alt_removed[graph_count + 6], 32),
                              b"".join(value.to_bytes(8, "little") for value in (1, 0, 1, 0)))
+            directory_alt_removed = alternative_directory_args()
+            self.assertEqual(self.call(6, 15, directory_alt_actual[0], 0, directory_alt_removed[0], 0, size), (0, 0))
+            directory_alt_removed[3], directory_alt_removed[graph_count - 1], directory_alt_removed[removal_index] = (
+                self.buffer(0), self.buffer(0), self.buffer(len(removal_bytes)))
+            self.write(directory_alt_removed[removal_index], removal_bytes)
+            self.assertEqual(self.call(80, alternative_operation + 4, *directory_alt_removed), (0, 1))
+            self.assertEqual(self.contents(directory_alt_removed[0], size), self.contents(alt_removed[0], size))
+            self.assertEqual(self.contents(directory_alt_removed[graph_count + 6], 32),
+                             self.contents(alt_removed[graph_count + 6], 32))
         self.assertEqual(self.call(6, 15, indexed_binding_seed, 0, indexed_binding_draft, 0, size), (0, 0))
         indexed_binding_before = self.contents(indexed_binding_seed, size)
         self.assertEqual(self.call(6, 15, integrated_reference, 0, indexed_binding_reference, 0, size), (0, 0))
@@ -5028,7 +5055,7 @@ class MultiBitmapTransactionTests(unittest.TestCase):
         self.assertEqual(json.loads((base.ROOT / "gubid/data/stdlib/indexed-graph-coordinator.json").read_text()),
                          indexed_coordinator)
         self.assertEqual([item["external_id"] for item in read_library(self.loaded[80]._name)["exports"]],
-                         list(range(1, 26)))
+                         list(range(1, 28)))
         for exported in indexed_coordinator["public_functions"]:
             signature = inspect_function(self.root / "indexed-graph-coordinator.sqlite",
                                          exported["node_id"])["functions"][0]["signature"]

@@ -4493,6 +4493,8 @@ Indexed drafts use it for physical, logical, mixed and empty binding streams
 and refresh index reservations. No publication or catalog resize.
 Library 80:25 similarly scopes directory workspaces around 80:21. Indexed
 joint-split drafts without bindings use it and refresh index reservations.
+Low-level 80:26 and 80:27 similarly scope directory workspaces around 80:22
+and 80:23; wrapper integration remains separate.
 Library 80 operation 6 collects pre- and post-phase edge pairs around 79:21.
 The caller supplies exact-sized buffers, validates ownership and parity, and
 discards failed drafts; indexed joint-split wrappers without bindings use 80:25.

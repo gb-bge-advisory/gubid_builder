@@ -1191,7 +1191,7 @@ def build():
         scoped_buffers(s, (op("multiply", before_count, c(56)),), before_phase)
         return v(staged), s.position
 
-    g.function(
+    sized_node_function, sized_node_arguments = g.function(
         22, ("int64",) * 33, "int64", "Stage node-split graph phases and self-sized index edits.",
         lambda block, args: stage_graph_with_sized_indexes(
             block, args, 62, 26, 17, (1, 3, 4, 5, 6, 13, 14, 17, 21, 25)),
@@ -1219,7 +1219,7 @@ def build():
                           "no publication or catalog resize."),
         return_argument_intention="Number of successfully staged graph operations.")
 
-    g.function(
+    sized_unsplit_function, sized_unsplit_arguments = g.function(
         23, ("int64",) * 34, "int64", "Stage unsplit-update graph phases and self-sized index edits.",
         lambda block, args: stage_graph_with_sized_indexes(
             block, args, 63, 27, 16, (1, 3, 4, 5, 12, 13, 16, 25, 26)),
@@ -1359,6 +1359,60 @@ def build():
         result_intention=("Number of graph operations. Caller validates graph semantics, ownership, reservations "
                           "and initial/final index parity and discards private drafts and outputs on failure; "
                           "no publication or catalog resize."),
+        return_argument_intention="Number of successfully staged graph operations.")
+    g.function(
+        26, ("int64",) * 33, "int64", "Stage node-split graph phases and indexes with directory workspaces.",
+        lambda block, args: stage_graph_with_directory(
+            block, args, sized_node_function, sized_node_arguments, 33, 17, 31),
+        parameter_intentions=("Disposable private active write set bound to a stable exclusively locked cache.",
+                              "Distinct caller-validated directory page.", "Catalog table count, nine or ten.",
+                              "Distinct tagged ordered logical node stream.", "Distinct logical node update stream.",
+                              "Distinct graph-update stream excluding node updates.", "Distinct graph removal stream.",
+                              "Nonnegative shared operation limit.", "Nonnegative maximum record bytes.",
+                              "Nonnegative maximum staged graph pages.", "Nonnegative maximum catalog records.",
+                              "Nonnegative maximum catalog bytes.", "Nonnegative per-tree footprint limit.",
+                              "Distinct 16-byte record totals output.", "Distinct 16-byte removal counts output.",
+                              "Nonnegative node intention byte limit.", "Nonnegative constant update byte limit.",
+                              "Positive bitmap directory page limit.", "Nonnegative creation overflow-page limit.",
+                              "Nonnegative creation split limit.", "Nonnegative node update split limit.",
+                              "Distinct 16-byte creation counts output.", "Nonnegative update overflow-page limit.",
+                              "Update overflow mode, zero through three.",
+                              "Zero or one to reclaim removed overflow chains.",
+                              "Distinct logical edge creation stream.", "Nonnegative edge scan limit.",
+                              "Already-owned outgoing index root.", "Distinct already-owned incoming index root.",
+                              "Nonnegative maximum index children.", "Nonnegative maximum staged index pages.",
+                              "Positive bitmap descriptor limit.",
+                              "Distinct 32-byte output receiving four sorted key-change counts."),
+        result_intention=("Number of graph operations. Caller validates graph semantics, ownership, reservations "
+                          "and initial/final index parity and discards private drafts and outputs on failure; "
+                          "no publication or catalog resize."),
+        return_argument_intention="Number of successfully staged graph operations.")
+    g.function(
+        27, ("int64",) * 34, "int64", "Stage unsplit-update graph phases and indexes with directory workspaces.",
+        lambda block, args: stage_graph_with_directory(
+            block, args, sized_unsplit_function, sized_unsplit_arguments, 34, 16, 32),
+        parameter_intentions=("Disposable private active write set bound to a stable exclusively locked cache.",
+                              "Distinct caller-validated directory page.", "Catalog table count, nine or ten.",
+                              "Distinct tagged ordered logical node stream.", "Distinct packed graph update stream.",
+                              "Distinct packed graph removal stream.", "Nonnegative shared operation limit.",
+                              "Nonnegative maximum record bytes.", "Nonnegative maximum staged graph pages.",
+                              "Nonnegative maximum catalog records.", "Nonnegative maximum catalog bytes.",
+                              "Nonnegative per-tree footprint limit.", "Distinct 16-byte record totals output.",
+                              "Distinct 16-byte removal counts output.", "Nonnegative node intention byte limit.",
+                              "Nonnegative constant update byte limit.", "Positive bitmap directory page limit.",
+                              "Nonnegative maximum allocated or retired overflow pages per record.",
+                              "Zero or one to compact update targets.", "Zero or one to allocate update overflow.",
+                              "Zero or one to retire replaced overflow chains.", "Zero or one to compact replacements.",
+                              "Zero or one to retire removed overflow chains.",
+                              "Nonnegative update-target compaction limit.", "Nonnegative creation split limit.",
+                              "Distinct 16-byte creation counts output.", "Distinct logical edge creation stream.",
+                              "Nonnegative edge scan limit.", "Already-owned outgoing index root.",
+                              "Distinct already-owned incoming index root.", "Nonnegative maximum index children.",
+                              "Nonnegative maximum staged index pages.", "Positive bitmap descriptor limit.",
+                              "Distinct 32-byte output receiving four sorted key-change counts."),
+        result_intention=("Number of graph operations. Update/removal leaf splitting is unsupported. Caller "
+                          "validates graph semantics, ownership, reservations and initial/final index parity and "
+                          "discards private drafts and outputs on failure; no publication or catalog resize."),
         return_argument_intention="Number of successfully staged graph operations.")
     document = g.document()
     document["metadata"][0]["library_id"] = 80

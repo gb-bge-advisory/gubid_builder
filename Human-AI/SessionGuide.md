@@ -135,6 +135,8 @@ Library 80:25 additionally scopes their directory workspaces and is used by
 indexed drafts.
 Libraries 80:22 and 80:23 do the same for node-split and unsplit-update graph
 phases in indexed drafts.
+Low-level 80:26 and 80:27 additionally scope their directory workspaces;
+wrapper integration remains separate.
 Library 79:61 combines creation sizing with split-capable joint graph phases
 for unindexed drafts. Library 80:14 collects edge pairs around it without
 index maintenance. Neither operation publishes.
