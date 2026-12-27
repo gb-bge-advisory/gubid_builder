@@ -3146,6 +3146,78 @@ def build():
                           "reservations and executable/library semantics and discards private drafts and "
                           "outputs on failure. No index edits or publication."),
         return_argument_intention="The number of completed graph operations and binding inserts.")
+
+    def size_creation_streams(block, args):
+        s = Steps(block)
+        state = s.declare(c(0), "Check the logical creation streams and sizing limits.")
+        for left, right in ((0, 1), (0, 2), (1, 2)):
+            s.require(eq(eq(a(args, left), a(args, right)), c(0)), state)
+        for index in (3, 4, 5):
+            s.require(le(c(0), a(args, index)), state)
+        s.require(eq(g.native_call(6, 11, a(args, 2)), c(32)), state)
+        length = s.declare(g.native_call(6, 11, a(args, 0)), "Measure logical node fields.")
+        edge_length = s.declare(g.native_call(6, 11, a(args, 1)), "Measure logical edge fields.")
+        s.require(eq(g.binary("remainder", v(edge_length), c(56)), c(0)), state)
+        s.require(le(v(edge_length), a(args, 5)), state)
+        edges = s.declare(g.binary("divide", v(edge_length), c(56)), "Count logical edges.")
+        s.require(le(v(edges), a(args, 4)), state)
+        offset = s.declare(c(0), "Track the next logical node.")
+        count = s.declare(c(0), "Count logical nodes.")
+        physical = s.declare(c(0), "Count physical node and constant records.")
+        output = s.declare(c(0), "Count physical node-frame bytes.")
+        record_bytes = s.declare(c(0), "Count physical node-record bytes.")
+        entries = s.loop(g.binary("less", v(offset), v(length)))
+        entries.require(g.binary("less", v(count), a(args, 3)), state)
+        entries.require(le(c(16), g.binary("subtract", v(length), v(offset))), state)
+        tag = entries.declare(call(9, 14, a(args, 0), v(offset)), "Read the node category.")
+        payload = entries.declare(call(9, 14, a(args, 0), g.binary("add", v(offset), c(8))),
+                                  "Read the logical payload size.")
+        entries.edge(g.assign(offset, g.binary("add", v(offset), c(16))))
+        entries.require(le(v(payload), g.binary("subtract", v(length), v(offset))), state)
+        entries.require(le(v(tag), c(2)), state)
+        extra = entries.declare(c(24), "Select physical framing overhead.")
+        headers = entries.declare(c(24), "Select physical frame-header bytes.")
+        records = entries.declare(c(1), "Count physical records for this node.")
+        ordinary, other = entries.branch(eq(v(tag), c(0)))
+        ordinary.require(le(c(32), v(payload)), state)
+        other.require(le(c(40), v(payload)), state)
+        other.edge(g.assign(records, c(2)))
+        other.edge(g.assign(headers, c(48)))
+        integer, constant = other.branch(eq(v(tag), c(1)))
+        integer.edge(g.assign(extra, c(64)))
+        constant.edge(g.assign(extra, c(56)))
+        entries.require(le(v(records), g.binary("subtract", g.binary("subtract", a(args, 4), v(edges)),
+                                                  v(physical))), state)
+        entries.require(le(v(extra), g.binary("subtract", c(2**63 - 1), v(output))), state)
+        entries.require(le(v(payload), g.binary("subtract",
+                           g.binary("subtract", c(2**63 - 1), v(output)), v(extra))), state)
+        frame_size = entries.declare(g.binary("add", v(payload), v(extra)), "Measure node frames.")
+        size = entries.declare(g.binary("subtract", v(frame_size), v(headers)), "Measure node record bytes.")
+        entries.require(le(v(size), g.binary("subtract", g.binary("subtract", a(args, 5), v(edge_length)),
+                                              v(record_bytes))), state)
+        entries.edge(g.assign(offset, g.binary("add", v(offset), v(payload))))
+        entries.edge(g.assign(output, g.binary("add", v(output), v(frame_size))))
+        entries.edge(g.assign(record_bytes, g.binary("add", v(record_bytes), v(size))))
+        entries.edge(g.assign(physical, g.binary("add", v(physical), v(records))))
+        entries.edge(g.assign(count, g.binary("add", v(count), c(1))))
+        s.require(le(v(edges), g.binary("divide", g.binary("subtract", c(2**63 - 1), v(output)), c(80))), state)
+        for index, value in enumerate((v(output), v(record_bytes), v(count), v(physical))):
+            s.edge(call(9, 15, a(args, 2), c(index * 8), value))
+        return g.binary("add", v(output), g.binary("multiply", v(edges), c(80))), s.position
+
+    g.function(
+        58, ("int64",) * 6, "int64", "Size bounded logical node and edge creation streams.",
+        size_creation_streams,
+        parameter_intentions=("Distinct input buffer of tagged logical nodes.",
+                              "Distinct input buffer of fixed-width logical edges.",
+                              "Distinct 32-byte output: node frame bytes, node record bytes, logical node count, "
+                              "physical node record count.",
+                              "Nonnegative maximum logical nodes.", "Nonnegative maximum physical records.",
+                              "Nonnegative maximum total record bytes, excluding frame headers."),
+        result_intention=("Exact combined physical creation-stream size. Checks framing and counts but does not "
+                          "validate node or edge field semantics, ownership, references or indexes. "
+                          "Caller discards outputs on failure; no encoding, staging or publication."),
+        return_argument_intention="Exact physical frame bytes for nodes followed by edges.")
     document = g.document()
     document["metadata"][0]["library_id"] = 79
     return document

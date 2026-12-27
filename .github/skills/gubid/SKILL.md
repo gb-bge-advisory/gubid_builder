@@ -1238,6 +1238,10 @@ Library 80:12 collects pre- and post-phase edge pairs around 79:57. It neither
 maintains indexes nor publishes; callers validate parity and discard failed
 private drafts and outputs. Explicit-root and discovered indexed
 graph-and-binding drafts use it with 80:2 for index edits.
+Library 79:58 sizes ordered logical creation streams, reporting node frame and
+record bytes and logical and physical node counts. It checks framing and
+budgets, not field or graph semantics; discard outputs on failure. Draft
+wrappers do not yet use it.
 Library 80:6 collects exact-sized pre/post edge-pair snapshots around 79:21;
 it does not maintain indexes or publish.
 `stage_rooted_bitmap_indexed_create_edit_remove_gubid_draft` uses 80:4 for

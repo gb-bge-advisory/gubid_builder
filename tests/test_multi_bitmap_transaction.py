@@ -474,6 +474,27 @@ class MultiBitmapTransactionTests(unittest.TestCase):
                                       edges, edges * 56)[0], 0)
         self.assertEqual(self.call(79, 55, self.buffer(0), self.buffer(0), self.buffer(0), 0, 0, 0, 9, 0, 0),
                          (0, 0))
+        sizes = self.buffer(32)
+        sizing = [nodes, edge_input, sizes, count, physical_count + edges, node_bytes + edges * 56]
+        self.assertEqual(self.call(79, 58, *sizing), (0, len(expected)))
+        self.assertEqual([int.from_bytes(self.contents(sizes, 32)[index:index + 8], "little")
+                          for index in range(0, 32, 8)],
+                         [len(expected) - edges * 80, node_bytes, count, physical_count])
+        for index, replacement in ((0, edge_input), (1, nodes), (2, nodes), (2, edge_input),
+                                   (2, self.buffer(31)), (3, count - 1), (4, physical_count + edges - 1),
+                                   (5, node_bytes + edges * 56 - 1), (3, -1), (4, -1), (5, -1),
+                                   (1, malformed)):
+            invalid = sizing.copy()
+            invalid[index] = replacement
+            with self.subTest(index=index, replacement=replacement):
+                self.assertNotEqual(self.call(79, 58, *invalid)[0], 0)
+        for data in (b"\x00" * 15, bytes([3]) + bytes(logical_nodes[1:]), bytes(logical_nodes[:-1])):
+            invalid = self.buffer(len(data))
+            self.write(invalid, data)
+            self.assertNotEqual(self.call(79, 58, invalid, edge_input, sizes, count,
+                                          physical_count + edges, node_bytes + edges * 56)[0], 0)
+        self.assertEqual(self.call(79, 58, self.buffer(0), self.buffer(0), sizes, 0, 0, 0), (0, 0))
+        self.assertEqual(self.contents(sizes, 32), bytes(32))
 
     @classmethod
     def setUpClass(cls):
@@ -4424,7 +4445,7 @@ class MultiBitmapTransactionTests(unittest.TestCase):
         self.assertEqual(json.loads((base.ROOT / "gubid/data/stdlib/graph-phase-coordinator.json").read_text()),
                          coordinator)
         self.assertEqual([item["external_id"] for item in read_library(self.loaded[79]._name)["exports"]],
-                         list(range(1, 58)))
+                         list(range(1, 59)))
         for exported in coordinator["public_functions"]:
             signature = inspect_function(self.root / "graph-phase-coordinator.sqlite",
                                          exported["node_id"])["functions"][0]["signature"]

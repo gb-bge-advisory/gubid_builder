@@ -184,6 +184,8 @@ Library 79:57 composes logical creation encoding with graph and binding phases
 for the unindexed draft. Library 80:12 collects pre/post edge pairs around
 79:57 for indexed drafts, which use 80:2 for index maintenance. Neither
 operation publishes.
+Low-level 79:58 sizes logical creation streams; wrapper integration remains
+separate.
 The library registry is in
 [`gubid/stdlib.py`](../gubid/stdlib.py); detailed contracts and limitations
 are in [DatabaseArchitecture.md](DatabaseArchitecture.md). These are
