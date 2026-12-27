@@ -1198,6 +1198,10 @@ catalog membership, reserved IDs, references or executable/library semantics;
 discard its output after failure. The binding-insert and three-phase draft
 wrappers use it for logical inputs, including mixed logical and physical
 streams. Python validates standard imports and packs supplied physical frames.
+Library 79:50 encodes bounded logical signed edges into physical creation
+frames, including the zero and minimum-ID special keys. It does not stage,
+validate graph references or indexes, or publish; discard output on failure.
+Split-creation wrappers do not yet use it.
 Library 80:6 collects exact-sized pre/post edge-pair snapshots around 79:21;
 it does not maintain indexes or publish.
 `stage_rooted_bitmap_indexed_create_edit_remove_gubid_draft` uses 80:4 for

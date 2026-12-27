@@ -188,6 +188,43 @@ class MultiBitmapTransactionTests(unittest.TestCase):
         self.assertNotEqual(self.call(79, 49, self.buffer(47), output, 1, 40)[0], 0)
         self.assertEqual(self.call(79, 49, self.buffer(0), self.buffer(0), 0, 0), (0, 0))
 
+    def test_gubid_encodes_logical_edge_frames(self):
+        edge_ids = (-(2**63), -1, 0, 1, 2**63 - 1)
+        positions = (2**63 - 1, -(2**63), -1, 0, 1)
+
+        def signed(number):
+            return (1, -number - 1) if number < 0 else (0, number)
+
+        rows = [(*signed(edge_id), 0, 1000001, 1, *signed(position))
+                for edge_id, position in zip(edge_ids, positions)]
+        data = b"".join(field.to_bytes(8, "little") for row in rows for field in row)
+        records = [encode_catalog_row("edges", {"id": edge_id, "source_id": 0, "target_id": 1000001,
+                                                "kind": 1, "position": position})
+                   for edge_id, position in zip(edge_ids, positions)]
+        expected = b"".join(table.to_bytes(8, "little") + key.to_bytes(8, "little") +
+                            len(record).to_bytes(8, "little") + record for table, key, record in records)
+        source, output = self.buffer(len(data)), self.buffer(len(expected))
+        self.write(source, data)
+        self.assertEqual(self.call(79, 50, source, output, 5, 280), (0, len(expected)))
+        self.assertEqual(self.contents(output, len(expected)), expected)
+        self.assertEqual(self.contents(source, len(data)), data)
+        for count, byte_limit, capacity in ((4, 280, len(expected)), (5, 279, len(expected)),
+                                            (5, 280, len(expected) - 1), (-1, 280, len(expected)),
+                                            (5, -1, len(expected))):
+            with self.subTest(count=count, byte_limit=byte_limit, capacity=capacity):
+                self.assertNotEqual(self.call(79, 50, source, self.buffer(capacity), count, byte_limit)[0], 0)
+        self.assertNotEqual(self.call(79, 50, source, source, 5, 280)[0], 0)
+        for row in ((2, 0, 0, 1, 1, 0, 0), (0, 1, 0, 1, 1, 2, 0),
+                    (0, 1, 0, 0, 1, 0, 0), (0, 1, 0, 1, 3, 0, 0),
+                    (0, 2**63, 0, 1, 1, 0, 0)):
+            invalid_data = b"".join(field.to_bytes(8, "little") for field in row)
+            invalid = self.buffer(len(invalid_data))
+            self.write(invalid, invalid_data)
+            with self.subTest(row=row):
+                self.assertNotEqual(self.call(79, 50, invalid, output, 1, 56)[0], 0)
+        self.assertNotEqual(self.call(79, 50, self.buffer(55), output, 1, 56)[0], 0)
+        self.assertEqual(self.call(79, 50, self.buffer(0), self.buffer(0), 0, 0), (0, 0))
+
     @classmethod
     def setUpClass(cls):
         tree.TreeInventoryTests.setUpClass.__func__(cls)
@@ -1635,6 +1672,13 @@ class MultiBitmapTransactionTests(unittest.TestCase):
         packed = b"".join(table.to_bytes(8, "little") + key.to_bytes(8, "little") +
                           len(record).to_bytes(8, "little") + record for table, key, record in records)
         record_bytes = sum(len(record) for _, _, record in records)
+        edge_fields = (0, 1, 0, 25, 1, 0, 0)
+        edge_data = b"".join(value.to_bytes(8, "little") for value in edge_fields)
+        edge_source, edge_frame = self.buffer(len(edge_data)), self.buffer(80)
+        self.write(edge_source, edge_data)
+        self.assertEqual(self.call(79, 50, edge_source, edge_frame, 1, 56), (0, 80))
+        self.assertEqual(self.contents(edge_frame, 80), packed[-80:])
+        packed = packed[:-80] + self.contents(edge_frame, 80)
         stream, directory = self.buffer(len(packed)), self.buffer()
         self.write(stream, packed)
         self.assertEqual(self.call(18, 4, ws, 1, directory), (0, 1))
@@ -3943,7 +3987,7 @@ class MultiBitmapTransactionTests(unittest.TestCase):
         self.assertEqual(json.loads((base.ROOT / "gubid/data/stdlib/graph-phase-coordinator.json").read_text()),
                          coordinator)
         self.assertEqual([item["external_id"] for item in read_library(self.loaded[79]._name)["exports"]],
-                         list(range(1, 50)))
+                         list(range(1, 51)))
         for exported in coordinator["public_functions"]:
             signature = inspect_function(self.root / "graph-phase-coordinator.sqlite",
                                          exported["node_id"])["functions"][0]["signature"]

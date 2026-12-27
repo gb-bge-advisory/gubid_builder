@@ -4339,6 +4339,14 @@ must fit the resulting frames, and callers must discard it after failure.
 Binding-insert and three-phase draft wrappers use 79:49 for logical inputs,
 including mixed logical and physical streams. Python checks input fields and
 bundled standard-catalog membership, and packs supplied physical frames.
+Library 79:50 separately converts fixed-width logical edge fields into 79:4
+or 79:7 physical creation frames, preserving signed edge-ID partitions and
+positions. Each 56-byte input contains seven checked little-endian fields:
+ID sign and magnitude, source, target, kind, and position sign and magnitude;
+negative values use negative-one-minus-magnitude. It bounds count, record
+bytes and output capacity. It neither stages nor checks ownership, endpoints,
+cycles or index parity, and callers discard output on failure. Split-creation
+wrappers do not yet use it.
 Library 80 operation 6 collects pre- and post-phase edge pairs around 79:21.
 The caller supplies exact-sized buffers, validates ownership and parity, and
 discards failed drafts; indexed wrappers pass its pairs to 80:2 for staging.

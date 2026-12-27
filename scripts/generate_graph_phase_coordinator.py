@@ -2579,6 +2579,77 @@ def build():
                           "discard output on failure. Caller checks standard-catalog membership, graph references, "
                           "binding semantics and reserved node IDs. This does not stage or publish."),
         return_argument_intention="Number of physical frame bytes written.")
+
+    function = g.node(K.EXTERNAL_FUNCTION, "Call graph codec 27:6.")
+    prototype, arguments = g.prototype(("int64",) * 6, "int64")
+    g.edge(function, prototype, 1, 0)
+    g.imports.append({"local_node_id": function, "library_id": 27, "external_id": 6,
+                      "source": 0, "bundle_version": None})
+    split_imports[27, 6] = function, arguments
+
+    def encode_edges(block, args):
+        s = Steps(block)
+        state = s.declare(c(0), "Check the logical edge stream and output limits.")
+        s.require(eq(eq(a(args, 0), a(args, 1)), c(0)), state)
+        s.require(le(c(0), a(args, 2)), state)
+        s.require(le(c(0), a(args, 3)), state)
+        length = s.declare(g.native_call(6, 11, a(args, 0)), "Measure logical edge fields.")
+        capacity = s.declare(g.native_call(6, 11, a(args, 1)), "Measure physical output capacity.")
+        s.require(eq(g.binary("remainder", v(length), c(56)), c(0)), state)
+        count = s.declare(g.binary("divide", v(length), c(56)), "Count logical edges.")
+        s.require(le(v(count), a(args, 2)), state)
+        s.require(le(v(count), g.binary("divide", a(args, 3), c(56))), state)
+        s.require(le(v(count), g.binary("divide", v(capacity), c(80))), state)
+        offset = s.declare(c(0), "Track the next logical edge.")
+        output = s.declare(c(0), "Track the next physical frame.")
+        record = s.declare(g.native_call(6, 10, c(56)), "Allocate the edge record.")
+        body, release = Steps(g.node(K.BLOCK)), Steps(g.node(K.BLOCK))
+        entries = body.loop(g.binary("less", v(offset), v(length)))
+        fields = [entries.declare(call(9, 14, a(args, 0), g.binary("add", v(offset), c(index * 8))),
+                                  "Read a logical edge field.") for index in range(7)]
+        for sign in (0, 5):
+            entries.require(le(v(fields[sign]), c(1)), state)
+        edge_id = entries.declare(v(fields[1]), "Decode the signed edge ID.")
+        negative_id, _ = entries.branch(eq(v(fields[0]), c(1)))
+        negative_id.edge(g.assign(edge_id, g.binary("subtract", g.binary("subtract", c(0), v(fields[1])), c(1))))
+        position = entries.declare(v(fields[6]), "Decode the signed edge position.")
+        negative_position, _ = entries.branch(eq(v(fields[5]), c(1)))
+        negative_position.edge(g.assign(position, g.binary("subtract", g.binary("subtract", c(0), v(fields[6])), c(1))))
+        table = entries.declare(c(3), "Select the signed edge table.")
+        key = entries.declare(v(fields[1]), "Select the positive physical key.")
+        negative, nonnegative = entries.branch(eq(v(fields[0]), c(1)))
+        minimum, ordinary = negative.branch(eq(v(fields[1]), c(2**63 - 1)))
+        minimum.edge(g.assign(table, c(9)))
+        minimum.edge(g.assign(key, c(1)))
+        ordinary.edge(g.assign(table, c(8)))
+        ordinary.edge(g.assign(key, g.binary("add", v(fields[1]), c(1))))
+        zero, _ = nonnegative.branch(eq(v(fields[1]), c(0)))
+        zero.edge(g.assign(table, c(9)))
+        zero.edge(g.assign(key, c(2)))
+        entries.edge(call(27, 6, v(edge_id), v(fields[2]), v(fields[3]), v(fields[4]), v(position), v(record)))
+        entries.edge(call(9, 15, a(args, 1), v(output), v(table)))
+        entries.edge(call(9, 15, a(args, 1), g.binary("add", v(output), c(8)), v(key)))
+        entries.edge(call(9, 15, a(args, 1), g.binary("add", v(output), c(16)), c(56)))
+        entries.edge(g.native_call(6, 15, v(record), c(0), a(args, 1), g.binary("add", v(output), c(24)), c(56)))
+        entries.edge(g.assign(offset, g.binary("add", v(offset), c(56))))
+        entries.edge(g.assign(output, g.binary("add", v(output), c(80))))
+        release.edge(g.native_call(6, 17, v(record)))
+        s.edge(g.call(BUILTINS["scoped_cleanup"],
+                      (BUILTINS["scoped_body_argument"], BUILTINS["scoped_finally_argument"]),
+                      (body.block, release.block)))
+        return v(output), s.position
+
+    g.function(
+        50, ("int64",) * 4, "int64", "Encode bounded logical edges as physical insertion frames.",
+        encode_edges,
+        parameter_intentions=("Distinct input of 56-byte signed-ID, source, target, kind and signed-position fields.",
+                              "Distinct output buffer large enough for all physical frames.",
+                              "Nonnegative maximum edge count.",
+                              "Nonnegative maximum total encoded record bytes, excluding frame headers."),
+        result_intention=("Bytes written as 79:4 or 79:7-compatible frames. Signed fields use sign and "
+                          "negative-one-minus-magnitude. Caller validates ownership, endpoints, graph "
+                          "semantics and indexes, and discards output on failure. No staging or publication."),
+        return_argument_intention="Number of physical frame bytes written.")
     document = g.document()
     document["metadata"][0]["library_id"] = 79
     return document
