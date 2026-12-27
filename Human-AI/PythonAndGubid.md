@@ -177,15 +177,15 @@ physical frames.
 Library 79:55 combines ordered node and edge encoding for split-creation
 drafts, using 79:54 and 79:50. Library 79:54 encodes node streams via
 79:51–53, preserving constant node/value adjacency. Python validates and packs
-logical fields and sizes the output.
+logical fields.
 Library 79:56 composes creation encoding and split-capable staging for the
 standalone split-creation draft.
 Library 79:57 composes logical creation encoding with graph and binding phases
 for the unindexed draft. Library 80:12 collects pre/post edge pairs around
 79:57 for indexed drafts, which use 80:2 for index maintenance. Neither
 operation publishes.
-Low-level 79:58 sizes logical creation streams; wrapper integration remains
-separate.
+Library 79:58 sizes logical creation streams for split-creation and
+split-capable three-phase drafts.
 The library registry is in
 [`gubid/stdlib.py`](../gubid/stdlib.py); detailed contracts and limitations
 are in [DatabaseArchitecture.md](DatabaseArchitecture.md). These are

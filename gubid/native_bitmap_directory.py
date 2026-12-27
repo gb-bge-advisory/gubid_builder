@@ -4315,7 +4315,6 @@ def _pack_graph_physical_split_creations(operations, *, table_count, max_value_b
     if _logical_nodes and not _logical_edges:
         raise ValueError("Logical node encoding requires logical edge encoding")
     if _logical_nodes:
-        node_bytes = 0
         for operation in operations:
             category = operation["op"]
             if category == "edge":
@@ -4324,20 +4323,7 @@ def _pack_graph_physical_split_creations(operations, *, table_count, max_value_b
                 continue
             if operation.get("active", 1) not in (0, 1):
                 raise ValueError("Invalid node activation")
-            intention_size = len(operation["intention"].encode("utf-8"))
-            if category == "node":
-                node_bytes += 56 + intention_size
-            elif category == "integer":
-                node_bytes += 104 + intention_size
-            else:
-                value = operation["value"]
-                value_size = len(value.encode("utf-8")) if isinstance(value, str) else len(value)
-                node_bytes += 96 + intention_size + value_size
-            if node_bytes >= 2**63:
-                raise ValueError("Graph creation stream exceeds limit")
-        if edges > ((2**63 - 1) - node_bytes) // 80:
-            raise ValueError("Graph creation stream exceeds limit")
-        return logical_nodes, logical_edges, nodes, edges, physical_nodes, (node_bytes, nodes, physical_nodes)
+        return logical_nodes, logical_edges, nodes, edges, physical_nodes, (nodes, physical_nodes)
     records = []
     for operation in operations:
         category = operation["op"]
@@ -4379,20 +4365,37 @@ def _pack_graph_physical_split_creations(operations, *, table_count, max_value_b
     return packed, nodes, edges, physical_nodes
 
 
-def _graph_split_creation_buffer(runtime, buffer, nodes, edges, node_encoding=None, *,
-                                 max_value_bytes=None, table_count=None):
+def _logical_graph_creation_buffers(runtime, buffer, nodes, edges, node_encoding, max_total_bytes):
+    logical_nodes, logical_edges, sizes = buffer(len(nodes)), buffer(len(edges)), buffer(32)
+    runtime.write_buffer(logical_nodes, bytes(nodes))
+    runtime.write_buffer(logical_edges, bytes(edges))
+    node_count, physical_count = node_encoding
     edge_count = len(edges) // 56
-    node_size, node_count, physical_count = node_encoding if node_encoding is not None else (len(nodes), 0, 0)
-    source = buffer(node_size + edge_count * 80)
+    total = _invoke(runtime, 79, 58, logical_nodes, logical_edges, sizes, node_count,
+                    physical_count + edge_count, max_total_bytes)
+    data = runtime.read_buffer(sizes, 32)
+    node_size, node_bytes, actual_nodes, actual_physical = (
+        int.from_bytes(data[index:index + 8], "little") for index in range(0, 32, 8))
+    if ((actual_nodes, actual_physical) != (node_count, physical_count) or
+            node_size != node_bytes + physical_count * 24 or total != node_size + edge_count * 80):
+        raise ValueError("Graph creation sizing changed")
+    return logical_nodes, logical_edges, total, node_bytes
+
+
+def _graph_split_creation_buffer(runtime, buffer, nodes, edges, node_encoding=None, *,
+                                 max_value_bytes=None, table_count=None, max_total_bytes=None):
+    edge_count = len(edges) // 56
     if node_encoding is not None:
-        logical_nodes, logical_edges = buffer(len(nodes)), buffer(len(edges))
-        runtime.write_buffer(logical_nodes, bytes(nodes))
-        runtime.write_buffer(logical_edges, bytes(edges))
+        logical_nodes, logical_edges, total, node_bytes = _logical_graph_creation_buffers(
+            runtime, buffer, nodes, edges, node_encoding, max_total_bytes)
+        source = buffer(total)
+        node_count, _ = node_encoding
         if _invoke(runtime, 79, 55, logical_nodes, logical_edges, source, node_count,
-                   node_size - 24 * physical_count, max_value_bytes, table_count,
-                   edge_count, len(edges)) != node_size + edge_count * 80:
+                   node_bytes, max_value_bytes, table_count, edge_count, len(edges)) != total:
             raise ValueError("Graph creation encoding length changed")
         return source
+    node_size = len(nodes)
+    source = buffer(node_size + edge_count * 80)
     runtime.write_buffer(source, bytes(nodes))
     if edge_count:
         logical, physical = buffer(len(edges)), buffer(edge_count * 80)
@@ -4428,9 +4431,8 @@ def _stage_rooted_bitmap_create_batch_split_gubid(
             return handle
 
         private, directory = buffer(size), buffer(4096)
-        node_fields, edge_fields = buffer(len(packed)), buffer(len(logical_edges))
-        runtime.write_buffer(node_fields, bytes(packed))
-        runtime.write_buffer(edge_fields, bytes(logical_edges))
+        node_fields, edge_fields, encoded_size, node_bytes = _logical_graph_creation_buffers(
+            runtime, buffer, packed, logical_edges, node_encoding, max_total_bytes)
         _invoke(runtime, 6, 15, write_set, 0, private, 0, size)
         validate_rooted_bitmap_catalog_gubid_draft(runtime, private, **validation)
         _invoke(runtime, 18, 4, private, 1, directory)
@@ -4442,13 +4444,13 @@ def _stage_rooted_bitmap_create_batch_split_gubid(
         ids = _invoke(runtime, 7, 1, len(descriptors) // 32)
         resources.callback(_invoke, runtime, 7, 10, ids)
         runtime.write_buffer(sequence, descriptors)
-        node_size, node_count, physical_count = node_encoding
+        node_count, _ = node_encoding
         count = _invoke(runtime, 79, 56,
                         private, directory, table_count, node_fields, sequence, descriptor, ids, verify,
                         root, leaf, left, right, bitmap, target, indexes, images, planned, max_staged_pages,
                         work, physical_nodes + edges, max_total_bytes, max_splits,
-                        max_owned_pages if allocate_overflow else 0, edge_fields, node_size + edges * 80,
-                        node_count, node_size - 24 * physical_count, max_value_bytes, edges, len(logical_edges))
+                        max_owned_pages if allocate_overflow else 0, edge_fields, encoded_size,
+                        node_count, node_bytes, max_value_bytes, edges, len(logical_edges))
         if count != physical_nodes + edges:
             raise ValueError("Graph creation count changed during staging")
         validate_rooted_bitmap_catalog_gubid_draft(runtime, private, **validation)
@@ -6126,13 +6128,12 @@ def stage_rooted_bitmap_create_edit_remove_gubid_draft(
             logical_binding_phase = (prepared_bindings is not None and auto_split_node_updates and
                                      auto_split_constant_updates)
             if logical_binding_phase:
-                source, edge_source = buffer(len(packed_physical)), buffer(len(packed_logical_edges))
-                runtime.write_buffer(source, bytes(packed_physical))
-                runtime.write_buffer(edge_source, bytes(packed_logical_edges))
+                source, edge_source, encoded_size, node_bytes = _logical_graph_creation_buffers(
+                    runtime, buffer, packed_physical, packed_logical_edges, node_encoding, max_total_bytes)
             else:
                 source = _graph_split_creation_buffer(runtime, buffer, packed_physical, packed_logical_edges,
                                                      node_encoding, max_value_bytes=max_value_bytes,
-                                                     table_count=table_count)
+                                                     table_count=table_count, max_total_bytes=max_total_bytes)
             _invoke(runtime, 6, 15, write_set, 0, private, 0, size)
             _rooted_catalog_tables(runtime, private, **validation)
             _invoke(runtime, 18, 4, private, 1, directory)
@@ -6164,10 +6165,9 @@ def stage_rooted_bitmap_create_edit_remove_gubid_draft(
                                                                max_edit_bytes=max_total_bytes)
                         binding_arguments = (*arguments, max_owned_pages, overflow_mode,
                                              int(reclaim_removed_overflow), binding_source, max_binding_splits)
-                        node_size, logical_count, physical_count = node_encoding
-                        binding_arguments += (edge_source, node_size + edge_count * 80, logical_count,
-                                              node_size - 24 * physical_count, edge_count,
-                                              len(packed_logical_edges))
+                        logical_count, _ = node_encoding
+                        binding_arguments += (edge_source, encoded_size, logical_count, node_bytes,
+                                              edge_count, len(packed_logical_edges))
                         if _pair_output is None:
                             count = _invoke(runtime, 79, 57, *binding_arguments)
                         else:

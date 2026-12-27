@@ -4405,7 +4405,7 @@ Library 79:58 computes exact physical creation-stream size from tagged node
 and fixed-width edge framing, plus node frame/record bytes and node counts.
 It checks framing and count/byte limits but not field semantics, ownership,
 references or indexes. Discard its outputs after failure; it does not encode,
-stage or publish, and wrapper integration remains separate.
+stage or publish. Split-creation and split-capable three-phase drafts use it.
 Library 80 operation 6 collects pre- and post-phase edge pairs around 79:21.
 The caller supplies exact-sized buffers, validates ownership and parity, and
 discards failed drafts; indexed wrappers pass its pairs to 80:2 for staging.

@@ -278,8 +278,10 @@ class MultiBitmapTransactionTests(unittest.TestCase):
         runtime = NativeCatalogRuntime({**self.loaded, **self.runtimes})
         with patch.object(bitmap_directory, "_invoke", wraps=bitmap_directory._invoke) as native:
             result = bitmap_directory._graph_split_creation_buffer(
-                runtime, self.buffer, physical, logical_edges, node_encoding, max_value_bytes=256, table_count=10)
+                runtime, self.buffer, physical, logical_edges, node_encoding, max_value_bytes=256, table_count=10,
+                max_total_bytes=1000)
         self.assertEqual(self.contents(result, len(reference)), reference)
+        self.assertEqual(sum(call.args[1:3] == (79, 58) for call in native.call_args_list), 1)
         self.assertEqual(sum(call.args[1:3] == (79, 55) for call in native.call_args_list), 1)
         self.assertFalse(any(call.args[1:3] in ((79, 50), (79, 51), (79, 52), (79, 53), (79, 54))
                              for call in native.call_args_list))
@@ -288,7 +290,8 @@ class MultiBitmapTransactionTests(unittest.TestCase):
                 selected, **limits, _logical_edges=True, _logical_nodes=True)
             expected_empty_nodes = bitmap_directory._pack_graph_physical_split_creations(selected, **limits)[0]
             result = bitmap_directory._graph_split_creation_buffer(
-                runtime, self.buffer, packed, edge_fields, encoding, max_value_bytes=256, table_count=10)
+                runtime, self.buffer, packed, edge_fields, encoding, max_value_bytes=256, table_count=10,
+                max_total_bytes=1000)
             self.assertEqual(self.contents(result, len(expected_empty_nodes)), expected_empty_nodes)
         for invalid in ([dict(operations[0], active=2)], [dict(operations[-1], kind=2)]):
             with self.assertRaises(ValueError):
@@ -2447,7 +2450,7 @@ class MultiBitmapTransactionTests(unittest.TestCase):
         with patch("sqlite3.connect", side_effect=AssertionError("SQLite must not be used")):
             invoke_integer_creation = bitmap_directory._invoke
 
-            for failed_operation in (56,):
+            for failed_operation in (58, 56):
                 def fail_integer_creation(call, library, selected, *values):
                     result = invoke_integer_creation(call, library, selected, *values)
                     if (library, selected) == (79, failed_operation):
@@ -2465,6 +2468,7 @@ class MultiBitmapTransactionTests(unittest.TestCase):
                     runtime, mixed_wrapped, mixed, **mixed_options, max_operations=5,
                     auto_split_creations=True, max_splits=0), {"nodes": 3, "edges": 2})
             self.assertEqual(sum(call.args[1:3] == (79, 56) for call in native.call_args_list), 1)
+            self.assertEqual(sum(call.args[1:3] == (79, 58) for call in native.call_args_list), 1)
         with closing(bitmap_directory._iter_validated_rooted_catalog_records(
                 runtime, mixed_wrapped, range(1, table_count + 1), **(scan | {"max_records": 12}))) as a, \
              closing(bitmap_directory._iter_validated_rooted_catalog_records(
@@ -16468,7 +16472,7 @@ class MultiBitmapTransactionTests(unittest.TestCase):
                               **(binding_phase_limits | overrides))
             self.assertEqual(self.contents(indexed_binding, size), binding_before)
         invoke_binding_phase = bitmap_directory._invoke
-        for failure in ((79, 49), (80, 12), (80, 2)):
+        for failure in ((79, 58), (79, 49), (80, 12), (80, 2)):
             def fail_binding_phase(call, library, selected, *values):
                 result = invoke_binding_phase(call, library, selected, *values)
                 if (library, selected) == failure:
@@ -16488,6 +16492,7 @@ class MultiBitmapTransactionTests(unittest.TestCase):
         self.assertEqual((indexed_binding_result["outgoing_changes"],
                           indexed_binding_result["incoming_changes"]), (1, 1))
         self.assertEqual(sum(call.args[1:3] == (80, 12) for call in native.call_args_list), 1)
+        self.assertEqual(sum(call.args[1:3] == (79, 58) for call in native.call_args_list), 1)
         self.assertEqual(sum(call.args[1:3] == (80, 2) for call in native.call_args_list), 1)
         self.assertEqual(sum(call.args[1:3] == (79, 49) for call in native.call_args_list), 1)
         self.assertFalse(any(call.args[1:3] == (79, 55) for call in native.call_args_list))
