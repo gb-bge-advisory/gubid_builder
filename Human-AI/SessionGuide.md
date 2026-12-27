@@ -114,6 +114,8 @@ Library 79:59 combines sizing and split-capable logical creation staging for
 the standalone split-creation draft.
 Low-level 79:60 combines creation sizing with graph and binding phases; draft
 wrappers do not yet use it.
+Low-level 80:13 collects edge pairs around 79:60 without index maintenance or
+publication; draft wrappers do not yet use it.
 The experimental explicit-root and discovered indexed three-phase wrappers
 coordinate graph phases and index maintenance on private copies, checking
 initial and final parity. Update overflow allocation and replacement-chain
