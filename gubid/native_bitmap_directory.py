@@ -2036,6 +2036,63 @@ def plan_rooted_bitmap_edge_ids_gubid(runtime, write_set, explicit_ids, auto_cou
         return tuple(result)
 
 
+def plan_rooted_bitmap_graph_ids_gubid(
+        runtime, write_set, explicit_nodes, explicit_edges, auto_nodes, auto_edges, *, table_count,
+        other_pages=(), max_directory_pages, max_ranges, max_file_pages, max_owned_pages,
+        max_value_bytes, max_records, max_total_bytes, max_operations):
+    """Plan node and signed-edge IDs in a validated, stable version-two draft.
+
+    The caller supplies all explicit IDs and keeps the exclusive view unchanged
+    through staging. Plans reserve nothing and do not check whether explicit IDs
+    already exist. Edge-ID exhaustion fails without SQLite's random fallback.
+    """
+    from .migration import _number, _signed
+
+    if (type(auto_nodes) is not int or type(auto_edges) is not int or type(max_operations) is not int or
+            not 0 <= max_operations < 2**63 or
+            not isinstance(explicit_nodes, (list, tuple)) or not isinstance(explicit_edges, (list, tuple)) or
+            not 0 <= auto_nodes <= (2**63 - 1) // 8 or not 0 <= auto_edges <= (2**63 - 1) // 16 or
+            len(explicit_nodes) > (2**63 - 1) // 8 or len(explicit_edges) > (2**63 - 1) // 16 or
+            len(explicit_nodes) + len(explicit_edges) + auto_nodes + auto_edges > max_operations or
+            any(type(value) is not int or not 1 <= value < 2**63 for value in explicit_nodes) or
+            any(type(value) is not int or not -(2**63) <= value < 2**63 for value in explicit_edges)):
+        raise ValueError("Invalid graph identity plan")
+    validate_rooted_bitmap_catalog_gubid_draft(
+        runtime, write_set, table_count=table_count, other_pages=other_pages,
+        max_directory_pages=max_directory_pages, max_ranges=max_ranges, max_file_pages=max_file_pages,
+        max_owned_pages=max_owned_pages, max_value_bytes=max_value_bytes, max_records=max_records,
+        max_total_bytes=max_total_bytes)
+    with ExitStack() as resources:
+        def buffer(length):
+            handle = _invoke(runtime, 6, 10, length)
+            resources.callback(_invoke, runtime, 6, 17, handle)
+            return handle
+
+        directory = buffer(4096)
+        node_requests, edge_requests = buffer(len(explicit_nodes) * 8), buffer(len(explicit_edges) * 16)
+        node_output, edge_output = buffer(auto_nodes * 8), buffer(auto_edges * 16)
+        _invoke(runtime, 18, 4, write_set, 1, directory)
+        roots = [_invoke(runtime, 70, 4, directory, table) for table in (2, 3, 8, 9)]
+        runtime.write_buffer(node_requests, b"".join(_number(value, positive=True) for value in explicit_nodes))
+        signed = [_signed(value) for value in explicit_edges]
+        runtime.write_buffer(edge_requests, b"".join(_number(sign) + magnitude for sign, magnitude in signed))
+        if (_invoke(runtime, 68, 258, write_set, *roots, node_requests, edge_requests, auto_nodes, auto_edges,
+                    max_operations, node_output, edge_output) != auto_nodes + auto_edges):
+            raise ValueError("Graph identity plan changed during collection")
+        node_data = runtime.read_buffer(node_output, auto_nodes * 8)
+        edge_data = runtime.read_buffer(edge_output, auto_edges * 16)
+        nodes = tuple(int.from_bytes(node_data[offset:offset + 8], "little")
+                      for offset in range(0, len(node_data), 8))
+        edges = []
+        for offset in range(0, len(edge_data), 16):
+            sign = int.from_bytes(edge_data[offset:offset + 8], "little")
+            magnitude = int.from_bytes(edge_data[offset + 8:offset + 16], "little")
+            if sign not in (0, 1) or magnitude >= 2**63:
+                raise ValueError("Invalid graph edge identity plan output")
+            edges.append(-magnitude - 1 if sign else magnitude)
+        return {"nodes": nodes, "edges": tuple(edges)}
+
+
 def _validate_rooted_catalog_gubid(runtime, write_set, *, table_count, max_records,
                                    max_value_bytes, max_total_bytes):
     from .migration import LEAF_HEADER, PAGE_SIZE, ROUTING_CAPACITY

@@ -17577,6 +17577,21 @@ class MultiBitmapTransactionTests(unittest.TestCase):
         with patch("sqlite3.connect", side_effect=AssertionError("SQLite must not be used")):
             self.assertEqual(edge_planner(runtime, ws, (1, 3), 3, **plan_limits, max_operations=5), (2, 4, 5))
             self.assertEqual(edge_planner(runtime, ws, (), 0, **plan_limits, max_operations=0), ())
+        graph_planner = bitmap_directory.plan_rooted_bitmap_graph_ids_gubid
+        with patch("sqlite3.connect", side_effect=AssertionError("SQLite must not be used")):
+            self.assertEqual(
+                graph_planner(runtime, ws, (base + 1, base + 3), (1, 3), 3, 3, **plan_limits, max_operations=10),
+                {"nodes": tuple(aliases[name] for name in ("first", "second", "third")), "edges": (2, 4, 5)})
+            self.assertEqual(graph_planner(runtime, ws, (), (), 0, 0, **plan_limits, max_operations=0),
+                             {"nodes": (), "edges": ()})
+        for nodes, edges, automatic_nodes, automatic_edges, limit in (
+                ((base + 1, base + 1), (), 0, 0, 2), ((), (0, 0), 0, 0, 2),
+                ((True,), (), 0, 0, 1), ((), (2**63,), 0, 0, 1),
+                ((), (), True, 0, 1), ((), (), 1, 1, 1)):
+            with self.assertRaises((ValueError, NativeCatalogError)):
+                graph_planner(runtime, ws, nodes, edges, automatic_nodes, automatic_edges,
+                              **plan_limits, max_operations=limit)
+            self.assertEqual(self.contents(ws, size), saved)
         for requested, count, limit in (((0, 0), 1, 3), ((True,), 0, 1),
                                         ((-(2**63) - 1,), 0, 1), ((), True, 1), ((1,), 2, 2)):
             with self.assertRaises((ValueError, NativeCatalogError)):
@@ -17609,6 +17624,17 @@ class MultiBitmapTransactionTests(unittest.TestCase):
         with patch.object(bitmap_directory, "_invoke", side_effect=fail_edge_identity_plan):
             with self.assertRaisesRegex(RuntimeError, "injected edge identity plan"):
                 edge_planner(runtime, ws, (), 1, **plan_limits, max_operations=1)
+        self.assertEqual(self.contents(ws, size), saved)
+
+        def fail_graph_identity_plan(call, library, operation, *values):
+            result = invoke(call, library, operation, *values)
+            if (library, operation) == (68, 258):
+                raise RuntimeError("injected graph identity plan failure")
+            return result
+
+        with patch.object(bitmap_directory, "_invoke", side_effect=fail_graph_identity_plan):
+            with self.assertRaisesRegex(RuntimeError, "injected graph identity plan"):
+                graph_planner(runtime, ws, (), (), 1, 1, **plan_limits, max_operations=2)
         self.assertEqual(self.contents(ws, size), saved)
         auto_stage = bitmap_directory.stage_rooted_bitmap_auto_node_batch_gubid_draft
         auto_operations = [

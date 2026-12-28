@@ -85,6 +85,7 @@ rowid fallback. `plan_rooted_bitmap_edge_ids_gubid` exposes it after
 version-two draft validation; the plan does not reserve or stage IDs.
 Library 68:258 composes both plans under a combined operation limit; it does
 not itself validate the catalog or reserve identities.
+`plan_rooted_bitmap_graph_ids_gubid` exposes it after version-two draft validation.
 An unindexed automatic-identity creation draft combines node and edge plans,
 returning edge IDs in input order without publication; explicit-index and
 discoverable-index draft variants also maintain adjacency indexes.

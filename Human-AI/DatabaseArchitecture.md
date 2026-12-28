@@ -2447,6 +2447,9 @@ Library 68:258 composes the node and signed-edge planners with a combined
 limit on all explicit and automatic IDs and distinct input/output workspaces.
 It inherits both planners' validated-tree and stable-view requirements; either
 output may be changed on failure and both must be discarded.
+`plan_rooted_bitmap_graph_ids_gubid` exposes the combined planner after
+version-two GUBID draft validation. It does not check whether explicit IDs
+already exist or reserve the planned IDs.
 `plan_rooted_bitmap_edge_ids_gubid` validates a version-two draft without
 SQLite, packs explicit signed IDs and exposes this edge plan. It does not
 check whether explicitly requested IDs already exist.

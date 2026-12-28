@@ -220,6 +220,8 @@ autopilot inbox and question/answer file protocol.
   exposing the edge plan without SQLite.
   Library 68:258 composes node and signed-edge plans under one combined
   operation limit; callers must discard both outputs on failure.
+  `plan_rooted_bitmap_graph_ids_gubid` exposes it after version-two draft
+  validation without SQLite.
   `stage_rooted_bitmap_auto_node_batch_gubid_draft` uses this plan for an
   unindexed version-two creation draft, resolving node aliases in Python.
   `stage_rooted_bitmap_indexed_auto_node_batch_gubid_draft` also maintains
