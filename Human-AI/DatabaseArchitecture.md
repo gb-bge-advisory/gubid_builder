@@ -2477,6 +2477,16 @@ ordered transaction: it cannot allocate or reclaim overflow, split, maintain
 indexes or publish. Hold the exclusive view stable and discard the original
 after an unexpected final-copy failure; discard the private set and both
 outputs on any native failure.
+Library 80:28 combines 68:266 with pre/post edge-pair collection and
+adjacency-index difference staging. Operation 80:29 supplies scoped bitmap
+directory workspaces. The explicit-index and discoverable-index
+remove-before-create wrappers validate ownership and index parity around
+private drafts; the discoverable variant reserves its manifest while using a
+version-two projection. Both graph phases must be valid. Graph-leaf splitting,
+overflow allocation or reclamation, and publication remain unsupported.
+Callers supply complete external reservations, maintain a stable exclusive
+view, and discard private outputs on failure or the original after a failed
+final copy.
 Library 77:50 validates the indexed version-two draft, complete ownership and
 index parity using 77:42, then plans identities using 68:263. It takes complete
 non-index reservations and explicit index roots, checks distinct caller

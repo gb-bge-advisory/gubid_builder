@@ -703,7 +703,7 @@ class MultiBitmapTransactionTests(unittest.TestCase):
                 _, _, artifact, _ = build_library(
                     cls.root / "indexed-graph-coordinator.sqlite", "transaction-indexed-graph-coordinator-shared",
                     cc=base.CC, ar=base.AR, output_root=cls.root / "build", linkage="shared",
-                    libraries=[metadata_manifest, coordinator_manifest, root_manifest, cls.all_manifests["shared"]["page"],
+                    libraries=[metadata_manifest, coordinator_manifest, manifest, root_manifest, cls.all_manifests["shared"]["page"],
                                directory / "verifier-write-set-shared.library.json"])
                 cls.loaded[80] = ctypes.CDLL(str(artifact))
 
@@ -5294,7 +5294,7 @@ class MultiBitmapTransactionTests(unittest.TestCase):
         self.assertEqual(json.loads((base.ROOT / "gubid/data/stdlib/indexed-graph-coordinator.json").read_text()),
                          indexed_coordinator)
         self.assertEqual([item["external_id"] for item in read_library(self.loaded[80]._name)["exports"]],
-                         list(range(1, 28)))
+                         list(range(1, 30)))
         for exported in indexed_coordinator["public_functions"]:
             signature = inspect_function(self.root / "indexed-graph-coordinator.sqlite",
                                          exported["node_id"])["functions"][0]["signature"]
@@ -18313,6 +18313,82 @@ class MultiBitmapTransactionTests(unittest.TestCase):
             bitmap_directory.verify_rooted_bitmap_catalog_snapshot(
                 runtime, snapshot, indexed_identities, other_pages=reservations,
                 **{key: value for key, value in plan_limits.items() if key != "table_count"})
+        indexed_ordered = self.buffer(size)
+        self.assertEqual(self.call(6, 15, indexed_identities, 0, indexed_ordered, 0, size), (0, 0))
+        indexed_ordered_before = self.contents(indexed_ordered, size)
+        indexed_remove_create = bitmap_directory.stage_rooted_bitmap_indexed_remove_create_gubid_draft
+        ordered_indexed_limits = ordered_limits | {"max_children": 1, "max_scanned_edges": 8}
+        indexed_directory, index_summary = self.buffer(PAGE_SIZE), self.buffer(32)
+        self.assertEqual(self.call(18, 4, indexed_ordered, 1, indexed_directory), (0, 1))
+        indexed_direct = (indexed_ordered, indexed_directory, *direct_args[2:16], 8, outgoing, incoming,
+                          1, 48, 1, 1, index_summary)
+        for first, second in ((0, 23), (3, 23), (14, 15), (5, 15)):
+            invalid = list(indexed_direct)
+            invalid[second] = invalid[first]
+            self.assertNotEqual(self.call(80, 29, *invalid)[0], 0)
+        for index, value in ((6, 1), (16, -1), (21, 0), (23, cache)):
+            invalid = list(indexed_direct)
+            invalid[index] = value
+            self.assertNotEqual(self.call(80, 29, *invalid)[0], 0)
+        self.assertEqual(self.contents(indexed_ordered, size), indexed_ordered_before)
+        for bad_limits in ({"max_operations": 1}, {"max_scanned_edges": 2}, {"other_pages": (outgoing,)}):
+            with self.assertRaises((ValueError, NativeCatalogError)):
+                indexed_remove_create(runtime, indexed_ordered, outgoing, incoming, removals, creations,
+                                      **(ordered_indexed_limits | bad_limits))
+            self.assertEqual(self.contents(indexed_ordered, size), indexed_ordered_before)
+        with self.assertRaises((ValueError, NativeCatalogError)):
+            indexed_remove_create(runtime, indexed_ordered, outgoing, incoming, removals,
+                                  [creations[0] | {"target": base + 999}], **ordered_indexed_limits)
+        self.assertEqual(self.contents(indexed_ordered, size), indexed_ordered_before)
+
+        def fail_indexed_remove_create(call, library, operation, *values):
+            result = invoke(call, library, operation, *values)
+            if (library, operation) == (80, 29):
+                raise RuntimeError("injected indexed remove-create failure")
+            return result
+
+        with patch.object(bitmap_directory, "_invoke", side_effect=fail_indexed_remove_create):
+            with self.assertRaisesRegex(RuntimeError, "injected indexed remove-create"):
+                indexed_remove_create(runtime, indexed_ordered, outgoing, incoming, removals, creations,
+                                      **ordered_indexed_limits)
+        self.assertEqual(self.contents(indexed_ordered, size), indexed_ordered_before)
+        with patch("sqlite3.connect", side_effect=AssertionError("SQLite must not be used")), \
+                patch.object(bitmap_directory, "_invoke", wraps=invoke) as indexed_ordered_calls:
+            indexed_ordered_result = indexed_remove_create(
+                runtime, indexed_ordered, outgoing, incoming, removals, creations, **ordered_indexed_limits)
+        self.assertEqual(sum(call.args[1:3] == (80, 29) for call in indexed_ordered_calls.call_args_list), 1)
+        self.assertEqual(indexed_ordered_result["graph"],
+                         {"removed_nodes": 0, "removed_edges": 1, "removed_bindings": 0, "nodes": 0, "edges": 1})
+        self.assertEqual((indexed_ordered_result["outgoing_changes"], indexed_ordered_result["incoming_changes"]),
+                         (0, 2))
+        indexed_ordered_reservations = bitmap_directory._collect_rooted_bitmap_index_reservations_gubid(
+            runtime, indexed_ordered, outgoing, incoming, max_children=1, max_file_pages=80, max_owned_pages=60)
+        bitmap_directory.validate_rooted_bitmap_catalog_adjacency_gubid_draft(
+            runtime, indexed_ordered, outgoing, incoming, **plan_limits, max_children=1, max_scanned_edges=8)
+        with CatalogSnapshot(ordered_reference, multi_bitmap=True) as snapshot:
+            bitmap_directory.verify_rooted_bitmap_catalog_snapshot(
+                runtime, snapshot, indexed_ordered, other_pages=indexed_ordered_reservations,
+                **{key: value for key, value in plan_limits.items() if key != "table_count"})
+        shifted_reference = self.root / "remove-create-shifted-reference.sqlite"
+        with closing(sqlite3.connect(ordered_reference)) as source, \
+                closing(sqlite3.connect(shifted_reference)) as target:
+            source.backup(target)
+            target.execute("UPDATE edges SET position = 1 WHERE id = ?", (edge_id,))
+            target.commit()
+        indexed_shifted = self.buffer(size)
+        self.assertEqual(self.call(6, 15, indexed_identities, 0, indexed_shifted, 0, size), (0, 0))
+        shifted_result = indexed_remove_create(runtime, indexed_shifted, outgoing, incoming, removals,
+                                               [creations[0] | {"position": 1}], **ordered_indexed_limits)
+        self.assertEqual((shifted_result["outgoing_changes"], shifted_result["incoming_changes"]), (2, 2))
+        shifted_reservations = bitmap_directory._collect_rooted_bitmap_index_reservations_gubid(
+            runtime, indexed_shifted, outgoing, incoming, max_children=1, max_file_pages=80, max_owned_pages=60)
+        bitmap_directory.validate_rooted_bitmap_catalog_adjacency_gubid_draft(
+            runtime, indexed_shifted, outgoing, incoming, **plan_limits, max_children=1, max_scanned_edges=8)
+        with CatalogSnapshot(shifted_reference, multi_bitmap=True) as snapshot:
+            bitmap_directory.verify_rooted_bitmap_catalog_snapshot(
+                runtime, snapshot, indexed_shifted, other_pages=shifted_reservations,
+                **{key: value for key, value in plan_limits.items() if key != "table_count"})
+        self.assertEqual(self.contents(indexed_identities, size), indexed_ordered_before)
         indexed_phase_reference = self.root / "automatic-indexed-phases-reference.sqlite"
         initialize(indexed_phase_reference)
         indexed_phase_removals = [phase_removals[-1]]
@@ -18461,6 +18537,24 @@ class MultiBitmapTransactionTests(unittest.TestCase):
         with CatalogSnapshot(identity_reference, multi_bitmap=True) as snapshot:
             self.assertEqual(compare(runtime, snapshot, discovered_identities, **snapshot_limits)["edges"], 3)
         self.assertEqual(self.contents(ws, size), discovered_before)
+        discovered_ordered = self.buffer(size)
+        self.assertEqual(self.call(6, 15, discovered_identities, 0, discovered_ordered, 0, size), (0, 0))
+        discovered_ordered_before = self.contents(discovered_ordered, size)
+        discovered_remove_create = bitmap_directory.stage_discoverable_rooted_bitmap_remove_create_gubid_draft
+        with patch.object(bitmap_directory, "_invoke", side_effect=fail_indexed_remove_create):
+            with self.assertRaisesRegex(RuntimeError, "injected indexed remove-create"):
+                discovered_remove_create(runtime, discovered_ordered, removals, creations, **ordered_indexed_limits)
+        self.assertEqual(self.contents(discovered_ordered, size), discovered_ordered_before)
+        with patch("sqlite3.connect", side_effect=AssertionError("SQLite must not be used")), \
+                patch.object(bitmap_directory, "_invoke", wraps=invoke) as discovered_ordered_calls:
+            discovered_ordered_result = discovered_remove_create(
+                runtime, discovered_ordered, removals, creations, **ordered_indexed_limits)
+        self.assertEqual(sum(call.args[1:3] == (80, 29) for call in discovered_ordered_calls.call_args_list), 1)
+        self.assertEqual((discovered_ordered_result["outgoing_changes"],
+                          discovered_ordered_result["incoming_changes"]), (0, 2))
+        with CatalogSnapshot(ordered_reference, multi_bitmap=True) as snapshot:
+            self.assertEqual(compare(runtime, snapshot, discovered_ordered, **snapshot_limits)["edges"], 3)
+        self.assertEqual(self.contents(discovered_identities, size), discovered_ordered_before)
         discovered_phase = self.buffer(size)
         self.write(discovered_phase, discovered_before)
         discovered_phase_stage = bitmap_directory.stage_discoverable_rooted_bitmap_auto_identity_phases_gubid_draft
@@ -21629,7 +21723,7 @@ class MultiBitmapTransactionTests(unittest.TestCase):
                                                "bitmap-directory-page", "bitmap-root-directory",
                                                "adjacency-keys", "adjacency-leaf", "adjacency-root",
                                                "adjacency-manifest", "indexed-root-directory")),
-                ("indexed-graph-coordinator", ("discovered-index-metadata", "graph-phase-coordinator",
+                ("indexed-graph-coordinator", ("discovered-index-metadata", "graph-phase-coordinator", "transaction",
                                                 "bitmap-root-directory", "write-set", "page")),
             ):
                 _, _, artifact, manifests[name] = build_library(

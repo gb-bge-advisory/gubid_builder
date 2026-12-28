@@ -1414,6 +1414,106 @@ def build():
                           "validates graph semantics, ownership, reservations and initial/final index parity and "
                           "discards private drafts and outputs on failure; no publication or catalog resize."),
         return_argument_intention="Number of successfully staged graph operations.")
+
+    function = g.node(K.EXTERNAL_FUNCTION, "Call storage library 68:266.")
+    prototype, definitions = g.prototype(("int64",) * 16, "int64")
+    g.edge(function, prototype, 1, 0)
+    g.imports.append({"local_node_id": function, "library_id": 68, "external_id": 266,
+                      "source": 0, "bundle_version": None})
+    imports[68, 266] = function, definitions
+
+    def stage_remove_create_with_indexes(block, args):
+        s = Steps(block)
+        state = s.declare(c(0), "Check limits and distinct caller buffers.")
+        for index in (16, 19, 20):
+            s.require(op("equal", op("less", a(args, index), c(0)), c(0)), state)
+        s.require(op("equal", op("equal", a(args, 17), a(args, 18)), c(0)), state)
+        cache = s.declare(call(18, 9, a(args, 0)), "Borrow the active write set's cache.")
+        handles = (a(args, 0), v(cache), *(a(args, index) for index in (1, 3, 4, 5, 14, 15, 21, 23)))
+        for index, first in enumerate(handles):
+            for second in handles[index + 1:]:
+                s.require(op("equal", op("equal", first, second), c(0)), state)
+        roots = [s.declare(call(70, 4, a(args, 1), c(table)), "Locate a validated edge tree.")
+                 for table in (3, 8, 9)]
+        inserted = s.declare(c(0), "Count inserted physical graph records.")
+
+        def count_edges(steps):
+            count = steps.declare(c(0), "Count edges in the stable draft view.")
+
+            def scan(inner, work):
+                inner.edge(g.assign(count, call(77, 19, a(args, 0), *(v(root) for root in roots),
+                                                a(args, 16), c(0), *work[:4], *work[4:])))
+                inner.require(op("equal", op("less", c((2**63 - 1) // 72), v(count)), c(0)), state)
+
+            scoped_buffers(steps, tuple(c(size) for size in
+                           (0, 0, 0, 0, 4096, 4096, 4096, 32, 88, 56, 24, 32)), scan)
+            return v(count)
+
+        before_count = count_edges(s)
+
+        def before_phase(steps, before):
+            steps.edge(g.call(pair_function, pair_arguments, (a(args, 0), a(args, 1), a(args, 16), before[0])))
+            steps.edge(g.assign(inserted, call(68, 266, *(a(args, index) for index in range(16)))))
+            after_count = count_edges(steps)
+
+            def after_phase(inner, after):
+                inner.edge(g.call(pair_function, pair_arguments,
+                                  (a(args, 0), a(args, 1), a(args, 16), after[0])))
+                inner.edge(g.call(index_function, index_arguments,
+                                  (a(args, 0), a(args, 17), a(args, 18), before[0], after[0],
+                                   a(args, 16), a(args, 19), a(args, 20), a(args, 21), a(args, 22), a(args, 23))))
+
+            scoped_buffers(steps, (op("multiply", after_count, c(56)),), after_phase)
+
+        scoped_buffers(s, (op("multiply", before_count, c(56)),), before_phase)
+        return v(inserted), s.position
+
+    removed_indexed, removed_indexed_args = g.function(
+        28, ("int64",) * 24, "int64", "Stage remove-before-create and both index batches.",
+        stage_remove_create_with_indexes,
+        parameter_intentions=("Disposable private active write set bound to a stable exclusively locked cache.",
+                              "Distinct caller-validated directory page.", "Catalog table count, nine or ten.",
+                              "Distinct packed logical removal stream.", "Distinct framed logical node stream.",
+                              "Distinct packed logical edge stream.", "Nonnegative shared operation limit.",
+                              "Nonnegative maximum created nodes.", "Nonnegative maximum created edges.",
+                              "Nonnegative maximum record bytes.", "Nonnegative maximum staged graph pages.",
+                              "Nonnegative maximum catalog records.", "Nonnegative maximum catalog bytes.",
+                              "Nonnegative per-tree logical footprint limit.",
+                              "Distinct 16-byte final record totals output.",
+                              "Distinct 16-byte removed node and edge counts output.",
+                              "Nonnegative edge scan limit.", "Already-owned outgoing index root.",
+                              "Distinct already-owned incoming index root.", "Nonnegative maximum index children.",
+                              "Nonnegative maximum staged index pages.", "Distinct validated bitmap sequence.",
+                              "Descriptor-ID numeric vector with one slot per descriptor.",
+                              "Distinct 32-byte output receiving four sorted key-change counts."),
+        result_intention=("Number of inserted physical records. Caller validates ownership, complete "
+                          "reservations and initial/final index parity, holds the exclusive view stable and "
+                          "discards private drafts and outputs on failure. No overflow, graph split or publication."),
+        return_argument_intention="Number of inserted physical graph records.")
+
+    g.function(
+        29, ("int64",) * 24, "int64", "Stage remove-before-create and indexes with directory workspaces.",
+        lambda block, args: stage_graph_with_directory(
+            block, args, removed_indexed, removed_indexed_args, 24, 21, 22),
+        parameter_intentions=("Disposable private active write set bound to a stable exclusively locked cache.",
+                              "Distinct caller-validated directory page.", "Catalog table count, nine or ten.",
+                              "Distinct packed logical removal stream.", "Distinct framed logical node stream.",
+                              "Distinct packed logical edge stream.", "Nonnegative shared operation limit.",
+                              "Nonnegative maximum created nodes.", "Nonnegative maximum created edges.",
+                              "Nonnegative maximum record bytes.", "Nonnegative maximum staged graph pages.",
+                              "Nonnegative maximum catalog records.", "Nonnegative maximum catalog bytes.",
+                              "Nonnegative per-tree logical footprint limit.",
+                              "Distinct 16-byte final record totals output.",
+                              "Distinct 16-byte removed node and edge counts output.",
+                              "Nonnegative edge scan limit.", "Already-owned outgoing index root.",
+                              "Distinct already-owned incoming index root.", "Nonnegative maximum index children.",
+                              "Nonnegative maximum staged index pages.", "Positive bitmap directory page limit.",
+                              "Positive bitmap descriptor limit.",
+                              "Distinct 32-byte output receiving four sorted key-change counts."),
+        result_intention=("Number of inserted physical records. Caller validates ownership, complete "
+                          "reservations and initial/final index parity, holds the exclusive view stable and "
+                          "discards private drafts and outputs on failure. No overflow, graph split or publication."),
+        return_argument_intention="Number of inserted physical graph records.")
     document = g.document()
     document["metadata"][0]["library_id"] = 80
     return document
