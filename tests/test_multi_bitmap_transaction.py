@@ -5181,7 +5181,7 @@ class MultiBitmapTransactionTests(unittest.TestCase):
             signature = next(function["signature"] for function in functions if function["node_id"] == item["node_id"])
             self.assertTrue(all(argument["intention"] for argument in signature["parameters"]))
             self.assertTrue(signature["returns"][0]["intention"])
-        expected_exports = list(range(1, 258))
+        expected_exports = list(range(1, 259))
         self.assertEqual(json.loads(self.transaction_manifests["shared"].read_text())["exports"], expected_exports)
         intentions = read_library(self.loaded[68]._name)
         self.assertEqual([item["external_id"] for item in intentions["exports"]], expected_exports)
@@ -17523,6 +17523,22 @@ class MultiBitmapTransactionTests(unittest.TestCase):
                 (self.buffer(0), 1, 0, self.buffer(16)), (self.buffer(0), 1, 1, self.buffer(15)),
                 (self.buffer(0), -1, 1, self.buffer(0)), (ws, 1, 2, self.buffer(16))):
             self.assertNotEqual(self.call(68, 257, ws, 8, 18, 20, requests, count, limit, destination)[0], 0)
+            self.assertEqual(self.contents(ws, size), edge_plan_source)
+        node_requests, edge_requests = self.buffer(16), self.buffer(32)
+        node_output, edge_output = self.buffer(24), self.buffer(48)
+        self.write(node_requests, (RESERVED_NODE_ID_MAX + 1).to_bytes(8, "little") +
+                   (RESERVED_NODE_ID_MAX + 3).to_bytes(8, "little"))
+        self.write(edge_requests, signed_edge_ids((1, 3)))
+        graph_plan = (ws, 6, 8, 18, 20, node_requests, edge_requests, 3, 3, 10, node_output, edge_output)
+        self.assertEqual(self.call(68, 258, *graph_plan), (0, 6))
+        self.assertEqual(self.contents(node_output, 24), b"".join(
+            (RESERVED_NODE_ID_MAX + value).to_bytes(8, "little") for value in (2, 4, 5)))
+        self.assertEqual(self.contents(edge_output, 48), signed_edge_ids((2, 4, 5)))
+        for index, replacement in ((5, edge_requests), (6, node_requests), (9, 9),
+                                   (7, -1), (10, self.buffer(23)), (11, node_output)):
+            invalid = list(graph_plan)
+            invalid[index] = replacement
+            self.assertNotEqual(self.call(68, 258, *invalid)[0], 0)
             self.assertEqual(self.contents(ws, size), edge_plan_source)
         sqlite = self.root / "discovered-index-reference.sqlite"
         initialize(sqlite)

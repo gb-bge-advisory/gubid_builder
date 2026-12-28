@@ -65,6 +65,8 @@ requests; `plan_rooted_bitmap_node_ids_gubid` exposes this on validated
 version-two drafts. Library 68:256 finds the first key in a validated tree;
 68:257 plans signed edge IDs across all three partitions, failing closed at
 int64 exhaustion rather than using SQLite's random-rowid fallback.
+68:258 composes node and edge plans with a combined operation limit; callers
+discard both outputs on failure.
 `plan_rooted_bitmap_edge_ids_gubid` exposes this on validated version-two
 drafts; requested IDs still require separate existence checks.
 `stage_rooted_bitmap_auto_identity_batch_gubid_draft` plans both node and edge

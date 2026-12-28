@@ -2443,6 +2443,10 @@ Unlike SQLite, exhaustion does not try random row IDs. The caller validates
 tree routing, ownership and requested IDs, supplies all explicit IDs, keeps
 the view stable through staging and discards outputs on failure. The plan is
 not a reservation and does not stage or publish.
+Library 68:258 composes the node and signed-edge planners with a combined
+limit on all explicit and automatic IDs and distinct input/output workspaces.
+It inherits both planners' validated-tree and stable-view requirements; either
+output may be changed on failure and both must be discarded.
 `plan_rooted_bitmap_edge_ids_gubid` validates a version-two draft without
 SQLite, packs explicit signed IDs and exposes this edge plan. It does not
 check whether explicitly requested IDs already exist.
