@@ -283,6 +283,50 @@ class GraphPhaseInputTests(unittest.TestCase):
         self.assertEqual((node, edge), ({"id": "shared"}, {"id": "shared"}))
         self.assertEqual(len(reads), 2)
 
+    def test_seeded_combined_alias_resolution_matches_separate_calls(self):
+        rng = random.Random(1471)
+        runtime, resolver = self.libraries[6], self.libraries[78]
+
+        def pack(values):
+            return b"".join(value.to_bytes(8, "little") for value in values)
+
+        for case in range(24):
+            streams = []
+            for _ in range(2):
+                tokens = sorted(rng.sample(range(1, 200), rng.randrange(0, 25)))
+                values = [(rng.randrange(2), rng.randrange(2**63)) for _ in tokens]
+                chosen = [rng.choice(tokens) for _ in range(rng.randrange(0, 35))] if tokens else []
+                bindings = pack(item for token, pair in zip(tokens, values) for item in (token, *pair))
+                requests = pack(chosen)
+                expected = pack(item for token in chosen for item in values[tokens.index(token)])
+                streams.append((bindings, requests, expected, len(tokens) + len(chosen)))
+            buffers = []
+            try:
+                for bindings, requests, expected, _ in streams:
+                    for data in (bindings, requests, bytes(len(expected))):
+                        error, handle = self.call(runtime, 6, 10, len(data))
+                        self.assertEqual(error, 0)
+                        buffers.append(handle)
+                        self.write(handle, data)
+                total_limit = sum(stream[3] for stream in streams)
+                for index, (_, requests, expected, budget) in enumerate(streams):
+                    source, query, output = buffers[index * 3:index * 3 + 3]
+                    self.assertEqual(self.call(resolver, 78, 3, source, query, budget, output),
+                                     (0, len(requests) // 8), case)
+                    self.assertEqual(self.contents(output, len(expected)), expected)
+                self.assertEqual(self.call(resolver, 78, 4, *buffers, total_limit),
+                                 (0, sum(len(stream[1]) // 8 for stream in streams)), case)
+                for index, (bindings, requests, expected, _) in enumerate(streams):
+                    source, query, output = buffers[index * 3:index * 3 + 3]
+                    self.assertEqual(self.contents(source, len(bindings)), bindings)
+                    self.assertEqual(self.contents(query, len(requests)), requests)
+                    self.assertEqual(self.contents(output, len(expected)), expected)
+                if total_limit:
+                    self.assertNotEqual(self.call(resolver, 78, 4, *buffers, total_limit - 1)[0], 0)
+            finally:
+                for handle in buffers:
+                    self.assertEqual(self.call(runtime, 6, 17, handle)[0], 0)
+
     @unittest.skipUnless(MINGW and MINGW_AR, "Windows cross-compiler and archiver required")
     def test_windows_cross_build(self):
         paths = _build_catalog_libraries(self.root / "windows-build", "graph-inputs-win", (78,),
