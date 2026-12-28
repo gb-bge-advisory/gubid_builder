@@ -18419,7 +18419,7 @@ class MultiBitmapTransactionTests(unittest.TestCase):
 
         def fail_auto_overflow_creation(call, library, operation, *values):
             result = invoke(call, library, operation, *values)
-            if (library, operation) == (79, 70):
+            if (library, operation) == (80, 37):
                 raise RuntimeError("injected automatic overflow creation failure")
             return result
 
@@ -18428,10 +18428,12 @@ class MultiBitmapTransactionTests(unittest.TestCase):
                 indexed_auto_overflow_stage(runtime, indexed_auto_overflow, overflow_outgoing, overflow_incoming,
                                             overflow_removals, auto_overflow_creation, **indexed_overflow_limits)
         self.assertEqual(self.contents(indexed_auto_overflow, size), indexed_overflow_before)
-        with patch("sqlite3.connect", side_effect=AssertionError("SQLite must not be used")):
+        with patch("sqlite3.connect", side_effect=AssertionError("SQLite must not be used")), \
+                patch.object(bitmap_directory, "_invoke", wraps=invoke) as indexed_auto_overflow_calls:
             indexed_auto_overflow_result = indexed_auto_overflow_stage(
                 runtime, indexed_auto_overflow, overflow_outgoing, overflow_incoming,
                 overflow_removals, auto_overflow_creation, **indexed_overflow_limits)
+        self.assertEqual(sum(call.args[1:3] == (80, 37) for call in indexed_auto_overflow_calls.call_args_list), 1)
         self.assertEqual(indexed_auto_overflow_result["graph"], auto_overflow_result)
         auto_overflow_reservations = bitmap_directory._collect_rooted_bitmap_index_reservations_gubid(
             runtime, indexed_auto_overflow, overflow_outgoing, overflow_incoming, max_children=1,
@@ -18931,6 +18933,13 @@ class MultiBitmapTransactionTests(unittest.TestCase):
         self.assertEqual(self.call(18, 4, indexed_ordered, 1, indexed_directory), (0, 1))
         indexed_direct = (indexed_ordered, indexed_directory, *direct_args[2:16], 8, outgoing, incoming,
                           1, 48, 1, 1, index_summary)
+        indexed_post_create_direct = (*indexed_direct, initial_pairs, 1, 0)
+        self.assertNotEqual(self.call(80, 37, *indexed_post_create_direct)[0], 0)
+        for index in (0, 1, 3, 4, 14, 23):
+            invalid = list(indexed_post_create_direct)
+            invalid[3] = self.buffer(0)
+            invalid[24] = invalid[index]
+            self.assertNotEqual(self.call(80, 37, *invalid)[0], 0)
         for first, second in ((0, 23), (3, 23), (14, 15), (5, 15)):
             invalid = list(indexed_direct)
             invalid[second] = invalid[first]
@@ -19159,10 +19168,12 @@ class MultiBitmapTransactionTests(unittest.TestCase):
                 discovered_post_stage(runtime, discovered_post, planned_removals, post_creations,
                                       **indexed_post_limits)
         self.assertEqual(self.contents(discovered_post, size), discovered_post_before)
-        with patch("sqlite3.connect", side_effect=AssertionError("SQLite must not be used")):
+        with patch("sqlite3.connect", side_effect=AssertionError("SQLite must not be used")), \
+                patch.object(bitmap_directory, "_invoke", wraps=invoke) as discovered_post_calls:
             discovered_post_result = discovered_post_stage(
                 runtime, discovered_post, planned_removals, post_creations,
                 **(indexed_post_limits | {"auto_split_creations": True, "max_creation_splits": 1}))
+        self.assertEqual(sum(call.args[1:3] == (80, 37) for call in discovered_post_calls.call_args_list), 1)
         self.assertEqual(discovered_post_result["graph"], post_stage_result)
         with CatalogSnapshot(post_reference, multi_bitmap=True) as snapshot:
             self.assertEqual(compare(runtime, snapshot, discovered_post, **snapshot_limits)["edges"], 1)

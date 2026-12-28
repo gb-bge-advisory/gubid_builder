@@ -1656,7 +1656,7 @@ def build():
                       (a(args, 0), a(args, 2), a(args, 3), a(args, 4), a(args, 5),
                        a(args, 6), a(args, 7), a(args, 8), a(args, 9), a(args, 10), a(args, 11))), s.position
 
-    g.function(
+    finish_function, finish_arguments = g.function(
         35, ("int64",) * 12, "int64", "Capture final edge pairs and stage both adjacency index differences.",
         snapshot_and_index,
         parameter_intentions=("Disposable private active write set bound to a stable exclusively locked cache.",
@@ -1673,6 +1673,68 @@ def build():
                           "and initial/final graph/index parity, holds the exclusive view stable and discards "
                           "the private draft and all outputs on failure. No publication."),
         return_argument_intention="Number of staged adjacency key edits.")
+
+    def create_with_prior_pairs(block, args):
+        s = Steps(block)
+        state = s.declare(c(0), "Check the empty removal phase and isolate live byte handles.")
+        s.require(op("equal", g.native_call(6, 11, a(args, 3)), c(0)), state)
+        for index in (16, 19, 20, 25, 26):
+            s.require(op("equal", op("less", a(args, index), c(0)), c(0)), state)
+        s.require(op("equal", op("equal", a(args, 17), a(args, 18)), c(0)), state)
+        cache = s.declare(call(18, 9, a(args, 0)), "Borrow the active write set's cache.")
+        handles = (a(args, 0), v(cache), *(a(args, index) for index in (1, 3, 4, 5, 14, 15, 21, 23, 24)))
+        for index, first in enumerate(handles):
+            for second in handles[index + 1:]:
+                s.require(op("equal", op("equal", first, second), c(0)), state)
+        inserted = s.declare(call(79, 70, *(a(args, index) for index in range(16)),
+                                  a(args, 21), a(args, 25), a(args, 26), c(0), c(0)),
+                             "Stage the split-capable creation phase.")
+        roots = [s.declare(call(70, 4, a(args, 1), c(table)), "Locate a validated edge tree.")
+                 for table in (3, 8, 9)]
+        count = s.declare(c(0), "Count the final primary-edge pairs.")
+
+        def scan(steps, work):
+            steps.edge(g.assign(count, call(77, 19, a(args, 0), *(v(root) for root in roots),
+                                            a(args, 16), c(0), *work[:4], *work[4:])))
+            steps.require(op("equal", op("less", c((2**63 - 1) // 72), v(count)), c(0)), state)
+
+        scoped_buffers(s, tuple(c(size) for size in
+                       (0, 0, 0, 0, 4096, 4096, 4096, 32, 88, 56, 24, 32)), scan)
+
+        def finish(steps, work):
+            steps.edge(g.call(finish_function, finish_arguments,
+                              (a(args, 0), a(args, 1), a(args, 17), a(args, 18),
+                               a(args, 24), work[0], a(args, 16), a(args, 19), a(args, 20),
+                               a(args, 21), a(args, 22), a(args, 23))))
+
+        scoped_buffers(s, (op("multiply", v(count), c(56)),), finish)
+        return v(inserted), s.position
+
+    post_create_intentions = overflow_intentions[:24] + (
+        "Distinct initial ordered primary-edge pair stream from before removals.",
+        "Nonnegative maximum creation leaf splits.",
+        "Nonnegative maximum overflow pages allocated per created record; zero disables allocation.")
+    post_create_function, post_create_arguments = g.function(
+        36, ("int64",) * 27, "int64", "Stage creations and indexes from pre-removal edge pairs.",
+        create_with_prior_pairs,
+        parameter_intentions=post_create_intentions,
+        result_intention=("Number of inserted physical records. The removal stream must be empty and the "
+                          "post-removal draft valid. Caller validates ownership, complete reservations and "
+                          "initial/final index parity, holds the exclusive view stable and discards the "
+                          "private draft and outputs on failure. No removal or publication."),
+        return_argument_intention="Number of inserted physical graph records.")
+    g.function(
+        37, ("int64",) * 27, "int64", "Stage creations and indexes from prior pairs with directory workspaces.",
+        lambda block, args: stage_graph_with_directory(
+            block, args, post_create_function, post_create_arguments, 27, 21, 22),
+        parameter_intentions=post_create_intentions[:21] + (
+            "Positive bitmap directory page limit.", "Positive bitmap descriptor limit.",
+            *post_create_intentions[23:]),
+        result_intention=("Number of inserted physical records. The removal stream must be empty and the "
+                          "post-removal draft valid. Caller validates ownership, complete reservations and "
+                          "initial/final index parity, holds the exclusive view stable and discards the "
+                          "private draft and outputs on failure. No removal or publication."),
+        return_argument_intention="Number of inserted physical graph records.")
     document = g.document()
     document["metadata"][0]["library_id"] = 80
     return document

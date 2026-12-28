@@ -5867,7 +5867,7 @@ def stage_rooted_bitmap_remove_create_gubid_draft(
         max_file_pages, max_owned_pages, max_write_set_bytes, max_staged_pages, max_value_bytes,
         max_records, max_total_bytes, max_operations, auto_split_creations=False, max_creation_splits=0,
         allocate_creation_overflow=False, reclaim_removed_overflow=False,
-        _reserved_pages=(), _index_output=None):
+        _reserved_pages=(), _index_output=None, _initial_pairs=None):
     """Stage removals before explicit creations on an unindexed private draft.
 
     Both phases must leave a valid graph. Optional creation splitting is
@@ -5944,10 +5944,14 @@ def stage_rooted_bitmap_remove_create_gubid_draft(
             (max_scan, outgoing, incoming, max_children, max_index_pages, max_descriptors, index_summary), \
                 updated_reservations = _index_output()
             overflow = allocate_creation_overflow or reclaim_removed_overflow
-            operation = 33 if overflow else 31 if auto_split_creations else 29
-            extra = ((max_creation_splits, max_owned_pages if allocate_creation_overflow else 0,
-                      max_owned_pages if reclaim_removed_overflow else 0, int(reclaim_removed_overflow))
-                     if overflow else (max_creation_splits,) if auto_split_creations else ())
+            if _initial_pairs is not None:
+                operation = 37
+                extra = (_initial_pairs, max_creation_splits, max_owned_pages if allocate_creation_overflow else 0)
+            else:
+                operation = 33 if overflow else 31 if auto_split_creations else 29
+                extra = ((max_creation_splits, max_owned_pages if allocate_creation_overflow else 0,
+                          max_owned_pages if reclaim_removed_overflow else 0, int(reclaim_removed_overflow))
+                         if overflow else (max_creation_splits,) if auto_split_creations else ())
             inserted = _invoke(runtime, 80, operation, *arguments,
                                max_scan, outgoing, incoming, max_children, max_index_pages,
                                max_directory_pages, max_descriptors, index_summary, *extra)
@@ -5969,7 +5973,7 @@ def stage_rooted_bitmap_remove_auto_identity_gubid_draft(
         max_file_pages, max_owned_pages, max_write_set_bytes, max_staged_pages, max_value_bytes,
         max_records, max_total_bytes, max_operations, auto_split_creations=False, max_creation_splits=0,
         allocate_creation_overflow=False, reclaim_removed_overflow=False, binding_inserts=None, max_binding_splits=0,
-        _reserved_pages=(), _pair_output=None):
+        _reserved_pages=(), _pair_output=None, _index_output=None):
     """Remove graph records, then plan and stage automatic identities privately.
 
     Both phases must leave valid drafts. Automatically allocated nodes need
@@ -6073,10 +6077,12 @@ def stage_rooted_bitmap_remove_auto_identity_gubid_draft(
                 runtime, private, normalized, **creation_limits, auto_split_creations=auto_split_creations,
                 max_splits=max_creation_splits, allocate_overflow=allocate_creation_overflow)
         else:
+            combine_indexes = auto_split_creations and binding_inserts is None and _index_output is not None
             created = stage_rooted_bitmap_remove_create_gubid_draft(
                 runtime, private, [], normalized, **creation_limits, auto_split_creations=auto_split_creations,
                 max_creation_splits=max_creation_splits, allocate_creation_overflow=allocate_creation_overflow,
-                _reserved_pages=_reserved_pages)
+                _reserved_pages=_reserved_pages, _index_output=_index_output if combine_indexes else None,
+                _initial_pairs=before_pairs if combine_indexes else None)
             created = {"nodes": created["nodes"], "edges": created["edges"]}
         if binding_inserts is not None:
             _, _, resolved_bindings = _resolve_auto_graph_aliases(
@@ -7919,7 +7925,7 @@ def stage_rooted_bitmap_indexed_remove_auto_identity_gubid_draft(
             auto_split_creations=auto_split_creations, max_creation_splits=max_creation_splits,
             allocate_creation_overflow=allocate_creation_overflow, reclaim_removed_overflow=reclaim_removed_overflow,
             binding_inserts=binding_inserts, max_binding_splits=max_binding_splits,
-            _reserved_pages=reservations, _pair_output=pair_output)
+            _reserved_pages=reservations, _pair_output=pair_output, _index_output=index_output)
         return {"graph": outcome}
 
     return _stage_rooted_bitmap_indexed_graph_batch(
