@@ -17454,9 +17454,10 @@ class MultiBitmapTransactionTests(unittest.TestCase):
         initialize(sqlite)
         initial = {"format": "gubid-graph-batch", "version": 1, "operations": [
             {"op": "node", "as": "n", "kind": int(NodeKind.INTEGER_CONSTANT), "value": 7},
+            {"op": "node", "as": "unused", "kind": int(NodeKind.FUNCTION_DEFINITION)},
             *[{"op": "edge", "source": 0, "target": "n", "kind": 1, "position": position}
               for position in range((PAGE_SIZE - 16) // 24)]]}
-        apply_batch(sqlite, initial)
+        initial_result = apply_batch(sqlite, initial)
         with CatalogSnapshot(sqlite, multi_bitmap=True) as snapshot:
             import_snapshot_to_rooted_bitmap_catalog(runtime, snapshot, ws, **limits,
                                                      max_value_bytes=256, max_records=300, max_total_bytes=30000)
@@ -17535,6 +17536,39 @@ class MultiBitmapTransactionTests(unittest.TestCase):
             runtime, batched, outgoing, max_children=3, other_pages=(incoming, *incoming_leaves),
             **{name: limits[name] for name in ("max_directory_pages", "max_ranges", "max_file_pages", "max_owned_pages")})
         self.assertEqual((len(leaves), validate_tree(root, leaves)["keys"]), (2, 171))
+        ordered = self.buffer(size)
+        self.assertEqual(self.call(6, 15, ws, 0, ordered, 0, size), (0, 0))
+        ordered_before = self.contents(ordered, size)
+        remove_create_limits = limits | validation | {
+            "max_children": 3, "max_scanned_edges": 171, "max_operations": 2}
+        with patch("sqlite3.connect", side_effect=AssertionError("SQLite must not be used")):
+            ordered_result = bitmap_directory.stage_rooted_bitmap_indexed_remove_create_gubid_draft(
+                runtime, ordered, outgoing, incoming,
+                [{"op": "remove_node", "node": initial_result["aliases"]["unused"]}], creation,
+                **remove_create_limits)
+        self.assertEqual(ordered_result["graph"]["removed_nodes"], 1)
+        self.assertEqual(ordered_result["graph"]["edges"], 1)
+        self.assertEqual((ordered_result["outgoing_changes"], ordered_result["incoming_changes"]), (1, 1))
+        _, ordered_leaves = bitmap_directory._read_rooted_bitmap_adjacency_tree_pages(
+            runtime, ordered, outgoing, max_children=3, max_file_pages=160)
+        self.assertEqual(len(ordered_leaves), 2)
+        bitmap_directory.validate_rooted_bitmap_catalog_adjacency_gubid_draft(
+            runtime, ordered, outgoing, incoming,
+            **{name: value for name, value in (limits | validation).items()
+               if name not in ("max_write_set_bytes", "max_staged_pages")},
+            max_children=3, max_scanned_edges=171)
+        with closing(sqlite3.connect(sqlite)) as connection:
+            self.assertEqual(connection.execute("DELETE FROM raw_nodes WHERE id = ?",
+                                                (initial_result["aliases"]["unused"],)).rowcount, 1)
+            connection.commit()
+        reservations = bitmap_directory._collect_rooted_bitmap_index_reservations_gubid(
+            runtime, ordered, outgoing, incoming, max_children=3, max_file_pages=160, max_owned_pages=140)
+        with CatalogSnapshot(sqlite, multi_bitmap=True) as snapshot:
+            bitmap_directory.verify_rooted_bitmap_catalog_snapshot(
+                runtime, snapshot, ordered, other_pages=reservations,
+                **{name: value for name, value in (limits | validation).items()
+                   if name not in ("table_count", "max_write_set_bytes", "max_staged_pages")})
+        self.assertEqual(self.contents(ws, size), ordered_before)
         self.assertEqual(self.read_locked(file_id), before)
 
     def test_seeded_discovered_indexed_graph_batches_match_sqlite(self):
