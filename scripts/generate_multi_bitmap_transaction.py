@@ -7956,6 +7956,74 @@ def build():
                           "IDs. Planning does not reserve IDs, stage graph records or publish."),
         return_argument_intention="Total number of planned automatic node and edge IDs.")
 
+    def plan_sorted_node_ids(block, args):
+        s = Steps(block)
+        state = s.declare(c(0), "Check limits and isolate caller-owned buffers.")
+        cache = s.declare(call(18, 9, a(args, 0)), "Borrow the active write set's cache.")
+        handles = (a(args, 0), v(cache), a(args, 2), a(args, 5))
+        for index, first in enumerate(handles):
+            for second in handles[index + 1:]:
+                s.require(eq(eq(first, second), c(0)), state, "bounds_exception")
+        for index in (3, 4):
+            s.require(le(c(0), a(args, index)), state, "bounds_exception")
+        length = s.declare(g.native_call(6, 11, a(args, 2)), "Measure explicitly requested node IDs.")
+        s.require(eq(op("remainder", v(length), c(8)), c(0)), state, "bounds_exception")
+        explicit = s.declare(op("divide", v(length), c(8)), "Count explicitly requested node IDs.")
+        s.require(le(v(explicit), a(args, 4)), state, "bounds_exception")
+        s.require(le(a(args, 3), op("subtract", a(args, 4), v(explicit))), state, "bounds_exception")
+        s.require(le(a(args, 3), c((2**63 - 1) // 8)), state, "bounds_exception")
+        s.require(eq(g.native_call(6, 11, a(args, 5)), op("multiply", a(args, 3), c(8))),
+                  state, "bounds_exception")
+        index = s.declare(c(0), "Validate strictly increasing positive explicit IDs.")
+        previous = s.declare(c(0), "Remember the previous explicit ID.")
+        validate = s.loop(op("less", v(index), v(explicit)))
+        identifier = validate.declare(call(9, 14, a(args, 2), op("multiply", v(index), c(8))),
+                                      "Read an explicitly requested node ID.")
+        validate.require(op("less", v(previous), v(identifier)), state, "bounds_exception")
+        validate.edge(g.assign(previous, v(identifier)))
+        validate.edge(g.assign(index, op("add", v(index), c(1))))
+        maximum = s.declare(g.call(previous_rooted_key_fn, previous_rooted_key_args,
+                                   (a(args, 0), a(args, 1), c(2**63 - 1))),
+                            "Find the greatest existing node key.")
+        reserved, _ = s.branch(op("less", v(maximum), c(RESERVED_NODE_ID_MAX)))
+        reserved.edge(g.assign(maximum, c(RESERVED_NODE_ID_MAX)))
+        count = s.declare(c(0), "Count planned automatic node IDs.")
+        candidate = s.declare(v(maximum), "Start above both the existing and reserved IDs.")
+        position = s.declare(c(0), "Advance through sorted explicit IDs at most once.")
+        plan = s.loop(op("less", v(count), a(args, 3)))
+        plan.require(op("less", v(candidate), c(2**63 - 1)), state, "numeric_range_exception")
+        plan.edge(g.assign(candidate, op("add", v(candidate), c(1))))
+        done = plan.declare(c(0), "Find the next candidate outside the explicit set.")
+        search = plan.loop(eq(v(done), c(0)))
+        exhausted, available = search.branch(eq(v(position), v(explicit)))
+        exhausted.edge(g.assign(done, c(1)))
+        current = available.declare(call(9, 14, a(args, 2), op("multiply", v(position), c(8))),
+                                    "Read the next unexamined explicit ID.")
+        earlier, not_earlier = available.branch(op("less", v(current), v(candidate)))
+        earlier.edge(g.assign(position, op("add", v(position), c(1))))
+        conflict, later = not_earlier.branch(eq(v(current), v(candidate)))
+        conflict.require(op("less", v(candidate), c(2**63 - 1)), state, "numeric_range_exception")
+        conflict.edge(g.assign(candidate, op("add", v(candidate), c(1))))
+        conflict.edge(g.assign(position, op("add", v(position), c(1))))
+        later.edge(g.assign(done, c(1)))
+        plan.edge(call(9, 15, a(args, 5), op("multiply", v(count), c(8)), v(candidate)))
+        plan.edge(g.assign(count, op("add", v(count), c(1))))
+        return v(count), s.position
+
+    g.function(
+        259, ("int64",) * 6, "int64", "Plan node IDs against sorted explicit IDs.",
+        plan_sorted_node_ids,
+        parameter_intentions=("Active write set bound to a stable exclusively locked cache.",
+                              "Root page ID of the previously validated node tree.",
+                              "Distinct complete set of explicit positive node IDs in strictly increasing order.",
+                              "Nonnegative number of automatic node IDs to plan.",
+                              "Nonnegative limit on explicit plus automatic node IDs.",
+                              "Distinct output sized to exactly eight bytes per automatic node ID."),
+        result_intention=("Number of planned IDs. Caller supplies every explicit node ID, validates the tree, "
+                          "ownership and requested IDs, holds the exclusive view stable through staging and "
+                          "discards output on failure. Planning does not reserve, stage or publish."),
+        return_argument_intention="Number of planned automatic node IDs.")
+
     document = g.document()
     document["metadata"][0]["library_id"] = 68
     return document

@@ -61,8 +61,9 @@ view, without repeating ownership validation.
 Low-level 68:254 finds a staged tree's greatest physical key at or below a
 positive bound, using a previously validated tree and stable exclusive view.
 Library 68:255 uses it to plan automatic node IDs while skipping explicit
-requests; `plan_rooted_bitmap_node_ids_gubid` exposes this on validated
-version-two drafts. Library 68:256 finds the first key in a validated tree;
+requests. Library 68:259 requires strictly increasing explicit IDs and scans
+them linearly; `plan_rooted_bitmap_node_ids_gubid` sorts its input and uses
+259 on validated version-two drafts. Library 68:256 finds the first key in a validated tree;
 68:257 plans signed edge IDs across all three partitions, failing closed at
 int64 exhaustion rather than using SQLite's random-rowid fallback.
 68:258 composes node and edge plans with a combined operation limit; callers

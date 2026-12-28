@@ -76,8 +76,10 @@ IDs from an unchanged 77:47 summary on the same stable exclusive view without
 repeating ownership validation.
 Library 68:254 finds the greatest physical key at or below a positive bound in
 a previously validated staged tree. Library 68:255 plans automatic node IDs,
-skipping all supplied explicit requests. A Python test-facing wrapper validates
-version-two drafts and calls it; planning does not reserve or stage IDs.
+skipping all supplied explicit requests. Library 68:259 accepts strictly
+increasing explicit IDs and scans them linearly. A Python test-facing wrapper
+sorts the requests, validates version-two drafts and calls 259; planning does
+not reserve or stage IDs. Combined graph planning still uses 68:255.
 Library 68:256 finds the first physical key of a validated staged tree;
 68:257 uses the signed-edge partitions to plan automatic edge IDs. Its
 bounded plan fails on int64 exhaustion rather than using SQLite's random

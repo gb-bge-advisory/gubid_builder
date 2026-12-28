@@ -2424,9 +2424,11 @@ exhaustion. The caller must supply all explicit IDs, validate the node tree,
 requested IDs and ownership, and hold the exclusive view stable through
 staging. Plans are not reservations; discard output on failure. Edge IDs,
 aliases, graph staging and publication remain separate.
-`plan_rooted_bitmap_node_ids_gubid` exposes the planner for a version-two
-draft after GUBID ownership and catalog validation. It does not check whether
-explicitly requested IDs already exist.
+Library 68:259 has the same planning and failure contract but requires strictly
+increasing positive explicit IDs and scans them linearly. The version-two
+`plan_rooted_bitmap_node_ids_gubid` sorts its input and uses 259 after GUBID
+ownership and catalog validation. It does not check whether explicitly
+requested IDs already exist. Combined graph planner 68:258 still uses 68:255.
 `stage_rooted_bitmap_auto_node_batch_gubid_draft` plans missing node IDs,
 maps names to tokens in Python, resolves them with 78:3 and stages the resulting
 unindexed creation batch through the existing private GUBID draft path. Edge IDs must be explicit;

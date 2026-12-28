@@ -207,10 +207,12 @@ autopilot inbox and question/answer file protocol.
   bound. It requires a previously validated tree and stable exclusive view;
   it does not allocate identities or validate ownership.
   Library 68:255 plans automatic node IDs above the existing and reserved
-  IDs while skipping complete, distinct explicit requests. The version-two
-  draft wrapper `plan_rooted_bitmap_node_ids_gubid` validates ownership and
-  draft catalog semantics first. The plan reserves and stages nothing and requires
-  the same stable exclusive view.
+  IDs while skipping complete, distinct explicit requests. Library 68:259
+  requires strictly increasing positive explicit IDs and scans them linearly.
+  The version-two draft wrapper `plan_rooted_bitmap_node_ids_gubid` sorts its
+  requests and uses 259 after ownership and draft catalog validation. The plan
+  reserves and stages nothing and requires the same stable exclusive view.
+  Combined graph planner 68:258 still uses 68:255.
   Library 68:256 finds the first physical key in a previously validated staged
   tree. Library 68:257 plans signed edge IDs above the existing signed maximum
   (or from 1 when empty), skipping supplied explicit IDs. It fails on int64

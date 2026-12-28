@@ -5183,7 +5183,7 @@ class MultiBitmapTransactionTests(unittest.TestCase):
             signature = next(function["signature"] for function in functions if function["node_id"] == item["node_id"])
             self.assertTrue(all(argument["intention"] for argument in signature["parameters"]))
             self.assertTrue(signature["returns"][0]["intention"])
-        expected_exports = list(range(1, 259))
+        expected_exports = list(range(1, 260))
         self.assertEqual(json.loads(self.transaction_manifests["shared"].read_text())["exports"], expected_exports)
         intentions = read_library(self.loaded[68]._name)
         self.assertEqual([item["external_id"] for item in intentions["exports"]], expected_exports)
@@ -17618,7 +17618,7 @@ class MultiBitmapTransactionTests(unittest.TestCase):
 
         def fail_identity_plan(call, library, operation, *values):
             result = invoke(call, library, operation, *values)
-            if (library, operation) == (68, 255):
+            if (library, operation) == (68, 259):
                 raise RuntimeError("injected identity plan failure")
             return result
 
@@ -19357,6 +19357,28 @@ class MultiBitmapTransactionTests(unittest.TestCase):
             self.assertNotEqual(self.call(68, 255, ws, 2, requested, count, limit, destination)[0], 0)
             self.assertEqual(self.contents(ws, size), saved)
 
+        rng = random.Random(78259)
+        for _ in range(24):
+            ids = rng.sample(range(base - 8, base + 48), rng.randrange(25))
+            count = rng.randrange(16)
+            unsorted, sorted_ids = packed(ids), packed(sorted(ids))
+            old, new = self.buffer(count * 8), self.buffer(count * 8)
+            limit = len(ids) + count
+            self.assertEqual(self.call(68, 255, ws, 2, unsorted, count, limit, old), (0, count))
+            self.assertEqual(self.call(68, 259, ws, 2, sorted_ids, count, limit, new), (0, count))
+            self.assertEqual(self.contents(new, count * 8), self.contents(old, count * 8))
+            self.assertEqual(self.contents(sorted_ids, len(ids) * 8),
+                             b"".join(value.to_bytes(8, "little") for value in sorted(ids)))
+        for requested, count, limit, destination in (
+                (duplicate, 3, 5, output), (negative, 1, 2, self.buffer(8)), (explicit, 3, 5, output),
+                (packed((0,)), 1, 2, self.buffer(8)), (self.buffer(7), 1, 2, self.buffer(8)),
+                (packed((base + 1, base + 3)), 3, 4, output),
+                (packed((base + 1, base + 3)), 3, 5, self.buffer(23)),
+                (packed((base + 1, base + 3)), -1, 5, output),
+                (explicit, 2, 4, explicit), (ws, 1, 2, self.buffer(8))):
+            self.assertNotEqual(self.call(68, 259, ws, 2, requested, count, limit, destination)[0], 0)
+            self.assertEqual(self.contents(ws, size), saved)
+
         advanced = self.buffer(size)
         self.assertEqual(self.call(6, 15, ws, 0, advanced, 0, size), (0, 0))
         edit_limits = limits | {"max_write_set_bytes": size, "max_staged_pages": 10, "max_value_bytes": 6}
@@ -19373,10 +19395,13 @@ class MultiBitmapTransactionTests(unittest.TestCase):
         self.assertNotEqual(self.call(68, 255, advanced, 2, empty_ids, 3, 3, self.buffer(24))[0], 0)
         requested_max = packed((2**63 - 2, 2**63 - 1))
         self.assertNotEqual(self.call(68, 255, advanced, 2, requested_max, 1, 3, self.buffer(8))[0], 0)
+        self.assertNotEqual(self.call(68, 259, advanced, 2, requested_max, 1, 3, self.buffer(8))[0], 0)
         self.assertEqual(stage_rooted_bitmap_inline(runtime, advanced, 1, 2**63 - 1, b"", **edit_limits), 1)
         empty_output = self.buffer(0)
         self.assertEqual(self.call(68, 255, advanced, 2, empty_ids, 0, 0, empty_output), (0, 0))
         self.assertNotEqual(self.call(68, 255, advanced, 2, empty_ids, 1, 1, self.buffer(8))[0], 0)
+        self.assertEqual(self.call(68, 259, advanced, 2, empty_ids, 0, 0, empty_output), (0, 0))
+        self.assertNotEqual(self.call(68, 259, advanced, 2, empty_ids, 1, 1, self.buffer(8))[0], 0)
         self.assertEqual(self.contents(ws, size), saved)
         self.assertEqual(self.read_locked(file_id), before)
         self.assertEqual(self.call(18, 2, ws), (0, 0))
