@@ -5975,6 +5975,7 @@ def stage_rooted_bitmap_remove_auto_identity_gubid_draft(
         allocate_creation_overflow=False, reclaim_removed_overflow=False, binding_inserts=None, max_binding_splits=0,
         post_creation_updates=None, max_intention_bytes=0, max_constant_bytes=0,
         allocate_update_overflow=False, reclaim_update_overflow=False, auto_split_node_updates=False, max_node_splits=0,
+        auto_split_constant_updates=False, max_constant_splits=0,
         _reserved_pages=(), _pair_output=None, _index_output=None):
     """Remove graph records, then plan and stage automatic identities privately.
 
@@ -5982,10 +5983,10 @@ def stage_rooted_bitmap_remove_auto_identity_gubid_draft(
     unique aliases; edge IDs may be omitted and edges may have unique aliases.
     When edge aliases are supplied, return them in ``edge_aliases``. Optional
     post-creation updates and binding inserts can reference the corresponding
-    aliases and share the operation budget. Node-update splitting and update
-    overflow allocation and reclamation are independent bounded options. This
-    unindexed path does not publish. Hold the exclusive view stable and discard
-    the original after a failed final copy.
+    aliases and share the operation budget. Node and constant update splitting
+    and update overflow allocation and reclamation are bounded options. Constant
+    splitting requires node splitting. This unindexed path does not publish.
+    Hold the exclusive view stable and discard the original after a failed copy.
     """
     from .migration import LEAF_HEADER, PAGE_SIZE, ROUTING_CAPACITY, _number, _signed
 
@@ -6003,6 +6004,12 @@ def stage_rooted_bitmap_remove_auto_identity_gubid_draft(
         raise ValueError("Invalid automatic node update split flag")
     if type(max_node_splits) is not int or not 0 <= max_node_splits < 2**63:
         raise ValueError("Invalid node update split limit")
+    if type(auto_split_constant_updates) is not bool:
+        raise ValueError("Invalid automatic constant update split flag")
+    if type(max_constant_splits) is not int or not 0 <= max_constant_splits < 2**63:
+        raise ValueError("Invalid constant update split limit")
+    if auto_split_constant_updates and not auto_split_node_updates:
+        raise ValueError("Split constant updates require split node update mode")
     if type(allocate_creation_overflow) is not bool or type(reclaim_removed_overflow) is not bool:
         raise ValueError("Invalid graph overflow flag")
     if type(allocate_update_overflow) is not bool or type(reclaim_update_overflow) is not bool:
@@ -6108,6 +6115,8 @@ def stage_rooted_bitmap_remove_auto_identity_gubid_draft(
                 auto_split_creations=True, max_creation_splits=max_creation_splits if auto_split_creations else 0,
                 auto_split_node_updates=auto_split_node_updates,
                 max_node_splits=max_node_splits if auto_split_node_updates else 0,
+                auto_split_constant_updates=auto_split_constant_updates,
+                max_constant_splits=max_constant_splits if auto_split_constant_updates else 0,
                 allocate_creation_overflow=allocate_creation_overflow, allocate_overflow=allocate_update_overflow,
                 reclaim_overflow=reclaim_update_overflow, _reserved_pages=_reserved_pages,
                 _index_output=tracked_update_index_output if combine_indexes else None,
@@ -7092,10 +7101,10 @@ def stage_rooted_bitmap_create_edit_remove_gubid_draft(
                                      (auto_split_node_updates and not auto_split_constant_updates and
                                       not (allocate_overflow or reclaim_overflow or reclaim_removed_overflow))):
         raise ValueError("Index pair collection requires split graph phases")
-    if _initial_pairs is not None and (not auto_split_creations or auto_split_constant_updates or
+    if _initial_pairs is not None and (not auto_split_creations or
                                        _pair_output is not None or _index_output is None or removals or
                                        binding_inserts is not None):
-        raise ValueError("Prior edge pairs require split creations without constant splitting, removals or bindings")
+        raise ValueError("Prior edge pairs require split creations without removals or bindings")
     if type(auto_compact_updates) is not bool:
         raise ValueError("Invalid automatic graph update compaction flag")
     if type(reclaim_replaced_inline) is not bool:
@@ -7256,6 +7265,10 @@ def stage_rooted_bitmap_create_edit_remove_gubid_draft(
                             operation = 18 if mixed_bindings else 17 if logical_bindings else 13
                             count = _invoke(runtime, 80, operation,
                                             *binding_arguments, pair_limit, before_pairs, after_pairs)
+                    elif _initial_pairs is not None:
+                        index_arguments, index_reservations = _index_output()
+                        count = _invoke(runtime, 80, 43, *arguments, max_owned_pages, overflow_mode,
+                                        int(reclaim_removed_overflow), edge_source, *index_arguments, _initial_pairs)
                     elif _pair_output is None:
                         count = _invoke(runtime, 79, 61, *arguments, max_owned_pages, overflow_mode,
                                         int(reclaim_removed_overflow), edge_source)
@@ -7976,7 +7989,8 @@ def stage_rooted_bitmap_indexed_remove_auto_identity_gubid_draft(
         max_records, max_total_bytes, max_operations, auto_split_creations=False, max_creation_splits=0,
         allocate_creation_overflow=False, reclaim_removed_overflow=False, binding_inserts=None, max_binding_splits=0,
         post_creation_updates=None, max_intention_bytes=0, max_constant_bytes=0,
-        allocate_update_overflow=False, reclaim_update_overflow=False, auto_split_node_updates=False, max_node_splits=0):
+        allocate_update_overflow=False, reclaim_update_overflow=False, auto_split_node_updates=False, max_node_splits=0,
+        auto_split_constant_updates=False, max_constant_splits=0):
     """Stage removals, post-removal automatic identities and both indexes privately.
 
     All graph phases must be valid. Optional creation-edge aliases are returned
@@ -7998,7 +8012,8 @@ def stage_rooted_bitmap_indexed_remove_auto_identity_gubid_draft(
             post_creation_updates=post_creation_updates, max_intention_bytes=max_intention_bytes,
             max_constant_bytes=max_constant_bytes, allocate_update_overflow=allocate_update_overflow,
             reclaim_update_overflow=reclaim_update_overflow, auto_split_node_updates=auto_split_node_updates,
-            max_node_splits=max_node_splits,
+            max_node_splits=max_node_splits, auto_split_constant_updates=auto_split_constant_updates,
+            max_constant_splits=max_constant_splits,
             _reserved_pages=reservations, _pair_output=pair_output, _index_output=index_output)
         return {"graph": outcome}
 
@@ -8279,7 +8294,8 @@ def stage_discoverable_rooted_bitmap_remove_auto_identity_gubid_draft(
         auto_split_creations=False, max_creation_splits=0, allocate_creation_overflow=False,
         reclaim_removed_overflow=False, binding_inserts=None, max_binding_splits=0,
         post_creation_updates=None, max_intention_bytes=0, max_constant_bytes=0,
-        allocate_update_overflow=False, reclaim_update_overflow=False, auto_split_node_updates=False, max_node_splits=0):
+        allocate_update_overflow=False, reclaim_update_overflow=False, auto_split_node_updates=False, max_node_splits=0,
+        auto_split_constant_updates=False, max_constant_splits=0):
     """Stage removals and post-removal identities with discovered indexes privately.
 
     All graph phases must be valid. Optional creation-edge aliases are returned
@@ -8302,7 +8318,8 @@ def stage_discoverable_rooted_bitmap_remove_auto_identity_gubid_draft(
             max_binding_splits=max_binding_splits, post_creation_updates=post_creation_updates,
             max_intention_bytes=max_intention_bytes, max_constant_bytes=max_constant_bytes,
             allocate_update_overflow=allocate_update_overflow, reclaim_update_overflow=reclaim_update_overflow,
-            auto_split_node_updates=auto_split_node_updates, max_node_splits=max_node_splits)
+            auto_split_node_updates=auto_split_node_updates, max_node_splits=max_node_splits,
+            auto_split_constant_updates=auto_split_constant_updates, max_constant_splits=max_constant_splits)
 
     return _stage_discoverable_rooted_bitmap_graph_batch(
         runtime, write_set, stage_projected, lambda: "draft",

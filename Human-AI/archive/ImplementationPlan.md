@@ -1,10 +1,11 @@
-# Implementation plan
+# Historical implementation plan (archived)
 
-The current execution order and per-commit progress are in
-[AutopilotRoadmap.md](AutopilotRoadmap.md) and [Progress.md](Progress.md).
-They take precedence over the historical ordering of proposed next steps below.
+This historical document is not maintained and its progress and proposed next
+steps may be outdated. The current execution order and per-commit progress are
+in [AutopilotRoadmap.md](../AutopilotRoadmap.md) and [Progress.md](../Progress.md).
+They take precedence over this document.
 
-## Current progress
+## Historical progress
 
 - The user approved SQLite for the prototype, typed references, an initial
   integer program, draft/executable/library validation profiles, and a

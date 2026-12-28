@@ -6,7 +6,7 @@ programs are stored in a database. The requirements are unfinished.
 - [Requirements](Requirements/MainRequirement.md)
 - [Questions and proposals](Human-AI/Questions.md)
 - [Initial architecture](Human-AI/Architecture.md)
-- [Implementation plan](Human-AI/ImplementationPlan.md)
+- [Historical implementation plan (archived)](Human-AI/archive/ImplementationPlan.md)
 - [First program decisions](Human-AI/FirstProgram.md)
 - [Memory-model options](Human-AI/MemoryModels.md)
 - [Specialized memory design](Human-AI/MemoryArchitecture.md)

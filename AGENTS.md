@@ -3,6 +3,9 @@
 Read `Human-AI/SessionGuide.md`, `.github/skills/gubid/SKILL.md` and the referenced requirements and
 decision records before changing language semantics.
 
+**Development is paused until the user explicitly authorizes resumption.**
+This overrides the normal autopilot instruction to continue working.
+
 The user prefers broad, useful standard libraries: when adding or extending a
 library, implement the classic useful operations supported by the language,
 not only the immediate database use case. Work incrementally, document
@@ -70,4 +73,5 @@ Windows-only operation native Windows validation.
 For future Windows validation snapshots, copy only the files needed to run the
 batch; do not copy `AGENTS.md` into the validation snapshot.
 Preparing a Windows batch or leaving a request for the user is not a stopping
-point: continue implementation in autopilot until the user explicitly stops it.
+point when development is authorized: continue implementation in autopilot
+until the user explicitly stops it.

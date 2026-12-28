@@ -1,5 +1,14 @@
 # New-session guide
 
+**Development is paused until the user explicitly authorizes resumption.**
+The user's break directive overrides normal instructions to continue in
+autopilot. Do not start another development milestone merely because a
+Windows result arrives. When authorized, check the inbox and progress first,
+then process pending validation results, assess the database coordination and
+qualification work in the roadmap, and use the current contracts below.
+SQLite remains authoritative until the qualification gates and explicit
+approval; Windows journal publication and recovery remain unsupported.
+
 Start with [LanguageVision.md](LanguageVision.md), `AGENTS.md`, the
 [project skill](../.github/skills/gubid/SKILL.md), and the original
 [requirements](../Requirements/MainRequirement.md). User decisions and
@@ -9,7 +18,7 @@ and native-validation record.
 See [PythonAndGubid.md](PythonAndGubid.md) for the current Python/SQLite
 dependencies and the required transition to GUBID-authored database operations.
 
-Development has resumed at the user's request. The `GUBIDD03` page codec
+The `GUBIDD03` page codec
 and buffer-only conversion from `GUBIDD02` are not catalog migration.
 The read-only `inspect_rooted_bitmap_index_metadata` discovers versioned
 directory and manifest pointers and validates their page ownership. Separate
@@ -104,14 +113,15 @@ publish.
 Library 68:267 plans identities against a validated post-removal draft.
 Remove-before-create identity wrappers resolve separate node and edge aliases,
 and optionally stage bounded post-creation updates and binding inserts under
-one operation budget. Every graph phase must be valid; node-update splitting,
-update overflow allocation and reclamation are optional and bounded. Constant
-updates do not split.
-The unindexed wrapper coordinates creation and updates with 79:63 or 79:62.
+one operation budget. Every graph phase must be valid; node and constant update
+splitting and update overflow allocation and reclamation are optional and
+bounded. Constant splitting requires node splitting.
+The unindexed wrapper coordinates creation and updates with 79:63, 79:62 or 79:61.
 Indexed and discoverable variants capture pre-removal
 pairs with 80:34 and validate final parity. With updates, 80:39 combines
 creation, unsplit updates and index maintenance; 80:41 supports split node
-updates. Without updates, 80:37 combines creation and index maintenance.
+updates, and 80:43 supports joint node and constant splitting. Without updates,
+80:37 combines creation and index maintenance.
 Bindings use recollected index
 reservations. These private drafts do not publish; hold the exclusive
 view stable and discard failed private drafts and outputs.
@@ -284,10 +294,13 @@ catalog validation and graph-batch path still depend on Python/SQLite; the
 separate explicit-ID GUBID draft graph interfaces are experimental and cannot
 publish.
 The newest pinned Windows launcher
-`Windows-Validation/20270204-gubid-indexed-identity-preflight/validate.ps1`
-includes indexed graph and node identity preflight and earlier work; it validates the
-commit that introduces the launcher. Its native result is pending, and later
-commits are not included.
+`Windows-Validation/20261228-joint-update-splitting/validate.ps1`
+covers joint node/constant update splitting and earlier work in its introducing
+commit. Native execution is pending. A launcher tests its pinned committed
+snapshot, not later changes; a later full pass covers earlier functionality
+only insofar as its tests exercise it, and skipped features remain unqualified.
+Snapshot `7113115` passed 1,054 tests on Windows, with 132 skipped; the later
+split-update coordination and joint-splitting snapshots remain unqualified.
 Native Windows snapshot `3957eb5` failed one
 knowledge-graph source-file check because the minimal snapshot omitted referenced
 documents. Native Windows snapshot `a079882` passed 950 tests with 131 skipped,
@@ -356,9 +369,8 @@ interchange, graph queries and edits, journaling on supported POSIX systems,
 bounded leaf consolidation and physical-key page reads under a stable lock. It
 is not the authoritative compiler store.
 [DatabaseArchitecture.md](DatabaseArchitecture.md) describes the contracts and
-limitations; [ImplementationPlan.md](ImplementationPlan.md) contains the
-detailed implementation history, whose historical ordering does not override
-the current roadmap.
+limitations; the [archived implementation plan](archive/ImplementationPlan.md)
+is historical, is not maintained and does not override the current roadmap.
 [CodingHelper.md](CodingHelper.md) explains how AI authors use the current
 helper and the intended direction. Rooted function and intention inspection
 and C emission use validated whole-catalog SQLite staging, not direct-native
@@ -465,8 +477,9 @@ Answer one-shot questions in a new file under
 `autopilot_piloting/on-shot answers-DO NOT UPDATE/`. These are historical
 answers: never update them or use them as a source of current project status
 in a later session.
-Continue independent implementation while waiting; do not treat a proposal as
-approved or perform a change that requires explicit approval without it.
+When development is authorized, continue independent implementation while
+waiting; do not treat a proposal as approved or perform a change that requires
+explicit approval without it.
 Combine related unittest selectors in one invocation when they share costly
 class setup; rerun when changes, failures or unresolved concerns warrant it.
 `MultiBitmapTransactionTests` uses the checked native bulk-buffer reader for

@@ -1973,6 +1973,26 @@ class MultiBitmapTransactionTests(unittest.TestCase):
             "max_operations": 5, "max_intention_bytes": 2000, "max_constant_bytes": 2016,
             "auto_split_node_updates": True, "max_node_splits": 1,
             "auto_split_constant_updates": True, "max_constant_splits": 1}
+        post_joint = self.buffer(size)
+        self.write(post_joint, phase_saved)
+        post_joint_options = mixed_phase_options | {"post_creation_updates": phase_updates}
+        post_joint_stage = bitmap_directory.stage_rooted_bitmap_remove_auto_identity_gubid_draft
+        for invalid in ({"auto_split_node_updates": False}, {"auto_split_constant_updates": 1},
+                        {"max_constant_splits": -1}, {"max_node_splits": 0}, {"max_constant_splits": 0}):
+            with self.assertRaises((ValueError, NativeCatalogError)):
+                post_joint_stage(runtime, post_joint, mixed_removals, [], **(post_joint_options | invalid))
+            self.assertEqual(self.contents(post_joint, size), phase_saved)
+        with patch("sqlite3.connect", side_effect=AssertionError("SQLite must not be used")), \
+                patch.object(bitmap_directory, "_invoke", wraps=bitmap_directory._invoke) as post_joint_calls:
+            post_joint_result = post_joint_stage(runtime, post_joint, mixed_removals, [], **post_joint_options)
+        self.assertEqual(sum(call.args[1:3] == (79, 61) for call in post_joint_calls.call_args_list), 1)
+        self.assertEqual(post_joint_result["updates"], 4)
+        scan_limits = {"max_value_bytes": 2032, "max_records": 20, "max_total_bytes": 15000}
+        with closing(bitmap_directory._iter_validated_rooted_catalog_records(
+                runtime, mixed_phase_reference, range(1, 11), **scan_limits)) as reference, \
+             closing(bitmap_directory._iter_validated_rooted_catalog_records(
+                runtime, post_joint, range(1, 11), **scan_limits)) as actual:
+            self.assertEqual(list(actual), list(reference))
         phase_wrapper = bitmap_directory.stage_rooted_bitmap_updates_and_removals_gubid_draft
         for overrides in ({"auto_split_node_updates": False}, {"auto_split_constant_updates": 1},
                           {"max_constant_splits": -1}, {"max_node_splits": 0}, {"max_constant_splits": 0},
@@ -5318,7 +5338,7 @@ class MultiBitmapTransactionTests(unittest.TestCase):
         self.assertEqual(json.loads((base.ROOT / "gubid/data/stdlib/indexed-graph-coordinator.json").read_text()),
                          indexed_coordinator)
         indexed_ids = [item["external_id"] for item in indexed_coordinator["public_functions"]]
-        self.assertEqual(indexed_ids[:41], list(range(1, 42)))
+        self.assertEqual(indexed_ids[:43], list(range(1, 44)))
         self.assertEqual([item["external_id"] for item in read_library(self.loaded[80]._name)["exports"]],
                          indexed_ids)
         for exported in indexed_coordinator["public_functions"]:
@@ -18347,6 +18367,21 @@ class MultiBitmapTransactionTests(unittest.TestCase):
         self.assertEqual(json.dumps([aliased_post_creations, post_updates], sort_keys=True), update_input)
         with CatalogSnapshot(post_update_reference, multi_bitmap=True) as snapshot:
             self.assertEqual(compare(runtime, snapshot, updated_post, **snapshot_limits)["edges"], None)
+        joint_update_reference = self.root / "post-removal-identity-joint-update-reference.sqlite"
+        with closing(sqlite3.connect(post_reference)) as source, \
+                closing(sqlite3.connect(joint_update_reference)) as target:
+            source.backup(target)
+        joint_integer = {"op": "integer", "as": "int", "value": 7, "intention": ""}
+        joint_reference_result = apply_batch(
+            joint_update_reference, {"format": "gubid-graph-batch", "version": 1, "operations": [
+                {"op": "node", "as": "int", "kind": int(NodeKind.INTEGER_CONSTANT), "value": 7}]})
+        apply_batch(joint_update_reference, {"format": "gubid-graph-batch", "version": 1, "operations": [
+            {"op": "intention", "node": post_result["aliases"]["new"], "value": "updated"},
+            {"op": "update_edge", "id": post_result["edges"][0], "source": post_result["aliases"]["new"],
+             "target": aliases["first"], "position": 1},
+            {"op": "constant", "node": joint_reference_result["aliases"]["int"], "value": 99}]})
+        joint_creations = [*aliased_post_creations, joint_integer]
+        joint_updates = [*post_updates, {"op": "constant", "node": "int", "value": 99}]
         post_binding_creations = [post_creations[0] | {"kind": int(NodeKind.EXTERNAL_FUNCTION)}, post_creations[1]]
         post_bindings = [{"op": "import", "node": "new", "library_id": 123, "external_id": 42}]
         post_binding_reference = self.root / "post-removal-identity-binding-reference.sqlite"
@@ -19271,6 +19306,51 @@ class MultiBitmapTransactionTests(unittest.TestCase):
             bitmap_directory.verify_rooted_bitmap_catalog_snapshot(
                 runtime, snapshot, indexed_updated_post, other_pages=updated_reservations,
                 **{key: value for key, value in plan_limits.items() if key != "table_count"})
+        indexed_joint_update = self.buffer(size)
+        self.write(indexed_joint_update, indexed_post_before)
+        indexed_joint_limits = indexed_post_limits | {
+            "max_operations": 10, "post_creation_updates": joint_updates, "max_intention_bytes": 7,
+            "max_constant_bytes": 24, "auto_split_node_updates": True, "auto_split_constant_updates": True,
+            "max_node_splits": 0, "max_constant_splits": 0}
+
+        def fail_post_joint(call, library, operation, *values):
+            result = invoke(call, library, operation, *values)
+            if (library, operation) == (80, 43):
+                raise RuntimeError("injected joint split update failure")
+            return result
+
+        with patch.object(bitmap_directory, "_invoke", side_effect=fail_post_joint):
+            with self.assertRaisesRegex(RuntimeError, "injected joint split update"):
+                indexed_post_stage(runtime, indexed_joint_update, outgoing, incoming, planned_removals,
+                                   joint_creations, **indexed_joint_limits)
+        self.assertEqual(self.contents(indexed_joint_update, size), indexed_post_before)
+        nonempty_joint_removal = self.buffer(24)
+
+        def check_post_joint_arguments(call, library, operation, *values):
+            if (library, operation) == (80, 43):
+                invalid = list(values)
+                invalid[7] = nonempty_joint_removal
+                self.assertNotEqual(self.call(80, 43, *invalid)[0], 0)
+                for index in (0, 1, 3, 4, 5, 6, 7, 14, 15, 23, 27, 34):
+                    invalid = list(values)
+                    invalid[35] = invalid[index]
+                    self.assertNotEqual(self.call(80, 43, *invalid)[0], 0)
+            return invoke(call, library, operation, *values)
+
+        with patch("sqlite3.connect", side_effect=AssertionError("SQLite must not be used")), \
+                patch.object(bitmap_directory, "_invoke", side_effect=check_post_joint_arguments) as indexed_joint_calls:
+            indexed_joint_result = indexed_post_stage(
+                runtime, indexed_joint_update, outgoing, incoming, planned_removals, joint_creations,
+                **indexed_joint_limits)
+        self.assertEqual(sum(call.args[1:3] == (80, 43) for call in indexed_joint_calls.call_args_list), 1)
+        self.assertEqual(indexed_joint_result["graph"]["aliases"]["int"], joint_reference_result["aliases"]["int"])
+        self.assertEqual(indexed_joint_result["graph"]["updates"], 3)
+        joint_reservations = bitmap_directory._collect_rooted_bitmap_index_reservations_gubid(
+            runtime, indexed_joint_update, outgoing, incoming, max_children=1, max_file_pages=80, max_owned_pages=60)
+        with CatalogSnapshot(joint_update_reference, multi_bitmap=True) as snapshot:
+            bitmap_directory.verify_rooted_bitmap_catalog_snapshot(
+                runtime, snapshot, indexed_joint_update, other_pages=joint_reservations,
+                **{key: value for key, value in plan_limits.items() if key != "table_count"})
         indexed_post_binding = self.buffer(size)
         self.write(indexed_post_binding, indexed_post_before)
         indexed_post_binding_limits = indexed_post_limits | {"max_operations": 7, "binding_inserts": post_bindings,
@@ -19640,6 +19720,14 @@ class MultiBitmapTransactionTests(unittest.TestCase):
         self.assertEqual(discovered_split_updated_result["graph"], updated_post_result)
         with CatalogSnapshot(post_update_reference, multi_bitmap=True) as snapshot:
             self.assertEqual(compare(runtime, snapshot, discovered_split_updated_post, **snapshot_limits)["edges"], 1)
+        discovered_joint_update = self.buffer(size)
+        self.write(discovered_joint_update, discovered_post_before)
+        with patch("sqlite3.connect", side_effect=AssertionError("SQLite must not be used")):
+            discovered_joint_result = discovered_post_stage(
+                runtime, discovered_joint_update, planned_removals, joint_creations, **indexed_joint_limits)
+        self.assertEqual(discovered_joint_result["graph"], indexed_joint_result["graph"])
+        with CatalogSnapshot(joint_update_reference, multi_bitmap=True) as snapshot:
+            self.assertEqual(compare(runtime, snapshot, discovered_joint_update, **snapshot_limits)["edges"], 1)
         discovered_post_binding = self.buffer(size)
         self.write(discovered_post_binding, discovered_post_before)
         with patch("sqlite3.connect", side_effect=AssertionError("SQLite must not be used")):

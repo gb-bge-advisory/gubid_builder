@@ -7,6 +7,8 @@ Comments describe what is included and actually verified; use
 `pending` for results not yet obtained. Do not mark the database ready or
 switch away from SQLite without the roadmap's gates and explicit approval.
 
+**Development is paused until the user explicitly authorizes resumption.**
+
 | Step | Status | Comment |
 | --- | --- | --- |
 | 0. Finish current work and fix Windows validation | Done | Native Windows snapshot `0176b5c` passed 943 tests with 130 skipped, including the SQLite cleanup fix. Skipped Windows journal publication/recovery remains unqualified; later snapshots need separate validation. |
@@ -956,3 +958,7 @@ switch away from SQLite without the roadmap's gates and explicit approval.
 | Native Windows validation | Passed | `Windows-Validation/20261228-post-creation-updates/validate.ps1` ran snapshot `7113115` on Windows 11/Python 3.13.11: 1,054 tests passed, with 132 skipped. Skips include unsupported Windows journal publication and recovery. Later changes, including 80:38–41 and update overflow, are not covered. |
 | 2. Split updates with overflow and bindings | Verified locally | The focused Linux SQLite-reference integration passed split node updates with bounded overflow allocation and reclamation, rejected missing overflow modes without changing the source, and verified indexed/discoverable binding and adjacency parity. The initial expectation that enabled overflow was unsupported was corrected before this successful run. Native Windows validation remains pending. |
 | Native Windows validation | Pending | `Windows-Validation/20261228-split-update-coordination/validate.ps1` pins this checkpoint and covers GUBID 80:40–41, endpoint aliases, split updates with overflow and bindings, and earlier work in its snapshot. Native execution and skips remain to be reported. |
+| 2. Joint node and constant update splitting | Verified locally | Automatic post-removal identity drafts now support bounded joint node/constant update splitting; indexed and discoverable variants use GUBID 80:42–43 and maintain indexes from pre-removal pairs. Constant splitting requires node splitting; disabled modes use zero budgets. Linux inventory, full-leaf splitting, preflight and SQLite-reference indexed/discoverable parity regressions passed, including alias and removal rejection and failure isolation. An initial reference-fixture error was corrected and the affected regression passed on rerun. Generated identities retained all six committed prefixes and regeneration was deterministic. |
+| Windows cross-build | Passed locally | Focused MinGW static and shared cross-build passed through 80:43. This is cross-compilation, not native Windows execution. The Windows validation harness passed 15 Linux tests. |
+| Native Windows validation | Pending | `Windows-Validation/20261228-joint-update-splitting/validate.ps1` pins its introducing commit and covers joint splitting and earlier work in that snapshot. Native execution and skips remain to be reported; Windows journal publication and recovery remain unsupported. |
+| Project pause and handoff | Documented | The user requested a break after the current task. The new-session guide, roadmap and project guidance record that development remains paused until explicit authorization. The old implementation plan is archived as unmaintained history; original user decisions are preserved. |

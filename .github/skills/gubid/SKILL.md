@@ -8,7 +8,7 @@ description: Work on the GUBID machine-authored language and its code database, 
 Read `Requirements/MainRequirement.md`, `Human-AI/LanguageVision.md`, `Human-AI/CodingHelper.md`, `Human-AI/Questions.md`,
 `Human-AI/FirstProgram.md`, `Human-AI/ErrorHandling.md`,
 `Human-AI/MemoryModels.md`, `Human-AI/Architecture.md`, and
-`Human-AI/ImplementationPlan.md`, and `Human-AI/DatabaseArchitecture.md`
+`Human-AI/DatabaseArchitecture.md`
 before changing the language. User answers
 record approved directions and supersede conflicting earlier proposals.
 Requirements remain unfinished; unanswered questions and new proposals are
@@ -260,10 +260,10 @@ autopilot inbox and question/answer file protocol.
   handling are optional and bounded. Optional binding inserts can reference
   created node aliases and share the operation limit. Optional edge aliases
   are returned separately from node aliases. Post-creation updates can refer
-  to these aliases and share the limit. Optional node-update splitting and
-  update overflow allocation and reclamation are separate bounded options;
-  constant updates do not split. The
-  unindexed wrapper coordinates creation and updates with 79:63 or 79:62. All graph
+  to these aliases and share the limit. Node and constant update splitting
+  and update overflow allocation and reclamation are bounded options; constant
+  splitting requires node splitting. The unindexed wrapper coordinates creation
+  and updates with 79:63, 79:62 or 79:61. All graph
   phases must be valid; it does not publish. Indexed and discoverable
   variants capture initial edge pairs and plan post-removal identities using
   80:34, then capture final pairs and stage index differences using 80:35 on
@@ -274,8 +274,8 @@ autopilot inbox and question/answer file protocol.
   disabled means a zero split budget. Subsequent binding inserts use freshly
   collected index-page reservations. With updates, 80:39 combines creation,
   unsplit updates and index maintenance using pre-removal pairs; 80:41 supports
-  split node updates. Subsequent bindings also use freshly collected index-page
-  reservations.
+  split node updates, and 80:43 supports joint node and constant splitting.
+  Subsequent bindings use freshly collected index-page reservations.
   `stage_rooted_bitmap_remove_create_gubid_draft` uses 68:266 to remove
   explicit graph records before creating explicit nodes and edges. Both
   phases must be valid. Opt-in bounded creation-leaf splitting uses 79:69.

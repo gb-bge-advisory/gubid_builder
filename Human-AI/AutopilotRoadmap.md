@@ -1,8 +1,9 @@
 # Ordered implementation roadmap
 
-The user has authorized development to resume. Current state and pending
-Windows validation are in [SessionGuide.md](SessionGuide.md) and
-[Progress.md](Progress.md).
+**Development is paused until the user explicitly authorizes resumption.**
+This pause overrides the normal autopilot instruction to keep working.
+Current state and pending Windows validation are in
+[SessionGuide.md](SessionGuide.md) and [Progress.md](Progress.md).
 
 This roadmap sets the order for future autonomous development. Track each
 significant step in [Progress.md](Progress.md) before committing it. Update
@@ -23,16 +24,18 @@ Write one-shot answers as new files in
 read them as current project status in later sessions.
 Batch multiple completed steps into a pinned Windows validation launcher
 instead of making one for every commit; record its path and result in
-[Progress.md](Progress.md). Keep working while Windows runs; a reported pass
-qualifies only the tested snapshot and skips remain explicit.
+[Progress.md](Progress.md). When development is authorized, keep working while
+Windows runs; a reported pass qualifies only the tested snapshot and skips
+remain explicit.
 
 ## 0. Stabilize the current work
 
 1. Finish any partially implemented change; test it and either complete it
    or document a genuine blocker without abandoning unverified code.
-2. Diagnose the reported Windows validation failure, fix its causes and
-   exercise focused regressions. Request a new native Windows validation;
-   cross-compilation or Linux execution does not replace it.
+2. Process any pending native Windows validation results and address reported
+   failures. The previous SQLite cleanup failure was fixed and validated; later
+   snapshots require their own native results. Cross-compilation or Linux
+   execution does not replace native Windows validation.
 
 Exit: no unfinished changes for this phase, focused tests pass, and the
 Windows result is recorded separately as passed, failed or pending.
