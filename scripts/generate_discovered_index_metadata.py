@@ -3167,6 +3167,68 @@ def build():
                           "hold the exclusive view stable throughout, retain its unchanged summary, validate "
                           "catalog semantics separately and discard output on failure; no publication."),
         return_argument_intention="Number of collected directory pages.")
+
+    function = g.node(K.EXTERNAL_FUNCTION, "Call storage library 68:263.")
+    prototype, definitions = g.prototype(("int64",) * 12, "int64")
+    g.edge(function, prototype, 1, 0)
+    g.imports.append({"local_node_id": function, "library_id": 68, "external_id": 263,
+                      "source": 0, "bundle_version": None})
+    imports[68, 263] = function, definitions
+
+    def plan_indexed_identities(block, args):
+        s = Steps(block)
+        state = s.declare(c(0), "Reject aliased caller buffers before validation and planning.")
+        cache = s.declare(call(18, 9, a(args, 0)), "Borrow the active write set's cache.")
+        handles = (a(args, 0), v(cache), *(a(args, index) for index in (1, 15, 16, 20, 21)))
+        for index, first in enumerate(handles):
+            for second in handles[index + 1:]:
+                s.require(op("equal", op("equal", first, second), c(0)), state, "bounds_exception")
+        result = s.declare(c(0), "Return the number of planned automatic identities.")
+
+        def allocate(steps, sizes, scratch=()):
+            if not sizes:
+                summary, directory = scratch
+                steps.edge(g.call(explicit_draft_function, explicit_draft_arguments,
+                                  (*(a(args, index) for index in range(15)), summary)))
+                steps.edge(call(18, 4, a(args, 0), c(1), directory))
+                roots = [steps.declare(call(70, 4, directory, c(table)), "Locate a validated identity tree.")
+                         for table in (2, 3, 8, 9)]
+                steps.edge(g.assign(result, call(68, 263, a(args, 0), *(v(root) for root in roots),
+                                                 *(a(args, index) for index in range(15, 22)))))
+                return
+            handle = steps.declare(g.native_call(6, 10, sizes[0]), "Allocate a scoped identity workspace.")
+            body, cleanup = Steps(g.node(K.BLOCK)), Steps(g.node(K.BLOCK))
+            allocate(body, sizes[1:], (*scratch, v(handle)))
+            cleanup.edge(g.native_call(6, 17, v(handle)))
+            steps.edge(g.call(BUILTINS["scoped_cleanup"],
+                              (BUILTINS["scoped_body_argument"], BUILTINS["scoped_finally_argument"]),
+                              (body.block, cleanup.block)))
+
+        allocate(s, (c(24), c(4096)))
+        return v(result), s.position
+
+    g.function(
+        50, ("int64",) * 22, "int64", "Validate an indexed draft and plan graph identities.",
+        plan_indexed_identities,
+        parameter_intentions=("Active version-two write set bound to a stable exclusively locked cache.",
+                              "Distinct packed complete non-index reservations.",
+                              "Positive maximum directory pages.", "Positive maximum bitmap descriptors.",
+                              "Positive maximum fixed-size file pages.", "Positive maximum ordinary owned pages.",
+                              "Outgoing index root page ID.", "Distinct incoming index root page ID.",
+                              "Nonnegative maximum index children.", "Nonnegative maximum scanned edges.",
+                              "Catalog table count, either nine or ten.", "Nonnegative maximum records.",
+                              "Nonnegative maximum record bytes.", "Nonnegative maximum total record bytes.",
+                              "Nonnegative per-tree logical footprint limit.",
+                              "Distinct unordered packed explicit node identities.",
+                              "Distinct unordered packed signed explicit edge identities.",
+                              "Nonnegative automatic node count.", "Nonnegative automatic edge count.",
+                              "Nonnegative combined identity request limit.",
+                              "Distinct exact automatic-node output buffer.",
+                              "Distinct exact automatic-edge output buffer."),
+        result_intention=("Number of planned identities. Caller supplies complete non-index reservations and "
+                          "holds the exclusive view stable through staging. The plan reserves and publishes "
+                          "nothing; discard both outputs on failure and validate explicit IDs during staging."),
+        return_argument_intention="Number of planned automatic node and edge identities.")
     document = g.document()
     document["metadata"][0]["library_id"] = 77
     return document

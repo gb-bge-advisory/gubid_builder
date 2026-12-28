@@ -79,6 +79,10 @@ drafts; requested IDs still require separate existence checks.
 `stage_rooted_bitmap_auto_identity_batch_gubid_draft` plans both node and edge
 IDs with 68:263 for an unindexed creation draft and returns edge IDs in input order;
 indexed and discoverable counterparts also maintain adjacency indexes.
+For indexed automatic-identity creation and phase drafts, library 77:50
+validates the explicit index roots, complete ownership and draft graph before
+planning through 68:263 in one GUBID call. The plan reserves and publishes
+nothing; callers maintain the stable exclusive view and discard both outputs on failure.
 Automatic-identity phases wrappers resolve creation-node aliases in later
 updates and removals, including for indexed and discoverable drafts; edge
 creations can declare separate aliases for subsequent edge updates and removals.

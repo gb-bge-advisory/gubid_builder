@@ -95,6 +95,10 @@ uses 263 after version-two draft validation.
 An unindexed automatic-identity creation draft combines node and edge plans,
 using 68:263 and returning edge IDs in input order without publication;
 explicit-index and discoverable-index variants also maintain adjacency indexes.
+Those indexed variants use 77:50 to combine index ownership, draft validation
+and identity planning in GUBID. The caller supplies complete external
+non-index reservations and keeps the exclusive view stable; the plan reserves
+nothing and both outputs must be discarded on failure.
 Three-phase drafts, including explicit-index and discoverable-index variants,
 resolve creation-node aliases in later updates and removals; edge update and
 removal IDs can use separate aliases declared on creation edges.

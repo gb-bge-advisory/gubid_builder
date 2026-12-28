@@ -240,8 +240,11 @@ autopilot inbox and question/answer file protocol.
   These auto-node wrappers still require explicit edge IDs.
   `stage_rooted_bitmap_auto_identity_batch_gubid_draft` also plans edge IDs
   for unindexed version-two creation drafts; indexed and discoverable
-  auto-identity wrappers maintain both adjacency indexes. These use 68:263
-  for combined identity planning. Publication and SQLite authority are unchanged.
+  auto-identity wrappers maintain both adjacency indexes. Library 77:50
+  validates indexed ownership, graph and index parity before calling 68:263
+  for identity planning. Supply complete non-index reservations, keep the
+  exclusive view stable and discard both outputs on failure; plans reserve
+  nothing. Publication and SQLite authority are unchanged.
   `stage_rooted_bitmap_auto_identity_phases_gubid_draft` additionally stages
   unindexed updates and removals, resolving node aliases in those phases;
   explicit-index and discoverable-index variants maintain adjacency indexes.

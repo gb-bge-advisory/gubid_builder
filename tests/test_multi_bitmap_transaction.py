@@ -148,6 +148,19 @@ class AutoGraphAliasTests(unittest.TestCase):
         self.assertEqual(bindings[0]["node"], "n")
 
 
+class IndexedIdentityPreflightTests(unittest.TestCase):
+    def test_invalid_indexed_limits_fail_before_native_calls(self):
+        limits = {"table_count": 9, "other_pages": (), "max_directory_pages": 1, "max_ranges": 1,
+                  "max_file_pages": 80, "max_owned_pages": 60, "max_value_bytes": 256, "max_records": 50,
+                  "max_total_bytes": 5000, "max_operations": 2}
+        for indexed in ((1, 4, 1, 8), (3, True, 1, 8), (3, 4, True, 8), (3, 4, 1, -1)):
+            with self.subTest(indexed=indexed), patch.object(bitmap_directory, "_invoke") as invoke:
+                with self.assertRaises(ValueError):
+                    bitmap_directory._plan_rooted_bitmap_graph_ids(
+                        None, None, (), (), 1, 1, _indexed=indexed, **limits)
+                invoke.assert_not_called()
+
+
 class BindingPackingTests(unittest.TestCase):
     def test_logical_bindings_and_invalid_inputs(self):
         pack = bitmap_directory._pack_rooted_bitmap_binding_inserts
@@ -17818,7 +17831,7 @@ class MultiBitmapTransactionTests(unittest.TestCase):
 
         def fail_graph_identity_plan(call, library, operation, *values):
             result = invoke(call, library, operation, *values)
-            if (library, operation) == (68, 263):
+            if (library, operation) in ((68, 263), (77, 50)):
                 raise RuntimeError("injected graph identity plan failure")
             return result
 
@@ -18129,6 +18142,31 @@ class MultiBitmapTransactionTests(unittest.TestCase):
                 **{key: value for key, value in plan_limits.items() if key != "table_count"})
         indexed_identities = self.buffer(size)
         self.write(indexed_identities, indexed_before)
+        node_requests, edge_requests = self.buffer(16), self.buffer(32)
+        self.write(node_requests, b"".join(value.to_bytes(8, "little") for value in (base + 3, base + 1)))
+        self.write(edge_requests, signed_edge_ids((3, -1)))
+        node_output, edge_output, reservations = self.buffer(16), self.buffer(32), self.buffer(0)
+        plan_args = (indexed_identities, reservations, 1, 1, 80, 60, outgoing, incoming, 1, 8,
+                     9, 50, 256, 5000, ROUTING_CAPACITY * (PAGE_SIZE - LEAF_HEADER),
+                     node_requests, edge_requests, 2, 2, 8, node_output, edge_output)
+        self.assertEqual(self.call(77, 50, *plan_args), (0, 4))
+        expected_plan = graph_planner(runtime, ws, (base + 3, base + 1), (3, -1), 2, 2,
+                                      **plan_limits, max_operations=8)
+        self.assertEqual(self.contents(node_output, 16), b"".join(
+            value.to_bytes(8, "little") for value in expected_plan["nodes"]))
+        self.assertEqual(self.contents(edge_output, 32), signed_edge_ids(expected_plan["edges"]))
+        for first in (0, 1, 15, 16, 20, 21):
+            for second in (0, 1, 15, 16, 20, 21):
+                if second <= first:
+                    continue
+                invalid = list(plan_args)
+                invalid[second] = invalid[first]
+                self.assertNotEqual(self.call(77, 50, *invalid)[0], 0)
+        for index, value in ((6, 1), (9, -1), (19, 7), (20, self.buffer(15)), (21, cache)):
+            invalid = list(plan_args)
+            invalid[index] = value
+            self.assertNotEqual(self.call(77, 50, *invalid)[0], 0)
+        self.assertEqual(self.contents(indexed_identities, size), indexed_before)
         indexed_identity_stage = bitmap_directory.stage_rooted_bitmap_indexed_auto_identity_batch_gubid_draft
         indexed_identity_limits = indexed_limits | {"max_operations": len(identity_operations)}
         with self.assertRaises((ValueError, NativeCatalogError)):
@@ -18146,7 +18184,7 @@ class MultiBitmapTransactionTests(unittest.TestCase):
                                                        identity_operations, **indexed_identity_limits)
             indexed_id_report = bitmap_directory.validate_rooted_bitmap_catalog_adjacency_gubid_draft(
                 runtime, indexed_identities, outgoing, incoming, **plan_limits, max_children=1, max_scanned_edges=8)
-        self.assertEqual(sum(call.args[1:3] == (68, 263) for call in identity_invocations.call_args_list), 1)
+        self.assertEqual(sum(call.args[1:3] == (77, 50) for call in identity_invocations.call_args_list), 1)
         self.assertEqual(sum(call.args[1:3] == (78, 3) for call in identity_invocations.call_args_list), 1)
         self.assertEqual(indexed_id_result["aliases"], identity_reference_result["aliases"])
         self.assertEqual(indexed_id_result["edge_ids"], identity_reference_result["edges"])
@@ -18293,7 +18331,7 @@ class MultiBitmapTransactionTests(unittest.TestCase):
                 patch.object(bitmap_directory, "_invoke", wraps=invoke) as identity_invocations:
             discovered_id_result = discovered_identity_stage(runtime, discovered_identities, identity_operations,
                                                              **indexed_identity_limits)
-        self.assertEqual(sum(call.args[1:3] == (68, 263) for call in identity_invocations.call_args_list), 1)
+        self.assertEqual(sum(call.args[1:3] == (77, 50) for call in identity_invocations.call_args_list), 1)
         self.assertEqual(sum(call.args[1:3] == (78, 3) for call in identity_invocations.call_args_list), 1)
         self.assertEqual(discovered_id_result["aliases"], identity_reference_result["aliases"])
         self.assertEqual(discovered_id_result["edge_ids"], identity_reference_result["edges"])

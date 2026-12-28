@@ -2467,6 +2467,13 @@ the input. It does not check whether explicitly requested IDs already exist.
 through 68:263 with the unindexed version-two creation path. It returns edge IDs in input
 order, skips all explicit edge IDs and resolves node alias tokens with 78:3.
 Plans and staging require the same stable exclusive view and do not publish.
+Library 77:50 validates the indexed version-two draft, complete ownership and
+index parity using 77:42, then plans identities using 68:263. It takes complete
+non-index reservations and explicit index roots, checks distinct caller
+buffers and uses scoped workspaces. Indexed automatic-identity creation and
+phase wrappers use it; discoverable variants use it on a private version-two
+projection with the manifest reserved. Explicit IDs still require staging-time
+existence checks, and both outputs must be discarded on failure.
 `stage_rooted_bitmap_auto_identity_phases_gubid_draft` extends unindexed
 automatic-identity drafts to separately validated creation, update and removal
 phases. Creation-node aliases can be used in later node references; edge

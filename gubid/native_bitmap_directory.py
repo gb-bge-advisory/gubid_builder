@@ -2046,6 +2046,17 @@ def plan_rooted_bitmap_graph_ids_gubid(
     through staging. Plans reserve nothing and do not check whether explicit IDs
     already exist. Edge-ID exhaustion fails without SQLite's random fallback.
     """
+    return _plan_rooted_bitmap_graph_ids(
+        runtime, write_set, explicit_nodes, explicit_edges, auto_nodes, auto_edges, table_count=table_count,
+        other_pages=other_pages, max_directory_pages=max_directory_pages, max_ranges=max_ranges,
+        max_file_pages=max_file_pages, max_owned_pages=max_owned_pages, max_value_bytes=max_value_bytes,
+        max_records=max_records, max_total_bytes=max_total_bytes, max_operations=max_operations)
+
+
+def _plan_rooted_bitmap_graph_ids(
+        runtime, write_set, explicit_nodes, explicit_edges, auto_nodes, auto_edges, *, table_count,
+        other_pages=(), max_directory_pages, max_ranges, max_file_pages, max_owned_pages,
+        max_value_bytes, max_records, max_total_bytes, max_operations, _indexed=None):
     from .migration import _number, _signed
 
     if (type(auto_nodes) is not int or type(auto_edges) is not int or type(max_operations) is not int or
@@ -2057,27 +2068,51 @@ def plan_rooted_bitmap_graph_ids_gubid(
             any(type(value) is not int or not 1 <= value < 2**63 for value in explicit_nodes) or
             any(type(value) is not int or not -(2**63) <= value < 2**63 for value in explicit_edges)):
         raise ValueError("Invalid graph identity plan")
-    validate_rooted_bitmap_catalog_gubid_draft(
-        runtime, write_set, table_count=table_count, other_pages=other_pages,
-        max_directory_pages=max_directory_pages, max_ranges=max_ranges, max_file_pages=max_file_pages,
-        max_owned_pages=max_owned_pages, max_value_bytes=max_value_bytes, max_records=max_records,
-        max_total_bytes=max_total_bytes)
+    if _indexed is None:
+        validate_rooted_bitmap_catalog_gubid_draft(
+            runtime, write_set, table_count=table_count, other_pages=other_pages,
+            max_directory_pages=max_directory_pages, max_ranges=max_ranges, max_file_pages=max_file_pages,
+            max_owned_pages=max_owned_pages, max_value_bytes=max_value_bytes, max_records=max_records,
+            max_total_bytes=max_total_bytes)
+    else:
+        _validate_catalog_draft_limits(
+            table_count=table_count, other_pages=other_pages, max_directory_pages=max_directory_pages,
+            max_ranges=max_ranges, max_file_pages=max_file_pages, max_owned_pages=max_owned_pages,
+            max_value_bytes=max_value_bytes, max_records=max_records, max_total_bytes=max_total_bytes)
+        outgoing, incoming, max_children, max_scanned_edges = _indexed
+        if any(type(root) is not int or not 2 <= root < 2**63 for root in (outgoing, incoming)):
+            raise ValueError("Invalid adjacency root page ID")
+        if type(max_children) is not int or not 0 <= max_children < 2**63:
+            raise ValueError("Invalid adjacency child limit")
+        if type(max_scanned_edges) is not int or not 0 <= max_scanned_edges < 2**63:
+            raise ValueError("Invalid rooted graph edge scan limit")
     with ExitStack() as resources:
         def buffer(length):
             handle = _invoke(runtime, 6, 10, length)
             resources.callback(_invoke, runtime, 6, 17, handle)
             return handle
 
-        directory = buffer(4096)
         node_requests, edge_requests = buffer(len(explicit_nodes) * 8), buffer(len(explicit_edges) * 16)
         node_output, edge_output = buffer(auto_nodes * 8), buffer(auto_edges * 16)
-        _invoke(runtime, 18, 4, write_set, 1, directory)
-        roots = [_invoke(runtime, 70, 4, directory, table) for table in (2, 3, 8, 9)]
         runtime.write_buffer(node_requests, b"".join(_number(value, positive=True) for value in explicit_nodes))
         signed = [_signed(value) for value in explicit_edges]
         runtime.write_buffer(edge_requests, b"".join(_number(sign) + magnitude for sign, magnitude in signed))
-        if (_invoke(runtime, 68, 263, write_set, *roots, node_requests, edge_requests, auto_nodes, auto_edges,
-                    max_operations, node_output, edge_output) != auto_nodes + auto_edges):
+        if _indexed is None:
+            directory = buffer(4096)
+            _invoke(runtime, 18, 4, write_set, 1, directory)
+            roots = [_invoke(runtime, 70, 4, directory, table) for table in (2, 3, 8, 9)]
+            count = _invoke(runtime, 68, 263, write_set, *roots, node_requests, edge_requests, auto_nodes, auto_edges,
+                            max_operations, node_output, edge_output)
+        else:
+            from .migration import LEAF_HEADER, PAGE_SIZE, ROUTING_CAPACITY
+            reservations = buffer(len(other_pages) * 8)
+            runtime.write_buffer(reservations, b"".join(_number(page, positive=True) for page in other_pages))
+            count = _invoke(runtime, 77, 50, write_set, reservations, max_directory_pages, max_ranges,
+                            max_file_pages, max_owned_pages, outgoing, incoming, max_children, max_scanned_edges,
+                            table_count, max_records, max_value_bytes, max_total_bytes,
+                            ROUTING_CAPACITY * (PAGE_SIZE - LEAF_HEADER), node_requests, edge_requests,
+                            auto_nodes, auto_edges, max_operations, node_output, edge_output)
+        if count != auto_nodes + auto_edges:
             raise ValueError("Graph identity plan changed during collection")
         node_data = runtime.read_buffer(node_output, auto_nodes * 8)
         edge_data = runtime.read_buffer(edge_output, auto_edges * 16)
@@ -4692,7 +4727,7 @@ def _prepare_auto_edge_creations(runtime, write_set, operations, *, max_operatio
 
 
 def _prepare_auto_graph_creations(runtime, write_set, operations, *, max_operations, _node_references=None,
-                                  **plan_limits):
+                                  _indexed=None, **plan_limits):
     if (type(max_operations) is not int or not 0 <= max_operations < 2**63 or
             not isinstance(operations, (tuple, list)) or len(operations) > max_operations):
         raise ValueError("Invalid graph operation limit")
@@ -4710,9 +4745,14 @@ def _prepare_auto_graph_creations(runtime, write_set, operations, *, max_operati
             explicit_nodes.append(operation["id"])
         else:
             auto_nodes += 1
-    plan = plan_rooted_bitmap_graph_ids_gubid(
-        runtime, write_set, explicit_nodes, explicit_edges, auto_nodes, auto_edges,
-        max_operations=max_operations, **plan_limits)
+    if _indexed is None:
+        plan = plan_rooted_bitmap_graph_ids_gubid(
+            runtime, write_set, explicit_nodes, explicit_edges, auto_nodes, auto_edges,
+            max_operations=max_operations, **plan_limits)
+    else:
+        plan = _plan_rooted_bitmap_graph_ids(
+            runtime, write_set, explicit_nodes, explicit_edges, auto_nodes, auto_edges,
+            max_operations=max_operations, _indexed=_indexed, **plan_limits)
     normalized, edge_ids = _prepare_auto_edge_creations(
         runtime, write_set, operations, max_operations=max_operations, _planned=plan["edges"])
     normalized, aliases = _prepare_auto_node_creations(
@@ -4762,7 +4802,7 @@ def _validate_auto_graph_phase_operation_limit(creations, updates, removals, bin
 
 
 def _prepare_auto_phase_creations(runtime, write_set, operations, *, max_operations, _node_references=None,
-                                  **plan_limits):
+                                  _indexed=None, **plan_limits):
     if (type(max_operations) is not int or not 0 <= max_operations < 2**63 or
             not isinstance(operations, (tuple, list)) or len(operations) > max_operations):
         raise ValueError("Invalid graph operation limit")
@@ -4782,7 +4822,8 @@ def _prepare_auto_phase_creations(runtime, write_set, operations, *, max_operati
             edge_names.append(alias)
         normalized.append(entry)
     creations, aliases, edge_ids = _prepare_auto_graph_creations(
-        runtime, write_set, normalized, max_operations=max_operations, _node_references=_node_references, **plan_limits)
+        runtime, write_set, normalized, max_operations=max_operations, _node_references=_node_references,
+        _indexed=_indexed, **plan_limits)
     edge_aliases = {name: edge_id for name, edge_id in zip(edge_names, edge_ids) if name is not None}
     return creations, aliases, edge_ids, edge_aliases
 
@@ -7676,16 +7717,12 @@ def stage_rooted_bitmap_indexed_auto_identity_batch_gubid_draft(
                   other_pages=other_pages, max_directory_pages=max_directory_pages, max_ranges=max_ranges,
                   max_file_pages=max_file_pages, max_owned_pages=max_owned_pages, max_value_bytes=max_value_bytes,
                   max_records=max_records, max_total_bytes=max_total_bytes)
-    validate_rooted_bitmap_catalog_adjacency_gubid_draft(
-        runtime, write_set, outgoing_root_page, incoming_root_page, **limits)
-    index_pages = _collect_rooted_bitmap_index_reservations_gubid(
-        runtime, write_set, outgoing_root_page, incoming_root_page, max_children=max_children,
-        max_file_pages=max_file_pages, max_owned_pages=max_owned_pages)
     creations, aliases, edge_ids = _prepare_auto_graph_creations(
-        runtime, write_set, operations, table_count=table_count, other_pages=(*other_pages, *index_pages),
+        runtime, write_set, operations, table_count=table_count, other_pages=other_pages,
         max_directory_pages=max_directory_pages, max_ranges=max_ranges, max_file_pages=max_file_pages,
         max_owned_pages=max_owned_pages, max_value_bytes=max_value_bytes, max_records=max_records,
-        max_total_bytes=max_total_bytes, max_operations=max_operations)
+        max_total_bytes=max_total_bytes, max_operations=max_operations,
+        _indexed=(outgoing_root_page, incoming_root_page, max_children, max_scanned_edges))
     result = stage_rooted_bitmap_indexed_create_edit_remove_gubid_draft(
         runtime, write_set, outgoing_root_page, incoming_root_page, creations, [], [], **limits,
         max_write_set_bytes=max_write_set_bytes, max_staged_pages=max_staged_pages, max_operations=max_operations,
@@ -7714,17 +7751,13 @@ def stage_rooted_bitmap_indexed_auto_identity_phases_gubid_draft(
                   other_pages=other_pages, max_directory_pages=max_directory_pages, max_ranges=max_ranges,
                   max_file_pages=max_file_pages, max_owned_pages=max_owned_pages, max_value_bytes=max_value_bytes,
                   max_records=max_records, max_total_bytes=max_total_bytes)
-    validate_rooted_bitmap_catalog_adjacency_gubid_draft(
-        runtime, write_set, outgoing_root_page, incoming_root_page, **limits)
-    index_pages = _collect_rooted_bitmap_index_reservations_gubid(
-        runtime, write_set, outgoing_root_page, incoming_root_page, max_children=max_children,
-        max_file_pages=max_file_pages, max_owned_pages=max_owned_pages)
     creation_references = []
     normalized, aliases, edge_ids, edge_aliases = _prepare_auto_phase_creations(
-        runtime, write_set, creations, table_count=table_count, other_pages=(*other_pages, *index_pages),
+        runtime, write_set, creations, table_count=table_count, other_pages=other_pages,
         max_directory_pages=max_directory_pages, max_ranges=max_ranges, max_file_pages=max_file_pages,
         max_owned_pages=max_owned_pages, max_value_bytes=max_value_bytes, max_records=max_records,
-        max_total_bytes=max_total_bytes, max_operations=max_operations, _node_references=creation_references)
+        max_total_bytes=max_total_bytes, max_operations=max_operations, _node_references=creation_references,
+        _indexed=(outgoing_root_page, incoming_root_page, max_children, max_scanned_edges))
     resolved_updates, resolved_removals, resolved_bindings = _resolve_auto_graph_aliases(
         runtime, updates, removals, binding_inserts, aliases, edge_aliases, max_operations=max_operations,
         _creation_references=creation_references)
