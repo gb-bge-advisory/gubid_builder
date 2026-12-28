@@ -2477,8 +2477,11 @@ reused. Optional creation splitting, creation overflow allocation and removed
 overflow reclamation are bounded. Optional logical or physical binding inserts
 follow creation, share the operation limit, and can refer to newly created node
 aliases. Creation edges can have unique aliases, returned in `edge_aliases`
-when supplied; their namespace is separate from node aliases. Both graph
-phases must be valid; this unindexed wrapper does not publish.
+when supplied; their namespace is separate from node aliases. Optional
+post-creation updates precede binding inserts, share the operation limit, and
+can refer to created node and edge aliases. They do not split or allocate or
+reclaim overflow. Every graph phase must be valid; this unindexed wrapper does
+not publish.
 The indexed and discoverable-index variants retain complete index and
 external page reservations during the same private graph phases. They collect
 initial primary-edge pairs and plan post-removal identities with 80:34, collect
@@ -2492,10 +2495,11 @@ discard rules. Operation 80:34 itself combines initial pair capture with
 outputs and the private draft to be discarded on failure.
 For indexed creation, 80:36 combines creation, final edge collection and
 index maintenance using pre-removal pairs; 80:37 collects directory workspaces
-for that path. The removal stream must be empty because removals and identity
-planning have already completed. When splitting is disabled the split budget
-is zero. Optional binding inserts follow index maintenance on the private
-draft, using freshly collected index-page reservations.
+for that path when there are no post-creation updates. The removal stream must
+be empty because removals and identity planning have already completed. When
+splitting is disabled the split budget is zero. Optional binding inserts then
+use freshly collected index-page reservations. With updates, creation, updates
+and bindings precede 80:35's final pair capture and index maintenance.
 `stage_rooted_bitmap_auto_identity_batch_gubid_draft` combines both planners
 through 68:263 with the unindexed version-two creation path. It returns edge IDs in input
 order, skips all explicit edge IDs and resolves node alias tokens with 78:3.

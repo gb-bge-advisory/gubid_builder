@@ -149,6 +149,18 @@ class AutoGraphAliasTests(unittest.TestCase):
 
 
 class IndexedIdentityPreflightTests(unittest.TestCase):
+    def test_post_creation_update_limits_fail_before_native_calls(self):
+        limits = {"table_count": 9, "max_directory_pages": 1, "max_ranges": 1,
+                  "max_file_pages": 80, "max_owned_pages": 60, "max_write_set_bytes": 1000,
+                  "max_staged_pages": 10, "max_value_bytes": 256, "max_records": 50,
+                  "max_total_bytes": 5000, "max_operations": 1, "post_creation_updates": []}
+        for invalid in ({"max_intention_bytes": -1}, {"max_constant_bytes": True}):
+            with self.subTest(invalid=invalid), patch.object(bitmap_directory, "_invoke") as invoke:
+                with self.assertRaises(ValueError):
+                    bitmap_directory.stage_rooted_bitmap_remove_auto_identity_gubid_draft(
+                        None, None, [], [], **(limits | invalid))
+                invoke.assert_not_called()
+
     def test_invalid_indexed_limits_fail_before_native_calls(self):
         limits = {"table_count": 9, "other_pages": (), "max_directory_pages": 1, "max_ranges": 1,
                   "max_file_pages": 80, "max_owned_pages": 60, "max_value_bytes": 256, "max_records": 50,
@@ -18287,6 +18299,50 @@ class MultiBitmapTransactionTests(unittest.TestCase):
         self.assertEqual(aliased_post_creations[1]["as"], "new")
         with CatalogSnapshot(post_reference, multi_bitmap=True) as snapshot:
             self.assertEqual(compare(runtime, snapshot, aliased_post, **snapshot_limits)["edges"], None)
+        post_updates = [{"op": "intention", "node": "new", "value": "updated"},
+                        {"op": "update_edge", "id": "new", "position": 1}]
+        post_update_reference = self.root / "post-removal-identity-update-reference.sqlite"
+        with closing(sqlite3.connect(post_reference)) as source, \
+                closing(sqlite3.connect(post_update_reference)) as target:
+            source.backup(target)
+        apply_batch(post_update_reference, {"format": "gubid-graph-batch", "version": 1, "operations": [
+            {"op": "intention", "node": post_result["aliases"]["new"], "value": "updated"},
+            {"op": "update_edge", "id": post_result["edges"][0], "position": 1}]})
+        updated_post = self.buffer(size)
+        self.write(updated_post, ordered_before)
+        post_update_limits = post_limits | {"max_operations": 8, "post_creation_updates": post_updates,
+                                            "max_intention_bytes": 7, "max_constant_bytes": 0}
+        update_input = json.dumps([aliased_post_creations, post_updates], sort_keys=True)
+        with patch.object(bitmap_directory, "_invoke", wraps=invoke) as rejected, \
+                self.assertRaises((ValueError, NativeCatalogError)):
+            post_stage(runtime, updated_post, planned_removals, aliased_post_creations,
+                       **(post_update_limits | {"max_operations": 7}))
+        self.assertEqual(rejected.call_args_list, [])
+        with self.assertRaisesRegex(ValueError, "Unknown edge alias"):
+            post_stage(runtime, updated_post, planned_removals, aliased_post_creations,
+                       **(post_update_limits | {"post_creation_updates": [post_updates[1] | {"id": "missing"}]}))
+        with self.assertRaises((ValueError, NativeCatalogError)):
+            post_stage(runtime, updated_post, planned_removals, aliased_post_creations,
+                       **(post_update_limits | {"max_intention_bytes": 0}))
+        self.assertEqual(self.contents(updated_post, size), ordered_before)
+
+        def fail_post_update(call, library, operation, *values):
+            result = invoke(call, library, operation, *values)
+            if (library, operation) == (68, 83):
+                raise RuntimeError("injected post-creation update failure")
+            return result
+
+        with patch.object(bitmap_directory, "_invoke", side_effect=fail_post_update):
+            with self.assertRaisesRegex(RuntimeError, "injected post-creation update"):
+                post_stage(runtime, updated_post, planned_removals, aliased_post_creations, **post_update_limits)
+        self.assertEqual(self.contents(updated_post, size), ordered_before)
+        with patch("sqlite3.connect", side_effect=AssertionError("SQLite must not be used")):
+            updated_post_result = post_stage(runtime, updated_post, planned_removals, aliased_post_creations,
+                                             **post_update_limits)
+        self.assertEqual(updated_post_result, aliased_post_result | {"updates": 2})
+        self.assertEqual(json.dumps([aliased_post_creations, post_updates], sort_keys=True), update_input)
+        with CatalogSnapshot(post_update_reference, multi_bitmap=True) as snapshot:
+            self.assertEqual(compare(runtime, snapshot, updated_post, **snapshot_limits)["edges"], None)
         post_binding_creations = [post_creations[0] | {"kind": int(NodeKind.EXTERNAL_FUNCTION)}, post_creations[1]]
         post_bindings = [{"op": "import", "node": "new", "library_id": 123, "external_id": 42}]
         post_binding_reference = self.root / "post-removal-identity-binding-reference.sqlite"
@@ -18994,6 +19050,28 @@ class MultiBitmapTransactionTests(unittest.TestCase):
             bitmap_directory.verify_rooted_bitmap_catalog_snapshot(
                 runtime, snapshot, indexed_aliased_post, other_pages=aliased_reservations,
                 **{key: value for key, value in plan_limits.items() if key != "table_count"})
+        indexed_updated_post = self.buffer(size)
+        self.write(indexed_updated_post, indexed_post_before)
+        indexed_post_update_limits = indexed_post_limits | {"max_operations": 8, "post_creation_updates": post_updates,
+                                                             "max_intention_bytes": 7, "max_constant_bytes": 0}
+        with patch.object(bitmap_directory, "_invoke", side_effect=fail_post_update):
+            with self.assertRaisesRegex(RuntimeError, "injected post-creation update"):
+                indexed_post_stage(runtime, indexed_updated_post, outgoing, incoming, planned_removals,
+                                   aliased_post_creations, **indexed_post_update_limits)
+        self.assertEqual(self.contents(indexed_updated_post, size), indexed_post_before)
+        with patch("sqlite3.connect", side_effect=AssertionError("SQLite must not be used")), \
+                patch.object(bitmap_directory, "_invoke", wraps=invoke) as indexed_updated_calls:
+            indexed_updated_result = indexed_post_stage(
+                runtime, indexed_updated_post, outgoing, incoming, planned_removals, aliased_post_creations,
+                **indexed_post_update_limits)
+        self.assertEqual(sum(call.args[1:3] == (80, 35) for call in indexed_updated_calls.call_args_list), 1)
+        self.assertEqual(indexed_updated_result["graph"], updated_post_result)
+        updated_reservations = bitmap_directory._collect_rooted_bitmap_index_reservations_gubid(
+            runtime, indexed_updated_post, outgoing, incoming, max_children=1, max_file_pages=80, max_owned_pages=60)
+        with CatalogSnapshot(post_update_reference, multi_bitmap=True) as snapshot:
+            bitmap_directory.verify_rooted_bitmap_catalog_snapshot(
+                runtime, snapshot, indexed_updated_post, other_pages=updated_reservations,
+                **{key: value for key, value in plan_limits.items() if key != "table_count"})
         indexed_post_binding = self.buffer(size)
         self.write(indexed_post_binding, indexed_post_before)
         indexed_post_binding_limits = indexed_post_limits | {"max_operations": 7, "binding_inserts": post_bindings,
@@ -19013,6 +19091,30 @@ class MultiBitmapTransactionTests(unittest.TestCase):
         with CatalogSnapshot(post_binding_reference, multi_bitmap=True) as snapshot:
             bitmap_directory.verify_rooted_bitmap_catalog_snapshot(
                 runtime, snapshot, indexed_post_binding, other_pages=post_binding_reservations,
+                **{key: value for key, value in plan_limits.items() if key != "table_count"})
+        post_updated_binding_reference = self.root / "post-removal-identity-updated-binding-reference.sqlite"
+        with closing(sqlite3.connect(post_binding_reference)) as source, \
+                closing(sqlite3.connect(post_updated_binding_reference)) as target:
+            source.backup(target)
+        apply_batch(post_updated_binding_reference, {"format": "gubid-graph-batch", "version": 1, "operations": [
+            {"op": "intention", "node": post_result["aliases"]["new"], "value": "updated"},
+            {"op": "update_edge", "id": post_result["edges"][0], "position": 1}]})
+        indexed_updated_binding = self.buffer(size)
+        self.write(indexed_updated_binding, indexed_post_before)
+        updated_binding_limits = indexed_post_binding_limits | {
+            "max_operations": 9, "post_creation_updates": post_updates, "max_intention_bytes": 7,
+            "max_constant_bytes": 0}
+        with patch("sqlite3.connect", side_effect=AssertionError("SQLite must not be used")):
+            indexed_updated_binding_result = indexed_post_stage(
+                runtime, indexed_updated_binding, outgoing, incoming, planned_removals,
+                [post_binding_creations[0], post_binding_creations[1] | {"as": "new"}], **updated_binding_limits)
+        self.assertEqual(indexed_updated_binding_result["graph"],
+                         post_binding_result | {"edge_aliases": {"new": post_result["edges"][0]}, "updates": 2})
+        updated_binding_reservations = bitmap_directory._collect_rooted_bitmap_index_reservations_gubid(
+            runtime, indexed_updated_binding, outgoing, incoming, max_children=1, max_file_pages=80, max_owned_pages=60)
+        with CatalogSnapshot(post_updated_binding_reference, multi_bitmap=True) as snapshot:
+            bitmap_directory.verify_rooted_bitmap_catalog_snapshot(
+                runtime, snapshot, indexed_updated_binding, other_pages=updated_binding_reservations,
                 **{key: value for key, value in plan_limits.items() if key != "table_count"})
         indexed_post_physical = self.buffer(size)
         self.write(indexed_post_physical, indexed_post_before)
@@ -19289,6 +19391,15 @@ class MultiBitmapTransactionTests(unittest.TestCase):
         self.assertEqual(discovered_aliased_result["graph"], aliased_post_result)
         with CatalogSnapshot(post_reference, multi_bitmap=True) as snapshot:
             self.assertEqual(compare(runtime, snapshot, discovered_aliased_post, **snapshot_limits)["edges"], 1)
+        discovered_updated_post = self.buffer(size)
+        self.write(discovered_updated_post, discovered_post_before)
+        with patch("sqlite3.connect", side_effect=AssertionError("SQLite must not be used")):
+            discovered_updated_result = discovered_post_stage(
+                runtime, discovered_updated_post, planned_removals, aliased_post_creations,
+                **indexed_post_update_limits)
+        self.assertEqual(discovered_updated_result["graph"], updated_post_result)
+        with CatalogSnapshot(post_update_reference, multi_bitmap=True) as snapshot:
+            self.assertEqual(compare(runtime, snapshot, discovered_updated_post, **snapshot_limits)["edges"], 1)
         discovered_post_binding = self.buffer(size)
         self.write(discovered_post_binding, discovered_post_before)
         with patch("sqlite3.connect", side_effect=AssertionError("SQLite must not be used")):

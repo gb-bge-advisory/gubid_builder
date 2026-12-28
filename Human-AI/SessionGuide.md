@@ -98,8 +98,18 @@ IDs or publishes; discard the planning output on failure.
 Library 68:266 stages explicit removals before explicit creations on a private
 unindexed draft, validating both phases under one operation budget. The
 `stage_rooted_bitmap_remove_create_gubid_draft` wrapper verifies ownership
-and copies the private draft back; it is inline-only and does not split,
-reclaim overflow, maintain indexes or publish.
+and copies the private draft back. Optional creation splitting and overflow
+handling use 79:69–70; the unindexed wrapper does not maintain indexes or
+publish.
+Library 68:267 plans identities against a validated post-removal draft.
+Remove-before-create identity wrappers resolve separate node and edge aliases,
+and optionally stage bounded post-creation updates and binding inserts under
+one operation budget. Every graph phase must be valid; updates do not split
+or handle overflow. Indexed and discoverable variants capture pre-removal
+pairs with 80:34, defer final index maintenance to 80:35 when updates are
+present, and validate final parity. Without updates, 80:37 combines creation
+and index maintenance. These private drafts do not publish; hold the exclusive
+view stable and discard failed private drafts and outputs.
 Eligible inserts and deletes in existing nonempty index leaves now use GUBID
 batch staging. Full-leaf split and insertion also use GUBID on private pages;
 first-leaf creation and last-key removal now do as well. GUBID also validates

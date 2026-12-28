@@ -259,14 +259,18 @@ autopilot inbox and question/answer file protocol.
   drafts. Automatic IDs are planned after removals; splitting and overflow
   handling are optional and bounded. Optional binding inserts can reference
   created node aliases and share the operation limit. Optional edge aliases
-  are returned separately from node aliases. Both phases must be valid; it
-  does not publish. Indexed and discoverable variants capture initial edge
-  pairs and plan post-removal identities using 80:34, then capture final pairs and
-  stage index differences using 80:35 on private copies. They require complete
+  are returned separately from node aliases. Post-creation updates can refer
+  to these aliases, share the limit and do not split or handle overflow. All
+  graph phases must be valid; it does not publish. Indexed and discoverable
+  variants capture initial edge pairs and plan post-removal identities using
+  80:34, then capture final pairs and stage index differences using 80:35 on
+  private copies. They require complete
   non-index reservations and validate final graph/index parity. Creation uses
-  80:37 to combine creation and index updates using the pre-removal pairs; the
-  removal stream must be empty. Splitting disabled means a zero split budget.
-  Subsequent binding inserts use freshly collected index-page reservations.
+  80:37 to combine creation and index updates using the pre-removal pairs when
+  post-creation updates are absent; the removal stream must be empty. Splitting
+  disabled means a zero split budget. Subsequent binding inserts use freshly
+  collected index-page reservations. With updates, 80:35 maintains indexes
+  after updates and bindings.
   `stage_rooted_bitmap_remove_create_gubid_draft` uses 68:266 to remove
   explicit graph records before creating explicit nodes and edges. Both
   phases must be valid. Opt-in bounded creation-leaf splitting uses 79:69.
