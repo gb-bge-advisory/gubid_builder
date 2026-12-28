@@ -657,7 +657,8 @@ def main(argv=None):
             command.add_argument("--identity", type=int, required=True, help="Positive native database identity")
             command.add_argument("--first-transaction", type=int, required=True,
                                  help="First reserved positive transaction ID")
-            command.add_argument("--capacity", type=int, default=16, help="Write-set page capacity")
+            command.add_argument("--capacity", type=int,
+                                 help="Write-set page capacity (default: scaled to the source size)")
             command.add_argument("--growth-steps", type=int, default=4, help="Maximum growth retries")
             command.add_argument("--cache-capacity", type=int, default=1, help="Page-cache slots")
             command.add_argument("--max-record-bytes", type=int, help="Maximum record allocation")

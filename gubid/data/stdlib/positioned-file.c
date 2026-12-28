@@ -26,7 +26,7 @@
 typedef struct { const unsigned char *data; size_t length; } gubid_text;
 typedef struct { const unsigned char *data; size_t length; } gubid_bytes;
 enum { INVALID_UTF8 = 9, NOT_FOUND = 10, EXISTS = 11, IO_ERROR = 12,
-       ALLOCATION = 13, INVALID_PATH = 14, BOUNDS = 16, RANGE = 18 };
+       ALLOCATION = 13, INVALID_PATH = 14, BOUNDS = 16, BINARY_FORMAT = 17, RANGE = 18 };
 
 typedef struct handle {
     int64_t id;
@@ -52,10 +52,14 @@ typedef struct allocation {
     struct allocation *next;
 } allocation;
 
+#define BUFFER_NOTES 4
+
 typedef struct byte_buffer {
     handle link;
     size_t length;
     unsigned char *data;
+    /* Caller values derived from the content; every write clears them. */
+    int64_t notes[BUFFER_NOTES];
 } byte_buffer;
 
 static handle_table files;
@@ -115,6 +119,10 @@ static file_handle *find(int64_t id) {
 
 static byte_buffer *find_buffer(int64_t id) {
     return (byte_buffer *)handle_find(&buffers, id);
+}
+
+static void clear_notes(byte_buffer *item) {
+    memset(item->notes, 0, sizeof(item->notes));
 }
 
 static int buffer_range(byte_buffer *item, int64_t start, int64_t count) {
@@ -397,6 +405,7 @@ int64_t gubid_lib_6_fn_10(int64_t length, int64_t *result) {
     item->length = (size_t)length;
     item->data = calloc(item->length ? item->length : 1, 1);
     if (!item->data) { free(item); return ALLOCATION; }
+    clear_notes(item);
     item->link.id = next_id;
     next_id = next_id == INT64_MAX ? 0 : next_id + 1;
     handle_insert(&buffers, &item->link);
@@ -430,6 +439,7 @@ int64_t gubid_lib_6_fn_13(int64_t id, int64_t index, int64_t value, int64_t *res
     byte_buffer *item = find_buffer(id);
     if (!buffer_range(item, index, 1)) return BOUNDS;
     if (value < 0 || value > 255) return RANGE;
+    clear_notes(item);
     item->data[(size_t)index] = (unsigned char)value;
     *result = 0;
     return 0;
@@ -440,6 +450,7 @@ int64_t gubid_lib_6_fn_14(int64_t id, int64_t start, int64_t count,
     byte_buffer *item = find_buffer(id);
     if (!buffer_range(item, start, count)) return BOUNDS;
     if (value < 0 || value > 255) return RANGE;
+    clear_notes(item);
     if (count) memset(item->data + (size_t)start, (int)value, (size_t)count);
     *result = 0;
     return 0;
@@ -450,8 +461,12 @@ int64_t gubid_lib_6_fn_15(int64_t source, int64_t source_start, int64_t destinat
     byte_buffer *src = find_buffer(source), *dst = find_buffer(destination);
     if (!buffer_range(src, source_start, count) || !buffer_range(dst, destination_start, count))
         return BOUNDS;
+    int whole = source_start == 0 && destination_start == 0 &&
+                (size_t)count == src->length && (size_t)count == dst->length;
+    if (dst != src || !whole) clear_notes(dst);
     if (count) memmove(dst->data + (size_t)destination_start, src->data + (size_t)source_start,
                        (size_t)count);
+    if (whole && dst != src) memcpy(dst->notes, src->notes, sizeof(dst->notes));
     *result = 0;
     return 0;
 }
@@ -464,6 +479,7 @@ int64_t gubid_lib_6_fn_16(int64_t id, int64_t length, int64_t *result) {
     unsigned char *data = realloc(item->data, size ? size : 1);
     if (!data) return ALLOCATION;
     if (size > item->length) memset(data + item->length, 0, size - item->length);
+    clear_notes(item);
     item->data = data;
     item->length = size;
     *result = 0;
@@ -485,6 +501,7 @@ int64_t gubid_lib_6_fn_18(int64_t file, int64_t offset, int64_t buffer,
     byte_buffer *item = find_buffer(buffer);
     if (!file_item || !buffer_range(item, start, count) ||
         offset < 0 || count > INT64_MAX - offset) return BOUNDS;
+    clear_notes(item);
     size_t used = 0;
     while (used < (size_t)count) {
         int n = read_file(file_item->fd, item->data + (size_t)start + used,
@@ -518,8 +535,36 @@ int64_t gubid_lib_6_fn_19(int64_t file, int64_t offset, int64_t buffer,
 int64_t gubid_lib_6_fn_20(int64_t buffer, int64_t start, gubid_bytes data, int64_t *result) {
     byte_buffer *item = find_buffer(buffer);
     if (data.length > INT64_MAX || !buffer_range(item, start, (int64_t)data.length)) return BOUNDS;
+    clear_notes(item);
     if (data.length) memcpy(item->data + (size_t)start, data.data, data.length);
     *result = 0;
+    return 0;
+}
+
+int64_t gubid_lib_6_fn_26(int64_t buffer, int64_t kind, int64_t *result) {
+    byte_buffer *item = find_buffer(buffer);
+    if (!item || kind < 0 || kind >= BUFFER_NOTES) return BOUNDS;
+    *result = item->notes[(size_t)kind];
+    return 0;
+}
+
+int64_t gubid_lib_6_fn_27(int64_t buffer, int64_t kind, int64_t value, int64_t *result) {
+    byte_buffer *item = find_buffer(buffer);
+    if (!item || kind < 0 || kind >= BUFFER_NOTES) return BOUNDS;
+    if (value < 0) return RANGE;
+    item->notes[(size_t)kind] = value;
+    *result = 0;
+    return 0;
+}
+
+int64_t gubid_lib_6_fn_28(int64_t buffer, int64_t offset, int64_t *result) {
+    byte_buffer *item = find_buffer(buffer);
+    if (!buffer_range(item, offset, 8)) return BOUNDS;
+    const unsigned char *bytes = item->data + (size_t)offset;
+    if (bytes[7] >= 128) return BINARY_FORMAT;
+    uint64_t value = 0;
+    for (int index = 7; index >= 0; index--) value = value << 8 | bytes[index];
+    *result = (int64_t)value;
     return 0;
 }
 

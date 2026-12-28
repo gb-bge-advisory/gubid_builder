@@ -62,6 +62,36 @@ class PositionedFileRuntimeTests(unittest.TestCase):
         code = function(*(item for _, item in parameters), ctypes.byref(result))
         return code, result
 
+    def test_buffer_notes_are_cleared_by_writes_and_int64_reads(self):
+        def call(operation, *arguments):
+            code, result = self.call(operation, [(ctypes.c_int64, item) for item in arguments])
+            return code, result.value
+
+        first, second = call(10, 16)[1], call(10, 16)[1]
+        writes = ((13, first, 0, 1), (14, first, 0, 4, 2), (15, second, 0, first, 0, 4))
+        for operation, *arguments in writes:
+            self.assertEqual(call(27, first, 1, 7)[0], 0)
+            self.assertEqual(call(26, first, 1), (0, 7))
+            self.assertEqual(call(26, first, 0), (0, 0))
+            self.assertEqual(call(operation, *arguments)[0], 0)
+            self.assertEqual(call(26, first, 1), (0, 0))
+        call(27, first, 1, 7)
+        self.assertEqual(call(15, first, 0, second, 0, 16)[0], 0)
+        self.assertEqual(call(26, second, 1), (0, 7))
+        self.assertEqual(call(15, first, 0, second, 0, 8)[0], 0)
+        self.assertEqual(call(26, second, 1), (0, 0))
+        self.assertEqual(call(26, first, 4)[0], 16)
+        self.assertEqual(call(27, first, 0, -1)[0], 18)
+        self.assertEqual(call(26, 0, 0)[0], 16)
+
+        for index, byte in enumerate((2, 1, 0, 0, 0, 0, 0, 1)):
+            call(13, first, 8 + index, byte)
+        self.assertEqual(call(28, first, 8), (0, 2 + 256 + 256**7))
+        self.assertEqual(call(28, first, 9)[0], 16)
+        self.assertEqual(call(28, first, -1)[0], 16)
+        call(13, first, 15, 128)
+        self.assertEqual(call(28, first, 8)[0], 17)
+
     def test_positioned_io_sync_and_stale_handle(self):
         with self.temporary_files() as directory:
             path = Path(directory) / "data"

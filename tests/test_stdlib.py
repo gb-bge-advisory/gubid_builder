@@ -180,7 +180,7 @@ class StandardLibraryTests(unittest.TestCase):
 
     @unittest.skipUnless(CC and AR, "C compiler and archiver required")
     def test_pinned_shared_file_libraries_publish_only_their_bundle_functions(self):
-        for version, count in ((6, 9), (7, 25)):
+        for version, count in ((6, 9), (7, 28)):
             manifest, = resolve([(6, 5, 1, version)], self.output, CC, AR, linkage="shared")
             document = json.loads(manifest.read_text(encoding="utf-8"))
             library = read_library(manifest.parent / document["archive"])

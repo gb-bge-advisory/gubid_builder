@@ -47,6 +47,20 @@ class BuildCacheTests(unittest.TestCase):
                     self.assertNotEqual(build(name, "int value = ;\n")[0], 0)
                 self.assertEqual(len(compiled), 5)
 
+    def test_shared_libraries_are_cached_by_file_name(self):
+        with tempfile.TemporaryDirectory() as directory:
+            directory = Path(directory)
+            source = directory / "source.c"
+            source.write_text("int value = 1;\n", encoding="utf-8")
+            with patch.dict(os.environ, {"GUBID_BUILD_CACHE": str(directory / "cache")}):
+                for folder, name in (("first", "a.so"), ("second", "b.so"), ("third", "a.so")):
+                    output = directory / folder / name
+                    output.parent.mkdir()
+                    result = compile_cached([CC, "-shared", "-fPIC", str(source), "-o", str(output)],
+                                            [source], output)
+                    self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertEqual(len(list((directory / "cache").iterdir())), 2)
+
 
 if __name__ == "__main__":
     unittest.main()

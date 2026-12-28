@@ -21,6 +21,8 @@ def build():
         g.imports.append({"local_node_id": function, "library_id": 6,
                           "external_id": operation, "source": 1, "bundle_version": 7})
         g.native[(6, operation)] = function, definitions
+    g.import_native(6, 26, ("int64", "int64"), "int64")
+    g.import_native(6, 27, ("int64", "int64", "int64"), "int64")
     imports = {}
     for library, operations in (
         (9, ((14, 2),)), (11, ((6, 1),)), (13, ((1, 1), (2, 2), (3, 2), (4, 4),
@@ -95,7 +97,7 @@ def build():
             self.edge(g.loop(condition, body.block))
             return body
 
-    def verify(block, args, directory=False):
+    def verify(block, args, directory=False, cached=False):
         s = Steps(block)
         state = s.declare(c(0), "Check the shared staged view and isolated buffers.")
         cache = s.declare(call(18, 9, a(args, 0)), "Validate the write-set binding.")
@@ -114,6 +116,31 @@ def build():
         s.require(op("less", v(root_count), v(pages)), state, "bounds_exception")
         s.require(le(c(2), a(args, 6)), state, "bounds_exception")
         s.require(op("less", a(args, 6), v(pages)), state, "bounds_exception")
+        outer = None
+        if cached:
+            # Any write to the write set clears its notes. The root list is a caller
+            # buffer that may be rebuilt, so identify it by content and bitmap page.
+            fingerprint = []
+            for seed, modulus in ((1 if directory else 2, 2147483647), (3 if directory else 4, 2147483629)):
+                digest = s.declare(c(seed), "Fingerprint the checked root list.")
+                position = s.declare(c(-1), "Visit the bitmap page ID, then each root.")
+                mixing = s.loop(op("less", v(position), v(root_count)))
+                item = mixing.declare(a(args, 6), "Start with the bitmap page ID.")
+                listed, _ = mixing.branch(le(c(0), v(position)))
+                listed.edge(g.assign(item, call(9, 14, a(args, 1), op("multiply", v(position), c(8)))))
+                mixing.edge(g.assign(digest, op(
+                    "remainder", op("add", op("multiply", v(digest), c(1000003)),
+                                    op("remainder", v(item), c(modulus))), c(modulus))))
+                mixing.edge(g.assign(position, op("add", v(position), c(1))))
+                fingerprint.append(digest)
+            identity = s.declare(op("add", op("multiply", v(fingerprint[0]), c(2**31)), v(fingerprint[1])),
+                                 "Combine both fingerprints.")
+            known = s.declare(c(0), "Hold the noted key count plus one, or zero.")
+            same, _ = s.branch(eq(g.native_call(6, 26, a(args, 0), c(2)), v(identity)))
+            same.edge(g.assign(known, g.native_call(6, 26, a(args, 0), c(3))))
+            outer = s
+            result = s.declare(op("subtract", v(known), c(1)), "Reuse the noted key count.")
+            s, _ = s.branch(eq(v(known), c(0)))
         s.edge(call(18, 4, a(args, 0), a(args, 6), a(args, 7)))
         s.edge(call(25, 2, a(args, 7)))
         base = s.declare(call(9, 14, a(args, 7), c(8)), "Read the bitmap range start.")
@@ -205,17 +232,28 @@ def build():
         owned = s.loop(op("less", v(cursor), v(pages)))
         owned.require(eq(g.native_call(6, 12, a(args, 5), v(cursor)), c(1)), state, "binary_format_exception")
         owned.edge(g.assign(cursor, op("add", v(cursor), c(1))))
-        return v(total), s.position
+        if outer is None:
+            return v(total), s.position
+        s.edge(g.native_call(6, 27, a(args, 0), c(2), v(identity)))
+        s.edge(g.native_call(6, 27, a(args, 0), c(3), op("add", v(total), c(1))))
+        s.edge(g.assign(result, v(total)))
+        return v(result), outer.position
 
     verify_fn, verify_args = g.function(
         1, ("int64",) * 8, "int64", "Validate shared allocation across multiple staged trees.", verify)
     directory_verify_fn, directory_verify_args = g.function(
         5, ("int64",) * 8, "int64", "Validate shared trees while reserving directory page 1.",
         lambda block, args: verify(block, args, True))
+    lookup_fn, lookup_args = g.function(
+        None, ("int64",) * 8, "int64", "Verify a shared view once until it is written.",
+        lambda block, args: verify(block, args, False, True))
+    directory_lookup_fn, directory_lookup_args = g.function(
+        None, ("int64",) * 8, "int64", "Verify a directory-backed view once until it is written.",
+        lambda block, args: verify(block, args, True, True))
 
     def select_root(s, args, positions, state, directory=False):
-        function, definitions = ((directory_verify_fn, directory_verify_args) if directory else
-                                 (verify_fn, verify_args))
+        function, definitions = ((directory_lookup_fn, directory_lookup_args) if directory else
+                                 (lookup_fn, lookup_args))
         s.edge(g.call(function, definitions, tuple(a(args, index) for index in positions)))
         count = s.declare(op("divide", g.native_call(6, 11, a(args, positions[1])), c(8)), "Count root IDs.")
         cursor = s.declare(c(0), "Locate the requested root.")

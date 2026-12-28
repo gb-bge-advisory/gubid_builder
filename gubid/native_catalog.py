@@ -855,9 +855,13 @@ def _require_posix_publication():
 
 
 def plan_native_migration(snapshot, *, directory_path, destination_name, identity,
-                          first_transaction, capacity=16, growth_steps=4,
+                          first_transaction, capacity=None, growth_steps=4,
                           cache_capacity=1, max_record_bytes=None):
-    """Propose bounded migration names and page budgets without touching files."""
+    """Propose bounded migration names and page budgets without touching files.
+
+    The import stages every written page in one write set. When `capacity` is
+    omitted it therefore scales with the estimated page count.
+    """
     from .migration import BITMAP_CAPACITY
 
     table_count = _snapshot_table_count(snapshot)
@@ -867,7 +871,7 @@ def plan_native_migration(snapshot, *, directory_path, destination_name, identit
     _cache_arguments(1, cache_capacity, identity)
     if type(first_transaction) is not int or not 1 <= first_transaction < 2**63:
         raise ValueError("Transaction must be a positive int64")
-    if type(capacity) is not int or not 1 <= capacity < 2**63:
+    if capacity is not None and (type(capacity) is not int or not 1 <= capacity < 2**63):
         raise ValueError("Write-set capacity must be a positive int64")
     if type(growth_steps) is not int or not 0 <= growth_steps <= 32:
         raise ValueError("Growth steps must be an integer between 0 and 32")
@@ -878,6 +882,8 @@ def plan_native_migration(snapshot, *, directory_path, destination_name, identit
     base_pages = 3 + 2 * table_count
     if type(minimum_pages) is not int or not base_pages <= minimum_pages <= BITMAP_CAPACITY + 2:
         raise ValueError("Invalid native catalog minimum page count")
+    if capacity is None:
+        capacity = max(16, min(4 * minimum_pages, BITMAP_CAPACITY + 2))
     node_count = snapshot.report["tables"][2]["records"]
     if type(node_count) is not int or not 0 <= node_count <= (2**63 - 1) // 17:
         raise ValueError("Node count must fit the native cycle workspace")

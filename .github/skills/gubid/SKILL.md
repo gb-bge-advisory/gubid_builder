@@ -856,6 +856,10 @@ autopilot inbox and question/answer file protocol.
   the compiler backend.
   `migration-plan` proposes deterministic names and a bounded growth budget;
   its lower bound is not guaranteed sufficient and it reserves nothing.
+  Its write-set `capacity` scales with that bound because the import is one
+  transaction; a too small explicit value fails with a bounds error (16).
+  A table holds at most 254 leaf pages (about 4,500 small nodes); beyond that
+  migration fails with error 16 whatever the capacity.
   The CLI closes its snapshot, so repin and replan as needed before execution.
   `native-migrate` builds the bundled libraries and replans against a fresh
   pinned snapshot before POSIX migration. Run it in a fresh trusted process;

@@ -5,14 +5,18 @@ from scripts.generate_page_io import Graph, PAGE_SIZE, print_document
 from scripts.generate_record_page import HEADER, MAX_SLOTS, SLOT
 
 
+NOTE = 1  # buffer note holding a validated map page's live count plus one
+
+
 def build():
     g = Graph()
-    function = g.node(K.EXTERNAL_FUNCTION, "Copy between positioned byte buffers.")
-    prototype, definitions = g.prototype(("int64",) * 5, "int64")
-    g.edge(function, prototype, 1, 0)
-    g.imports.append({"local_node_id": function, "library_id": 6,
-                      "external_id": 15, "source": 1, "bundle_version": 7})
-    g.native[(6, 15)] = function, definitions
+    for external_id, count in ((15, 5), (26, 2), (27, 3)):
+        function = g.node(K.EXTERNAL_FUNCTION, f"Call positioned-buffer operation {external_id}.")
+        prototype, definitions = g.prototype(("int64",) * count, "int64")
+        g.edge(function, prototype, 1, 0)
+        g.imports.append({"local_node_id": function, "library_id": 6,
+                          "external_id": external_id, "source": 1, "bundle_version": 7})
+        g.native[(6, external_id)] = function, definitions
     imports = {}
     for library, operations in ((9, ((14, 2), (15, 3))),
                                 (12, ((1, 1), (2, 1), (3, 4), (6, 2), (7, 2), (10, 5)))):
@@ -45,6 +49,9 @@ def build():
     def external(library, operation, *values):
         function, definitions = imports[(library, operation)]
         return g.call(function, definitions, values)
+
+    def external_note(buffer):
+        return g.native_call(6, 26, buffer, c(NOTE))
 
     def field(buffer, offset):
         return external(9, 14, buffer, offset)
@@ -82,7 +89,15 @@ def build():
 
     def validate(block, args):
         s = Steps(block)
-        live = s.declare(external(12, 2, a(args, 0)), "Validate the underlying record page.")
+        live = s.declare(c(0), "Return the validated live count.")
+        noted = s.declare(external_note(a(args, 0)), "Reuse the result for content already validated.")
+        fresh, cached = s.branch(eq(v(noted), c(0)))
+        cached.edge(g.assign(live, op("subtract", v(noted), c(1))))
+        check_map(fresh, args, live)
+        return v(live), s.position
+
+    def check_map(s, args, live):
+        s.edge(g.assign(live, external(12, 2, a(args, 0))))
         slots = s.declare(field(a(args, 0), c(8)), "Read the allocated slot count.")
         cursor = s.declare(c(0), "Check the keys in every live slot.")
         loop = s.loop(op("less", v(cursor), v(slots)))
@@ -100,7 +115,7 @@ def build():
         occupied.require(eq(duplicate, c(0)), live, "binary_format_exception")
         scan.edge(g.assign(previous, op("add", v(previous), c(1))))
         loop.edge(g.assign(cursor, op("add", v(cursor), c(1))))
-        return v(live), s.position
+        s.edge(g.native_call(6, 27, a(args, 0), c(NOTE), op("add", v(live), c(1))))
 
     valid_fn, valid_args = g.function(1, ("int64",), "int64",
                                       "Validate a single-page numeric-key map.", validate)

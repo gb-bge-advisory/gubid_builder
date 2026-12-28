@@ -919,7 +919,16 @@ filename, distinct deterministic journal names and transaction IDs, an initial
 free-page budget, and a bounded geometric growth plan. It does not create,
 reserve or check any paths. The lower bound is not guaranteed sufficient,
 and explicit write-set capacity and the single-bitmap limit can still prevent
-migration. It does not reserve a database identity or transaction IDs; the
+migration. The import stages all its pages in one write set, so the default
+capacity is four times the page lower bound (at least 16); a too small explicit
+`--capacity` fails with a bounds error (16) from the write-set library.
+
+**Current size limit.** Each catalog table is a two-level tree: one routing page
+with at most 254 leaf entries. In the benchmark (integer constants with a short
+intention) `raw_nodes` used 222 entries at 4,000 nodes, so migration fails
+with a bounds error (16) between 4,000 and 5,000 nodes, whatever the capacity.
+Larger databases need a deeper tree, which is a format change.
+It does not reserve a database identity or transaction IDs; the
 caller must do so and choose a trusted directory and unused names.
 `python -m gubid migration-plan DB --directory DIR --name NAME --identity ID
 --first-transaction ID` prints the plan without writing a native file.

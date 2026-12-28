@@ -8,11 +8,12 @@ MAGIC = b"GUBIDS01"
 HEADER = 32
 SLOT = 16
 MAX_SLOTS = (PAGE_SIZE - HEADER) // SLOT
+NOTE = 0  # buffer note holding a validated record page's live count plus one
 
 
 def build():
     g = Graph()
-    for external, count in ((15, 5),):
+    for external, count in ((15, 5), (26, 2), (27, 3)):
         function = g.node(K.EXTERNAL_FUNCTION, f"Call positioned-buffer operation {external}.")
         prototype, definitions = g.prototype(("int64",) * count, "int64")
         g.edge(function, prototype, 1, 0)
@@ -91,6 +92,14 @@ def build():
     def validate(block, args):
         s = Steps(block)
         state = s.declare(c(0), "Reject malformed record pages.")
+        noted = s.declare(g.native_call(6, 26, a(args, 0), c(NOTE)),
+                          "Reuse the result for content already validated.")
+        fresh, cached = s.branch(eq(v(noted), c(0)))
+        cached.edge(g.assign(state, op("subtract", v(noted), c(1))))
+        check_page(fresh, args, state)
+        return v(state), s.position
+
+    def check_page(s, args, state):
         s.require(eq(g.native_call(6, 11, a(args, 0)), c(PAGE_SIZE)), state, "bounds_exception")
         for index, byte in enumerate(MAGIC):
             s.require(eq(g.native_call(6, 12, a(args, 0), c(index)), c(byte)),
@@ -127,7 +136,8 @@ def build():
         scan.edge(g.assign(previous, op("add", v(previous), c(1))))
         loop.edge(g.assign(cursor, op("add", v(cursor), c(1))))
         s.require(eq(v(found), v(live)), state, "binary_format_exception")
-        return v(live), s.position
+        s.edge(g.assign(state, v(live)))
+        s.edge(g.native_call(6, 27, a(args, 0), c(NOTE), op("add", v(live), c(1))))
 
     valid_fn, valid_args = g.function(2, ("int64",), "int64",
                                       "Validate a slotted record page and return its live count.", validate)

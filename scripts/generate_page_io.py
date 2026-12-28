@@ -43,12 +43,15 @@ class Graph:
             (6, 18, ("int64", "int64", "int64", "int64", "int64"), "int64"),
             (6, 19, ("int64", "int64", "int64", "int64", "int64"), "int64"),
         ):
-            function = self.node(K.EXTERNAL_FUNCTION, f"Call standard function {library}:{external}.")
-            prototype, arguments = self.prototype(parameters, result)
-            self.edge(function, prototype, 1, 0)
-            self.imports.append({"local_node_id": function, "library_id": library,
-                                 "external_id": external, "source": 1, "bundle_version": 7})
-            self.native[(library, external)] = function, arguments
+            self.import_native(library, external, parameters, result)
+
+    def import_native(self, library, external, parameters, result):
+        function = self.node(K.EXTERNAL_FUNCTION, f"Call standard function {library}:{external}.")
+        prototype, arguments = self.prototype(parameters, result)
+        self.edge(function, prototype, 1, 0)
+        self.imports.append({"local_node_id": function, "library_id": library,
+                             "external_id": external, "source": 1, "bundle_version": 7})
+        self.native[(library, external)] = function, arguments
 
     def node(self, kind, intention="", node_id=None):
         if node_id is None:
@@ -201,6 +204,7 @@ class Graph:
 
 def build():
     graph = Graph()
+    graph.import_native(6, 28, ("int64", "int64"), "int64")
 
     def value(arguments, position):
         return graph.argument_value(arguments[position])
@@ -349,19 +353,7 @@ def build():
         require(block, 4, enough, state, "bounds_exception")
 
     def read_field(block, args):
-        result = graph.declare(block, 0, graph.constant(0), "Decode a nonnegative little-endian int64.")
-        field_range(block, args, result)
-        final_index = graph.binary("add", value(args, 1), graph.constant(7))
-        final_byte = graph.native_call(6, 12, value(args, 0), final_index)
-        require(block, 5, graph.binary("less", final_byte, graph.constant(128)),
-                result, "binary_format_exception")
-        for index in range(8):
-            position = graph.binary("add", value(args, 1), graph.constant(index))
-            byte = graph.native_call(6, 12, value(args, 0), position)
-            part = graph.binary("multiply", byte, graph.constant(256 ** index))
-            graph.edge(block, graph.assign(result, graph.binary("add", graph.local_value(result), part)),
-                       1, index + 6)
-        return graph.local_value(result), 14
+        return graph.native_call(6, 28, value(args, 0), value(args, 1)), 0
 
     field_fn, field_args = graph.function(None, ("int64", "int64"), "int64",
                                           "Decode a nonnegative 64-bit header field.", read_field)

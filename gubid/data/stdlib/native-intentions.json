@@ -82,7 +82,10 @@
     "22": "Check locked database and journal identities in one directory, then sync and publish the journal without replacement.",
     "23": "Check that locked database and journal handles match their names in one trusted directory.",
     "24": "Remove the checked locked journal name and request directory synchronization.",
-    "25": "Discover and exclusively lock a regular journal alongside the locked database, or return zero if absent."
+    "25": "Discover and exclusively lock a regular journal alongside the locked database, or return zero if absent.",
+    "26": "Return the caller value noted on an unchanged byte buffer for one of four kinds, or zero; any write clears notes.",
+    "27": "Note a caller value derived from a byte buffer's current content, until the buffer is next written.",
+    "28": "Read a nonnegative little-endian int64 at a checked byte-buffer offset."
   },
   "8": {
     "1": "Request synchronization of a directory's entries, or report that the platform is unsupported.",

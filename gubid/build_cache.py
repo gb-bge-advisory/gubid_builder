@@ -29,7 +29,11 @@ def _key(command, inputs, output, env):
         return None
     names = {str(output): "<output>", **{str(path): f"<input{index}>" for index, path in enumerate(inputs)}}
     digest = hashlib.sha256()
-    for part in (identity, *(names.get(str(argument), str(argument)) for argument in command[1:])):
+    parts = [identity, *(names.get(str(argument), str(argument)) for argument in command[1:])]
+    # A PE shared library records its own file name, which programs then import.
+    if "-shared" in command or "-dynamiclib" in command:
+        parts.append(Path(output).name)
+    for part in parts:
         digest.update(part.encode("utf-8", "surrogateescape") + b"\0")
     for path in inputs:
         content = Path(path).read_bytes()
