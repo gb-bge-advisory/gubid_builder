@@ -458,6 +458,10 @@ class setup; rerun when changes, failures or unresolved concerns warrant it.
 test snapshots rather than byte-at-a-time calls. Its parity test retains
 independent byte-read coverage; the positioned-file test covers range and
 lifetime errors.
+After extending a generated GUBID library, run the corresponding export
+inventory test as well as behavior regressions. Verify committed identity
+prefixes and compare the complete native export list against the generated
+inventory before preparing a Windows batch.
 Batch multiple completed steps in a committed `Windows-Validation/<batch>/validate.ps1`;
 record its path and results in Progress. The launcher tests its own committed
 snapshot without changing the live checkout. Native results can arrive through the inbox.

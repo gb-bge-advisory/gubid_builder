@@ -5305,8 +5305,10 @@ class MultiBitmapTransactionTests(unittest.TestCase):
         indexed_coordinator = generate_indexed_graph_coordinator()
         self.assertEqual(json.loads((base.ROOT / "gubid/data/stdlib/indexed-graph-coordinator.json").read_text()),
                          indexed_coordinator)
+        indexed_ids = [item["external_id"] for item in indexed_coordinator["public_functions"]]
+        self.assertEqual(indexed_ids[:37], list(range(1, 38)))
         self.assertEqual([item["external_id"] for item in read_library(self.loaded[80]._name)["exports"]],
-                         list(range(1, 34)))
+                         indexed_ids)
         for exported in indexed_coordinator["public_functions"]:
             signature = inspect_function(self.root / "indexed-graph-coordinator.sqlite",
                                          exported["node_id"])["functions"][0]["signature"]
