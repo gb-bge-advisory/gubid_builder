@@ -2485,8 +2485,9 @@ adjacency-index difference staging. Operation 80:29 supplies scoped bitmap
 directory workspaces. The explicit-index and discoverable-index
 remove-before-create wrappers validate ownership and index parity around
 private drafts; the discoverable variant reserves its manifest while using a
-version-two projection. Both graph phases must be valid. Graph-leaf splitting,
-overflow allocation or reclamation, and publication remain unsupported.
+version-two projection. Operations 80:30–31 additionally support bounded
+graph creation splits through 79:69. Both graph phases must be valid.
+Overflow allocation or reclamation and publication remain unsupported.
 Callers supply complete external reservations, maintain a stable exclusive
 view, and discard private outputs on failure or the original after a failed
 final copy.

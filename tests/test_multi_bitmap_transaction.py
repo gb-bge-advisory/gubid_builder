@@ -5294,7 +5294,7 @@ class MultiBitmapTransactionTests(unittest.TestCase):
         self.assertEqual(json.loads((base.ROOT / "gubid/data/stdlib/indexed-graph-coordinator.json").read_text()),
                          indexed_coordinator)
         self.assertEqual([item["external_id"] for item in read_library(self.loaded[80]._name)["exports"]],
-                         list(range(1, 30)))
+                         list(range(1, 32)))
         for exported in indexed_coordinator["public_functions"]:
             signature = inspect_function(self.root / "indexed-graph-coordinator.sqlite",
                                          exported["node_id"])["functions"][0]["signature"]
@@ -18135,6 +18135,45 @@ class MultiBitmapTransactionTests(unittest.TestCase):
                                      "operations": [{"op": "remove_edge", "id": 1}, *new_node]})
         with CatalogSnapshot(full_reference, multi_bitmap=True) as snapshot:
             self.assertEqual(compare(runtime, snapshot, full, **snapshot_limits)["edges"], None)
+        indexed_full = self.buffer(size)
+        self.write(indexed_full, full_before)
+        split_roots = build_rooted_bitmap_adjacency_indexes(runtime, indexed_full, **limits, **validation)
+        split_outgoing, split_incoming = split_roots["outgoing_root"], split_roots["incoming_root"]
+        indexed_full_before = self.contents(indexed_full, size)
+        indexed_split_limits = ordered_limits | {
+            "max_children": 1, "max_scanned_edges": 8, "auto_split_creations": True, "max_creation_splits": 0}
+        indexed_split_stage = bitmap_directory.stage_rooted_bitmap_indexed_remove_create_gubid_draft
+        with self.assertRaises((ValueError, NativeCatalogError)):
+            indexed_split_stage(runtime, indexed_full, split_outgoing, split_incoming, full_removals, new_node,
+                                **indexed_split_limits)
+        self.assertEqual(self.contents(indexed_full, size), indexed_full_before)
+
+        def fail_indexed_split(call, library, operation, *values):
+            result = invoke(call, library, operation, *values)
+            if (library, operation) == (80, 31):
+                raise RuntimeError("injected indexed split failure")
+            return result
+
+        with patch.object(bitmap_directory, "_invoke", side_effect=fail_indexed_split):
+            with self.assertRaisesRegex(RuntimeError, "injected indexed split"):
+                indexed_split_stage(runtime, indexed_full, split_outgoing, split_incoming, full_removals, new_node,
+                                    **(indexed_split_limits | {"max_creation_splits": 1}))
+        self.assertEqual(self.contents(indexed_full, size), indexed_full_before)
+        with patch("sqlite3.connect", side_effect=AssertionError("SQLite must not be used")):
+            indexed_split_result = indexed_split_stage(
+                runtime, indexed_full, split_outgoing, split_incoming, full_removals, new_node,
+                **(indexed_split_limits | {"max_creation_splits": 1}))
+        self.assertEqual((indexed_split_result["outgoing_changes"], indexed_split_result["incoming_changes"]), (1, 1))
+        indexed_split_reservations = bitmap_directory._collect_rooted_bitmap_index_reservations_gubid(
+            runtime, indexed_full, split_outgoing, split_incoming, max_children=1, max_file_pages=80,
+            max_owned_pages=60)
+        bitmap_directory.validate_rooted_bitmap_catalog_adjacency_gubid_draft(
+            runtime, indexed_full, split_outgoing, split_incoming, **plan_limits, max_children=1,
+            max_scanned_edges=8)
+        with CatalogSnapshot(full_reference, multi_bitmap=True) as snapshot:
+            bitmap_directory.verify_rooted_bitmap_catalog_snapshot(
+                runtime, snapshot, indexed_full, other_pages=indexed_split_reservations,
+                **{key: value for key, value in plan_limits.items() if key != "table_count"})
         phased_identity_reference = self.root / "automatic-identities-phases-reference.sqlite"
         initialize(phased_identity_reference)
         phase_creations = [
@@ -18437,10 +18476,12 @@ class MultiBitmapTransactionTests(unittest.TestCase):
             invalid = list(indexed_direct)
             invalid[second] = invalid[first]
             self.assertNotEqual(self.call(80, 29, *invalid)[0], 0)
+            self.assertNotEqual(self.call(80, 31, *invalid, 1)[0], 0)
         for index, value in ((6, 1), (16, -1), (21, 0), (23, cache)):
             invalid = list(indexed_direct)
             invalid[index] = value
             self.assertNotEqual(self.call(80, 29, *invalid)[0], 0)
+            self.assertNotEqual(self.call(80, 31, *invalid, 1)[0], 0)
         self.assertEqual(self.contents(indexed_ordered, size), indexed_ordered_before)
         for bad_limits in ({"max_operations": 1}, {"max_scanned_edges": 2}, {"other_pages": (outgoing,)}):
             with self.assertRaises((ValueError, NativeCatalogError)):
@@ -18665,6 +18706,19 @@ class MultiBitmapTransactionTests(unittest.TestCase):
                           discovered_ordered_result["incoming_changes"]), (0, 2))
         with CatalogSnapshot(ordered_reference, multi_bitmap=True) as snapshot:
             self.assertEqual(compare(runtime, snapshot, discovered_ordered, **snapshot_limits)["edges"], 3)
+        self.assertEqual(self.contents(discovered_identities, size), discovered_ordered_before)
+        discovered_split = self.buffer(size)
+        self.assertEqual(self.call(6, 15, discovered_identities, 0, discovered_split, 0, size), (0, 0))
+        with patch("sqlite3.connect", side_effect=AssertionError("SQLite must not be used")), \
+                patch.object(bitmap_directory, "_invoke", wraps=invoke) as discovered_split_calls:
+            discovered_split_result = discovered_remove_create(
+                runtime, discovered_split, removals, creations,
+                **(ordered_indexed_limits | {"auto_split_creations": True, "max_creation_splits": 1}))
+        self.assertEqual(sum(call.args[1:3] == (80, 31) for call in discovered_split_calls.call_args_list), 1)
+        self.assertEqual((discovered_split_result["outgoing_changes"], discovered_split_result["incoming_changes"]),
+                         (0, 2))
+        with CatalogSnapshot(ordered_reference, multi_bitmap=True) as snapshot:
+            self.assertEqual(compare(runtime, snapshot, discovered_split, **snapshot_limits)["edges"], 3)
         self.assertEqual(self.contents(discovered_identities, size), discovered_ordered_before)
         discovered_phase = self.buffer(size)
         self.write(discovered_phase, discovered_before)

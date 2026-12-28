@@ -1422,7 +1422,7 @@ def build():
                       "source": 0, "bundle_version": None})
     imports[68, 266] = function, definitions
 
-    def stage_remove_create_with_indexes(block, args):
+    def stage_remove_create_with_indexes(block, args, split=False):
         s = Steps(block)
         state = s.declare(c(0), "Check limits and distinct caller buffers.")
         for index in (16, 19, 20):
@@ -1453,7 +1453,11 @@ def build():
 
         def before_phase(steps, before):
             steps.edge(g.call(pair_function, pair_arguments, (a(args, 0), a(args, 1), a(args, 16), before[0])))
-            steps.edge(g.assign(inserted, call(68, 266, *(a(args, index) for index in range(16)))))
+            if split:
+                steps.edge(g.assign(inserted, call(79, 69, *(a(args, index) for index in range(16)),
+                                                   a(args, 21), a(args, 24))))
+            else:
+                steps.edge(g.assign(inserted, call(68, 266, *(a(args, index) for index in range(16)))))
             after_count = count_edges(steps)
 
             def after_phase(inner, after):
@@ -1513,6 +1517,51 @@ def build():
         result_intention=("Number of inserted physical records. Caller validates ownership, complete "
                           "reservations and initial/final index parity, holds the exclusive view stable and "
                           "discards private drafts and outputs on failure. No overflow, graph split or publication."),
+        return_argument_intention="Number of inserted physical graph records.")
+
+    function = g.node(K.EXTERNAL_FUNCTION, "Call graph library 79:69.")
+    prototype, definitions = g.prototype(("int64",) * 18, "int64")
+    g.edge(function, prototype, 1, 0)
+    g.imports.append({"local_node_id": function, "library_id": 79, "external_id": 69,
+                      "source": 0, "bundle_version": None})
+    imports[79, 69] = function, definitions
+    split_intentions = (
+        "Disposable private active write set bound to a stable exclusively locked cache.",
+        "Distinct caller-validated directory page.", "Catalog table count, nine or ten.",
+        "Distinct packed logical removal stream.", "Distinct tagged logical node stream.",
+        "Distinct packed logical edge stream.", "Nonnegative shared operation limit.",
+        "Nonnegative maximum created nodes.", "Nonnegative maximum created edges.",
+        "Nonnegative maximum record bytes.", "Nonnegative maximum staged graph pages.",
+        "Nonnegative maximum catalog records.", "Nonnegative maximum catalog bytes.",
+        "Nonnegative per-tree logical footprint limit.",
+        "Distinct 16-byte final record totals output.", "Distinct 16-byte removed node and edge counts output.",
+        "Nonnegative edge scan limit.", "Already-owned outgoing index root.",
+        "Distinct already-owned incoming index root.", "Nonnegative maximum index children.",
+        "Nonnegative maximum staged index pages.", "Distinct validated bitmap sequence.",
+        "Descriptor-ID numeric vector with one slot per descriptor.",
+        "Distinct 32-byte output receiving four sorted key-change counts.",
+        "Nonnegative maximum creation leaf splits.")
+    split_indexed, split_indexed_args = g.function(
+        30, ("int64",) * 25, "int64", "Stage split remove-before-create and both index batches.",
+        lambda block, args: stage_remove_create_with_indexes(block, args, split=True),
+        parameter_intentions=split_intentions,
+        result_intention=("Number of inserted physical records. Both graph phases must leave valid drafts. "
+                          "Caller validates ownership, complete reservations and initial/final index parity, "
+                          "holds the exclusive view stable and discards private drafts and outputs on failure. "
+                          "No overflow allocation or reclamation, or publication."),
+        return_argument_intention="Number of inserted physical graph records.")
+    g.function(
+        31, ("int64",) * 25, "int64",
+        "Stage split remove-before-create and indexes with directory workspaces.",
+        lambda block, args: stage_graph_with_directory(
+            block, args, split_indexed, split_indexed_args, 25, 21, 22),
+        parameter_intentions=split_intentions[:21] + (
+            "Positive bitmap directory page limit.", "Positive bitmap descriptor limit.",
+            *split_intentions[23:]),
+        result_intention=("Number of inserted physical records. Both graph phases must leave valid drafts. "
+                          "Caller validates ownership, complete reservations and initial/final index parity, "
+                          "holds the exclusive view stable and discards private drafts and outputs on failure. "
+                          "No overflow allocation or reclamation, or publication."),
         return_argument_intention="Number of inserted physical graph records.")
     document = g.document()
     document["metadata"][0]["library_id"] = 80
