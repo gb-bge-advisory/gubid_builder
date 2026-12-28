@@ -6,11 +6,13 @@ import random
 import shutil
 import tempfile
 import unittest
+from unittest.mock import patch
 
 from gubid.helper import inspect_function
 from gubid.native_bitmap_directory import (_pack_graph_creations, _pack_ordered_graph_creations,
-                                           _validate_auto_graph_phase_operation_limit)
+                                           _resolve_graph_alias_namespaces, _validate_auto_graph_phase_operation_limit)
 from gubid.native_build import _build_catalog_libraries
+from gubid.native_catalog import NativeCatalogRuntime
 from gubid.spec import NodeKind
 from scripts.generate_graph_phase_inputs import build as generate
 import tests.test_adjacency_leaf as leaf_tests
@@ -261,6 +263,25 @@ class GraphPhaseInputTests(unittest.TestCase):
         finally:
             for handle in buffers:
                 self.assertEqual(self.call(runtime, 6, 17, handle)[0], 0)
+
+    def test_combined_alias_outputs_are_applied_only_after_both_validate(self):
+        runtime = NativeCatalogRuntime(self.libraries)
+        node, edge = {"id": "shared"}, {"id": "shared"}
+        read = runtime.read_buffer
+        reads = []
+
+        def malformed_second_output(handle, size):
+            data = read(handle, size)
+            reads.append(1)
+            return (2).to_bytes(8, "little") + data[8:] if len(reads) == 2 else data
+
+        with patch.object(runtime, "read_buffer", side_effect=malformed_second_output):
+            with self.assertRaisesRegex(ValueError, "Invalid graph alias resolution output"):
+                _resolve_graph_alias_namespaces(
+                    runtime, (([(node, "id")], {"shared": 10}, "node"),
+                              ([(edge, "id")], {"shared": -7}, "edge")))
+        self.assertEqual((node, edge), ({"id": "shared"}, {"id": "shared"}))
+        self.assertEqual(len(reads), 2)
 
     @unittest.skipUnless(MINGW and MINGW_AR, "Windows cross-compiler and archiver required")
     def test_windows_cross_build(self):

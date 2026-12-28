@@ -251,7 +251,8 @@ autopilot inbox and question/answer file protocol.
   Draft wrappers assign increasing tokens before invoking it.
   Library 78:4 composes two 78:3 resolutions for distinct node and edge
   namespaces under a combined limit. All six buffers must be distinct and
-  both outputs must be discarded on failure; wrappers do not yet use it.
+  both outputs must be discarded on failure. Phase wrappers use it when both
+  namespaces have requests and use 78:3 for a single namespace.
   Callers supply complete roots and external reservations. It does not validate
   graph semantics or publish.
   Library 77 operation 3 returns an inclusive lower-bound key from a staged

@@ -2466,13 +2466,14 @@ stable-view and final-copy requirements and does not publish.
 Optional logical export/import binding inserts resolve creation-node aliases
 and run after the graph phases; all three split modes are required. Explicit
 physical binding frames remain supported without alias substitution.
-These phase wrappers map names to numeric tokens in Python and use library
-78:3 to resolve creation endpoints, later references and logical binding
-inserts. Automatic-node and automatic-identity creation-only wrappers also use
+These phase wrappers map names to numeric tokens in Python and use libraries
+78:3 and 78:4 to resolve creation endpoints, later references and logical
+binding inserts. Automatic-node and automatic-identity creation-only wrappers also use
 78:3 for endpoints. Wrappers submit only aliases actually requested in each
 resolution call, assigning increasing tokens and sharing one for repeated requests.
 For post-creation phases, updates, removals and logical binding inserts share
-one node-token resolution and one separate edge-token resolution when needed.
+one combined 78:4 resolution when both namespaces are needed; a single
+namespace uses 78:3.
 The automatic-identity phase wrappers reject an excessive combined count of
 creations, updates, removals and binding inserts before planning or staging.
 Library 78:2's distinct byte buffers hold
@@ -2496,8 +2497,8 @@ edge requests, edge output, combined limit)`. All six buffers must be distinct;
 the nonnegative limit bounds bindings plus requests across both namespaces.
 It returns the total number of requests. Either or both outputs can be
 partially written on failure and must be discarded. It validates no graph
-semantics, reserves no IDs and does not stage or publish. Draft wrappers do
-not yet use it.
+semantics, reserves no IDs and does not stage or publish. Phase wrappers use
+it when both namespaces have requests.
 Explicit-index and discoverable-index auto-identity phase variants also stage
 adjacency changes with the graph and reserve index and manifest pages as
 applicable. They retain the same phase-validity and publication restrictions.

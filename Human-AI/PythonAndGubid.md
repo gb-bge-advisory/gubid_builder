@@ -100,8 +100,8 @@ IDs. Node and edge namespaces remain separate. It reserves no IDs and does not
 validate graph semantics; discard its output on failure.
 Library 78:3 requires sorted binding tokens and uses binary search; 78:2
 remains available for unordered bindings.
-Library 78:4 separately composes node and edge resolutions under a shared
-limit; it is not yet used by draft wrappers.
+Library 78:4 composes node and edge resolutions under a shared limit when
+both namespaces have requests in a phase draft.
 An experimental unindexed auto-node creation-draft wrapper uses the plan and
 resolves endpoint tokens with 78:3; edge IDs are explicit and publication is separate.
 Automatic-identity creation-only wrappers also use 78:3 for endpoint tokens.

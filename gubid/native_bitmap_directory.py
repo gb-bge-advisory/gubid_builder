@@ -4779,48 +4779,72 @@ def _prepare_auto_phase_creations(runtime, write_set, operations, *, max_operati
     return creations, aliases, edge_ids, edge_aliases
 
 
-def _resolve_graph_alias_references(runtime, references, aliases, namespace):
+def _resolve_graph_alias_namespaces(runtime, groups):
     from .migration import _number, _signed
 
-    if not references:
+    prepared = []
+    for references, aliases, namespace in groups:
+        if not references:
+            continue
+        tokens = {}
+        for entry, field in references:
+            name = entry[field]
+            if name not in aliases:
+                raise ValueError(f"Unknown {namespace} alias {entry[field]!r}")
+            if name not in tokens:
+                tokens[name] = len(tokens) + 1
+        count = len(tokens) + len(references)
+        if (count >= 2**63 or len(tokens) > (2**63 - 1) // 24 or
+                len(references) > (2**63 - 1) // 16):
+            raise ValueError("Graph alias limit exceeded")
+        bindings = bytearray()
+        for name, token in tokens.items():
+            sign, magnitude = _signed(aliases[name])
+            bindings.extend(_number(token) + _number(sign) + magnitude)
+        requests = b"".join(_number(tokens[entry[field]]) for entry, field in references)
+        prepared.append((references, bytes(bindings), requests, count))
+    if not prepared:
         return
-    tokens = {}
-    for entry, field in references:
-        name = entry[field]
-        if name not in aliases:
-            raise ValueError(f"Unknown {namespace} alias {entry[field]!r}")
-        if name not in tokens:
-            tokens[name] = len(tokens) + 1
-    count = len(tokens) + len(references)
-    if (count >= 2**63 or len(tokens) > (2**63 - 1) // 24 or
-            len(references) > (2**63 - 1) // 16):
+    limit = sum(item[3] for item in prepared)
+    if len(prepared) > 2 or limit >= 2**63:
         raise ValueError("Graph alias limit exceeded")
-    bindings = bytearray()
-    for name, token in tokens.items():
-        sign, magnitude = _signed(aliases[name])
-        bindings.extend(_number(token) + _number(sign) + magnitude)
-    requests = b"".join(_number(tokens[entry[field]]) for entry, field in references)
     with ExitStack() as resources:
         def buffer(length):
             handle = _invoke(runtime, 6, 10, length)
             resources.callback(_invoke, runtime, 6, 17, handle)
             return handle
 
-        binding_buffer, request_buffer, output = buffer(len(bindings)), buffer(len(requests)), buffer(16 * len(references))
-        runtime.write_buffer(binding_buffer, bytes(bindings))
-        runtime.write_buffer(request_buffer, requests)
-        if _invoke(runtime, 78, 3, binding_buffer, request_buffer, count, output) != len(references):
+        handles = []
+        for references, bindings, requests, _ in prepared:
+            binding_buffer, request_buffer, output = buffer(len(bindings)), buffer(len(requests)), buffer(16 * len(references))
+            runtime.write_buffer(binding_buffer, bindings)
+            runtime.write_buffer(request_buffer, requests)
+            handles.append((binding_buffer, request_buffer, output))
+        if len(handles) == 1:
+            binding_buffer, request_buffer, output = handles[0]
+            result = _invoke(runtime, 78, 3, binding_buffer, request_buffer, limit, output)
+        else:
+            result = _invoke(runtime, 78, 4, *handles[0], *handles[1], limit)
+        if result != sum(len(item[0]) for item in prepared):
             raise ValueError("Graph alias resolution changed during collection")
-        data = runtime.read_buffer(output, 16 * len(references))
         resolved = []
-        for offset in range(0, len(data), 16):
-            sign = int.from_bytes(data[offset:offset + 8], "little")
-            magnitude = int.from_bytes(data[offset + 8:offset + 16], "little")
-            if sign not in (0, 1) or magnitude >= 2**63:
-                raise ValueError("Invalid graph alias resolution output")
-            resolved.append(-magnitude - 1 if sign else magnitude)
-    for (entry, field), value in zip(references, resolved):
-        entry[field] = value
+        for (references, _, _, _), (_, _, output) in zip(prepared, handles):
+            data = runtime.read_buffer(output, 16 * len(references))
+            values = []
+            for offset in range(0, len(data), 16):
+                sign = int.from_bytes(data[offset:offset + 8], "little")
+                magnitude = int.from_bytes(data[offset + 8:offset + 16], "little")
+                if sign not in (0, 1) or magnitude >= 2**63:
+                    raise ValueError("Invalid graph alias resolution output")
+                values.append(-magnitude - 1 if sign else magnitude)
+            resolved.append(values)
+    for (references, _, _, _), values in zip(prepared, resolved):
+        for (entry, field), value in zip(references, values):
+            entry[field] = value
+
+
+def _resolve_graph_alias_references(runtime, references, aliases, namespace):
+    _resolve_graph_alias_namespaces(runtime, ((references, aliases, namespace),))
 
 
 def _collect_auto_graph_phase_aliases(operations, aliases, edge_aliases, node_references, edge_references, *,
@@ -4877,8 +4901,8 @@ def _resolve_auto_graph_aliases(runtime, updates, removals, bindings, aliases, e
         removals, aliases, edge_aliases, node_references, edge_references, removals=True, max_operations=max_operations)
     resolved_bindings = _collect_auto_graph_binding_aliases(bindings, aliases, node_references,
                                                              max_operations=max_operations)
-    _resolve_graph_alias_references(runtime, node_references, aliases, "node")
-    _resolve_graph_alias_references(runtime, edge_references, edge_aliases, "edge")
+    _resolve_graph_alias_namespaces(runtime, ((node_references, aliases, "node"),
+                                               (edge_references, edge_aliases, "edge")))
     return resolved_updates, resolved_removals, resolved_bindings
 
 
