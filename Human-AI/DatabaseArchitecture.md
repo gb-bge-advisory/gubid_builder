@@ -2475,9 +2475,11 @@ Library 68:266 validates the intermediate removal draft and final creation
 draft. Opt-in bounded creation splitting uses 79:69 instead, with logical
 creation streams and scoped bitmap workspaces; removal still precedes
 creation and each phase must leave a valid draft. This enables reusing an
-identity after removal but is not a general ordered transaction: it cannot
-allocate or reclaim overflow, maintain indexes or publish. Hold the exclusive
-view stable and discard the original after an unexpected final-copy failure;
+identity after removal but is not a general ordered transaction. Operation
+79:70 optionally allocates overflow for creations and reclaims removed
+overflow chains with bounded page limits. These unindexed paths do not
+maintain indexes or publish. Hold the exclusive view stable and discard the
+original after an unexpected final-copy failure;
 discard the private set and both
 outputs on any native failure.
 Library 80:28 combines 68:266 with pre/post edge-pair collection and

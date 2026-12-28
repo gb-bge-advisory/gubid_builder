@@ -5284,7 +5284,7 @@ class MultiBitmapTransactionTests(unittest.TestCase):
         self.assertEqual(json.loads((base.ROOT / "gubid/data/stdlib/graph-phase-coordinator.json").read_text()),
                          coordinator)
         self.assertEqual([item["external_id"] for item in read_library(self.loaded[79]._name)["exports"]],
-                         list(range(1, 70)))
+                         list(range(1, 71)))
         for exported in coordinator["public_functions"]:
             signature = inspect_function(self.root / "graph-phase-coordinator.sqlite",
                                          exported["node_id"])["functions"][0]["signature"]
@@ -18127,10 +18127,14 @@ class MultiBitmapTransactionTests(unittest.TestCase):
             invalid = list(split_args)
             invalid[second] = invalid[first]
             self.assertNotEqual(self.call(79, 69, *invalid)[0], 0)
+            self.assertNotEqual(self.call(79, 70, *invalid, 2, 2, 1)[0], 0)
         for index, value in ((6, 1), (7, -1), (8, 0), (15, cache), (17, -1)):
             invalid = list(split_args)
             invalid[index] = value
             self.assertNotEqual(self.call(79, 69, *invalid)[0], 0)
+            self.assertNotEqual(self.call(79, 70, *invalid, 2, 2, 1)[0], 0)
+        for extra in ((-1, 2, 1), (2, -1, 1), (2, 2, 2)):
+            self.assertNotEqual(self.call(79, 70, *split_args, *extra)[0], 0)
         self.assertEqual(self.contents(split_ordered, size), ordered_before)
         self.assertEqual(self.call(79, 69, *split_args), (0, physical_nodes + edges))
         self.assertEqual(self.contents(identities, size), ordered_before)
@@ -18179,6 +18183,58 @@ class MultiBitmapTransactionTests(unittest.TestCase):
                                      "operations": [{"op": "remove_edge", "id": 1}, *new_node]})
         with CatalogSnapshot(full_reference, multi_bitmap=True) as snapshot:
             self.assertEqual(compare(runtime, snapshot, full, **snapshot_limits)["edges"], None)
+        overflow_id = base + 100
+        old_overflow = {"op": "node", "id": overflow_id, "kind": int(NodeKind.FUNCTION_DEFINITION),
+                        "intention": "o" * 5000}
+        new_overflow = old_overflow | {"id": overflow_id + 1, "intention": "n" * 5000}
+        overflow = self.buffer(size)
+        self.assertEqual(self.call(6, 15, identities, 0, overflow, 0, size), (0, 0))
+        overflow_limits = ordered_limits | {"max_value_bytes": 6100, "max_total_bytes": 12000}
+        bitmap_directory.stage_rooted_bitmap_create_batch_gubid_draft(
+            runtime, overflow, [old_overflow], **(overflow_limits | {"max_operations": 1}),
+            auto_split_creations=True, max_splits=1, allocate_overflow=True)
+        overflow_before = self.contents(overflow, size)
+        ownership_limits = {name: limits[name] for name in
+                            ("max_directory_pages", "max_ranges", "max_file_pages", "max_owned_pages")}
+        owned_before = bitmap_directory.validate_rooted_bitmap_directory(runtime, overflow, **ownership_limits)
+        overflow_removals = [{"op": "remove_node", "node": overflow_id}]
+        overflow_options = overflow_limits | {
+            "auto_split_creations": True, "max_creation_splits": 1,
+            "allocate_creation_overflow": True, "reclaim_removed_overflow": True}
+        for overrides in ({"auto_split_creations": False}, {"allocate_creation_overflow": False},
+                          {"reclaim_removed_overflow": False}):
+            with self.assertRaises((ValueError, NativeCatalogError)):
+                remove_create(runtime, overflow, overflow_removals, [new_overflow], **(overflow_options | overrides))
+            self.assertEqual(self.contents(overflow, size), overflow_before)
+
+        def fail_overflow_remove_create(call, library, operation, *values):
+            result = invoke(call, library, operation, *values)
+            if (library, operation) == (79, 70):
+                raise RuntimeError("injected overflow remove-create failure")
+            return result
+
+        with patch.object(bitmap_directory, "_invoke", side_effect=fail_overflow_remove_create):
+            with self.assertRaisesRegex(RuntimeError, "injected overflow remove-create"):
+                remove_create(runtime, overflow, overflow_removals, [new_overflow], **overflow_options)
+        self.assertEqual(self.contents(overflow, size), overflow_before)
+        with patch("sqlite3.connect", side_effect=AssertionError("SQLite must not be used")):
+            self.assertEqual(remove_create(runtime, overflow, overflow_removals, [new_overflow], **overflow_options),
+                             {"removed_nodes": 1, "removed_edges": 0, "removed_bindings": 0,
+                              "nodes": 1, "edges": 0})
+        owned_after = bitmap_directory.validate_rooted_bitmap_directory(runtime, overflow, **ownership_limits)
+        self.assertEqual(owned_after["ordinary_pages"], owned_before["ordinary_pages"])
+        overflow_ordered_reference = self.root / "remove-create-overflow-reference.sqlite"
+        with closing(sqlite3.connect(identity_reference)) as source, \
+                closing(sqlite3.connect(overflow_ordered_reference)) as target:
+            source.backup(target)
+        apply_batch(overflow_ordered_reference, {"format": "gubid-graph-batch", "version": 1,
+                                                "operations": [old_overflow]})
+        apply_batch(overflow_ordered_reference, {"format": "gubid-graph-batch", "version": 1,
+                                                "operations": [*overflow_removals, new_overflow]})
+        with CatalogSnapshot(overflow_ordered_reference, multi_bitmap=True) as snapshot:
+            self.assertEqual(compare(runtime, snapshot, overflow,
+                                     **(snapshot_limits | {"max_value_bytes": 6100,
+                                                           "max_total_bytes": 12000}))["edges"], None)
         indexed_full = self.buffer(size)
         self.write(indexed_full, full_before)
         split_roots = build_rooted_bitmap_adjacency_indexes(runtime, indexed_full, **limits, **validation)

@@ -3835,11 +3835,15 @@ def build():
                           "failed private drafts and outputs. No index edits or publication."),
         return_argument_intention="The number of completed graph operations and binding inserts.")
 
-    def remove_then_split_create(block, args):
+    def remove_then_split_create(block, args, allow_overflow=False):
         s = Steps(block)
         state = s.declare(c(0), "Check the shared budget and isolate caller buffers.")
         for index in (6, 7, 8, 9, 10, 11, 12, 13, 17):
             s.require(le(c(0), a(args, index)), state)
+        if allow_overflow:
+            for index in (18, 19, 20):
+                s.require(le(c(0), a(args, index)), state)
+            s.require(le(a(args, 20), c(1)), state)
         cache = s.declare(call(18, 9, a(args, 0)), "Borrow the active write set's cache.")
         handles = (a(args, 0), v(cache), *(a(args, index) for index in (1, 3, 4, 5, 14, 15, 16)))
         for index, first in enumerate(handles):
@@ -3864,9 +3868,16 @@ def build():
         body.require(le(v(edges), a(args, 8)), state)
         body.require(le(v(nodes), v(remaining)), state)
         body.require(le(v(edges), g.binary("subtract", v(remaining), v(nodes))), state)
-        removed = body.declare(call(68, 67, a(args, 0), a(args, 1), a(args, 2), a(args, 3), v(removals),
-                                    *(a(args, index) for index in range(9, 16))),
-                               "Remove graph records and validate the intermediate draft.")
+        removal_args = (a(args, 0), a(args, 1), a(args, 2), a(args, 3), v(removals),
+                        *(a(args, index) for index in range(9, 16)))
+        if allow_overflow:
+            removed = body.declare(c(0), "Count removed graph operations.")
+            reclaim, keep = body.branch(eq(a(args, 20), c(1)))
+            reclaim.edge(g.assign(removed, call(68, 209, *removal_args, a(args, 16), a(args, 19))))
+            keep.edge(g.assign(removed, call(68, 67, *removal_args)))
+        else:
+            removed = body.declare(call(68, 67, *removal_args),
+                                   "Remove graph records and validate the intermediate draft.")
         body.require(eq(v(removed), v(removals)), state)
         vector = body.declare(call(7, 1, g.binary("divide", v(descriptors), c(32))),
                               "Allocate the bitmap-owner vector.")
@@ -3880,7 +3891,8 @@ def build():
                     sized_creation_function, sized_creation_arguments,
                     (a(args, 0), a(args, 1), a(args, 2), a(args, 4), a(args, 16), descriptor, v(vector),
                      verify, root, leaf, left, right, bitmap, target, indexes, images, planned, a(args, 10), work,
-                     a(args, 11), a(args, 12), a(args, 17), c(0), a(args, 5), a(args, 7), a(args, 9)))))
+                     a(args, 11), a(args, 12), a(args, 17), a(args, 18) if allow_overflow else c(0),
+                     a(args, 5), a(args, 7), a(args, 9)))))
                 steps.require(eq(v(result), g.binary("add", v(physical_nodes), v(edges))), state)
                 steps.edge(call(68, 56, a(args, 0), a(args, 1), a(args, 2), a(args, 11), a(args, 9),
                                 a(args, 12), a(args, 13), a(args, 14)))
@@ -3926,6 +3938,31 @@ def build():
                           "valid draft. Caller validates ownership, mapping and reservations, holds the "
                           "exclusive view stable and discards the private set and outputs on failure. "
                           "No indexes, overflow allocation or reclamation, or publication."),
+        return_argument_intention="Number of inserted physical graph records.")
+    g.function(
+        70, ("int64",) * 21, "int64", "Remove and create graph records with bounded splits and overflow.",
+        lambda block, args: remove_then_split_create(block, args, allow_overflow=True),
+        parameter_intentions=("Disposable private active write set bound to a stable exclusively locked cache.",
+                              "Distinct caller-validated directory page.", "Catalog table count, nine or ten.",
+                              "Distinct packed 24-byte logical removal entries.",
+                              "Distinct tagged ordered logical node creation stream.",
+                              "Distinct ordered fixed-width logical edge creation stream.",
+                              "Nonnegative shared logical-operation limit.",
+                              "Nonnegative maximum created nodes.", "Nonnegative maximum created edges.",
+                              "Nonnegative maximum record bytes.", "Nonnegative maximum staged pages.",
+                              "Nonnegative maximum total catalog records.", "Nonnegative maximum catalog bytes.",
+                              "Nonnegative per-tree logical footprint limit.",
+                              "Distinct 16-byte output receiving final record bytes and count.",
+                              "Distinct 16-byte output receiving removed node and edge counts.",
+                              "Distinct complete caller-validated bitmap descriptor sequence.",
+                              "Nonnegative maximum creation leaf splits.",
+                              "Nonnegative maximum overflow pages allocated per created record; zero disables allocation.",
+                              "Nonnegative maximum overflow pages reclaimed per removed record.",
+                              "Zero or one to reclaim removed overflow chains."),
+        result_intention=("Number of inserted physical records. Each removal and creation phase must leave a "
+                          "valid draft. Caller validates ownership, mapping and reservations, holds the "
+                          "exclusive view stable and discards the private set and outputs on failure. "
+                          "No indexes or publication."),
         return_argument_intention="Number of inserted physical graph records.")
     document = g.document()
     document["metadata"][0]["library_id"] = 79

@@ -5858,13 +5858,14 @@ def stage_rooted_bitmap_remove_create_gubid_draft(
         runtime, write_set, removals, creations, *, table_count, max_directory_pages, max_ranges,
         max_file_pages, max_owned_pages, max_write_set_bytes, max_staged_pages, max_value_bytes,
         max_records, max_total_bytes, max_operations, auto_split_creations=False, max_creation_splits=0,
+        allocate_creation_overflow=False, reclaim_removed_overflow=False,
         _reserved_pages=(), _index_output=None):
     """Stage removals before explicit creations on an unindexed private draft.
 
     Both phases must leave a valid graph. Optional creation splitting is
-    bounded; this path cannot allocate or reclaim overflow pages, maintain
-    indexes or publish. Hold the exclusive view stable and discard the
-    original after a failed final copy.
+    bounded, with optional creation overflow allocation and removed overflow
+    reclamation. This path does not maintain indexes or publish. Hold the
+    exclusive view stable and discard the original after a failed final copy.
     """
     from .migration import LEAF_HEADER, PAGE_SIZE, ROUTING_CAPACITY
 
@@ -5876,11 +5877,18 @@ def stage_rooted_bitmap_remove_create_gubid_draft(
         raise ValueError("Invalid automatic graph splitting flag")
     if type(max_creation_splits) is not int or not 0 <= max_creation_splits < 2**63:
         raise ValueError("Invalid graph split limit")
+    if type(allocate_creation_overflow) is not bool or type(reclaim_removed_overflow) is not bool:
+        raise ValueError("Invalid graph overflow flag")
+    if (allocate_creation_overflow or reclaim_removed_overflow) and not auto_split_creations:
+        raise ValueError("Remove-create overflow requires creation splitting")
+    if (allocate_creation_overflow or reclaim_removed_overflow) and _index_output is not None:
+        raise ValueError("Indexed remove-create does not support overflow")
     packed_removals = _pack_graph_removals(removals, max_operations)
     if auto_split_creations:
         packed_nodes, packed_edges, nodes, edges, physical_nodes, _ = _pack_graph_physical_split_creations(
             creations, table_count=table_count, max_value_bytes=max_value_bytes, max_records=max_records,
-            max_total_bytes=max_total_bytes, max_operations=max_operations, allocate_overflow=False,
+            max_total_bytes=max_total_bytes, max_operations=max_operations,
+            allocate_overflow=allocate_creation_overflow,
             _logical_edges=True, _logical_nodes=True)
     else:
         packed_nodes, packed_edges, nodes, edges, physical_nodes = _pack_graph_creations(
@@ -5917,7 +5925,13 @@ def stage_rooted_bitmap_remove_create_gubid_draft(
                 max_pages=max_directory_pages, max_ranges=max_ranges)
             sequence = buffer(len(descriptors))
             runtime.write_buffer(sequence, descriptors)
-            inserted = _invoke(runtime, 79, 69, *arguments, sequence, max_creation_splits)
+            if allocate_creation_overflow or reclaim_removed_overflow:
+                inserted = _invoke(runtime, 79, 70, *arguments, sequence, max_creation_splits,
+                                   max_owned_pages if allocate_creation_overflow else 0,
+                                   max_owned_pages if reclaim_removed_overflow else 0,
+                                   int(reclaim_removed_overflow))
+            else:
+                inserted = _invoke(runtime, 79, 69, *arguments, sequence, max_creation_splits)
         elif _index_output is None:
             inserted = _invoke(runtime, 68, 266, *arguments)
         else:
