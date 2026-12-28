@@ -357,8 +357,9 @@ experimental components, not yet a complete independent database engine.
 - Explicit-index and discoverable-index variants use GUBID 80:29 to stage
   graph changes and adjacency-index differences on private drafts. Python
   validates ownership and parity around staging. Opt-in bounded graph
-  creation splitting uses 80:31; overflow allocation or reclamation and
-  publication remain unsupported.
+  creation splitting uses 80:31; 80:33 additionally supports bounded
+  creation overflow allocation and removed-overflow reclamation. Publication
+  remains unsupported.
 - Experimental full-field and partial edge-update wrappers delegate field
   resolution, encoding, sequential position checks and draft validation to
   GUBID. Python packs fields and checks ownership; they remain unindexed and

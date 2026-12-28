@@ -258,11 +258,11 @@ autopilot inbox and question/answer file protocol.
   `stage_rooted_bitmap_indexed_remove_create_gubid_draft` and
   `stage_discoverable_rooted_bitmap_remove_create_gubid_draft` use 80:29 to
   stage the same sequence and adjacency-index differences on private drafts.
-  Opt-in bounded graph creation splitting uses 80:31. Both graph phases must
-  be valid. Supply complete external reservations, hold the exclusive view
-  stable and discard private outputs on failure or the original after a
-  failed final copy. Overflow allocation or reclamation and publication
-  remain unsupported.
+  Opt-in bounded graph creation splitting uses 80:31; 80:33 also supports
+  bounded creation overflow allocation and removed-overflow reclamation.
+  Both graph phases must be valid. Supply complete external reservations,
+  hold the exclusive view stable and discard private outputs on failure or
+  the original after a failed final copy. Publication remains unsupported.
   `stage_rooted_bitmap_auto_identity_phases_gubid_draft` additionally stages
   unindexed updates and removals, resolving node aliases in those phases;
   explicit-index and discoverable-index variants maintain adjacency indexes.

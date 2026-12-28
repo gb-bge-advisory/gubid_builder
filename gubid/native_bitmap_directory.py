@@ -5881,8 +5881,6 @@ def stage_rooted_bitmap_remove_create_gubid_draft(
         raise ValueError("Invalid graph overflow flag")
     if (allocate_creation_overflow or reclaim_removed_overflow) and not auto_split_creations:
         raise ValueError("Remove-create overflow requires creation splitting")
-    if (allocate_creation_overflow or reclaim_removed_overflow) and _index_output is not None:
-        raise ValueError("Indexed remove-create does not support overflow")
     packed_removals = _pack_graph_removals(removals, max_operations)
     if auto_split_creations:
         packed_nodes, packed_edges, nodes, edges, physical_nodes, _ = _pack_graph_physical_split_creations(
@@ -5937,10 +5935,14 @@ def stage_rooted_bitmap_remove_create_gubid_draft(
         else:
             (max_scan, outgoing, incoming, max_children, max_index_pages, max_descriptors, index_summary), \
                 updated_reservations = _index_output()
-            inserted = _invoke(runtime, 80, 31 if auto_split_creations else 29, *arguments,
+            overflow = allocate_creation_overflow or reclaim_removed_overflow
+            operation = 33 if overflow else 31 if auto_split_creations else 29
+            extra = ((max_creation_splits, max_owned_pages if allocate_creation_overflow else 0,
+                      max_owned_pages if reclaim_removed_overflow else 0, int(reclaim_removed_overflow))
+                     if overflow else (max_creation_splits,) if auto_split_creations else ())
+            inserted = _invoke(runtime, 80, operation, *arguments,
                                max_scan, outgoing, incoming, max_children, max_index_pages,
-                               max_directory_pages, max_descriptors, index_summary,
-                               *((max_creation_splits,) if auto_split_creations else ()))
+                               max_directory_pages, max_descriptors, index_summary, *extra)
             validation["other_pages"] = updated_reservations(private)
         data = runtime.read_buffer(summary, 16)
         removed_nodes, removed_edges = (int.from_bytes(data[offset:offset + 8], "little") for offset in (0, 8))
@@ -7755,13 +7757,15 @@ def stage_rooted_bitmap_indexed_remove_create_gubid_draft(
         runtime, write_set, outgoing_root_page, incoming_root_page, removals, creations, *,
         table_count, max_children, max_scanned_edges, other_pages=(), max_directory_pages, max_ranges,
         max_file_pages, max_owned_pages, max_write_set_bytes, max_staged_pages, max_value_bytes,
-        max_records, max_total_bytes, max_operations, auto_split_creations=False, max_creation_splits=0):
+        max_records, max_total_bytes, max_operations, auto_split_creations=False, max_creation_splits=0,
+        allocate_creation_overflow=False, reclaim_removed_overflow=False):
     """Stage removals, creations and both indexes together on a private draft.
 
     Both graph phases must be valid. Optional graph creation splitting is
-    bounded; this path cannot allocate or reclaim overflow or publish. Hold
-    the exclusive view and complete reservations stable; discard the original
-    after a failed final copy.
+    bounded, with optional creation overflow allocation and removed overflow
+    reclamation. This path does not publish. Hold the exclusive view and
+    complete reservations stable; discard the original after a failed final
+    copy.
     """
     def stage_primary(private, reservations, pair_output, index_output):
         outcome = stage_rooted_bitmap_remove_create_gubid_draft(
@@ -7771,6 +7775,7 @@ def stage_rooted_bitmap_indexed_remove_create_gubid_draft(
             max_staged_pages=max_staged_pages, max_value_bytes=max_value_bytes, max_records=max_records,
             max_total_bytes=max_total_bytes, max_operations=max_operations,
             auto_split_creations=auto_split_creations, max_creation_splits=max_creation_splits,
+            allocate_creation_overflow=allocate_creation_overflow, reclaim_removed_overflow=reclaim_removed_overflow,
             _reserved_pages=reservations, _index_output=index_output)
         return {"graph": outcome}
 
@@ -8012,13 +8017,14 @@ def stage_discoverable_rooted_bitmap_remove_create_gubid_draft(
         runtime, write_set, removals, creations, *, table_count, max_children, max_scanned_edges,
         other_pages=(), max_directory_pages, max_ranges, max_file_pages, max_owned_pages, max_write_set_bytes,
         max_staged_pages, max_value_bytes, max_records, max_total_bytes, max_operations,
-        auto_split_creations=False, max_creation_splits=0):
+        auto_split_creations=False, max_creation_splits=0, allocate_creation_overflow=False,
+        reclaim_removed_overflow=False):
     """Stage removals, creations and discovered indexes on a private draft.
 
     Both graph phases must be valid. Requires a stable exclusive view and
     complete external reservations; discard the original after a failed final
-    copy. Optional graph creation splitting is bounded; this does not publish
-    or support overflow allocation or reclamation.
+    copy. Optional graph creation splitting and overflow operations are
+    bounded; this does not publish.
     """
     def stage_projected(private, metadata):
         return stage_rooted_bitmap_indexed_remove_create_gubid_draft(
@@ -8029,7 +8035,8 @@ def stage_discoverable_rooted_bitmap_remove_create_gubid_draft(
             max_write_set_bytes=max_write_set_bytes, max_staged_pages=max_staged_pages,
             max_value_bytes=max_value_bytes, max_records=max_records, max_total_bytes=max_total_bytes,
             max_operations=max_operations, auto_split_creations=auto_split_creations,
-            max_creation_splits=max_creation_splits)
+            max_creation_splits=max_creation_splits, allocate_creation_overflow=allocate_creation_overflow,
+            reclaim_removed_overflow=reclaim_removed_overflow)
 
     return _stage_discoverable_rooted_bitmap_graph_batch(
         runtime, write_set, stage_projected, lambda: "draft",

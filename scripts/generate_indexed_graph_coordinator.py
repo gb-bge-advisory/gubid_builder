@@ -1422,7 +1422,7 @@ def build():
                       "source": 0, "bundle_version": None})
     imports[68, 266] = function, definitions
 
-    def stage_remove_create_with_indexes(block, args, split=False):
+    def stage_remove_create_with_indexes(block, args, split=False, overflow=False):
         s = Steps(block)
         state = s.declare(c(0), "Check limits and distinct caller buffers.")
         for index in (16, 19, 20):
@@ -1453,7 +1453,10 @@ def build():
 
         def before_phase(steps, before):
             steps.edge(g.call(pair_function, pair_arguments, (a(args, 0), a(args, 1), a(args, 16), before[0])))
-            if split:
+            if overflow:
+                steps.edge(g.assign(inserted, call(79, 70, *(a(args, index) for index in range(16)),
+                                                   a(args, 21), *(a(args, index) for index in range(24, 28)))))
+            elif split:
                 steps.edge(g.assign(inserted, call(79, 69, *(a(args, index) for index in range(16)),
                                                    a(args, 21), a(args, 24))))
             else:
@@ -1562,6 +1565,37 @@ def build():
                           "Caller validates ownership, complete reservations and initial/final index parity, "
                           "holds the exclusive view stable and discards private drafts and outputs on failure. "
                           "No overflow allocation or reclamation, or publication."),
+        return_argument_intention="Number of inserted physical graph records.")
+    function = g.node(K.EXTERNAL_FUNCTION, "Call graph library 79:70.")
+    prototype, definitions = g.prototype(("int64",) * 21, "int64")
+    g.edge(function, prototype, 1, 0)
+    g.imports.append({"local_node_id": function, "library_id": 79, "external_id": 70,
+                      "source": 0, "bundle_version": None})
+    imports[79, 70] = function, definitions
+    overflow_intentions = split_intentions + (
+        "Nonnegative maximum overflow pages allocated per created record; zero disables allocation.",
+        "Nonnegative maximum overflow pages reclaimed per removed record.",
+        "Zero or one to reclaim removed overflow chains.")
+    overflow_indexed, overflow_indexed_args = g.function(
+        32, ("int64",) * 28, "int64", "Stage remove-create with overflow and both index batches.",
+        lambda block, args: stage_remove_create_with_indexes(block, args, overflow=True),
+        parameter_intentions=overflow_intentions,
+        result_intention=("Number of inserted physical records. Both graph phases must leave valid drafts. "
+                          "Caller validates ownership, complete reservations and initial/final index parity, "
+                          "holds the exclusive view stable and discards private drafts and outputs on failure. "
+                          "No publication."),
+        return_argument_intention="Number of inserted physical graph records.")
+    g.function(
+        33, ("int64",) * 28, "int64", "Stage indexed remove-create with overflow and directory workspaces.",
+        lambda block, args: stage_graph_with_directory(
+            block, args, overflow_indexed, overflow_indexed_args, 28, 21, 22),
+        parameter_intentions=overflow_intentions[:21] + (
+            "Positive bitmap directory page limit.", "Positive bitmap descriptor limit.",
+            *overflow_intentions[23:]),
+        result_intention=("Number of inserted physical records. Both graph phases must leave valid drafts. "
+                          "Caller validates ownership, complete reservations and initial/final index parity, "
+                          "holds the exclusive view stable and discards private drafts and outputs on failure. "
+                          "No publication."),
         return_argument_intention="Number of inserted physical graph records.")
     document = g.document()
     document["metadata"][0]["library_id"] = 80

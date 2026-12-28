@@ -2488,8 +2488,9 @@ directory workspaces. The explicit-index and discoverable-index
 remove-before-create wrappers validate ownership and index parity around
 private drafts; the discoverable variant reserves its manifest while using a
 version-two projection. Operations 80:30–31 additionally support bounded
-graph creation splits through 79:69. Both graph phases must be valid.
-Overflow allocation or reclamation and publication remain unsupported.
+graph creation splits through 79:69, and 80:32–33 support bounded creation
+overflow allocation and removed-overflow reclamation through 79:70. Both
+graph phases must be valid. Publication remains unsupported.
 Callers supply complete external reservations, maintain a stable exclusive
 view, and discard private outputs on failure or the original after a failed
 final copy.
