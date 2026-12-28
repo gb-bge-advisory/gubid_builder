@@ -18274,6 +18274,35 @@ class MultiBitmapTransactionTests(unittest.TestCase):
                 runtime, snapshot, indexed_overflow, other_pages=overflow_reservations,
                 **({key: value for key, value in plan_limits.items() if key != "table_count"} |
                    {"max_value_bytes": 6100, "max_total_bytes": 12000}))
+        mixed_overflow_reference = self.root / "indexed-remove-create-overflow-edge-reference.sqlite"
+        with closing(sqlite3.connect(overflow_ordered_reference)) as source, \
+                closing(sqlite3.connect(mixed_overflow_reference)) as target:
+            source.backup(target)
+            target.execute("UPDATE edges SET target_id = ? WHERE id = ?", (overflow_id + 1, edge_id))
+            target.commit()
+        mixed_overflow_removals = [*overflow_removals, *removals]
+        mixed_overflow_creations = [new_overflow, creations[0] | {"target": overflow_id + 1}]
+        mixed_overflow_limits = indexed_overflow_limits | {"max_operations": 4}
+        indexed_mixed_overflow = self.buffer(size)
+        self.write(indexed_mixed_overflow, indexed_overflow_before)
+        with patch("sqlite3.connect", side_effect=AssertionError("SQLite must not be used")):
+            indexed_mixed_result = indexed_overflow_stage(
+                runtime, indexed_mixed_overflow, overflow_outgoing, overflow_incoming, mixed_overflow_removals,
+                mixed_overflow_creations, **mixed_overflow_limits)
+        self.assertEqual((indexed_mixed_result["outgoing_changes"],
+                          indexed_mixed_result["incoming_changes"]), (0, 2))
+        mixed_reservations = bitmap_directory._collect_rooted_bitmap_index_reservations_gubid(
+            runtime, indexed_mixed_overflow, overflow_outgoing, overflow_incoming, max_children=1,
+            max_file_pages=80, max_owned_pages=60)
+        bitmap_directory.validate_rooted_bitmap_catalog_adjacency_gubid_draft(
+            runtime, indexed_mixed_overflow, overflow_outgoing, overflow_incoming,
+            **(plan_limits | {"max_value_bytes": 6100, "max_total_bytes": 12000}),
+            max_children=1, max_scanned_edges=8)
+        with CatalogSnapshot(mixed_overflow_reference, multi_bitmap=True) as snapshot:
+            bitmap_directory.verify_rooted_bitmap_catalog_snapshot(
+                runtime, snapshot, indexed_mixed_overflow, other_pages=mixed_reservations,
+                **({key: value for key, value in plan_limits.items() if key != "table_count"} |
+                   {"max_value_bytes": 6100, "max_total_bytes": 12000}))
         indexed_full = self.buffer(size)
         self.write(indexed_full, full_before)
         split_roots = build_rooted_bitmap_adjacency_indexes(runtime, indexed_full, **limits, **validation)
@@ -18883,6 +18912,18 @@ class MultiBitmapTransactionTests(unittest.TestCase):
                           discovered_overflow_result["incoming_changes"]), (0, 0))
         with CatalogSnapshot(overflow_ordered_reference, multi_bitmap=True) as snapshot:
             self.assertEqual(compare(runtime, snapshot, discovered_overflow,
+                                     **(snapshot_limits | {"max_value_bytes": 6100,
+                                                           "max_total_bytes": 12000}))["edges"], 3)
+        discovered_mixed_overflow = self.buffer(size)
+        self.write(discovered_mixed_overflow, discovered_overflow_before)
+        with patch("sqlite3.connect", side_effect=AssertionError("SQLite must not be used")):
+            discovered_mixed_result = discovered_remove_create(
+                runtime, discovered_mixed_overflow, mixed_overflow_removals, mixed_overflow_creations,
+                **mixed_overflow_limits)
+        self.assertEqual((discovered_mixed_result["outgoing_changes"],
+                          discovered_mixed_result["incoming_changes"]), (0, 2))
+        with CatalogSnapshot(mixed_overflow_reference, multi_bitmap=True) as snapshot:
+            self.assertEqual(compare(runtime, snapshot, discovered_mixed_overflow,
                                      **(snapshot_limits | {"max_value_bytes": 6100,
                                                            "max_total_bytes": 12000}))["edges"], 3)
         discovered_phase = self.buffer(size)
