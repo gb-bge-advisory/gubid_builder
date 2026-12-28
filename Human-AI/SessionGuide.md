@@ -79,7 +79,7 @@ creations can declare separate aliases for subsequent edge updates and removals.
 Optional post-phase logical bindings resolve node aliases when all three split
 modes are enabled.
 `stage_rooted_bitmap_auto_node_batch_gubid_draft` uses
-the plan for unindexed creation drafts, resolving aliases in Python while
+the plan for unindexed creation drafts, resolving alias tokens with 78:2 while
 requiring explicit edge IDs. The indexed auto-node draft wrapper also maintains
 explicitly located adjacency indexes; its discoverable counterpart supports
 indexed version-three drafts. None of these paths reserves IDs or publishes.
@@ -206,8 +206,8 @@ underlying overflow coordinators.
 Python still packs operations and validates ownership; experimental draft
 catalog and index validation runs without SQLite. Publication is separate.
 Library 78:2 resolves bounded numeric alias requests to signed ID pairs in the
-automatic-identity phase wrappers; Python maps user-facing names to tokens.
-Creation-only wrappers still resolve aliases in Python. The resolver requires
+automatic-node and automatic-identity draft wrappers; Python maps user-facing
+names to tokens. The resolver requires
 distinct buffers and unique binding tokens, permits repeated requests and
 requires discarding output on failure. It reserves no IDs.
 Explicit-root and discovered draft validators do not authorize a switch.

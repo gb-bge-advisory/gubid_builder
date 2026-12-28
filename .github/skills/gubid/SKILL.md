@@ -223,7 +223,7 @@ autopilot inbox and question/answer file protocol.
   `plan_rooted_bitmap_graph_ids_gubid` exposes it after version-two draft
   validation without SQLite.
   `stage_rooted_bitmap_auto_node_batch_gubid_draft` uses this plan for an
-  unindexed version-two creation draft, resolving node aliases in Python.
+  unindexed version-two creation draft, resolving node alias tokens with 78:2.
   `stage_rooted_bitmap_indexed_auto_node_batch_gubid_draft` also maintains
   explicitly located adjacency indexes on a private version-two draft.
   `stage_discoverable_rooted_bitmap_auto_node_batch_gubid_draft` supports
@@ -244,7 +244,8 @@ autopilot inbox and question/answer file protocol.
   library 78:2. Node and edge token namespaces remain separate. Binding
   tokens must be unique, request tokens may repeat, and output must be
   discarded on failure. The resolver does not validate graph semantics or
-  reserve IDs; other creation-only wrappers still resolve aliases in Python.
+  reserve IDs. Automatic-node and automatic-identity creation-only wrappers
+  also resolve endpoint tokens with 78:2.
   Callers supply complete roots and external reservations. It does not validate
   graph semantics or publish.
   Library 77 operation 3 returns an inclusive lower-bound key from a staged

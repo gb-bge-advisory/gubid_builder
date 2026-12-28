@@ -4591,8 +4591,7 @@ def stage_rooted_bitmap_create_batch_gubid_draft(runtime, write_set, operations,
         auto_compact_creations=auto_compact_creations, max_compactions=max_compactions)
 
 
-def _prepare_auto_node_creations(runtime, write_set, operations, *, max_operations, _planned=None,
-                                 _resolve_gubid=False, **plan_limits):
+def _prepare_auto_node_creations(runtime, write_set, operations, *, max_operations, _planned=None, **plan_limits):
     if (type(max_operations) is not int or not 0 <= max_operations < 2**63 or
             not isinstance(operations, (tuple, list)) or len(operations) > max_operations):
         raise ValueError("Invalid graph operation limit")
@@ -4627,13 +4626,7 @@ def _prepare_auto_node_creations(runtime, write_set, operations, *, max_operatio
                 aliases[alias] = entry["id"]
     references = [(entry, name) for entry, _ in normalized if entry["op"] == "edge"
                   for name in ("source", "target") if isinstance(entry.get(name), str)]
-    if _resolve_gubid:
-        _resolve_graph_alias_references(runtime, references, aliases, "node")
-    else:
-        for entry, name in references:
-            if entry[name] not in aliases:
-                raise ValueError(f"Unknown node alias {entry[name]!r}")
-            entry[name] = aliases[entry[name]]
+    _resolve_graph_alias_references(runtime, references, aliases, "node")
     return [entry for entry, _ in normalized], aliases
 
 
@@ -4693,7 +4686,7 @@ def _prepare_auto_edge_creations(runtime, write_set, operations, *, max_operatio
     return normalized, edge_ids
 
 
-def _prepare_auto_graph_creations(runtime, write_set, operations, *, max_operations, _resolve_gubid=False, **plan_limits):
+def _prepare_auto_graph_creations(runtime, write_set, operations, *, max_operations, **plan_limits):
     if (type(max_operations) is not int or not 0 <= max_operations < 2**63 or
             not isinstance(operations, (tuple, list)) or len(operations) > max_operations):
         raise ValueError("Invalid graph operation limit")
@@ -4717,8 +4710,7 @@ def _prepare_auto_graph_creations(runtime, write_set, operations, *, max_operati
     normalized, edge_ids = _prepare_auto_edge_creations(
         runtime, write_set, operations, max_operations=max_operations, _planned=plan["edges"])
     normalized, aliases = _prepare_auto_node_creations(
-        runtime, write_set, normalized, max_operations=max_operations, _planned=plan["nodes"],
-        _resolve_gubid=_resolve_gubid)
+        runtime, write_set, normalized, max_operations=max_operations, _planned=plan["nodes"])
     return normalized, aliases, edge_ids
 
 
@@ -4770,7 +4762,7 @@ def _prepare_auto_phase_creations(runtime, write_set, operations, *, max_operati
             edge_names.append(alias)
         normalized.append(entry)
     creations, aliases, edge_ids = _prepare_auto_graph_creations(
-        runtime, write_set, normalized, max_operations=max_operations, _resolve_gubid=True, **plan_limits)
+        runtime, write_set, normalized, max_operations=max_operations, **plan_limits)
     edge_aliases = {name: edge_id for name, edge_id in zip(edge_names, edge_ids) if name is not None}
     return creations, aliases, edge_ids, edge_aliases
 

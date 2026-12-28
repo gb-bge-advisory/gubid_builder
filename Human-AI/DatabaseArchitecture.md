@@ -2427,8 +2427,8 @@ aliases, graph staging and publication remain separate.
 `plan_rooted_bitmap_node_ids_gubid` exposes the planner for a version-two
 draft after GUBID ownership and catalog validation. It does not check whether
 explicitly requested IDs already exist.
-`stage_rooted_bitmap_auto_node_batch_gubid_draft` resolves node aliases in
-Python, plans missing node IDs and stages the resulting unindexed creation
+`stage_rooted_bitmap_auto_node_batch_gubid_draft` maps names to tokens in
+Python, resolves them with 78:2, plans missing node IDs and stages the resulting unindexed creation
 batch through the existing private GUBID draft path. Edge IDs must be explicit;
 this is not a general graph batch or publication interface. The exclusive
 view must remain stable, and the original write set must be discarded after
@@ -2455,7 +2455,7 @@ SQLite, packs explicit signed IDs and exposes this edge plan. It does not
 check whether explicitly requested IDs already exist.
 `stage_rooted_bitmap_auto_identity_batch_gubid_draft` combines both planners
 through 68:258 with the unindexed version-two creation path. It returns edge IDs in input
-order, skips all explicit edge IDs and resolves node aliases in Python.
+order, skips all explicit edge IDs and resolves node alias tokens with 78:2.
 Plans and staging require the same stable exclusive view and do not publish.
 `stage_rooted_bitmap_auto_identity_phases_gubid_draft` extends unindexed
 automatic-identity drafts to separately validated creation, update and removal
@@ -2468,7 +2468,8 @@ and run after the graph phases; all three split modes are required. Explicit
 physical binding frames remain supported without alias substitution.
 These phase wrappers map names to numeric tokens in Python and use library
 78:2 to resolve creation endpoints, later references and logical binding
-inserts. Creation-only wrappers retain Python resolution. Its distinct byte buffers hold
+inserts. Automatic-node and automatic-identity creation-only wrappers also use
+78:2 for endpoints. Its distinct byte buffers hold
 24-byte `(positive token, sign, complemented magnitude)` bindings, 8-byte
 positive request tokens, and exactly 16 output bytes per request. Numbers
 are little-endian catalog numbers; sign is zero or one and negative IDs use
@@ -2485,7 +2486,7 @@ applicable. They retain the same phase-validity and publication restrictions.
 `stage_rooted_bitmap_indexed_auto_node_batch_gubid_draft` extends automatic
 node creation to explicitly located adjacency indexes. It validates index
 parity, includes index pages in planner reservations and stages index changes
-with the graph on a private draft. Node aliases are resolved in Python; edge
+with the graph on a private draft. Node alias tokens are resolved with 78:2; edge
 IDs remain explicit. It does not publish or reserve planned IDs.
 `stage_discoverable_rooted_bitmap_auto_node_batch_gubid_draft` projects a
 version-three indexed draft privately, reserves the discovered manifest,
