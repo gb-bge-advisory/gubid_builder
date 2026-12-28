@@ -18179,6 +18179,14 @@ class MultiBitmapTransactionTests(unittest.TestCase):
             invalid = list(node_args)
             invalid[index] = value
             self.assertNotEqual(self.call(77, 51, *invalid)[0], 0)
+        occupied = self.buffer(8)
+        self.write(occupied, outgoing.to_bytes(8, "little"))
+        for operation, arguments, output_index in ((50, plan_args, 20), (51, node_args, 18)):
+            invalid = list(arguments)
+            invalid[1] = occupied
+            self.write(node_output, b"\xa5" * 16)
+            self.assertNotEqual(self.call(77, operation, *invalid)[0], 0)
+            self.assertEqual(self.contents(invalid[output_index], 16), b"\xa5" * 16)
         self.assertEqual(self.call(77, 50, *plan_args), (0, 4))
         expected_plan = graph_planner(runtime, ws, (base + 3, base + 1), (3, -1), 2, 2,
                                       **plan_limits, max_operations=8)
@@ -18196,6 +18204,15 @@ class MultiBitmapTransactionTests(unittest.TestCase):
             invalid = list(plan_args)
             invalid[index] = value
             self.assertNotEqual(self.call(77, 50, *invalid)[0], 0)
+        duplicate_edge_requests = self.buffer(32)
+        self.write(duplicate_edge_requests, signed_edge_ids((-1, -1)))
+        invalid = list(plan_args)
+        invalid[16] = duplicate_edge_requests
+        self.write(node_output, b"\xa5" * 16)
+        self.assertNotEqual(self.call(77, 50, *invalid)[0], 0)
+        self.assertEqual(self.contents(node_output, 16), b"".join(
+            value.to_bytes(8, "little") for value in expected_nodes))
+        self.assertEqual(self.contents(duplicate_edge_requests, 32), signed_edge_ids((-1, -1)))
         self.assertEqual(self.contents(indexed_identities, size), indexed_before)
         indexed_identity_stage = bitmap_directory.stage_rooted_bitmap_indexed_auto_identity_batch_gubid_draft
         indexed_identity_limits = indexed_limits | {"max_operations": len(identity_operations)}
