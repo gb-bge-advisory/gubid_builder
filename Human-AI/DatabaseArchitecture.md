@@ -2463,6 +2463,13 @@ already exist or reserve the planned IDs.
 SQLite, packs explicit signed IDs and uses 68:265. Operation 265 sorts
 unordered requests in scoped GUBID workspaces and calls 261 without changing
 the input. It does not check whether explicitly requested IDs already exist.
+Library 68:267 removes explicit graph records on a disposable draft, optionally
+reclaims removed overflow and plans identities against the validated
+post-removal view using 68:263. Removals and all identity requests share one
+operation limit. The caller supplies complete explicit IDs and reservations,
+validates ownership and mapping, keeps the exclusive view stable and discards
+the draft and all outputs on failure. Plans do not reserve IDs; index
+maintenance, creation and publication remain separate.
 `stage_rooted_bitmap_auto_identity_batch_gubid_draft` combines both planners
 through 68:263 with the unindexed version-two creation path. It returns edge IDs in input
 order, skips all explicit edge IDs and resolves node alias tokens with 78:3.

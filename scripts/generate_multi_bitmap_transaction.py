@@ -8204,7 +8204,7 @@ def build():
                "Allocate the node sorting vector.", nodes_scope)
         return v(result), s.position
 
-    g.function(
+    unsorted_graph_fn, unsorted_graph_args = g.function(
         263, ("int64",) * 12, "int64", "Sort explicit graph IDs and plan automatic identities.",
         plan_unsorted_graph_ids,
         parameter_intentions=("Active write set bound to a stable exclusively locked cache.",
@@ -8379,6 +8379,72 @@ def build():
                           "holds the exclusive view stable and discards the private set and both outputs on "
                           "failure. No indexes, overflow allocation or reclamation, splits or publication."),
         return_argument_intention="Number of inserted physical records.")
+
+    def remove_then_plan_identities(block, args):
+        s = Steps(block)
+        state = s.declare(c(0), "Check limits and isolate caller buffers.")
+        for index in (6, 7, 8, 9, 10, 11, 12, 13, 19, 20):
+            s.require(le(c(0), a(args, index)), state, "bounds_exception")
+        s.require(le(a(args, 20), c(1)), state, "bounds_exception")
+        cache = s.declare(call(18, 9, a(args, 0)), "Borrow the active write set's cache.")
+        handles = (a(args, 0), v(cache), *(a(args, index) for index in (1, 3, 4, 5, 14, 15, 16, 17, 18)))
+        for index, first in enumerate(handles):
+            for second in handles[index + 1:]:
+                s.require(eq(eq(first, second), c(0)), state, "bounds_exception")
+        counts = []
+        for index, stride, intention in (
+                (3, 24, "Measure logical removals."), (4, 8, "Measure explicit node IDs."),
+                (5, 16, "Measure explicit signed edge IDs.")):
+            length = s.declare(g.native_call(6, 11, a(args, index)), intention)
+            s.require(eq(op("remainder", v(length), c(stride)), c(0)), state, "bounds_exception")
+            counts.append(s.declare(op("divide", v(length), c(stride)), "Count bounded input entries."))
+        remaining = s.declare(a(args, 6), "Track the shared operation budget.")
+        for count in (*[v(value) for value in counts], a(args, 7), a(args, 8)):
+            s.require(le(count, v(remaining)), state, "bounds_exception")
+            s.edge(g.assign(remaining, op("subtract", v(remaining), count)))
+        removal_args = (a(args, 0), a(args, 1), a(args, 2), a(args, 3), v(counts[0]),
+                        *(a(args, index) for index in range(9, 16)))
+        removed = s.declare(c(0), "Count staged logical removals.")
+        reclaim, keep = s.branch(eq(a(args, 20), c(1)))
+        reclaim.edge(g.assign(removed, g.call(retire_deleted_graph_fn, retire_deleted_graph_args,
+                                               (*removal_args, a(args, 18), a(args, 19)))))
+        keep.edge(g.assign(removed, g.call(remove_graph_fn, remove_graph_args, removal_args)))
+        s.require(eq(v(removed), v(counts[0])), state)
+        roots = [s.declare(call(70, 4, a(args, 1), c(table)), "Locate a validated graph tree.")
+                 for table in (2, 3, 8, 9)]
+        planned = s.declare(g.call(unsorted_graph_fn, unsorted_graph_args,
+                                   (a(args, 0), *(v(root) for root in roots), a(args, 4), a(args, 5),
+                                    a(args, 7), a(args, 8), op("subtract", a(args, 6), v(counts[0])),
+                                    a(args, 16), a(args, 17))),
+                            "Plan identities against the validated post-removal draft.")
+        return v(planned), s.position
+
+    g.function(
+        267, ("int64",) * 21, "int64", "Remove graph records then plan automatic identities.",
+        remove_then_plan_identities,
+        parameter_intentions=("Disposable private active write set bound to a stable exclusively locked cache.",
+                              "Distinct caller-validated directory page.", "Catalog table count, nine or ten.",
+                              "Distinct packed 24-byte logical removal entries.",
+                              "Distinct complete set of explicit positive node IDs.",
+                              "Distinct complete set of encoded explicit signed edge IDs.",
+                              "Nonnegative shared removal and identity-request limit.",
+                              "Nonnegative number of automatic node IDs.",
+                              "Nonnegative number of automatic edge IDs.",
+                              "Nonnegative maximum record bytes.", "Nonnegative maximum staged pages.",
+                              "Nonnegative maximum catalog records.", "Nonnegative maximum catalog bytes.",
+                              "Nonnegative per-tree logical footprint limit.",
+                              "Distinct 16-byte post-removal record totals output.",
+                              "Distinct 16-byte removed node and edge counts output.",
+                              "Distinct output sized to eight bytes per automatic node ID.",
+                              "Distinct output sized to sixteen bytes per automatic edge ID.",
+                              "Distinct complete validated bitmap descriptor sequence; required for reclamation.",
+                              "Nonnegative maximum overflow pages reclaimed per removed record.",
+                              "Zero or one to reclaim removed overflow chains."),
+        result_intention=("Total planned identities. The removal phase must leave a valid draft. Caller supplies "
+                          "complete explicit IDs and reservations, validates ownership and mapping, holds the "
+                          "exclusive view stable and discards the private set and all outputs on failure. "
+                          "Planning does not reserve IDs; no creation, indexes or publication."),
+        return_argument_intention="The number of planned automatic node and edge IDs.")
     document = g.document()
     document["metadata"][0]["library_id"] = 68
     return document

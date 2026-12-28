@@ -354,6 +354,9 @@ experimental components, not yet a complete independent database engine.
   creation; 79:70 additionally supports bounded overflow allocation for
   creations and reclamation for removals. Both drafts must be valid; these
   paths do not maintain indexes or publish.
+- Library 68:267 combines graph removal with automatic node and signed-edge
+  identity planning against the post-removal draft, optionally reclaiming
+  overflow. Python must still resolve aliases and stage creations separately.
 - Explicit-index and discoverable-index variants use GUBID 80:29 to stage
   graph changes and adjacency-index differences on private drafts. Python
   validates ownership and parity around staging. Opt-in bounded graph

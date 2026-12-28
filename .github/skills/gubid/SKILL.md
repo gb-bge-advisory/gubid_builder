@@ -248,6 +248,12 @@ autopilot inbox and question/answer file protocol.
   for identity planning. Supply complete non-index reservations, keep the
   exclusive view stable and discard both outputs on failure; plans reserve
   nothing. Publication and SQLite authority are unchanged.
+  Library 68:267 removes explicit graph records and plans automatic node and
+  edge IDs against the validated post-removal draft, optionally reclaiming
+  removed overflow. Removals and identity requests share one budget. Supply
+  complete explicit IDs and reservations, maintain a stable exclusive view,
+  and discard the private draft and all outputs on failure; planning does not
+  reserve IDs or stage creations, indexes or publication.
   `stage_rooted_bitmap_remove_create_gubid_draft` uses 68:266 to remove
   explicit graph records before creating explicit nodes and edges. Both
   phases must be valid. Opt-in bounded creation-leaf splitting uses 79:69.

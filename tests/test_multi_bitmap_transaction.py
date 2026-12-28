@@ -5266,7 +5266,7 @@ class MultiBitmapTransactionTests(unittest.TestCase):
             signature = next(function["signature"] for function in functions if function["node_id"] == item["node_id"])
             self.assertTrue(all(argument["intention"] for argument in signature["parameters"]))
             self.assertTrue(signature["returns"][0]["intention"])
-        expected_exports = list(range(1, 267))
+        expected_exports = list(range(1, 268))
         self.assertEqual(json.loads(self.transaction_manifests["shared"].read_text())["exports"], expected_exports)
         intentions = read_library(self.loaded[68]._name)
         self.assertEqual([item["external_id"] for item in intentions["exports"]], expected_exports)
@@ -18140,6 +18140,48 @@ class MultiBitmapTransactionTests(unittest.TestCase):
         self.assertEqual(self.contents(identities, size), ordered_before)
         with CatalogSnapshot(ordered_reference, multi_bitmap=True) as snapshot:
             self.assertEqual(compare(runtime, snapshot, split_ordered, **snapshot_limits)["edges"], None)
+        post_removal = self.buffer(size)
+        self.assertEqual(self.call(6, 15, identities, 0, post_removal, 0, size), (0, 0))
+        planned_removals = ([{"op": "remove_edge", "id": value} for value in identity_reference_result["edges"]] +
+                            [{"op": "remove_node", "node": aliases["third"]}])
+        planned_source = self.buffer(24 * len(planned_removals))
+        self.write(planned_source, bitmap_directory._pack_graph_removals(planned_removals, 6))
+        explicit_node_ids, explicit_edge_ids = self.buffer(0), self.buffer(0)
+        planned_node_ids, planned_edge_ids = self.buffer(8), self.buffer(16)
+        post_plan_args = (post_removal, split_directory, 9, planned_source, explicit_node_ids, explicit_edge_ids,
+                          6, 1, 1, 256, 48, 50, 5000, ROUTING_CAPACITY * (PAGE_SIZE - LEAF_HEADER),
+                          split_totals, split_summary, planned_node_ids, planned_edge_ids, sequence, 0, 0)
+        for first, second in ((0, 16), (3, 5), (4, 17), (14, 15), (16, 18)):
+            invalid = list(post_plan_args)
+            invalid[second] = invalid[first]
+            self.assertNotEqual(self.call(68, 267, *invalid)[0], 0)
+        for index, value in ((6, 5), (7, -1), (17, cache), (19, -1), (20, 2)):
+            invalid = list(post_plan_args)
+            invalid[index] = value
+            self.assertNotEqual(self.call(68, 267, *invalid)[0], 0)
+        self.assertEqual(self.contents(post_removal, size), ordered_before)
+        failed_post_removal = self.buffer(size)
+        self.assertEqual(self.call(6, 15, identities, 0, failed_post_removal, 0, size), (0, 0))
+        duplicate_ids = self.buffer(16)
+        self.write(duplicate_ids, (base + 100).to_bytes(8, "little") * 2)
+        invalid = list(post_plan_args)
+        invalid[0], invalid[4], invalid[6] = failed_post_removal, duplicate_ids, 8
+        self.assertNotEqual(self.call(68, 267, *invalid)[0], 0)
+        self.assertEqual(self.contents(identities, size), ordered_before)
+        self.assertEqual(self.call(68, 267, *post_plan_args), (0, 2))
+        post_reference = self.root / "post-removal-identity-reference.sqlite"
+        with closing(sqlite3.connect(identity_reference)) as source, closing(sqlite3.connect(post_reference)) as target:
+            source.backup(target)
+        apply_batch(post_reference, {"format": "gubid-graph-batch", "version": 1, "operations": planned_removals})
+        with CatalogSnapshot(post_reference, multi_bitmap=True) as snapshot:
+            self.assertEqual(compare(runtime, snapshot, post_removal, **snapshot_limits)["edges"], None)
+        post_result = apply_batch(post_reference, {"format": "gubid-graph-batch", "version": 1, "operations": [
+            {"op": "node", "as": "new", "kind": int(NodeKind.FUNCTION_DEFINITION)},
+            {"op": "edge", "source": aliases["first"], "target": "new", "kind": 2, "position": 0}]})
+        self.assertEqual(int.from_bytes(self.contents(planned_node_ids, 8), "little"), post_result["aliases"]["new"])
+        self.assertEqual(self.contents(planned_edge_ids, 16), signed_edge_ids(post_result["edges"]))
+        self.assertEqual(post_result["aliases"]["new"], aliases["third"])
+        self.assertEqual(post_result["edges"], [1])
         full_nodes = [{"op": "node", "id": base + number, "kind": int(NodeKind.FUNCTION_DEFINITION),
                        "intention": "x" * 200} for number in range(1, 15)]
         full_operations = full_nodes + [{"op": "edge", "id": 1, "source": 0, "target": base + 1,
@@ -18198,6 +18240,21 @@ class MultiBitmapTransactionTests(unittest.TestCase):
                             ("max_directory_pages", "max_ranges", "max_file_pages", "max_owned_pages")}
         owned_before = bitmap_directory.validate_rooted_bitmap_directory(runtime, overflow, **ownership_limits)
         overflow_removals = [{"op": "remove_node", "node": overflow_id}]
+        overflow_post_plan = self.buffer(size)
+        self.assertEqual(self.call(6, 15, overflow, 0, overflow_post_plan, 0, size), (0, 0))
+        overflow_removal_source = self.buffer(24)
+        self.write(overflow_removal_source, bitmap_directory._pack_graph_removals(overflow_removals, 2))
+        no_planned_edges = self.buffer(0)
+        overflow_post_args = (overflow_post_plan, split_directory, 9, overflow_removal_source,
+                              explicit_node_ids, explicit_edge_ids, 2, 1, 0, 6100, 48, 50, 12000,
+                              ROUTING_CAPACITY * (PAGE_SIZE - LEAF_HEADER), split_totals, split_summary,
+                              planned_node_ids, no_planned_edges, sequence, 60, 1)
+        self.assertEqual(self.call(68, 267, *overflow_post_args), (0, 1))
+        self.assertEqual(int.from_bytes(self.contents(planned_node_ids, 8), "little"), base + 6)
+        owned_after_removal = bitmap_directory.validate_rooted_bitmap_directory(
+            runtime, overflow_post_plan, **ownership_limits)
+        self.assertEqual(owned_before["ordinary_pages"] - owned_after_removal["ordinary_pages"], 2)
+        self.assertEqual(self.contents(overflow, size), overflow_before)
         overflow_options = overflow_limits | {
             "auto_split_creations": True, "max_creation_splits": 1,
             "allocate_creation_overflow": True, "reclaim_removed_overflow": True}
