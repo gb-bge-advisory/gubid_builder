@@ -362,9 +362,10 @@ experimental components, not yet a complete independent database engine.
   limit. Indexed
   and discoverable wrappers combine initial pair capture and identity planning
   in 80:34, and combine final pair capture and adjacency differences in 80:35
-  on private copies. Split-capable creation without bindings can instead use
-  80:37 to combine creation and index maintenance with directory workspaces.
-  Ownership reservations and final parity are validated; none publishes.
+  on private copies. Creation without bindings instead uses 80:37 to combine
+  creation and index maintenance with directory workspaces; a zero split
+  budget preserves non-splitting behavior. Ownership reservations and final
+  parity are validated; none publishes.
 - Explicit-index and discoverable-index variants use GUBID 80:29 to stage
   graph changes and adjacency-index differences on private drafts. Python
   validates ownership and parity around staging. Opt-in bounded graph

@@ -6077,10 +6077,12 @@ def stage_rooted_bitmap_remove_auto_identity_gubid_draft(
                 runtime, private, normalized, **creation_limits, auto_split_creations=auto_split_creations,
                 max_splits=max_creation_splits, allocate_overflow=allocate_creation_overflow)
         else:
-            combine_indexes = auto_split_creations and binding_inserts is None and _index_output is not None
+            combine_indexes = binding_inserts is None and _index_output is not None
             created = stage_rooted_bitmap_remove_create_gubid_draft(
-                runtime, private, [], normalized, **creation_limits, auto_split_creations=auto_split_creations,
-                max_creation_splits=max_creation_splits, allocate_creation_overflow=allocate_creation_overflow,
+                runtime, private, [], normalized, **creation_limits,
+                auto_split_creations=auto_split_creations or combine_indexes,
+                max_creation_splits=max_creation_splits if auto_split_creations else 0,
+                allocate_creation_overflow=allocate_creation_overflow,
                 _reserved_pages=_reserved_pages, _index_output=_index_output if combine_indexes else None,
                 _initial_pairs=before_pairs if combine_indexes else None)
             created = {"nodes": created["nodes"], "edges": created["edges"]}

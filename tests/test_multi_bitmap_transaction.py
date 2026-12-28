@@ -18522,6 +18522,27 @@ class MultiBitmapTransactionTests(unittest.TestCase):
         indexed_split_limits = ordered_limits | {
             "max_children": 1, "max_scanned_edges": 8, "auto_split_creations": True, "max_creation_splits": 0}
         indexed_split_stage = bitmap_directory.stage_rooted_bitmap_indexed_remove_create_gubid_draft
+        indexed_auto_split_stage = bitmap_directory.stage_rooted_bitmap_indexed_remove_auto_identity_gubid_draft
+        indexed_auto_full = self.buffer(size)
+        self.write(indexed_auto_full, indexed_full_before)
+        auto_full_node = [{key: value for key, value in new_node[0].items() if key != "id"} | {"as": "new"}]
+        with self.assertRaises((ValueError, NativeCatalogError)):
+            indexed_auto_split_stage(
+                runtime, indexed_auto_full, split_outgoing, split_incoming, full_removals, auto_full_node,
+                **(indexed_split_limits | {"auto_split_creations": False, "max_creation_splits": 1}))
+        self.assertEqual(self.contents(indexed_auto_full, size), indexed_full_before)
+        with patch("sqlite3.connect", side_effect=AssertionError("SQLite must not be used")):
+            indexed_auto_full_result = indexed_auto_split_stage(
+                runtime, indexed_auto_full, split_outgoing, split_incoming, full_removals, auto_full_node,
+                **(indexed_split_limits | {"max_creation_splits": 1}))
+        self.assertEqual(indexed_auto_full_result["graph"]["aliases"], {"new": base + 15})
+        auto_full_reservations = bitmap_directory._collect_rooted_bitmap_index_reservations_gubid(
+            runtime, indexed_auto_full, split_outgoing, split_incoming, max_children=1, max_file_pages=80,
+            max_owned_pages=60)
+        with CatalogSnapshot(full_reference, multi_bitmap=True) as snapshot:
+            bitmap_directory.verify_rooted_bitmap_catalog_snapshot(
+                runtime, snapshot, indexed_auto_full, other_pages=auto_full_reservations,
+                **{key: value for key, value in plan_limits.items() if key != "table_count"})
         with self.assertRaises((ValueError, NativeCatalogError)):
             indexed_split_stage(runtime, indexed_full, split_outgoing, split_incoming, full_removals, new_node,
                                 **indexed_split_limits)
@@ -18875,7 +18896,7 @@ class MultiBitmapTransactionTests(unittest.TestCase):
                 indexed_post_stage(runtime, indexed_post, outgoing, incoming, planned_removals, post_creations,
                                    **(indexed_post_limits | bad_limits))
             self.assertEqual(self.contents(indexed_post, size), indexed_post_before)
-        for failure in ((80, 34), (80, 35)):
+        for failure in ((80, 34), (80, 37)):
             def fail_indexed_post(call, library, operation, *values):
                 result = invoke(call, library, operation, *values)
                 if (library, operation) == failure:
@@ -18892,7 +18913,7 @@ class MultiBitmapTransactionTests(unittest.TestCase):
             indexed_post_result = indexed_post_stage(
                 runtime, indexed_post, outgoing, incoming, planned_removals, post_creations, **indexed_post_limits)
         self.assertEqual(sum(call.args[1:3] == (80, 34) for call in indexed_post_calls.call_args_list), 1)
-        self.assertEqual(sum(call.args[1:3] == (80, 35) for call in indexed_post_calls.call_args_list), 1)
+        self.assertEqual(sum(call.args[1:3] == (80, 37) for call in indexed_post_calls.call_args_list), 1)
         self.assertEqual(indexed_post_result["graph"], post_stage_result)
         post_reservations = bitmap_directory._collect_rooted_bitmap_index_reservations_gubid(
             runtime, indexed_post, outgoing, incoming, max_children=1, max_file_pages=80, max_owned_pages=60)
