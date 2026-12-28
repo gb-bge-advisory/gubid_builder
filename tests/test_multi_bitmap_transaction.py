@@ -5284,7 +5284,7 @@ class MultiBitmapTransactionTests(unittest.TestCase):
         self.assertEqual(json.loads((base.ROOT / "gubid/data/stdlib/graph-phase-coordinator.json").read_text()),
                          coordinator)
         self.assertEqual([item["external_id"] for item in read_library(self.loaded[79]._name)["exports"]],
-                         list(range(1, 69)))
+                         list(range(1, 70)))
         for exported in coordinator["public_functions"]:
             signature = inspect_function(self.root / "graph-phase-coordinator.sqlite",
                                          exported["node_id"])["functions"][0]["signature"]
@@ -18058,6 +18058,83 @@ class MultiBitmapTransactionTests(unittest.TestCase):
         self.assertEqual(self.contents(identities, size), ordered_before)
         with CatalogSnapshot(ordered_reference, multi_bitmap=True) as snapshot:
             self.assertEqual(compare(runtime, snapshot, ordered, **snapshot_limits)["edges"], None)
+        split_ordered = self.buffer(size)
+        self.assertEqual(self.call(6, 15, identities, 0, split_ordered, 0, size), (0, 0))
+        split_directory = self.buffer(PAGE_SIZE)
+        self.assertEqual(self.call(18, 4, split_ordered, 1, split_directory), (0, 1))
+        directory_page = self.call(70, 8, split_directory)[1]
+        descriptors, _ = bitmap_directory.read_bitmap_directory_gubid(
+            runtime, split_ordered, directory_page, max_pages=1, max_ranges=1)
+        sequence = self.buffer(len(descriptors))
+        self.write(sequence, descriptors)
+        node_fields, edge_fields, nodes, edges, physical_nodes, _ = (
+            bitmap_directory._pack_graph_physical_split_creations(
+                creations, table_count=9, max_value_bytes=256, max_records=50,
+                max_total_bytes=5000, max_operations=2, allocate_overflow=False,
+                _logical_edges=True, _logical_nodes=True))
+        split_nodes, split_edges, split_totals, split_summary = (
+            self.buffer(length) for length in (len(node_fields), len(edge_fields), 16, 16))
+        self.write(split_nodes, node_fields)
+        self.write(split_edges, edge_fields)
+        split_args = (split_ordered, split_directory, 9, remove_source, split_nodes, split_edges, 2,
+                      nodes, edges, 256, 48, 50, 5000, ROUTING_CAPACITY * (PAGE_SIZE - LEAF_HEADER),
+                      split_totals, split_summary, sequence, 1)
+        for first, second in ((0, 15), (3, 5), (4, 16), (14, 15)):
+            invalid = list(split_args)
+            invalid[second] = invalid[first]
+            self.assertNotEqual(self.call(79, 69, *invalid)[0], 0)
+        for index, value in ((6, 1), (7, -1), (8, 0), (15, cache), (17, -1)):
+            invalid = list(split_args)
+            invalid[index] = value
+            self.assertNotEqual(self.call(79, 69, *invalid)[0], 0)
+        self.assertEqual(self.contents(split_ordered, size), ordered_before)
+        self.assertEqual(self.call(79, 69, *split_args), (0, physical_nodes + edges))
+        self.assertEqual(self.contents(identities, size), ordered_before)
+        with CatalogSnapshot(ordered_reference, multi_bitmap=True) as snapshot:
+            self.assertEqual(compare(runtime, snapshot, split_ordered, **snapshot_limits)["edges"], None)
+        full_nodes = [{"op": "node", "id": base + number, "kind": int(NodeKind.FUNCTION_DEFINITION),
+                       "intention": "x" * 200} for number in range(1, 15)]
+        full_operations = full_nodes + [{"op": "edge", "id": 1, "source": 0, "target": base + 1,
+                                         "kind": 1, "position": 0}]
+        full = self.buffer(size)
+        self.assertEqual(self.call(6, 15, ws, 0, full, 0, size), (0, 0))
+        bitmap_directory.stage_rooted_bitmap_create_batch_gubid_draft(
+            runtime, full, full_operations, **(auto_limits | {"max_operations": len(full_operations)}))
+        full_before = self.contents(full, size)
+        new_node = [{"op": "node", "id": base + 15, "kind": int(NodeKind.FUNCTION_DEFINITION),
+                     "intention": "y" * 200}]
+        full_removals = [{"op": "remove_edge", "id": 1}]
+        split_limits = ordered_limits | {"auto_split_creations": True, "max_creation_splits": 0}
+        with self.assertRaises((ValueError, NativeCatalogError)):
+            remove_create(runtime, full, full_removals, new_node, **split_limits)
+        self.assertEqual(self.contents(full, size), full_before)
+
+        def fail_split_remove_create(call, library, operation, *values):
+            result = invoke(call, library, operation, *values)
+            if (library, operation) == (79, 69):
+                raise RuntimeError("injected split remove-create failure")
+            return result
+
+        with patch.object(bitmap_directory, "_invoke", side_effect=fail_split_remove_create):
+            with self.assertRaisesRegex(RuntimeError, "injected split remove-create"):
+                remove_create(runtime, full, full_removals, new_node,
+                              **(split_limits | {"max_creation_splits": 1}))
+        self.assertEqual(self.contents(full, size), full_before)
+        with patch("sqlite3.connect", side_effect=AssertionError("SQLite must not be used")):
+            self.assertEqual(remove_create(runtime, full, full_removals, new_node,
+                                           **(split_limits | {"max_creation_splits": 1})),
+                             {"removed_nodes": 0, "removed_edges": 1, "removed_bindings": 0,
+                              "nodes": 1, "edges": 0})
+        full_reference = self.root / "remove-create-graph-split-reference.sqlite"
+        initialize(full_reference)
+        reference_operations = [*full_nodes, {key: value for key, value in full_operations[-1].items()
+                                              if key != "id"}]
+        apply_batch(full_reference, {"format": "gubid-graph-batch", "version": 1,
+                                     "operations": reference_operations})
+        apply_batch(full_reference, {"format": "gubid-graph-batch", "version": 1,
+                                     "operations": [{"op": "remove_edge", "id": 1}, *new_node]})
+        with CatalogSnapshot(full_reference, multi_bitmap=True) as snapshot:
+            self.assertEqual(compare(runtime, snapshot, full, **snapshot_limits)["edges"], None)
         phased_identity_reference = self.root / "automatic-identities-phases-reference.sqlite"
         initialize(phased_identity_reference)
         phase_creations = [

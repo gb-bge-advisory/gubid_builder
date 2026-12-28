@@ -250,9 +250,10 @@ autopilot inbox and question/answer file protocol.
   nothing. Publication and SQLite authority are unchanged.
   `stage_rooted_bitmap_remove_create_gubid_draft` uses 68:266 to remove
   explicit graph records before creating explicit nodes and edges. Both
-  phases must be valid; the private unindexed draft cannot allocate or
-  reclaim overflow, split, maintain indexes or publish. Hold the exclusive
-  view stable and discard the original after a failed final copy.
+  phases must be valid. Opt-in bounded creation-leaf splitting uses 79:69.
+  The private unindexed draft cannot allocate or reclaim overflow, maintain
+  indexes or publish. Hold the exclusive view stable and discard the original
+  after a failed final copy.
   `stage_rooted_bitmap_indexed_remove_create_gubid_draft` and
   `stage_discoverable_rooted_bitmap_remove_create_gubid_draft` use 80:29 to
   stage the same sequence and adjacency-index differences on private drafts.

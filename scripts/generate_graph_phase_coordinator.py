@@ -3239,7 +3239,7 @@ def build():
                       (body.block, release.block)))
         return v(result), s.position
 
-    g.function(
+    sized_creation_function, sized_creation_arguments = g.function(
         59, ("int64",) * 26, "int64", "Size, encode and stage logical graph creations with splits.",
         size_and_stage_logical_creations,
         parameter_intentions=creation_intentions[:3] + ("Distinct tagged ordered logical node stream.",) +
@@ -3834,6 +3834,99 @@ def build():
                           "membership, ownership, reservations and executable/library semantics and discards "
                           "failed private drafts and outputs. No index edits or publication."),
         return_argument_intention="The number of completed graph operations and binding inserts.")
+
+    def remove_then_split_create(block, args):
+        s = Steps(block)
+        state = s.declare(c(0), "Check the shared budget and isolate caller buffers.")
+        for index in (6, 7, 8, 9, 10, 11, 12, 13, 17):
+            s.require(le(c(0), a(args, index)), state)
+        cache = s.declare(call(18, 9, a(args, 0)), "Borrow the active write set's cache.")
+        handles = (a(args, 0), v(cache), *(a(args, index) for index in (1, 3, 4, 5, 14, 15, 16)))
+        for index, first in enumerate(handles):
+            for second in handles[index + 1:]:
+                s.require(eq(eq(first, second), c(0)), state)
+        removal_bytes = s.declare(g.native_call(6, 11, a(args, 3)), "Measure logical removals.")
+        s.require(eq(g.binary("remainder", v(removal_bytes), c(24)), c(0)), state)
+        removals = s.declare(g.binary("divide", v(removal_bytes), c(24)), "Count logical removals.")
+        s.require(le(v(removals), a(args, 6)), state)
+        remaining = s.declare(g.binary("subtract", a(args, 6), v(removals)), "Bound logical creations.")
+        descriptors = s.declare(g.native_call(6, 11, a(args, 16)), "Measure bitmap descriptors.")
+        s.require(eq(g.binary("remainder", v(descriptors), c(32)), c(0)), state)
+        result = s.declare(c(0), "Count inserted physical records.")
+        sizes = s.declare(g.native_call(6, 10, c(32)), "Allocate the creation sizing output.")
+        body, release_sizes = Steps(g.node(K.BLOCK)), Steps(g.node(K.BLOCK))
+        body.edge(g.call(creation_size_function, creation_size_arguments,
+                         (a(args, 4), a(args, 5), v(sizes), a(args, 7), a(args, 11), a(args, 12))))
+        nodes = body.declare(call(9, 14, v(sizes), c(16)), "Count logical node creations.")
+        physical_nodes = body.declare(call(9, 14, v(sizes), c(24)), "Count physical node records.")
+        edge_bytes = body.declare(g.native_call(6, 11, a(args, 5)), "Measure logical edges.")
+        edges = body.declare(g.binary("divide", v(edge_bytes), c(56)), "Count logical edge creations.")
+        body.require(le(v(edges), a(args, 8)), state)
+        body.require(le(v(nodes), v(remaining)), state)
+        body.require(le(v(edges), g.binary("subtract", v(remaining), v(nodes))), state)
+        removed = body.declare(call(68, 67, a(args, 0), a(args, 1), a(args, 2), a(args, 3), v(removals),
+                                    *(a(args, index) for index in range(9, 16))),
+                               "Remove graph records and validate the intermediate draft.")
+        body.require(eq(v(removed), v(removals)), state)
+        vector = body.declare(call(7, 1, g.binary("divide", v(descriptors), c(32))),
+                              "Allocate the bitmap-owner vector.")
+        staged, release_vector = Steps(g.node(K.BLOCK)), Steps(g.node(K.BLOCK))
+        workspace_sizes = (32, 4096, 4096, 4096, 4096, 4096, 4096, 4096, 16, 8192, 8, 4096)
+
+        def allocate(steps, index, scratch):
+            if index == len(workspace_sizes):
+                descriptor, verify, root, leaf, left, right, bitmap, target, indexes, images, planned, work = scratch
+                steps.edge(g.assign(result, g.call(
+                    sized_creation_function, sized_creation_arguments,
+                    (a(args, 0), a(args, 1), a(args, 2), a(args, 4), a(args, 16), descriptor, v(vector),
+                     verify, root, leaf, left, right, bitmap, target, indexes, images, planned, a(args, 10), work,
+                     a(args, 11), a(args, 12), a(args, 17), c(0), a(args, 5), a(args, 7), a(args, 9)))))
+                steps.require(eq(v(result), g.binary("add", v(physical_nodes), v(edges))), state)
+                steps.edge(call(68, 56, a(args, 0), a(args, 1), a(args, 2), a(args, 11), a(args, 9),
+                                a(args, 12), a(args, 13), a(args, 14)))
+                return
+            handle = steps.declare(g.native_call(6, 10, c(workspace_sizes[index])),
+                                   f"Allocate remove-create workspace {index + 1}.")
+            inner, release = Steps(g.node(K.BLOCK)), Steps(g.node(K.BLOCK))
+            allocate(inner, index + 1, (*scratch, v(handle)))
+            release.edge(g.native_call(6, 17, v(handle)))
+            steps.edge(g.call(BUILTINS["scoped_cleanup"],
+                              (BUILTINS["scoped_body_argument"], BUILTINS["scoped_finally_argument"]),
+                              (inner.block, release.block)))
+
+        allocate(staged, 0, ())
+        release_vector.edge(call(7, 10, v(vector)))
+        body.edge(g.call(BUILTINS["scoped_cleanup"],
+                         (BUILTINS["scoped_body_argument"], BUILTINS["scoped_finally_argument"]),
+                         (staged.block, release_vector.block)))
+        release_sizes.edge(g.native_call(6, 17, v(sizes)))
+        s.edge(g.call(BUILTINS["scoped_cleanup"],
+                      (BUILTINS["scoped_body_argument"], BUILTINS["scoped_finally_argument"]),
+                      (body.block, release_sizes.block)))
+        return v(result), s.position
+
+    g.function(
+        69, ("int64",) * 18, "int64", "Remove graph records then create with bounded leaf splitting.",
+        remove_then_split_create,
+        parameter_intentions=("Disposable private active write set bound to a stable exclusively locked cache.",
+                              "Distinct caller-validated directory page.", "Catalog table count, nine or ten.",
+                              "Distinct packed 24-byte logical removal entries.",
+                              "Distinct tagged ordered logical node creation stream.",
+                              "Distinct ordered fixed-width logical edge creation stream.",
+                              "Nonnegative shared logical-operation limit.",
+                              "Nonnegative maximum created nodes.", "Nonnegative maximum created edges.",
+                              "Nonnegative maximum record bytes.", "Nonnegative maximum staged pages.",
+                              "Nonnegative maximum total catalog records.", "Nonnegative maximum catalog bytes.",
+                              "Nonnegative per-tree logical footprint limit.",
+                              "Distinct 16-byte output receiving final record bytes and count.",
+                              "Distinct 16-byte output receiving removed node and edge counts.",
+                              "Distinct complete caller-validated bitmap descriptor sequence.",
+                              "Nonnegative maximum creation leaf splits."),
+        result_intention=("Number of inserted physical records. Each removal and creation phase must leave a "
+                          "valid draft. Caller validates ownership, mapping and reservations, holds the "
+                          "exclusive view stable and discards the private set and outputs on failure. "
+                          "No indexes, overflow allocation or reclamation, or publication."),
+        return_argument_intention="Number of inserted physical graph records.")
     document = g.document()
     document["metadata"][0]["library_id"] = 79
     return document

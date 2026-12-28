@@ -5857,12 +5857,14 @@ def _pack_graph_removals(operations, max_operations):
 def stage_rooted_bitmap_remove_create_gubid_draft(
         runtime, write_set, removals, creations, *, table_count, max_directory_pages, max_ranges,
         max_file_pages, max_owned_pages, max_write_set_bytes, max_staged_pages, max_value_bytes,
-        max_records, max_total_bytes, max_operations, _reserved_pages=(), _index_output=None):
+        max_records, max_total_bytes, max_operations, auto_split_creations=False, max_creation_splits=0,
+        _reserved_pages=(), _index_output=None):
     """Stage removals before explicit creations on an unindexed private draft.
 
-    Both phases must leave a valid graph. This inline-only path cannot split,
-    allocate or reclaim overflow pages, maintain indexes or publish. Hold the
-    exclusive view stable and discard the original after a failed final copy.
+    Both phases must leave a valid graph. Optional creation splitting is
+    bounded; this path cannot allocate or reclaim overflow pages, maintain
+    indexes or publish. Hold the exclusive view stable and discard the
+    original after a failed final copy.
     """
     from .migration import LEAF_HEADER, PAGE_SIZE, ROUTING_CAPACITY
 
@@ -5870,9 +5872,21 @@ def stage_rooted_bitmap_remove_create_gubid_draft(
                       max_ranges=max_ranges, max_file_pages=max_file_pages, max_owned_pages=max_owned_pages,
                       max_value_bytes=max_value_bytes, max_records=max_records, max_total_bytes=max_total_bytes)
     _validate_catalog_draft_limits(**validation)
+    if type(auto_split_creations) is not bool:
+        raise ValueError("Invalid automatic graph splitting flag")
+    if type(max_creation_splits) is not int or not 0 <= max_creation_splits < 2**63:
+        raise ValueError("Invalid graph split limit")
+    if auto_split_creations and _index_output is not None:
+        raise ValueError("Indexed remove-create does not support graph splitting")
     packed_removals = _pack_graph_removals(removals, max_operations)
-    packed_nodes, packed_edges, nodes, edges, physical_nodes = _pack_graph_creations(
-        creations, max_operations, max_value_bytes, table_count, max_total_bytes=max_total_bytes)
+    if auto_split_creations:
+        packed_nodes, packed_edges, nodes, edges, physical_nodes, _ = _pack_graph_physical_split_creations(
+            creations, table_count=table_count, max_value_bytes=max_value_bytes, max_records=max_records,
+            max_total_bytes=max_total_bytes, max_operations=max_operations, allocate_overflow=False,
+            _logical_edges=True, _logical_nodes=True)
+    else:
+        packed_nodes, packed_edges, nodes, edges, physical_nodes = _pack_graph_creations(
+            creations, max_operations, max_value_bytes, table_count, max_total_bytes=max_total_bytes)
     if len(removals) + len(creations) > max_operations:
         raise ValueError("Graph operation limit exceeded")
     if type(max_write_set_bytes) is not int or not 1 <= max_write_set_bytes < 2**63:
@@ -5899,7 +5913,14 @@ def stage_rooted_bitmap_remove_create_gubid_draft(
         arguments = (private, directory, table_count, source, node_source, edge_source,
                      max_operations, nodes, edges, max_value_bytes, max_staged_pages, max_records,
                      max_total_bytes, ROUTING_CAPACITY * (PAGE_SIZE - LEAF_HEADER), totals, summary)
-        if _index_output is None:
+        if auto_split_creations:
+            descriptors, _ = read_bitmap_directory_gubid(
+                runtime, private, _invoke(runtime, 70, 8, directory),
+                max_pages=max_directory_pages, max_ranges=max_ranges)
+            sequence = buffer(len(descriptors))
+            runtime.write_buffer(sequence, descriptors)
+            inserted = _invoke(runtime, 79, 69, *arguments, sequence, max_creation_splits)
+        elif _index_output is None:
             inserted = _invoke(runtime, 68, 266, *arguments)
         else:
             (max_scan, outgoing, incoming, max_children, max_index_pages, max_descriptors, index_summary), \

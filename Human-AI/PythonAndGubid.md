@@ -350,8 +350,9 @@ experimental components, not yet a complete independent database engine.
   mapping; this is not the general graph batch or an indexed operation.
 - An unindexed remove-before-create draft uses GUBID operation 68:266 to
   validate and stage removals followed by explicit node and edge creations.
-  Both intermediate and final drafts must be valid; it is inline-only and
-  cannot split, reclaim overflow, maintain indexes or publish.
+  An opt-in variant uses 79:69 for bounded graph-leaf splitting during
+  creation. Both drafts must be valid; neither variant allocates or reclaims
+  overflow, maintains indexes or publishes.
 - Explicit-index and discoverable-index variants use GUBID 80:29 to stage
   graph changes and adjacency-index differences on private drafts. Python
   validates ownership and parity around staging. Graph-leaf splits, overflow
