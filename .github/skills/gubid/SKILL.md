@@ -260,8 +260,9 @@ autopilot inbox and question/answer file protocol.
   handling are optional and bounded. Optional binding inserts can reference
   created node aliases and share the operation limit. Optional edge aliases
   are returned separately from node aliases. Post-creation updates can refer
-  to these aliases, share the limit and do not split or handle overflow. The
-  unindexed wrapper coordinates creation and updates with 79:63. All graph
+  to these aliases, share the limit and do not split. Update overflow allocation
+  and reclamation are separate bounded options. The unindexed wrapper
+  coordinates creation and updates with 79:63. All graph
   phases must be valid; it does not publish. Indexed and discoverable
   variants capture initial edge pairs and plan post-removal identities using
   80:34, then capture final pairs and stage index differences using 80:35 on
