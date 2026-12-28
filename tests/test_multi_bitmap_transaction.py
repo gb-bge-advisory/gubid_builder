@@ -15175,7 +15175,7 @@ class MultiBitmapTransactionTests(unittest.TestCase):
             with patch.object(bitmap_directory, "_invoke", wraps=bitmap_directory._invoke) as native:
                 self.assertEqual(bitmap_directory.validate_rooted_bitmap_catalog_gubid_draft(
                     runtime, ws, **validation), expected)
-            self.assertEqual(sum(call.args[1:3] == (68, 56) for call in native.call_args_list), 1)
+            self.assertEqual(sum(call.args[1:3] == (77, 44) for call in native.call_args_list), 1)
         self.assertEqual(self.contents(ws, size), before)
         with patch("gubid.migration.ROUTING_CAPACITY", 0):
             for validator in (validate_rooted_bitmap_catalog,
