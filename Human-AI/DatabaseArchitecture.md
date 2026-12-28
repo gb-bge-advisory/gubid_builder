@@ -2433,6 +2433,16 @@ batch through the existing private GUBID draft path. Edge IDs must be explicit;
 this is not a general graph batch or publication interface. The exclusive
 view must remain stable, and the original write set must be discarded after
 an unexpected final-copy failure.
+Library 68:256 finds the least positive key in a previously validated staged
+tree, or zero when empty. Library 68:257 plans signed edge IDs from the three
+validated edge partitions: above the greatest signed existing ID, or from one
+if empty. It skips every distinct supplied explicit ID and rejects malformed
+inputs and int64 exhaustion. Packed IDs use a 16-byte pair of unsigned sign
+(zero or one) and complemented magnitude (negative values encode `-id-1`).
+Unlike SQLite, exhaustion does not try random row IDs. The caller validates
+tree routing, ownership and requested IDs, supplies all explicit IDs, keeps
+the view stable through staging and discards outputs on failure. The plan is
+not a reservation and does not stage or publish.
 `stage_rooted_bitmap_indexed_auto_node_batch_gubid_draft` extends this
 creation path to explicitly located adjacency indexes. It validates index
 parity, includes index pages in planner reservations and stages index changes

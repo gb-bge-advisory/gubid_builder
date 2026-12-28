@@ -211,6 +211,11 @@ autopilot inbox and question/answer file protocol.
   draft wrapper `plan_rooted_bitmap_node_ids_gubid` validates ownership and
   draft catalog semantics first. The plan reserves and stages nothing and requires
   the same stable exclusive view.
+  Library 68:256 finds the first physical key in a previously validated staged
+  tree. Library 68:257 plans signed edge IDs above the existing signed maximum
+  (or from 1 when empty), skipping supplied explicit IDs. It fails on int64
+  exhaustion rather than using SQLite's random-rowid fallback. Both require
+  stable validated trees; plans do not reserve or stage IDs.
   `stage_rooted_bitmap_auto_node_batch_gubid_draft` uses this plan for an
   unindexed version-two creation draft, resolving node aliases in Python.
   `stage_rooted_bitmap_indexed_auto_node_batch_gubid_draft` also maintains

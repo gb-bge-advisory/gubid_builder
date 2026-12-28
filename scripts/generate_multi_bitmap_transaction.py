@@ -7770,6 +7770,140 @@ def build():
                           "records or publish."),
         return_argument_intention="Number of planned automatic node IDs.")
 
+    def first_rooted_key(block, args):
+        s = Steps(block)
+        state = s.declare(c(0), "Check the stable view and tree root.")
+        s.edge(call(18, 9, a(args, 0)))
+        s.require(op("less", c(1), a(args, 1)), state, "bounds_exception")
+        result = s.declare(c(0), "Return zero when the tree is empty.")
+
+        def allocate(steps, sizes, scratch=()):
+            if not sizes:
+                root, leaf = scratch
+                steps.edge(call(18, 4, a(args, 0), a(args, 1), root))
+                routes = steps.declare(call(14, 2, root), "Validate and count ordered leaf routes.")
+                index = steps.declare(c(0), "Find the first nonempty leaf.")
+                scan = steps.loop(op("multiply", op("less", v(index), v(routes)), eq(v(result), c(0))))
+                child = scan.declare(call(14, 5, root, v(index)), "Read the next leaf page ID.")
+                scan.edge(call(18, 4, a(args, 0), v(child), leaf))
+                scan.edge(g.assign(result, call(13, 7, leaf, c(0))))
+                scan.edge(g.assign(index, op("add", v(index), c(1))))
+                return
+            handle = steps.declare(g.native_call(6, 10, sizes[0]), "Allocate a scoped tree workspace.")
+            body, cleanup = Steps(g.node(K.BLOCK)), Steps(g.node(K.BLOCK))
+            allocate(body, sizes[1:], (*scratch, v(handle)))
+            cleanup.edge(g.native_call(6, 17, v(handle)))
+            steps.edge(g.call(BUILTINS["scoped_cleanup"],
+                              (BUILTINS["scoped_body_argument"], BUILTINS["scoped_finally_argument"]),
+                              (body.block, cleanup.block)))
+
+        allocate(s, (c(4096), c(4096)))
+        return v(result), s.position
+
+    first_rooted_key_fn, first_rooted_key_args = g.function(
+        256, ("int64",) * 2, "int64", "Find the first key in a staged tree.",
+        first_rooted_key,
+        parameter_intentions=("Active write set bound to a stable exclusively locked cache.",
+                              "Root page ID of a previously validated tree."),
+        result_intention=("Least positive physical key, or zero when absent. Caller validates tree routing "
+                          "and ownership and keeps the exclusive view stable. This does not allocate or publish."),
+        return_argument_intention="Least positive physical key, or zero when absent.")
+
+    def plan_edge_ids(block, args):
+        s = Steps(block)
+        state = s.declare(c(0), "Check limits and isolate caller-owned buffers.")
+        cache = s.declare(call(18, 9, a(args, 0)), "Borrow the active write set's cache.")
+        handles = (a(args, 0), v(cache), a(args, 4), a(args, 7))
+        for index, first in enumerate(handles):
+            for second in handles[index + 1:]:
+                s.require(eq(eq(first, second), c(0)), state, "bounds_exception")
+        for index in (5, 6):
+            s.require(le(c(0), a(args, index)), state, "bounds_exception")
+        length = s.declare(g.native_call(6, 11, a(args, 4)), "Measure explicitly requested edge IDs.")
+        s.require(eq(op("remainder", v(length), c(16)), c(0)), state, "bounds_exception")
+        explicit = s.declare(op("divide", v(length), c(16)), "Count explicitly requested edge IDs.")
+        s.require(le(v(explicit), a(args, 6)), state, "bounds_exception")
+        s.require(le(a(args, 5), op("subtract", a(args, 6), v(explicit))), state, "bounds_exception")
+        s.require(le(a(args, 5), c((2**63 - 1) // 16)), state, "bounds_exception")
+        s.require(eq(g.native_call(6, 11, a(args, 7)), op("multiply", a(args, 5), c(16))),
+                  state, "bounds_exception")
+
+        def signed_read(steps, position):
+            offset = steps.declare(op("multiply", position, c(16)), "Locate a packed signed ID.")
+            sign = steps.declare(call(9, 14, a(args, 4), v(offset)), "Read its sign.")
+            steps.require(le(v(sign), c(1)), state, "binary_format_exception")
+            value = steps.declare(call(9, 14, a(args, 4), op("add", v(offset), c(8))),
+                                  "Read its complemented magnitude.")
+            negative, _ = steps.branch(eq(v(sign), c(1)))
+            negative.edge(g.assign(value, op("subtract", op("subtract", c(0), v(value)), c(1))))
+            return value
+
+        index = s.declare(c(0), "Validate unique explicit IDs.")
+        scan = s.loop(op("less", v(index), v(explicit)))
+        identifier = signed_read(scan, v(index))
+        earlier = scan.declare(c(0), "Check earlier requested IDs.")
+        duplicates = scan.loop(op("less", v(earlier), v(index)))
+        prior = signed_read(duplicates, v(earlier))
+        duplicates.require(eq(eq(v(identifier), v(prior)), c(0)), state, "bounds_exception")
+        duplicates.edge(g.assign(earlier, op("add", v(earlier), c(1))))
+        scan.edge(g.assign(index, op("add", v(index), c(1))))
+
+        maximum = s.declare(g.call(previous_rooted_key_fn, previous_rooted_key_args,
+                                   (a(args, 0), a(args, 1), c(2**63 - 1))),
+                            "Find the largest positive edge ID.")
+        no_positive, _ = s.branch(eq(v(maximum), c(0)))
+        special = no_positive.declare(g.call(previous_rooted_key_fn, previous_rooted_key_args,
+                                             (a(args, 0), a(args, 3), c(2))),
+                                      "Find the greatest special edge key.")
+        no_zero, _ = no_positive.branch(eq(eq(v(special), c(2)), c(0)))
+        negative = no_zero.declare(g.call(first_rooted_key_fn, first_rooted_key_args, (a(args, 0), a(args, 2))),
+                                   "Find the smallest negative magnitude.")
+        has_negative, no_negative = no_zero.branch(op("less", c(0), v(negative)))
+        has_negative.edge(g.assign(maximum, op("subtract", c(0), v(negative))))
+        only_minimum, _ = no_negative.branch(eq(v(special), c(1)))
+        only_minimum.edge(g.assign(maximum, c(-(2**63))))
+        count = s.declare(c(0), "Count planned automatic edge IDs.")
+        candidate = s.declare(v(maximum), "Start above the greatest existing signed ID, or zero if empty.")
+        plan = s.loop(op("less", v(count), a(args, 5)))
+        plan.require(op("less", v(candidate), c(2**63 - 1)), state, "numeric_range_exception")
+        plan.edge(g.assign(candidate, op("add", v(candidate), c(1))))
+        position = plan.declare(c(0), "Skip every explicitly requested ID.")
+        search = plan.loop(op("less", v(position), v(explicit)))
+        requested = signed_read(search, v(position))
+        conflict, distinct = search.branch(eq(v(candidate), v(requested)))
+        conflict.require(op("less", v(candidate), c(2**63 - 1)), state, "numeric_range_exception")
+        conflict.edge(g.assign(candidate, op("add", v(candidate), c(1))))
+        conflict.edge(g.assign(position, c(0)))
+        distinct.edge(g.assign(position, op("add", v(position), c(1))))
+        offset = plan.declare(op("multiply", v(count), c(16)), "Locate the output ID.")
+        sign = plan.declare(c(0), "Encode its sign.")
+        magnitude = plan.declare(v(candidate), "Encode its complemented magnitude.")
+        negative, _ = plan.branch(op("less", v(candidate), c(0)))
+        negative.edge(g.assign(sign, c(1)))
+        negative.edge(g.assign(magnitude, op("subtract", c(0), op("add", v(candidate), c(1)))))
+        plan.edge(call(9, 15, a(args, 7), v(offset), v(sign)))
+        plan.edge(call(9, 15, a(args, 7), op("add", v(offset), c(8)), v(magnitude)))
+        plan.edge(g.assign(count, op("add", v(count), c(1))))
+        return v(count), s.position
+
+    g.function(
+        257, ("int64",) * 8, "int64", "Plan automatic signed edge IDs for a stable staged catalog.",
+        plan_edge_ids,
+        parameter_intentions=("Active write set bound to a stable exclusively locked cache.",
+                              "Root page ID of the previously validated positive edge tree.",
+                              "Root page ID of the previously validated negative edge tree.",
+                              "Root page ID of the previously validated special edge tree.",
+                              "Distinct packed complete set of explicit IDs, each sign and complemented magnitude.",
+                              "Nonnegative number of automatic edge IDs to plan.",
+                              "Nonnegative limit on explicit plus automatic edge IDs.",
+                              "Distinct output sized to exactly sixteen bytes per automatic edge ID, "
+                              "using the same signed encoding."),
+        result_intention=("Number of planned IDs. Caller supplies every explicit edge ID, validates trees, "
+                          "ownership and requested IDs, holds the exclusive view stable through staging and "
+                          "discards output on failure. Exhaustion fails rather than using SQLite random IDs. "
+                          "Planning does not reserve IDs, stage graph records or publish."),
+        return_argument_intention="Number of planned automatic edge IDs.")
+
     document = g.document()
     document["metadata"][0]["library_id"] = 68
     return document

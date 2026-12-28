@@ -78,6 +78,10 @@ Library 68:254 finds the greatest physical key at or below a positive bound in
 a previously validated staged tree. Library 68:255 plans automatic node IDs,
 skipping all supplied explicit requests. A Python test-facing wrapper validates
 version-two drafts and calls it; planning does not reserve or stage IDs.
+Library 68:256 finds the first physical key of a validated staged tree;
+68:257 uses the signed-edge partitions to plan automatic edge IDs. Its
+bounded plan fails on int64 exhaustion rather than using SQLite's random
+rowid fallback. The low-level plan does not reserve or stage IDs.
 An experimental unindexed creation-draft wrapper uses the plan and resolves
 node aliases in Python; edge IDs are still explicit and publication is separate.
 An explicit-index draft wrapper also maintains adjacency indexes while

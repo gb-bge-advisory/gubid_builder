@@ -5181,7 +5181,7 @@ class MultiBitmapTransactionTests(unittest.TestCase):
             signature = next(function["signature"] for function in functions if function["node_id"] == item["node_id"])
             self.assertTrue(all(argument["intention"] for argument in signature["parameters"]))
             self.assertTrue(signature["returns"][0]["intention"])
-        expected_exports = list(range(1, 256))
+        expected_exports = list(range(1, 258))
         self.assertEqual(json.loads(self.transaction_manifests["shared"].read_text())["exports"], expected_exports)
         intentions = read_library(self.loaded[68]._name)
         self.assertEqual([item["external_id"] for item in intentions["exports"]], expected_exports)
@@ -17466,6 +17466,58 @@ class MultiBitmapTransactionTests(unittest.TestCase):
         _, _, metadata = encode_catalog_row(
             "metadata", {"singleton": 1, "entry_function_id": None, "language_version": 22, "library_id": None})
         stage_rooted_bitmap_inline(runtime, ws, 1, 1, metadata, **limits, max_value_bytes=256)
+        edge_plan_source = self.contents(ws, size)
+
+        def signed_edge_ids(values):
+            return b"".join((value < 0).to_bytes(8, "little") +
+                            (-value - 1 if value < 0 else value).to_bytes(8, "little") for value in values)
+
+        def edge_plan(values, explicit, count, expected):
+            draft = self.buffer(size)
+            self.write(draft, edge_plan_source)
+            for table, key in values:
+                stage_rooted_bitmap_inline(runtime, draft, table, key, b"", **limits, max_value_bytes=256)
+            before_plan = self.contents(draft, size)
+            requests = self.buffer(16 * len(explicit))
+            self.write(requests, signed_edge_ids(explicit))
+            output = self.buffer(16 * count)
+            result = self.call(68, 257, draft, 8, 18, 20, requests, count, len(explicit) + count, output)
+            if expected is None:
+                self.assertNotEqual(result[0], 0)
+            else:
+                self.assertEqual(result, (0, count))
+                self.assertEqual(self.contents(output, 16 * count), signed_edge_ids(expected))
+                if not explicit:
+                    with closing(sqlite3.connect(":memory:")) as reference:
+                        reference.execute("CREATE TABLE edge_ids (id INTEGER PRIMARY KEY)")
+                        ids = [(key if table == 3 else -key if table == 8 else
+                                -(2**63) if key == 1 else 0,) for table, key in values]
+                        reference.executemany("INSERT INTO edge_ids VALUES (?)", ids)
+                        actual = tuple(reference.execute("INSERT INTO edge_ids DEFAULT VALUES").lastrowid
+                                       for _ in range(count))
+                        self.assertEqual(expected, actual)
+            self.assertEqual(self.contents(draft, size), before_plan)
+
+        self.assertEqual(self.call(68, 256, ws, 18), (0, 0))
+        self.assertNotEqual(self.call(68, 256, ws, 1)[0], 0)
+        edge_plan([], (), 2, (1, 2))
+        edge_plan([(8, 5)], (-4, -2, 0), 4, (-3, -1, 1, 2))
+        edge_plan([(8, 5)], (), 2, (-4, -3))
+        edge_plan([(9, 1)], (), 1, (-(2**63) + 1,))
+        edge_plan([(8, 5), (9, 2)], (), 1, (1,))
+        edge_plan([(3, 5), (8, 1), (9, 2)], (6, 8), 3, (7, 9, 10))
+        edge_plan([], (0, 0), 1, None)
+        edge_plan([(3, 2**63 - 1)], (), 1, None)
+        edge_plan([(3, 2**63 - 1)], (), 0, ())
+        edge_plan([(3, 2**63 - 2)], (2**63 - 1,), 1, None)
+        malformed = self.buffer(16)
+        self.write(malformed, (2).to_bytes(8, "little") + bytes(8))
+        for requests, count, limit, destination in (
+                (malformed, 1, 2, self.buffer(16)), (self.buffer(15), 1, 2, self.buffer(16)),
+                (self.buffer(0), 1, 0, self.buffer(16)), (self.buffer(0), 1, 1, self.buffer(15)),
+                (self.buffer(0), -1, 1, self.buffer(0)), (ws, 1, 2, self.buffer(16))):
+            self.assertNotEqual(self.call(68, 257, ws, 8, 18, 20, requests, count, limit, destination)[0], 0)
+            self.assertEqual(self.contents(ws, size), edge_plan_source)
         sqlite = self.root / "discovered-index-reference.sqlite"
         initialize(sqlite)
         snapshot_limits = {key: value for key, value in (limits | validation).items()
@@ -19585,6 +19637,7 @@ class MultiBitmapTransactionTests(unittest.TestCase):
         saved = self.contents(ws, self.call(6, 11, ws)[1])
         for bound, key in ((2**63 - 1, 70), (70, 70), (69, 60), (49, 42), (41, 40), (9, 0)):
             self.assertEqual(self.call(68, 254, ws, 2, bound), (0, key))
+        self.assertEqual(self.call(68, 256, ws, 2), (0, 10))
         empty_last = self.buffer(len(saved))
         self.assertEqual(self.call(6, 15, ws, 0, empty_last, 0, len(saved)), (0, 0))
         self.assertEqual(stage_rooted_bitmap_inline(
@@ -19598,6 +19651,18 @@ class MultiBitmapTransactionTests(unittest.TestCase):
         self.assertEqual(self.call(18, 5, empty_last, last_leaf, leaf)[0], 0)
         validate_rooted_bitmap_directory(runtime, empty_last, **limits)
         self.assertEqual(self.call(68, 254, empty_last, 2, 2**63 - 1), (0, max(remaining)))
+        empty_first = self.buffer(len(saved))
+        self.assertEqual(self.call(6, 15, ws, 0, empty_first, 0, len(saved)), (0, 0))
+        self.assertEqual(stage_rooted_bitmap_inline(
+            runtime, empty_first, 1, 42, b"", **edit_limits, reclaim_overflow=True), 0)
+        self.assertEqual(self.call(18, 4, empty_first, 2, page)[0], 0)
+        first_leaf = self.call(14, 5, page, 0)[1]
+        remaining = [key for key, _ in scanned if self.call(14, 3, page, key)[1] != first_leaf]
+        self.assertTrue(remaining)
+        self.assertEqual(self.call(13, 10, leaf), (0, 0))
+        self.assertEqual(self.call(18, 5, empty_first, first_leaf, leaf)[0], 0)
+        validate_rooted_bitmap_directory(runtime, empty_first, **limits)
+        self.assertEqual(self.call(68, 256, empty_first, 2), (0, min(remaining)))
         self.assertEqual(self.contents(ws, len(saved)), saved)
         self.assertEqual(self.read_locked(file_id), before)
         self.assertEqual(self.call(18, 4, ws, 2, page), (0, 1))
