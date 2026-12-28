@@ -19251,6 +19251,14 @@ class MultiBitmapTransactionTests(unittest.TestCase):
             bitmap_directory._resolve_graph_alias_references(
                 runtime, [(entry, "id") for entry in invalid], {"known": -1}, "edge")
         self.assertEqual(invalid, [{"id": "known"}, {"id": "missing"}])
+        repeated = [{"id": "selected"}, {"id": "selected"}]
+        aliases = {f"unused-{index}": index for index in range(100)} | {"selected": -7}
+        with patch.object(bitmap_directory, "_invoke", wraps=bitmap_directory._invoke) as invocations:
+            bitmap_directory._resolve_graph_alias_references(
+                runtime, [(entry, "id") for entry in repeated], aliases, "edge")
+        self.assertEqual([entry["id"] for entry in repeated], [-7, -7])
+        self.assertEqual([call.args[3] for call in invocations.call_args_list if call.args[1:3] == (6, 10)],
+                         [24, 16, 32])
 
     def test_gubid_plans_automatic_node_ids(self):
         from gubid.spec import RESERVED_NODE_ID_MAX

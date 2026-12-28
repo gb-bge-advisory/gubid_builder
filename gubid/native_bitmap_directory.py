@@ -4772,18 +4772,21 @@ def _resolve_graph_alias_references(runtime, references, aliases, namespace):
 
     if not references:
         return
-    tokens = {name: index for index, name in enumerate(aliases, 1)}
+    tokens = {}
     for entry, field in references:
-        if entry[field] not in tokens:
+        name = entry[field]
+        if name not in aliases:
             raise ValueError(f"Unknown {namespace} alias {entry[field]!r}")
-    count = len(aliases) + len(references)
-    if (count >= 2**63 or len(aliases) > (2**63 - 1) // 24 or
+        if name not in tokens:
+            tokens[name] = len(tokens) + 1
+    count = len(tokens) + len(references)
+    if (count >= 2**63 or len(tokens) > (2**63 - 1) // 24 or
             len(references) > (2**63 - 1) // 16):
         raise ValueError("Graph alias limit exceeded")
     bindings = bytearray()
-    for name, value in aliases.items():
-        sign, magnitude = _signed(value)
-        bindings.extend(_number(tokens[name]) + _number(sign) + magnitude)
+    for name, token in tokens.items():
+        sign, magnitude = _signed(aliases[name])
+        bindings.extend(_number(token) + _number(sign) + magnitude)
     requests = b"".join(_number(tokens[entry[field]]) for entry, field in references)
     with ExitStack() as resources:
         def buffer(length):

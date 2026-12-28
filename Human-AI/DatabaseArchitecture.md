@@ -2427,9 +2427,9 @@ aliases, graph staging and publication remain separate.
 `plan_rooted_bitmap_node_ids_gubid` exposes the planner for a version-two
 draft after GUBID ownership and catalog validation. It does not check whether
 explicitly requested IDs already exist.
-`stage_rooted_bitmap_auto_node_batch_gubid_draft` maps names to tokens in
-Python, resolves them with 78:2, plans missing node IDs and stages the resulting unindexed creation
-batch through the existing private GUBID draft path. Edge IDs must be explicit;
+`stage_rooted_bitmap_auto_node_batch_gubid_draft` plans missing node IDs,
+maps names to tokens in Python, resolves them with 78:2 and stages the resulting
+unindexed creation batch through the existing private GUBID draft path. Edge IDs must be explicit;
 this is not a general graph batch or publication interface. The exclusive
 view must remain stable, and the original write set must be discarded after
 an unexpected final-copy failure.
@@ -2469,7 +2469,8 @@ physical binding frames remain supported without alias substitution.
 These phase wrappers map names to numeric tokens in Python and use library
 78:2 to resolve creation endpoints, later references and logical binding
 inserts. Automatic-node and automatic-identity creation-only wrappers also use
-78:2 for endpoints. Its distinct byte buffers hold
+78:2 for endpoints. Wrappers submit only aliases actually requested in each
+resolution call, sharing one token for repeated requests. Its distinct byte buffers hold
 24-byte `(positive token, sign, complemented magnitude)` bindings, 8-byte
 positive request tokens, and exactly 16 output bytes per request. Numbers
 are little-endian catalog numbers; sign is zero or one and negative IDs use
