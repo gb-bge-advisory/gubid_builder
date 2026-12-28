@@ -2459,6 +2459,10 @@ IDs remain explicit. It does not publish or reserve planned IDs.
 version-three indexed draft privately, reserves the discovered manifest,
 stages the same indexed creation path and validates the restored draft before
 copying it back. It has the same stable-view and final-copy requirements.
+The indexed and discoverable `auto_identity` draft wrappers also plan edge IDs,
+including index pages and the discovered manifest in planner reservations.
+They retain the same publication, stable-view and final-copy limitations and
+currently repeat validation across the composed planner and staging calls.
 Callers must supply complete roots and external reservations, separately
 validate graph semantics, and discard output on failure. Collection alone
 does not validate ownership.

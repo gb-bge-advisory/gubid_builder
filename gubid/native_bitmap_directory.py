@@ -7365,6 +7365,38 @@ def stage_rooted_bitmap_indexed_auto_node_batch_gubid_draft(
     return {**result, "aliases": aliases}
 
 
+def stage_rooted_bitmap_indexed_auto_identity_batch_gubid_draft(
+        runtime, write_set, outgoing_root_page, incoming_root_page, operations, *, table_count, max_children,
+        max_scanned_edges, other_pages=(), max_directory_pages, max_ranges, max_file_pages, max_owned_pages,
+        max_write_set_bytes, max_staged_pages, max_value_bytes, max_records, max_total_bytes, max_operations,
+        max_creation_splits, allocate_creation_overflow=False):
+    """Stage indexed creations with planned node and edge IDs on a private draft.
+
+    Requires a stable exclusive view and complete external reservations.
+    This does not publish; discard the original after an unexpected final-copy
+    failure. Edge-ID exhaustion fails without random fallback.
+    """
+    limits = dict(table_count=table_count, max_children=max_children, max_scanned_edges=max_scanned_edges,
+                  other_pages=other_pages, max_directory_pages=max_directory_pages, max_ranges=max_ranges,
+                  max_file_pages=max_file_pages, max_owned_pages=max_owned_pages, max_value_bytes=max_value_bytes,
+                  max_records=max_records, max_total_bytes=max_total_bytes)
+    validate_rooted_bitmap_catalog_adjacency_gubid_draft(
+        runtime, write_set, outgoing_root_page, incoming_root_page, **limits)
+    index_pages = _collect_rooted_bitmap_index_reservations_gubid(
+        runtime, write_set, outgoing_root_page, incoming_root_page, max_children=max_children,
+        max_file_pages=max_file_pages, max_owned_pages=max_owned_pages)
+    creations, edge_ids = _prepare_auto_edge_creations(
+        runtime, write_set, operations, table_count=table_count, other_pages=(*other_pages, *index_pages),
+        max_directory_pages=max_directory_pages, max_ranges=max_ranges, max_file_pages=max_file_pages,
+        max_owned_pages=max_owned_pages, max_value_bytes=max_value_bytes, max_records=max_records,
+        max_total_bytes=max_total_bytes, max_operations=max_operations)
+    result = stage_rooted_bitmap_indexed_auto_node_batch_gubid_draft(
+        runtime, write_set, outgoing_root_page, incoming_root_page, creations, **limits,
+        max_write_set_bytes=max_write_set_bytes, max_staged_pages=max_staged_pages, max_operations=max_operations,
+        max_creation_splits=max_creation_splits, allocate_creation_overflow=allocate_creation_overflow)
+    return {**result, "edge_ids": edge_ids}
+
+
 def stage_discoverable_rooted_bitmap_graph_batch(runtime, write_set, document, *, table_count, max_children,
                                                  max_scanned_edges, other_pages=(), max_directory_pages, max_ranges,
                                                  max_file_pages, max_owned_pages, max_write_set_bytes,
@@ -7484,6 +7516,36 @@ def stage_discoverable_rooted_bitmap_auto_node_batch_gubid_draft(
     """
     def stage_projected(private, metadata):
         return stage_rooted_bitmap_indexed_auto_node_batch_gubid_draft(
+            runtime, private, metadata["outgoing_root"], metadata["incoming_root"], operations,
+            table_count=table_count, max_children=max_children, max_scanned_edges=max_scanned_edges,
+            other_pages=(*other_pages, metadata["manifest_page"]), max_directory_pages=max_directory_pages,
+            max_ranges=max_ranges, max_file_pages=max_file_pages, max_owned_pages=max_owned_pages,
+            max_write_set_bytes=max_write_set_bytes, max_staged_pages=max_staged_pages,
+            max_value_bytes=max_value_bytes, max_records=max_records, max_total_bytes=max_total_bytes,
+            max_operations=max_operations, max_creation_splits=max_creation_splits,
+            allocate_creation_overflow=allocate_creation_overflow)
+
+    return _stage_discoverable_rooted_bitmap_graph_batch(
+        runtime, write_set, stage_projected, lambda: "draft",
+        table_count=table_count, max_children=max_children, max_scanned_edges=max_scanned_edges,
+        other_pages=other_pages, max_directory_pages=max_directory_pages, max_ranges=max_ranges,
+        max_file_pages=max_file_pages, max_owned_pages=max_owned_pages, max_write_set_bytes=max_write_set_bytes,
+        max_value_bytes=max_value_bytes, max_records=max_records, max_total_bytes=max_total_bytes, gubid_draft=True)
+
+
+def stage_discoverable_rooted_bitmap_auto_identity_batch_gubid_draft(
+        runtime, write_set, operations, *, table_count, max_children, max_scanned_edges,
+        other_pages=(), max_directory_pages, max_ranges, max_file_pages, max_owned_pages,
+        max_write_set_bytes, max_staged_pages, max_value_bytes, max_records, max_total_bytes,
+        max_operations, max_creation_splits, allocate_creation_overflow=False):
+    """Stage auto-identity creations and discovered indexes on a private draft.
+
+    Requires a stable exclusive view and complete external reservations.
+    This does not publish; discard the original after an unexpected final-copy
+    failure. Edge-ID exhaustion fails without random fallback.
+    """
+    def stage_projected(private, metadata):
+        return stage_rooted_bitmap_indexed_auto_identity_batch_gubid_draft(
             runtime, private, metadata["outgoing_root"], metadata["incoming_root"], operations,
             table_count=table_count, max_children=max_children, max_scanned_edges=max_scanned_edges,
             other_pages=(*other_pages, metadata["manifest_page"]), max_directory_pages=max_directory_pages,

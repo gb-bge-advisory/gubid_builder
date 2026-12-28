@@ -84,7 +84,8 @@ bounded plan fails on int64 exhaustion rather than using SQLite's random
 rowid fallback. `plan_rooted_bitmap_edge_ids_gubid` exposes it after
 version-two draft validation; the plan does not reserve or stage IDs.
 An unindexed automatic-identity creation draft combines node and edge plans,
-returning edge IDs in input order without publication.
+returning edge IDs in input order without publication; explicit-index and
+discoverable-index draft variants also maintain adjacency indexes.
 An experimental unindexed creation-draft wrapper uses the plan and resolves
 node aliases in Python; edge IDs are still explicit and publication is separate.
 An explicit-index draft wrapper also maintains adjacency indexes while
