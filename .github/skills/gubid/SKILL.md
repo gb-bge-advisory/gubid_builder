@@ -239,6 +239,12 @@ autopilot inbox and question/answer file protocol.
   Creation edges may have separate aliases for later updates and removals.
   Optional post-phase logical binding inserts accept node aliases and require
   all three split modes.
+  These phase wrappers map names to numeric tokens in Python and resolve
+  creation endpoints, later references and logical binding inserts using
+  library 78:2. Node and edge token namespaces remain separate. Binding
+  tokens must be unique, request tokens may repeat, and output must be
+  discarded on failure. The resolver does not validate graph semantics or
+  reserve IDs; other creation-only wrappers still resolve aliases in Python.
   Callers supply complete roots and external reservations. It does not validate
   graph semantics or publish.
   Library 77 operation 3 returns an inclusive lower-bound key from a staged

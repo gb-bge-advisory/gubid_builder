@@ -70,6 +70,7 @@ from gubid.spec import NodeKind
 from gubid.native_catalog import NativeCatalogError, NativeCatalogRuntime
 from gubid.stdlib import import_source
 from scripts.generate_multi_bitmap_transaction import build as generate
+from scripts.generate_graph_phase_inputs import build as generate_graph_phase_inputs
 from scripts.generate_graph_phase_coordinator import build as generate_graph_phase_coordinator
 from scripts.generate_indexed_graph_coordinator import build as generate_indexed_graph_coordinator
 from scripts.generate_page_io import PAGE_SIZE
@@ -571,7 +572,7 @@ class MultiBitmapTransactionTests(unittest.TestCase):
                 cc=base.CC, ar=base.AR, output_root=cls.root / "build",
                 linkage=linkage, libraries=deps)
             cls.transaction_manifests[linkage] = manifest
-            _, _, _, input_manifest = build_library(
+            _, _, input_artifact, input_manifest = build_library(
                 cls.root / "graph-phase-inputs.sqlite", f"transaction-phase-inputs-{linkage}",
                 cc=base.CC, ar=base.AR, output_root=cls.root / "build", linkage=linkage,
                 libraries=[cls.all_manifests[linkage]["page"]])
@@ -583,6 +584,7 @@ class MultiBitmapTransactionTests(unittest.TestCase):
                            directory / f"inventory-multi-{linkage}.library.json"])
             cls.coordinator_manifests[linkage] = coordinator_manifest
             if linkage == "shared":
+                cls.loaded[78] = ctypes.CDLL(str(input_artifact))
                 cls.loaded[68] = ctypes.CDLL(str(artifact))
                 cls.loaded[79] = ctypes.CDLL(str(coordinator_artifact))
                 _, _, artifact, directory_manifest = build_library(
@@ -5185,6 +5187,15 @@ class MultiBitmapTransactionTests(unittest.TestCase):
         self.assertEqual(json.loads(self.transaction_manifests["shared"].read_text())["exports"], expected_exports)
         intentions = read_library(self.loaded[68]._name)
         self.assertEqual([item["external_id"] for item in intentions["exports"]], expected_exports)
+        phase_inputs = generate_graph_phase_inputs()
+        self.assertEqual(json.loads((base.ROOT / "gubid/data/stdlib/graph-phase-inputs.json").read_text()),
+                         phase_inputs)
+        self.assertEqual([item["external_id"] for item in read_library(self.loaded[78]._name)["exports"]], [1, 2])
+        for exported in phase_inputs["public_functions"]:
+            signature = inspect_function(self.root / "graph-phase-inputs.sqlite",
+                                         exported["node_id"])["functions"][0]["signature"]
+            self.assertTrue(all(argument["intention"] for argument in signature["parameters"]))
+            self.assertTrue(signature["returns"][0]["intention"])
         coordinator = generate_graph_phase_coordinator()
         self.assertEqual(json.loads((base.ROOT / "gubid/data/stdlib/graph-phase-coordinator.json").read_text()),
                          coordinator)
@@ -17793,9 +17804,23 @@ class MultiBitmapTransactionTests(unittest.TestCase):
                 phase_identity_stage(runtime, phased_identity, phase_creations, phase_updates, phase_removals,
                                      **phase_identity_limits)
         self.assertEqual(self.contents(phased_identity, size), saved)
-        with patch("sqlite3.connect", side_effect=AssertionError("SQLite must not be used")):
+
+        def fail_alias_resolution(call, library, operation, *values):
+            result = invoke(call, library, operation, *values)
+            if (library, operation) == (78, 2):
+                raise RuntimeError("injected alias resolution failure")
+            return result
+
+        with patch.object(bitmap_directory, "_invoke", side_effect=fail_alias_resolution):
+            with self.assertRaisesRegex(RuntimeError, "injected alias resolution"):
+                phase_identity_stage(runtime, phased_identity, phase_creations, phase_updates, phase_removals,
+                                     **phase_identity_limits)
+        self.assertEqual(self.contents(phased_identity, size), saved)
+        with patch("sqlite3.connect", side_effect=AssertionError("SQLite must not be used")), \
+                patch.object(bitmap_directory, "_invoke", wraps=invoke) as phase_invocations:
             phase_identity_result = phase_identity_stage(
                 runtime, phased_identity, phase_creations, phase_updates, phase_removals, **phase_identity_limits)
+        self.assertEqual(sum(call.args[1:3] == (78, 2) for call in phase_invocations.call_args_list), 5)
         self.assertEqual(phase_identity_result["aliases"], phase_reference_result["aliases"])
         self.assertEqual(phase_identity_result["edge_ids"], phase_reference_result["edges"])
         self.assertEqual(phase_identity_result["edge_aliases"], {"a": 1})
@@ -17841,9 +17866,11 @@ class MultiBitmapTransactionTests(unittest.TestCase):
             phase_identity_stage(runtime, auto_binding, auto_binding_creations, auto_binding_updates, [],
                                  **(auto_binding_limits | {"binding_inserts": auto_bindings * 4}))
         self.assertEqual(self.contents(auto_binding, size), saved)
-        with patch("sqlite3.connect", side_effect=AssertionError("SQLite must not be used")):
+        with patch("sqlite3.connect", side_effect=AssertionError("SQLite must not be used")), \
+                patch.object(bitmap_directory, "_invoke", wraps=invoke) as binding_invocations:
             auto_binding_result = phase_identity_stage(
                 runtime, auto_binding, auto_binding_creations, auto_binding_updates, [], **auto_binding_limits)
+        self.assertEqual(sum(call.args[1:3] == (78, 2) for call in binding_invocations.call_args_list), 2)
         self.assertEqual(auto_binding_result["created_bindings"], 2)
         self.assertEqual(auto_binding_result["aliases"], auto_binding_reference_result["aliases"])
         self.assertEqual(auto_binding_result["edge_ids"], auto_binding_reference_result["edges"])
@@ -17941,11 +17968,13 @@ class MultiBitmapTransactionTests(unittest.TestCase):
                 indexed_phase_stage(runtime, indexed_phase, outgoing, incoming, phase_creations, phase_updates,
                                     indexed_phase_removals, **indexed_phase_limits)
         self.assertEqual(self.contents(indexed_phase, size), indexed_before)
-        with patch("sqlite3.connect", side_effect=AssertionError("SQLite must not be used")):
+        with patch("sqlite3.connect", side_effect=AssertionError("SQLite must not be used")), \
+                patch.object(bitmap_directory, "_invoke", wraps=invoke) as phase_invocations:
             indexed_phase_result = indexed_phase_stage(runtime, indexed_phase, outgoing, incoming, phase_creations,
                                                       phase_updates, indexed_phase_removals, **indexed_phase_limits)
             indexed_phase_report = bitmap_directory.validate_rooted_bitmap_catalog_adjacency_gubid_draft(
                 runtime, indexed_phase, outgoing, incoming, **plan_limits, max_children=1, max_scanned_edges=8)
+        self.assertEqual(sum(call.args[1:3] == (78, 2) for call in phase_invocations.call_args_list), 4)
         self.assertEqual(indexed_phase_result["aliases"], indexed_phase_reference_result["aliases"])
         self.assertEqual(indexed_phase_result["edge_ids"], indexed_phase_reference_result["edges"])
         self.assertEqual(indexed_phase_result["edge_aliases"], {"a": 1})
@@ -18082,10 +18111,12 @@ class MultiBitmapTransactionTests(unittest.TestCase):
                 discovered_phase_stage(runtime, discovered_auto_binding, auto_binding_creations,
                                        auto_binding_updates, [], **indexed_auto_binding_limits)
         self.assertEqual(self.contents(discovered_auto_binding, size), discovered_before)
-        with patch("sqlite3.connect", side_effect=AssertionError("SQLite must not be used")):
+        with patch("sqlite3.connect", side_effect=AssertionError("SQLite must not be used")), \
+                patch.object(bitmap_directory, "_invoke", wraps=invoke) as binding_invocations:
             discovered_auto_binding_result = discovered_phase_stage(
                 runtime, discovered_auto_binding, auto_binding_creations, auto_binding_updates, [],
                 **indexed_auto_binding_limits)
+        self.assertEqual(sum(call.args[1:3] == (78, 2) for call in binding_invocations.call_args_list), 2)
         self.assertEqual(discovered_auto_binding_result["graph"]["created_bindings"], 2)
         self.assertEqual(discovered_auto_binding_result["aliases"], auto_binding_reference_result["aliases"])
         with CatalogSnapshot(auto_binding_reference, multi_bitmap=True) as snapshot:
@@ -19155,6 +19186,47 @@ class MultiBitmapTransactionTests(unittest.TestCase):
              redirect_stdout(output), redirect_stderr(errors):
             self.assertEqual(main(["rooted-validate", str(published), *validation[2:]]), 0, errors.getvalue())
         self.assertEqual(json.loads(output.getvalue())["record_count"], 1)
+
+    def test_gubid_resolves_numeric_graph_aliases(self):
+        def pack(values):
+            return b"".join(value.to_bytes(8, "little") for value in values)
+
+        binding_data = pack((7, 1, 2**63 - 1, 2, 0, 0, 11, 0, 100))
+        request_data = pack((7, 11, 7, 2))
+        bindings, requests, output = self.buffer(len(binding_data)), self.buffer(len(request_data)), self.buffer(64)
+        self.write(bindings, binding_data)
+        self.write(requests, request_data)
+        self.assertEqual(self.call(78, 2, bindings, requests, 7, output), (0, 4))
+        self.assertEqual(self.contents(output, 64), pack((1, 2**63 - 1, 0, 100, 1, 2**63 - 1, 0, 0)))
+        duplicate, invalid_sign, invalid_token, missing = (
+            self.buffer(48), self.buffer(24), self.buffer(24), self.buffer(8))
+        self.write(duplicate, pack((3, 0, 1, 3, 1, 0)))
+        self.write(invalid_sign, pack((1, 2, 0)))
+        self.write(invalid_token, pack((0, 0, 0)))
+        self.write(missing, pack((999,)))
+        for source, query, limit, destination in (
+                (duplicate, requests, 6, output), (invalid_sign, requests, 5, output),
+                (invalid_token, requests, 5, output), (bindings, missing, 4, self.buffer(16)),
+                (bindings, requests, 6, output), (self.buffer(23), requests, 5, output),
+                (bindings, self.buffer(7), 4, self.buffer(0)), (bindings, requests, 7, self.buffer(63)),
+                (bindings, requests, -1, output), (bindings, requests, 7, bindings)):
+            self.assertNotEqual(self.call(78, 2, source, query, limit, destination)[0], 0)
+        self.assertEqual(self.contents(bindings, len(binding_data)), binding_data)
+        self.assertEqual(self.contents(requests, len(request_data)), request_data)
+        self.assertEqual(self.call(78, 2, self.buffer(0), self.buffer(0), 0, self.buffer(0)), (0, 0))
+
+    def test_graph_alias_reference_resolution_preserves_signed_ids(self):
+        runtime = NativeCatalogRuntime({**self.loaded, **self.runtimes})
+        references = [{"id": "minimum"}, {"id": "zero"}, {"id": "minimum"}, {"id": "maximum"}]
+        bitmap_directory._resolve_graph_alias_references(
+            runtime, [(entry, "id") for entry in references],
+            {"minimum": -(2**63), "zero": 0, "maximum": 2**63 - 1}, "edge")
+        self.assertEqual([entry["id"] for entry in references], [-(2**63), 0, -(2**63), 2**63 - 1])
+        invalid = [{"id": "known"}, {"id": "missing"}]
+        with self.assertRaisesRegex(ValueError, "Unknown edge alias"):
+            bitmap_directory._resolve_graph_alias_references(
+                runtime, [(entry, "id") for entry in invalid], {"known": -1}, "edge")
+        self.assertEqual(invalid, [{"id": "known"}, {"id": "missing"}])
 
     def test_gubid_plans_automatic_node_ids(self):
         from gubid.spec import RESERVED_NODE_ID_MAX

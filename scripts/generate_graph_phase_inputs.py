@@ -115,6 +115,76 @@ def build():
         result_intention=("Number of ordered entries. The grouped buffers exactly match their entries in order. "
                           "This checks framing and equality, not graph semantics or record validity."),
         return_argument_intention="Number of matching creation entries.")
+
+    writer = g.node(K.EXTERNAL_FUNCTION, "Write an unsigned catalog number.")
+    prototype, writer_args = g.prototype(("int64", "int64", "int64"), "int64")
+    g.edge(writer, prototype, 1, 0)
+    g.imports.append({"local_node_id": writer, "library_id": 9, "external_id": 15,
+                      "source": 0, "bundle_version": None})
+
+    def write(handle, offset, number):
+        return g.call(writer, writer_args, (handle, offset, number))
+
+    def resolve_aliases(block, args):
+        s = Steps(block)
+        state = s.declare(c(0), "Check limits and distinct input and output buffers.")
+        s.require(le(c(0), a(args, 2)), state)
+        for left in (0, 1, 3):
+            for right in (0, 1, 3):
+                if left < right:
+                    s.require(eq(eq(a(args, left), a(args, right)), c(0)), state)
+        binding_bytes = s.declare(g.native_call(6, 11, a(args, 0)), "Measure alias bindings.")
+        request_bytes = s.declare(g.native_call(6, 11, a(args, 1)), "Measure requested aliases.")
+        s.require(eq(op("remainder", v(binding_bytes), c(24)), c(0)), state)
+        s.require(eq(op("remainder", v(request_bytes), c(8)), c(0)), state)
+        bindings = s.declare(op("divide", v(binding_bytes), c(24)), "Count alias bindings.")
+        requests = s.declare(op("divide", v(request_bytes), c(8)), "Count requested aliases.")
+        s.require(le(v(bindings), a(args, 2)), state)
+        s.require(le(v(requests), op("subtract", a(args, 2), v(bindings))), state)
+        s.require(le(v(requests), c((2**63 - 1) // 16)), state)
+        s.require(eq(g.native_call(6, 11, a(args, 3)), op("multiply", v(requests), c(16))), state)
+        index = s.declare(c(0), "Validate every distinct alias binding.")
+        scan = s.loop(op("less", v(index), v(bindings)))
+        offset = scan.declare(op("multiply", v(index), c(24)), "Locate the alias binding.")
+        token = scan.declare(read(a(args, 0), v(offset)), "Read the positive alias token.")
+        scan.require(op("less", c(0), v(token)), state)
+        sign = scan.declare(read(a(args, 0), op("add", v(offset), c(8))), "Read the sign.")
+        scan.require(le(v(sign), c(1)), state)
+        scan.edge(read(a(args, 0), op("add", v(offset), c(16))))
+        previous = scan.declare(c(0), "Reject earlier bindings for the same token.")
+        duplicates = scan.loop(op("less", v(previous), v(index)))
+        duplicates.require(eq(eq(v(token), read(a(args, 0), op("multiply", v(previous), c(24)))), c(0)), state)
+        duplicates.edge(g.assign(previous, op("add", v(previous), c(1))))
+        scan.edge(g.assign(index, op("add", v(index), c(1))))
+        s.edge(g.assign(index, c(0)))
+        fill = s.loop(op("less", v(index), v(requests)))
+        requested = fill.declare(read(a(args, 1), op("multiply", v(index), c(8))), "Read the requested token.")
+        fill.require(op("less", c(0), v(requested)), state)
+        position = fill.declare(c(0), "Find its binding.")
+        found = fill.declare(c(0), "Record whether the token was found.")
+        search = fill.loop(op("multiply", op("less", v(position), v(bindings)), eq(v(found), c(0))))
+        binding_offset = search.declare(op("multiply", v(position), c(24)), "Locate the candidate binding.")
+        match, _ = search.branch(eq(v(requested), read(a(args, 0), v(binding_offset))))
+        target_offset = match.declare(op("multiply", v(index), c(16)), "Locate the resolved signed ID.")
+        match.edge(write(a(args, 3), v(target_offset), read(a(args, 0), op("add", v(binding_offset), c(8)))))
+        match.edge(write(a(args, 3), op("add", v(target_offset), c(8)),
+                         read(a(args, 0), op("add", v(binding_offset), c(16)))))
+        match.edge(g.assign(found, c(1)))
+        search.edge(g.assign(position, op("add", v(position), c(1))))
+        fill.require(eq(v(found), c(1)), state)
+        fill.edge(g.assign(index, op("add", v(index), c(1))))
+        return v(requests), s.position
+
+    g.function(
+        2, ("int64",) * 4, "int64", "Resolve bounded numeric graph alias references.", resolve_aliases,
+        parameter_intentions=("Distinct packed bindings of positive token, sign and complemented magnitude.",
+                              "Packed positive tokens to resolve in input order; repetitions are allowed.",
+                              "Nonnegative limit on bindings plus requested tokens.",
+                              "Distinct output sized to sixteen bytes per requested token."),
+        result_intention=("Number of resolved tokens. Binding tokens must be distinct, signs zero or one and "
+                          "every request present. Output is a sequence of sign and complemented magnitude pairs. "
+                          "Discard output on failure. This does not validate graph semantics or reserve IDs."),
+        return_argument_intention="Number of resolved alias references.")
     document = g.document()
     document["metadata"][0]["library_id"] = 78
     return document

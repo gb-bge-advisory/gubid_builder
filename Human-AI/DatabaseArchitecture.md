@@ -2459,13 +2459,26 @@ order, skips all explicit edge IDs and resolves node aliases in Python.
 Plans and staging require the same stable exclusive view and do not publish.
 `stage_rooted_bitmap_auto_identity_phases_gubid_draft` extends unindexed
 automatic-identity drafts to separately validated creation, update and removal
-phases. Python resolves creation-node aliases in later node references; edge
+phases. Creation-node aliases can be used in later node references; edge
 creations can also define separate aliases for later edge updates and removals.
 Node and edge aliases have separate namespaces. The draft retains private-copy,
 stable-view and final-copy requirements and does not publish.
 Optional logical export/import binding inserts resolve creation-node aliases
 and run after the graph phases; all three split modes are required. Explicit
 physical binding frames remain supported without alias substitution.
+These phase wrappers map names to numeric tokens in Python and use library
+78:2 to resolve creation endpoints, later references and logical binding
+inserts. Creation-only wrappers retain Python resolution. Its distinct byte buffers hold
+24-byte `(positive token, sign, complemented magnitude)` bindings, 8-byte
+positive request tokens, and exactly 16 output bytes per request. Numbers
+are little-endian catalog numbers; sign is zero or one and negative IDs use
+magnitude `-id-1`. Binding tokens must be unique, requests may repeat, and
+the nonnegative limit bounds bindings plus requests. Invalid framing, alias
+buffers, malformed numbers, duplicate bindings and missing tokens fail.
+Duplicate checks and lookup scan bindings linearly, so this bound does not
+make the work linear; this prototype is not large-batch performance-qualified.
+Discard output on failure: it may be partially written. This operation does
+not validate graph semantics, allocate or reserve IDs, stage or publish.
 Explicit-index and discoverable-index auto-identity phase variants also stage
 adjacency changes with the graph and reserve index and manifest pages as
 applicable. They retain the same phase-validity and publication restrictions.

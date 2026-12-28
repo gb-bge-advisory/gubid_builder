@@ -94,6 +94,10 @@ resolve creation-node aliases in later updates and removals; edge update and
 removal IDs can use separate aliases declared on creation edges.
 Optional post-phase logical binding inserts also resolve node aliases and
 require creation, node-update and constant-update split modes.
+In these phase wrappers Python maps names to tokens, and library 78:2 resolves
+creation endpoints, subsequent references and logical binding inserts to signed
+IDs. Node and edge namespaces remain separate. It reserves no IDs and does not
+validate graph semantics; discard its output on failure.
 An experimental unindexed creation-draft wrapper uses the plan and resolves
 node aliases in Python; edge IDs are still explicit and publication is separate.
 An explicit-index draft wrapper also maintains adjacency indexes while

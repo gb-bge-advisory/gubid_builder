@@ -205,6 +205,11 @@ split updates without bindings use 80:26 and 80:25 respectively, selecting the e
 underlying overflow coordinators.
 Python still packs operations and validates ownership; experimental draft
 catalog and index validation runs without SQLite. Publication is separate.
+Library 78:2 resolves bounded numeric alias requests to signed ID pairs in the
+automatic-identity phase wrappers; Python maps user-facing names to tokens.
+Creation-only wrappers still resolve aliases in Python. The resolver requires
+distinct buffers and unique binding tokens, permits repeated requests and
+requires discarding output on failure. It reserves no IDs.
 Explicit-root and discovered draft validators do not authorize a switch.
 Experimental library 80:4 combines pre-phase adjacency key collection with
 graph phases and post-phase key collection on a private write set. It uses
