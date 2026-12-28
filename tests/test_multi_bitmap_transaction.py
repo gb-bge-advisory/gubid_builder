@@ -19238,6 +19238,21 @@ class MultiBitmapTransactionTests(unittest.TestCase):
         self.assertEqual(self.contents(bindings, len(binding_data)), binding_data)
         self.assertEqual(self.contents(requests, len(request_data)), request_data)
         self.assertEqual(self.call(78, 2, self.buffer(0), self.buffer(0), 0, self.buffer(0)), (0, 0))
+        for data in (pack((2**63, 0, 0)), pack((1, 2**63, 0)), pack((1, 0, 2**63))):
+            malformed = self.buffer(24)
+            self.write(malformed, data)
+            self.assertNotEqual(self.call(78, 2, malformed, self.buffer(0), 1, self.buffer(0))[0], 0)
+            self.assertEqual(self.contents(malformed, 24), data)
+        malformed_request = self.buffer(8)
+        self.write(malformed_request, pack((2**63,)))
+        self.assertNotEqual(self.call(78, 2, bindings, malformed_request, 4, self.buffer(16))[0], 0)
+        self.assertEqual(self.contents(malformed_request, 8), pack((2**63,)))
+        partial_requests, partial_output = self.buffer(16), self.buffer(32)
+        self.write(partial_requests, pack((7, 999)))
+        self.assertNotEqual(self.call(78, 2, bindings, partial_requests, 5, partial_output)[0], 0)
+        self.assertEqual(self.contents(partial_output, 16), pack((1, 2**63 - 1)))
+        self.assertEqual(self.contents(bindings, len(binding_data)), binding_data)
+        self.assertEqual(self.contents(partial_requests, 16), pack((7, 999)))
 
     def test_graph_alias_reference_resolution_preserves_signed_ids(self):
         runtime = NativeCatalogRuntime({**self.loaded, **self.runtimes})
