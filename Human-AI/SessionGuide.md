@@ -69,12 +69,13 @@ int64 exhaustion rather than using SQLite's random-rowid fallback. Library
 68:261 requires numerically sorted distinct signed IDs and scans them linearly.
 68:258 composes node and edge plans with a combined operation limit; 68:260
 uses the sorted node planner, and 68:262 uses both sorted planners. Callers
-discard both outputs on failure. `plan_rooted_bitmap_graph_ids_gubid` sorts
-both request sets and uses 262 on validated version-two drafts.
+discard both outputs on failure. Library 68:263 sorts unordered requests in
+scoped GUBID workspaces and calls 262; `plan_rooted_bitmap_graph_ids_gubid`
+uses it on validated version-two drafts.
 `plan_rooted_bitmap_edge_ids_gubid` exposes this on validated version-two
 drafts; requested IDs still require separate existence checks.
 `stage_rooted_bitmap_auto_identity_batch_gubid_draft` plans both node and edge
-IDs with 68:262 for an unindexed creation draft and returns edge IDs in input order;
+IDs with 68:263 for an unindexed creation draft and returns edge IDs in input order;
 indexed and discoverable counterparts also maintain adjacency indexes.
 Automatic-identity phases wrappers resolve creation-node aliases in later
 updates and removals, including for indexed and discoverable drafts; edge

@@ -87,12 +87,12 @@ rowid fallback. Library 68:261 scans numerically sorted explicit signed IDs
 linearly. `plan_rooted_bitmap_edge_ids_gubid` sorts its requests and uses 261 after
 version-two draft validation; the plan does not reserve or stage IDs.
 Library 68:258 composes both plans under a combined operation limit; 68:260
-uses the sorted node planner and 68:262 uses both sorted planners. None validates
-the catalog or reserves identities.
-`plan_rooted_bitmap_graph_ids_gubid` sorts both request sets and uses 262 after
-version-two draft validation.
+uses the sorted node planner and 68:262 uses both sorted planners. Library
+68:263 sorts unordered requests in scoped GUBID workspaces and calls 262. None
+validates the catalog or reserves identities. `plan_rooted_bitmap_graph_ids_gubid`
+uses 263 after version-two draft validation.
 An unindexed automatic-identity creation draft combines node and edge plans,
-using 68:262 and returning edge IDs in input order without publication;
+using 68:263 and returning edge IDs in input order without publication;
 explicit-index and discoverable-index variants also maintain adjacency indexes.
 Three-phase drafts, including explicit-index and discoverable-index variants,
 resolve creation-node aliases in later updates and removals; edge update and

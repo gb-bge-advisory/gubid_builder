@@ -222,10 +222,11 @@ autopilot inbox and question/answer file protocol.
   261 after version-two draft validation without SQLite.
   Library 68:258 composes node and signed-edge plans under one combined
   operation limit; 68:260 uses 68:259 and requires sorted explicit node IDs,
-  while 68:262 uses both sorted planners.
+  while 68:262 uses both sorted planners. Library 68:263 sorts unordered
+  requests in scoped GUBID workspaces and calls 262 without changing inputs.
   Callers must discard both outputs on failure.
-  `plan_rooted_bitmap_graph_ids_gubid` sorts both request sets and uses 262 after
-  version-two draft validation without SQLite.
+  `plan_rooted_bitmap_graph_ids_gubid` uses 263 after version-two draft
+  validation without SQLite.
   `stage_rooted_bitmap_auto_node_batch_gubid_draft` uses this plan for an
   unindexed version-two creation draft, resolving node alias tokens with 78:3.
   `stage_rooted_bitmap_indexed_auto_node_batch_gubid_draft` also maintains
@@ -235,7 +236,7 @@ autopilot inbox and question/answer file protocol.
   These auto-node wrappers still require explicit edge IDs.
   `stage_rooted_bitmap_auto_identity_batch_gubid_draft` also plans edge IDs
   for unindexed version-two creation drafts; indexed and discoverable
-  auto-identity wrappers maintain both adjacency indexes. These use 68:262
+  auto-identity wrappers maintain both adjacency indexes. These use 68:263
   for combined identity planning. Publication and SQLite authority are unchanged.
   `stage_rooted_bitmap_auto_identity_phases_gubid_draft` additionally stages
   unindexed updates and removals, resolving node aliases in those phases;

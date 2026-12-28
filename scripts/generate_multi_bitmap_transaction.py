@@ -8086,7 +8086,7 @@ def build():
                           "discards output on failure. Exhaustion fails rather than using SQLite random IDs. "
                           "Planning does not reserve, stage or publish."),
         return_argument_intention="Number of planned automatic edge IDs.")
-    g.function(
+    sorted_graph_ids_fn, sorted_graph_ids_args = g.function(
         262, ("int64",) * 12, "int64", "Plan graph IDs against sorted explicit node and edge IDs.",
         lambda block, args: plan_graph_ids(block, args, sorted_node_ids_fn, sorted_node_ids_args,
                                           sorted_edge_ids_fn, sorted_edge_ids_args),
@@ -8098,6 +8098,123 @@ def build():
                               "Distinct complete set of explicit positive node IDs in strictly increasing order.",
                               "Distinct complete set of explicit signed edge IDs in strictly increasing numerical "
                               "order, each encoded as sign and complemented magnitude.",
+                              "Nonnegative number of automatic node IDs to plan.",
+                              "Nonnegative number of automatic edge IDs to plan.",
+                              "Nonnegative combined limit on explicit and automatic node and edge IDs.",
+                              "Distinct output sized to exactly eight bytes per automatic node ID.",
+                              "Distinct output sized to exactly sixteen bytes per automatic edge ID."),
+        result_intention=("Total planned node and edge IDs. Caller supplies complete explicit ID sets, validates "
+                          "trees, ownership and requested IDs, holds the exclusive view stable through staging and "
+                          "discards both outputs on failure. Edge exhaustion fails rather than using SQLite random "
+                          "IDs. Planning does not reserve IDs, stage graph records or publish."),
+        return_argument_intention="Total number of planned automatic node and edge IDs.")
+
+    def plan_unsorted_graph_ids(block, args):
+        s = Steps(block)
+        state = s.declare(c(0), "Check limits and distinct caller buffers before allocating workspaces.")
+        cache = s.declare(call(18, 9, a(args, 0)), "Borrow the active write set's cache.")
+        handles = (a(args, 0), v(cache), a(args, 5), a(args, 6), a(args, 10), a(args, 11))
+        for index, first in enumerate(handles):
+            for second in handles[index + 1:]:
+                s.require(eq(eq(first, second), c(0)), state, "bounds_exception")
+        for index in (7, 8, 9):
+            s.require(le(c(0), a(args, index)), state, "bounds_exception")
+        node_bytes = s.declare(g.native_call(6, 11, a(args, 5)), "Measure explicit node requests.")
+        edge_bytes = s.declare(g.native_call(6, 11, a(args, 6)), "Measure explicit edge requests.")
+        s.require(eq(op("remainder", v(node_bytes), c(8)), c(0)), state, "bounds_exception")
+        s.require(eq(op("remainder", v(edge_bytes), c(16)), c(0)), state, "bounds_exception")
+        node_count = s.declare(op("divide", v(node_bytes), c(8)), "Count explicit nodes.")
+        edge_count = s.declare(op("divide", v(edge_bytes), c(16)), "Count explicit edges.")
+        remaining = s.declare(a(args, 9), "Enforce the shared operation limit.")
+        for count in (v(node_count), v(edge_count), a(args, 7), a(args, 8)):
+            s.require(le(count, v(remaining)), state, "bounds_exception")
+            s.edge(g.assign(remaining, op("subtract", v(remaining), count)))
+        s.require(le(a(args, 7), c((2**63 - 1) // 8)), state, "bounds_exception")
+        s.require(le(a(args, 8), c((2**63 - 1) // 16)), state, "bounds_exception")
+        s.require(eq(g.native_call(6, 11, a(args, 10)), op("multiply", a(args, 7), c(8))),
+                  state, "bounds_exception")
+        s.require(eq(g.native_call(6, 11, a(args, 11)), op("multiply", a(args, 8), c(16))),
+                  state, "bounds_exception")
+        result = s.declare(c(0), "Count the planned graph IDs.")
+
+        def scoped(steps, allocate, release, intention, callback):
+            handle = steps.declare(allocate, intention)
+            body, cleanup = Steps(g.node(K.BLOCK)), Steps(g.node(K.BLOCK))
+            callback(body, v(handle))
+            cleanup.edge(release(v(handle)))
+            steps.edge(g.call(BUILTINS["scoped_cleanup"],
+                              (BUILTINS["scoped_body_argument"], BUILTINS["scoped_finally_argument"]),
+                              (body.block, cleanup.block)))
+
+        def nodes_scope(steps, nodes):
+            def edges_scope(steps, edges):
+                position = steps.declare(c(0), "Load explicit positive node IDs.")
+                load_nodes = steps.loop(op("less", v(position), v(node_count)))
+                node = load_nodes.declare(call(9, 14, a(args, 5), op("multiply", v(position), c(8))),
+                                          "Read a requested node ID.")
+                load_nodes.require(op("less", c(0), v(node)), state, "bounds_exception")
+                load_nodes.edge(call(7, 4, nodes, v(position), v(node)))
+                load_nodes.edge(g.assign(position, op("add", v(position), c(1))))
+                steps.edge(g.assign(position, c(0)))
+                load_edges = steps.loop(op("less", v(position), v(edge_count)))
+                offset = load_edges.declare(op("multiply", v(position), c(16)), "Locate a signed edge ID.")
+                sign = load_edges.declare(call(9, 14, a(args, 6), v(offset)), "Read the edge sign.")
+                load_edges.require(le(v(sign), c(1)), state, "binary_format_exception")
+                value = load_edges.declare(call(9, 14, a(args, 6), op("add", v(offset), c(8))),
+                                           "Read the complemented edge magnitude.")
+                negative, _ = load_edges.branch(eq(v(sign), c(1)))
+                negative.edge(g.assign(value, op("subtract", op("subtract", c(0), v(value)), c(1))))
+                load_edges.edge(call(7, 4, edges, v(position), v(value)))
+                load_edges.edge(g.assign(position, op("add", v(position), c(1))))
+                steps.edge(call(7, 26, nodes))
+                steps.edge(call(7, 26, edges))
+
+                def node_buffer_scope(inner, sorted_nodes):
+                    def edge_buffer_scope(inner, sorted_edges):
+                        index = inner.declare(c(0), "Encode sorted explicit nodes.")
+                        encode_nodes = inner.loop(op("less", v(index), v(node_count)))
+                        encode_nodes.edge(call(9, 15, sorted_nodes, op("multiply", v(index), c(8)),
+                                               call(7, 3, nodes, v(index))))
+                        encode_nodes.edge(g.assign(index, op("add", v(index), c(1))))
+                        inner.edge(g.assign(index, c(0)))
+                        encode_edges = inner.loop(op("less", v(index), v(edge_count)))
+                        value = encode_edges.declare(call(7, 3, edges, v(index)), "Read a sorted signed edge ID.")
+                        sign = encode_edges.declare(c(0), "Encode the edge sign.")
+                        magnitude = encode_edges.declare(v(value), "Encode its complemented magnitude.")
+                        negative, _ = encode_edges.branch(op("less", v(value), c(0)))
+                        negative.edge(g.assign(sign, c(1)))
+                        negative.edge(g.assign(magnitude, op("subtract", c(0), op("add", v(value), c(1)))))
+                        offset = encode_edges.declare(op("multiply", v(index), c(16)), "Locate the output pair.")
+                        encode_edges.edge(call(9, 15, sorted_edges, v(offset), v(sign)))
+                        encode_edges.edge(call(9, 15, sorted_edges, op("add", v(offset), c(8)), v(magnitude)))
+                        encode_edges.edge(g.assign(index, op("add", v(index), c(1))))
+                        inner.edge(g.assign(result, g.call(
+                            sorted_graph_ids_fn, sorted_graph_ids_args,
+                            (*(a(args, index) for index in range(5)), sorted_nodes, sorted_edges,
+                             *(a(args, index) for index in range(7, 12))))))
+                    scoped(inner, g.native_call(6, 10, v(edge_bytes)),
+                           lambda handle: g.native_call(6, 17, handle),
+                           "Allocate sorted signed edge fields.", edge_buffer_scope)
+                scoped(steps, g.native_call(6, 10, v(node_bytes)),
+                       lambda handle: g.native_call(6, 17, handle),
+                       "Allocate sorted node fields.", node_buffer_scope)
+            scoped(steps, call(7, 1, v(edge_count)), lambda handle: call(7, 10, handle),
+                   "Allocate the signed edge sorting vector.", edges_scope)
+        scoped(s, call(7, 1, v(node_count)), lambda handle: call(7, 10, handle),
+               "Allocate the node sorting vector.", nodes_scope)
+        return v(result), s.position
+
+    g.function(
+        263, ("int64",) * 12, "int64", "Sort explicit graph IDs and plan automatic identities.",
+        plan_unsorted_graph_ids,
+        parameter_intentions=("Active write set bound to a stable exclusively locked cache.",
+                              "Root page ID of the previously validated node tree.",
+                              "Root page ID of the previously validated positive edge tree.",
+                              "Root page ID of the previously validated negative edge tree.",
+                              "Root page ID of the previously validated special edge tree.",
+                              "Distinct complete set of explicit positive node IDs in any order.",
+                              "Distinct complete set of explicit signed edge IDs in any order, "
+                              "each encoded as sign and complemented magnitude.",
                               "Nonnegative number of automatic node IDs to plan.",
                               "Nonnegative number of automatic edge IDs to plan.",
                               "Nonnegative combined limit on explicit and automatic node and edge IDs.",

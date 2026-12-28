@@ -2451,15 +2451,18 @@ It inherits both planners' validated-tree and stable-view requirements; either
 output may be changed on failure and both must be discarded. Library 68:260
 instead uses 68:259 and requires strictly increasing explicit node IDs.
 Library 68:261 requires strictly increasing numerical signed edge IDs and
-scans them linearly; 68:262 combines both sorted planners.
-`plan_rooted_bitmap_graph_ids_gubid` sorts both request sets and uses 262 after
-version-two GUBID draft validation. It does not check whether explicit IDs
+scans them linearly; 68:262 combines both sorted planners. Library 68:263
+copies unordered explicit IDs into scoped numeric vectors, sorts them and
+uses 262 with private encoded streams. Inputs remain unchanged; both outputs
+must be discarded on failure.
+`plan_rooted_bitmap_graph_ids_gubid` uses 263 after version-two GUBID draft
+validation. It does not check whether explicit IDs
 already exist or reserve the planned IDs.
 `plan_rooted_bitmap_edge_ids_gubid` validates a version-two draft without
 SQLite, sorts and packs explicit signed IDs and uses 68:261. It does not
 check whether explicitly requested IDs already exist.
 `stage_rooted_bitmap_auto_identity_batch_gubid_draft` combines both planners
-through 68:262 with the unindexed version-two creation path. It returns edge IDs in input
+through 68:263 with the unindexed version-two creation path. It returns edge IDs in input
 order, skips all explicit edge IDs and resolves node alias tokens with 78:3.
 Plans and staging require the same stable exclusive view and do not publish.
 `stage_rooted_bitmap_auto_identity_phases_gubid_draft` extends unindexed
@@ -2517,7 +2520,7 @@ version-three indexed draft privately, reserves the discovered manifest,
 stages the same indexed creation path and validates the restored draft before
 copying it back. It has the same stable-view and final-copy requirements.
 The indexed and discoverable `auto_identity` draft wrappers also plan edge IDs,
-using 68:262 and including index pages and the discovered manifest in planner reservations.
+using 68:263 and including index pages and the discovered manifest in planner reservations.
 They retain the same publication, stable-view and final-copy limitations and
 currently repeat validation across the composed planner and staging calls.
 Callers must supply complete roots and external reservations, separately
