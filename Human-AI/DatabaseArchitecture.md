@@ -1936,9 +1936,12 @@ and a cached SQLite snapshot named by the content hash of `code.gubid`.
 |------|---------|
 | 0 | Database header |
 | 1 | Unused |
-| 2 | Allocation bitmap for pages 14 onwards |
+| 2 | Allocation bitmap for the first segment, pages 14 onwards |
 | 3 to 12 | Roots of the ten record trees (one per SQLite table), keyed as in the interchange records |
 | 13 | Root of the chunk tree |
+
+A bitmap covers 32,480 pages. Each further segment begins with its own bitmap
+page. A put takes its pages from one bitmap that still has at least eight free.
 
 - A tree value is `0` followed by the record bytes, or, above 1,023 bytes, `1`,
   the length and the first chunk key. Chunks of 1,024 bytes have consecutive

@@ -712,9 +712,9 @@ autopilot inbox and question/answer file protocol.
   database directory (POSIX). Read and build commands and `graph-apply` accept
   that directory; `graph-apply` is the only way to change it (`gubid/store.py`).
   Opening and committing trust the stored pages and check graph rules on the
-  snapshot; `store-check DIRECTORY` verifies the whole stored database. The
-  limit is about 133 MB (284,000 nodes fit); creating a database that large
-  takes minutes, as does the first read after it.
+  snapshot; `store-check DIRECTORY` verifies the whole stored database. With
+  hundreds of thousands of nodes, creation and the first read after it take
+  minutes.
   Library 35 (`constant-validation.json`) is authored this way, not generated
   (`scripts/export_library.py`). Intentions must make the code understandable
   from the database and helpers alone, including inner functions, parameters,

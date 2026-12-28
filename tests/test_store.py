@@ -112,6 +112,45 @@ class StoreTests(unittest.TestCase):
             code, _, errors = run("store-check", store)
             self.assertEqual(code, 0, errors)
 
+    def test_database_spanning_several_allocation_bitmaps(self):
+        # Real segments cover 128 MB, so this process uses 64-page segments.
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            source, store = root / "source.sqlite", root / "program"
+            create_example(source)
+
+            def document(start, count):
+                return {"format": "gubid-graph-batch", "version": 1, "operations": [
+                    {"op": "node", "id": RESERVED_NODE_ID_MAX + start + index,
+                     "kind": int(NodeKind.TEXT_CONSTANT), "value": "x" * 900} for index in range(count)]}
+
+            apply_batch(source, document(1000, 200))
+            script = (
+                "import json, sys\n"
+                "from gubid import store\n"
+                "store._SEGMENT = 64\n"
+                "created = store.Store(sys.argv[2])\n"
+                "store.Store.create(sys.argv[1], sys.argv[2])\n"
+                "before = created.check()['pages']\n"
+                "for batch in json.load(sys.stdin):\n"
+                "    created.apply(batch)\n"
+                "print(before, created.check()['pages'])\n"
+                "with created.snapshot() as snapshot:\n"
+                "    from gubid.interchange import export_json\n"
+                "    sys.stdout.write(export_json(snapshot))\n")
+            batches = [document(2000, 1), document(3000, 300), document(4000, 40)]
+            result = subprocess.run(
+                [sys.executable, "-c", script, str(source), str(store)], input=json.dumps(batches),
+                text=True, capture_output=True, cwd=ROOT)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            sizes, _, exported = result.stdout.partition("\n")
+            before, after = map(int, sizes.split())
+            self.assertGreater(before, 14 + 2 * 64)
+            self.assertGreater(after, before + 2 * 64)
+            for batch in batches:
+                apply_batch(source, batch)
+            self.assertEqual(exported, export_json(source))
+
 
 class AuthoredLibraryTests(unittest.TestCase):
     def test_authored_library_source_is_its_database_export(self):

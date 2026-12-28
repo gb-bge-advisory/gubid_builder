@@ -34,7 +34,7 @@ once the `native-*` path meets the gates.
 
 | Requirement | Today |
 |-------------|-------|
-| Hold the project's own libraries: about 920,000 nodes, the largest 284,000 | A database directory holds up to about 133 MB; the 284,000-node library fits. The `native-*` catalog stays at about 4,500 small nodes |
+| Hold the project's own libraries: about 920,000 nodes, the largest 284,000 | A database directory holds them; the 284,000-node library was tested. The `native-*` catalog stays at about 4,500 small nodes |
 | Read and change cost that does not grow with database size | A directory change takes 0.3 s at 12,000 nodes and 1.4 s at 284,000. The first snapshot after creation reads every record (170 s at 284,000) |
 | Compile without copying the database | The catalog is copied into in-memory SQLite |
 | Windows publication and recovery | Unsupported |
@@ -47,5 +47,5 @@ once the `native-*` path meets the gates.
 3. Format change for size and cost (accepted): trees of any depth, and
    validation of what a transaction changes instead of the whole graph. Done for
    the database directory (its own layout on library 81; `store-check` verifies
-   the whole database). Multiple allocation bitmaps are next.
+   the whole database).
 4. Windows publication and recovery.

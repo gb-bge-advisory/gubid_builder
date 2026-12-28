@@ -51,8 +51,7 @@ python3 -m gubid graph-apply program batch.json
 
 A change is one GUBID database transaction. Other commands that write are not
 supported on a directory. `python3 -m gubid store-check program` verifies the
-whole stored database. A directory is at most about 133 MB, which holds the
-largest bundled library (284,000 nodes).
+whole stored database.
 
 For initialized locals and a while loop, run `python3 -m gubid example-control
 control.sqlite`, then build that database as above. It prints `4`; see

@@ -13,14 +13,14 @@ status changes, and keep history elsewhere.
   `rooted-*` family. An AI must be able to understand existing code from the
   database and helpers alone. The database directory now has the first three:
   its own layout on deep B+trees (library 81), trusted commits and
-  `store-check`. Next there: multiple allocation bitmaps, faster import and
-  snapshot export, then removing the old catalog and `rooted-*` code.
+  `store-check`. Next there: faster import and snapshot export, then removing
+  the old catalog and `rooted-*` code.
 - SQLite stays authoritative until the gates in
   [AutopilotRoadmap.md](AutopilotRoadmap.md) pass and the user approves.
 - Windows journal publication and recovery are unsupported.
-- Size limits: a database directory is at most about 133 MB (one allocation
-  bitmap); 284,000 nodes fit. The `native-*` commands keep the two-level
-  catalog, about 4,500 small nodes.
+- Size limits: a database directory has no practical limit (284,000 nodes
+  tested). The `native-*` commands keep the two-level catalog, about 4,500 small
+  nodes.
 - Native Windows results and checkpoints: [Progress.md](Progress.md).
 
 ## Where things are
