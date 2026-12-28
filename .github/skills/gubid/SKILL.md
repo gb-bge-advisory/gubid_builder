@@ -236,7 +236,7 @@ autopilot inbox and question/answer file protocol.
   `stage_rooted_bitmap_auto_identity_phases_gubid_draft` additionally stages
   unindexed updates and removals, resolving node aliases in those phases;
   explicit-index and discoverable-index variants maintain adjacency indexes.
-  Edge update and removal IDs remain explicit.
+  Creation edges may have separate aliases for later updates and removals.
   Callers supply complete roots and external reservations. It does not validate
   graph semantics or publish.
   Library 77 operation 3 returns an inclusive lower-bound key from a staged

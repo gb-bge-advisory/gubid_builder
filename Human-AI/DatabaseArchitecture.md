@@ -2460,8 +2460,9 @@ Plans and staging require the same stable exclusive view and do not publish.
 `stage_rooted_bitmap_auto_identity_phases_gubid_draft` extends unindexed
 automatic-identity drafts to separately validated creation, update and removal
 phases. Python resolves creation-node aliases in later node references; edge
-update and removal IDs remain explicit. It retains private-copy, stable-view
-and final-copy requirements and does not publish.
+creations can also define separate aliases for later edge updates and removals.
+Node and edge aliases have separate namespaces. The draft retains private-copy,
+stable-view and final-copy requirements and does not publish.
 Explicit-index and discoverable-index auto-identity phase variants also stage
 adjacency changes with the graph and reserve index and manifest pages as
 applicable. They retain the same phase-validity and publication restrictions.

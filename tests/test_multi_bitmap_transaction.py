@@ -17739,19 +17739,23 @@ class MultiBitmapTransactionTests(unittest.TestCase):
         phase_creations = [
             {"op": "integer", "as": "a", "value": 7, "intention": ""},
             {"op": "node", "as": "b", "kind": int(NodeKind.FUNCTION_DEFINITION), "intention": ""},
-            {"op": "edge", "source": "a", "target": "b", "kind": 2, "position": 0}]
+            {"op": "edge", "as": "a", "source": "a", "target": "b", "kind": 2, "position": 0}]
         phase_updates = [
             {"op": "intention", "node": "a", "value": "b"},
             {"op": "constant", "node": "a", "value": 99},
-            {"op": "update_edge", "id": 1, "source": "a", "target": "a"},
+            {"op": "update_edge", "id": "a", "source": "a", "target": "a"},
             {"op": "entry", "node": "a"}]
-        phase_removals = [{"op": "remove_edge", "id": 1}, {"op": "remove_node", "node": "b"}]
+        phase_removals = [{"op": "remove_edge", "id": "a"}, {"op": "remove_node", "node": "b"}]
         reference_creations = [
             {"op": "node", "as": "a", "kind": int(NodeKind.INTEGER_CONSTANT), "value": 7, "intention": ""},
-            *phase_creations[1:]]
+            phase_creations[1], {key: value for key, value in phase_creations[2].items() if key != "as"}]
+        reference_updates = [operation | ({"id": 1} if operation["op"] == "update_edge" else {})
+                             for operation in phase_updates]
+        reference_removals = [operation | ({"id": 1} if operation["op"] == "remove_edge" else {})
+                              for operation in phase_removals]
         phase_reference_result = apply_batch(phased_identity_reference, {
             "format": "gubid-graph-batch", "version": 1,
-            "operations": [*reference_creations, *phase_updates, *phase_removals]})
+            "operations": [*reference_creations, *reference_updates, *reference_removals]})
         phased_identity = self.buffer(size)
         self.assertEqual(self.call(6, 15, ws, 0, phased_identity, 0, size), (0, 0))
         phase_identity_limits = auto_limits | {
@@ -17764,6 +17768,18 @@ class MultiBitmapTransactionTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "Unknown node alias"):
                 phase_identity_stage(runtime, phased_identity, phase_creations, bad_updates, bad_removals,
                                      **phase_identity_limits)
+            self.assertEqual(self.contents(phased_identity, size), saved)
+        for bad_updates, bad_removals in (
+                ([{"op": "update_edge", "id": "missing", "position": 1}], []),
+                ([], [{"op": "remove_edge", "id": "missing"}])):
+            with self.assertRaisesRegex(ValueError, "Unknown edge alias"):
+                phase_identity_stage(runtime, phased_identity, phase_creations, bad_updates, bad_removals,
+                                     **phase_identity_limits)
+            self.assertEqual(self.contents(phased_identity, size), saved)
+        for bad_alias in ("", None, True, "a"):
+            bad_creations = [*phase_creations, phase_creations[2] | {"as": bad_alias}]
+            with self.assertRaisesRegex(ValueError, "Edge aliases"):
+                phase_identity_stage(runtime, phased_identity, bad_creations, [], [], **phase_identity_limits)
             self.assertEqual(self.contents(phased_identity, size), saved)
 
         def fail_identity_phases(call, library, operation, *values):
@@ -17782,6 +17798,7 @@ class MultiBitmapTransactionTests(unittest.TestCase):
                 runtime, phased_identity, phase_creations, phase_updates, phase_removals, **phase_identity_limits)
         self.assertEqual(phase_identity_result["aliases"], phase_reference_result["aliases"])
         self.assertEqual(phase_identity_result["edge_ids"], phase_reference_result["edges"])
+        self.assertEqual(phase_identity_result["edge_aliases"], {"a": 1})
         self.assertEqual((phase_identity_result["created_nodes"], phase_identity_result["created_edges"],
                           phase_identity_result["updates"], phase_identity_result["removed_nodes"],
                           phase_identity_result["removed_edges"]), (2, 1, 4, 1, 1))
@@ -17861,7 +17878,7 @@ class MultiBitmapTransactionTests(unittest.TestCase):
         indexed_phase_removals = [phase_removals[-1]]
         indexed_phase_reference_result = apply_batch(indexed_phase_reference, {
             "format": "gubid-graph-batch", "version": 1,
-            "operations": [*reference_creations, *phase_updates, *indexed_phase_removals]})
+            "operations": [*reference_creations, *reference_updates, *indexed_phase_removals]})
         indexed_phase_limits = indexed_limits | {"max_operations": 9, "max_intention_bytes": 8,
                                                  "max_constant_bytes": 64, "max_node_splits": 1,
                                                  "max_constant_splits": 1}
@@ -17884,6 +17901,7 @@ class MultiBitmapTransactionTests(unittest.TestCase):
                 runtime, indexed_phase, outgoing, incoming, **plan_limits, max_children=1, max_scanned_edges=8)
         self.assertEqual(indexed_phase_result["aliases"], indexed_phase_reference_result["aliases"])
         self.assertEqual(indexed_phase_result["edge_ids"], indexed_phase_reference_result["edges"])
+        self.assertEqual(indexed_phase_result["edge_aliases"], {"a": 1})
         self.assertEqual((indexed_phase_result["outgoing_changes"], indexed_phase_result["incoming_changes"]), (1, 1))
         self.assertEqual(indexed_phase_report["edges"], 1)
         reservations = bitmap_directory._collect_rooted_bitmap_index_reservations_gubid(
@@ -17976,6 +17994,7 @@ class MultiBitmapTransactionTests(unittest.TestCase):
                                                             **indexed_phase_limits)
         self.assertEqual(discovered_phase_result["aliases"], indexed_phase_reference_result["aliases"])
         self.assertEqual(discovered_phase_result["edge_ids"], indexed_phase_reference_result["edges"])
+        self.assertEqual(discovered_phase_result["edge_aliases"], {"a": 1})
         self.assertEqual((discovered_phase_result["outgoing_changes"], discovered_phase_result["incoming_changes"]),
                          (1, 1))
         with CatalogSnapshot(indexed_phase_reference, multi_bitmap=True) as snapshot:

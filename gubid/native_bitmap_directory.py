@@ -4746,7 +4746,32 @@ def stage_rooted_bitmap_auto_identity_batch_gubid_draft(
     return {**result, "aliases": aliases, "edge_ids": edge_ids}
 
 
-def _resolve_auto_graph_phase_aliases(operations, aliases, *, removals):
+def _prepare_auto_phase_creations(runtime, write_set, operations, *, max_operations, **plan_limits):
+    if (type(max_operations) is not int or not 0 <= max_operations < 2**63 or
+            not isinstance(operations, (tuple, list)) or len(operations) > max_operations):
+        raise ValueError("Invalid graph operation limit")
+    normalized, edge_names = [], []
+    seen = set()
+    for operation in operations:
+        if type(operation) is not dict:
+            raise ValueError("Invalid direct graph operation")
+        entry = dict(operation)
+        if entry.get("op") == "edge":
+            has_alias = "as" in entry
+            alias = entry.pop("as", None)
+            if has_alias:
+                if type(alias) is not str or not alias or alias in seen:
+                    raise ValueError("Edge aliases must be unique nonempty strings")
+                seen.add(alias)
+            edge_names.append(alias)
+        normalized.append(entry)
+    creations, aliases, edge_ids = _prepare_auto_graph_creations(
+        runtime, write_set, normalized, max_operations=max_operations, **plan_limits)
+    edge_aliases = {name: edge_id for name, edge_id in zip(edge_names, edge_ids) if name is not None}
+    return creations, aliases, edge_ids, edge_aliases
+
+
+def _resolve_auto_graph_phase_aliases(operations, aliases, edge_aliases, *, removals):
     if not isinstance(operations, (tuple, list)):
         raise ValueError("Invalid graph phase operations")
     normalized = []
@@ -4764,6 +4789,10 @@ def _resolve_auto_graph_phase_aliases(operations, aliases, *, removals):
                 if entry[field] not in aliases:
                     raise ValueError(f"Unknown node alias {entry[field]!r}")
                 entry[field] = aliases[entry[field]]
+        if name == ("remove_edge" if removals else "update_edge") and isinstance(entry.get("id"), str):
+            if entry["id"] not in edge_aliases:
+                raise ValueError(f"Unknown edge alias {entry['id']!r}")
+            entry["id"] = edge_aliases[entry["id"]]
         normalized.append(entry)
     return normalized
 
@@ -4778,17 +4807,18 @@ def stage_rooted_bitmap_auto_identity_phases_gubid_draft(
     """Stage automatic-identity creations, updates and removals on a private draft.
 
     Node aliases can be used in creation endpoints and later node references;
-    edge update and removal IDs remain explicit. Each phase must be valid.
+    creation edges may have separate aliases for later updates or removals.
+    Each phase must be valid.
     Keep the exclusive view stable; this does not publish. Discard the original
     after an unexpected final-copy failure. Edge exhaustion fails closed.
     """
-    normalized, aliases, edge_ids = _prepare_auto_graph_creations(
+    normalized, aliases, edge_ids, edge_aliases = _prepare_auto_phase_creations(
         runtime, write_set, creations, max_operations=max_operations, table_count=table_count,
         max_directory_pages=max_directory_pages, max_ranges=max_ranges, max_file_pages=max_file_pages,
         max_owned_pages=max_owned_pages, max_value_bytes=max_value_bytes, max_records=max_records,
         max_total_bytes=max_total_bytes)
-    resolved_updates = _resolve_auto_graph_phase_aliases(updates, aliases, removals=False)
-    resolved_removals = _resolve_auto_graph_phase_aliases(removals, aliases, removals=True)
+    resolved_updates = _resolve_auto_graph_phase_aliases(updates, aliases, edge_aliases, removals=False)
+    resolved_removals = _resolve_auto_graph_phase_aliases(removals, aliases, edge_aliases, removals=True)
     result = stage_rooted_bitmap_create_edit_remove_gubid_draft(
         runtime, write_set, normalized, resolved_updates, resolved_removals, table_count=table_count,
         max_directory_pages=max_directory_pages, max_ranges=max_ranges, max_file_pages=max_file_pages,
@@ -4800,7 +4830,7 @@ def stage_rooted_bitmap_auto_identity_phases_gubid_draft(
         auto_split_creations=auto_split_creations, max_creation_splits=max_creation_splits,
         auto_split_node_updates=auto_split_node_updates, max_node_splits=max_node_splits,
         auto_split_constant_updates=auto_split_constant_updates, max_constant_splits=max_constant_splits)
-    return {**result, "aliases": aliases, "edge_ids": edge_ids}
+    return {**result, "aliases": aliases, "edge_ids": edge_ids, "edge_aliases": edge_aliases}
 
 
 def _pack_graph_physical_split_creations(operations, *, table_count, max_value_bytes, max_records,
@@ -7549,8 +7579,8 @@ def stage_rooted_bitmap_indexed_auto_identity_phases_gubid_draft(
         reclaim_update_overflow=False, reclaim_removed_overflow=False):
     """Stage indexed auto-identity graph phases on a private draft.
 
-    Creation-node aliases may be used in later node references; edge update and
-    removal IDs remain explicit. Every phase must be valid. Keep the exclusive
+    Creation-node and creation-edge aliases may be used in later references.
+    Every phase must be valid. Keep the exclusive
     view and reservations stable; this does not publish. Discard the original
     after an unexpected final-copy failure. Edge exhaustion fails closed.
     """
@@ -7563,13 +7593,13 @@ def stage_rooted_bitmap_indexed_auto_identity_phases_gubid_draft(
     index_pages = _collect_rooted_bitmap_index_reservations_gubid(
         runtime, write_set, outgoing_root_page, incoming_root_page, max_children=max_children,
         max_file_pages=max_file_pages, max_owned_pages=max_owned_pages)
-    normalized, aliases, edge_ids = _prepare_auto_graph_creations(
+    normalized, aliases, edge_ids, edge_aliases = _prepare_auto_phase_creations(
         runtime, write_set, creations, table_count=table_count, other_pages=(*other_pages, *index_pages),
         max_directory_pages=max_directory_pages, max_ranges=max_ranges, max_file_pages=max_file_pages,
         max_owned_pages=max_owned_pages, max_value_bytes=max_value_bytes, max_records=max_records,
         max_total_bytes=max_total_bytes, max_operations=max_operations)
-    resolved_updates = _resolve_auto_graph_phase_aliases(updates, aliases, removals=False)
-    resolved_removals = _resolve_auto_graph_phase_aliases(removals, aliases, removals=True)
+    resolved_updates = _resolve_auto_graph_phase_aliases(updates, aliases, edge_aliases, removals=False)
+    resolved_removals = _resolve_auto_graph_phase_aliases(removals, aliases, edge_aliases, removals=True)
     result = stage_rooted_bitmap_indexed_create_edit_remove_gubid_draft(
         runtime, write_set, outgoing_root_page, incoming_root_page, normalized, resolved_updates, resolved_removals,
         **limits, max_write_set_bytes=max_write_set_bytes, max_staged_pages=max_staged_pages,
@@ -7578,7 +7608,7 @@ def stage_rooted_bitmap_indexed_auto_identity_phases_gubid_draft(
         max_constant_splits=max_constant_splits, allocate_creation_overflow=allocate_creation_overflow,
         allocate_update_overflow=allocate_update_overflow, reclaim_update_overflow=reclaim_update_overflow,
         reclaim_removed_overflow=reclaim_removed_overflow)
-    return {**result, "aliases": aliases, "edge_ids": edge_ids}
+    return {**result, "aliases": aliases, "edge_ids": edge_ids, "edge_aliases": edge_aliases}
 
 
 def stage_discoverable_rooted_bitmap_graph_batch(runtime, write_set, document, *, table_count, max_children,
@@ -7757,9 +7787,9 @@ def stage_discoverable_rooted_bitmap_auto_identity_phases_gubid_draft(
     """Stage auto-identity graph phases and discovered indexes on a private draft.
 
     Requires a stable exclusive view, complete external reservations and valid
-    intermediate phases. Edge update and removal IDs remain explicit. This
-    does not publish; discard the original after an unexpected final-copy
-    failure. Edge exhaustion fails closed.
+    intermediate phases. Separate creation-edge aliases may be used in later
+    edge updates or removals. This does not publish; discard the original after
+    an unexpected final-copy failure. Edge exhaustion fails closed.
     """
     def stage_projected(private, metadata):
         return stage_rooted_bitmap_indexed_auto_identity_phases_gubid_draft(
