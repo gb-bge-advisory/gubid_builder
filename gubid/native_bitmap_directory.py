@@ -4591,7 +4591,7 @@ def stage_rooted_bitmap_create_batch_gubid_draft(runtime, write_set, operations,
         auto_compact_creations=auto_compact_creations, max_compactions=max_compactions)
 
 
-def _prepare_auto_node_creations(runtime, write_set, operations, *, max_operations, **plan_limits):
+def _prepare_auto_node_creations(runtime, write_set, operations, *, max_operations, _planned=None, **plan_limits):
     if (type(max_operations) is not int or not 0 <= max_operations < 2**63 or
             not isinstance(operations, (tuple, list)) or len(operations) > max_operations):
         raise ValueError("Invalid graph operation limit")
@@ -4616,7 +4616,7 @@ def _prepare_auto_node_creations(runtime, write_set, operations, *, max_operatio
             normalized.append((entry, alias))
         else:
             normalized.append((entry, None))
-    planned = iter(plan_rooted_bitmap_node_ids_gubid(
+    planned = iter(_planned if _planned is not None else plan_rooted_bitmap_node_ids_gubid(
         runtime, write_set, explicit, automatic, max_operations=max_operations, **plan_limits))
     for entry, alias in normalized:
         if entry["op"] != "edge":
@@ -4662,7 +4662,7 @@ def stage_rooted_bitmap_auto_node_batch_gubid_draft(
     return {**result, "aliases": aliases}
 
 
-def _prepare_auto_edge_creations(runtime, write_set, operations, *, max_operations, **plan_limits):
+def _prepare_auto_edge_creations(runtime, write_set, operations, *, max_operations, _planned=None, **plan_limits):
     if (type(max_operations) is not int or not 0 <= max_operations < 2**63 or
             not isinstance(operations, (tuple, list)) or len(operations) > max_operations):
         raise ValueError("Invalid graph operation limit")
@@ -4679,7 +4679,7 @@ def _prepare_auto_edge_creations(runtime, write_set, operations, *, max_operatio
             else:
                 automatic += 1
         normalized.append(entry)
-    planned = iter(plan_rooted_bitmap_edge_ids_gubid(
+    planned = iter(_planned if _planned is not None else plan_rooted_bitmap_edge_ids_gubid(
         runtime, write_set, explicit, automatic, max_operations=max_operations, **plan_limits))
     edge_ids = []
     for entry in normalized:
@@ -4688,6 +4688,34 @@ def _prepare_auto_edge_creations(runtime, write_set, operations, *, max_operatio
                 entry["id"] = next(planned)
             edge_ids.append(entry["id"])
     return normalized, edge_ids
+
+
+def _prepare_auto_graph_creations(runtime, write_set, operations, *, max_operations, **plan_limits):
+    if (type(max_operations) is not int or not 0 <= max_operations < 2**63 or
+            not isinstance(operations, (tuple, list)) or len(operations) > max_operations):
+        raise ValueError("Invalid graph operation limit")
+    explicit_nodes, explicit_edges = [], []
+    auto_nodes = auto_edges = 0
+    for operation in operations:
+        if type(operation) is not dict or operation.get("op") not in ("node", "integer", "constant", "edge"):
+            raise ValueError("Invalid direct graph operation")
+        if operation["op"] == "edge":
+            if "id" in operation:
+                explicit_edges.append(operation["id"])
+            else:
+                auto_edges += 1
+        elif "id" in operation:
+            explicit_nodes.append(operation["id"])
+        else:
+            auto_nodes += 1
+    plan = plan_rooted_bitmap_graph_ids_gubid(
+        runtime, write_set, explicit_nodes, explicit_edges, auto_nodes, auto_edges,
+        max_operations=max_operations, **plan_limits)
+    normalized, edge_ids = _prepare_auto_edge_creations(
+        runtime, write_set, operations, max_operations=max_operations, _planned=plan["edges"])
+    normalized, aliases = _prepare_auto_node_creations(
+        runtime, write_set, normalized, max_operations=max_operations, _planned=plan["nodes"])
+    return normalized, aliases, edge_ids
 
 
 def stage_rooted_bitmap_auto_identity_batch_gubid_draft(
@@ -4702,12 +4730,12 @@ def stage_rooted_bitmap_auto_identity_batch_gubid_draft(
     caller holds the exclusive view stable and discards the original after an
     unexpected final-copy failure. Exhaustion fails without random fallback.
     """
-    normalized, edge_ids = _prepare_auto_edge_creations(
+    normalized, aliases, edge_ids = _prepare_auto_graph_creations(
         runtime, write_set, operations, max_operations=max_operations, table_count=table_count,
         max_directory_pages=max_directory_pages, max_ranges=max_ranges, max_file_pages=max_file_pages,
         max_owned_pages=max_owned_pages, max_value_bytes=max_value_bytes, max_records=max_records,
         max_total_bytes=max_total_bytes)
-    result = stage_rooted_bitmap_auto_node_batch_gubid_draft(
+    result = stage_rooted_bitmap_create_batch_gubid_draft(
         runtime, write_set, normalized, table_count=table_count, max_directory_pages=max_directory_pages,
         max_ranges=max_ranges, max_file_pages=max_file_pages, max_owned_pages=max_owned_pages,
         max_write_set_bytes=max_write_set_bytes, max_staged_pages=max_staged_pages,
@@ -4715,7 +4743,7 @@ def stage_rooted_bitmap_auto_identity_batch_gubid_draft(
         max_operations=max_operations, auto_compact_creations=auto_compact_creations,
         max_compactions=max_compactions, allocate_overflow=allocate_overflow,
         auto_split_creations=auto_split_creations, max_splits=max_splits)
-    return {**result, "edge_ids": edge_ids}
+    return {**result, "aliases": aliases, "edge_ids": edge_ids}
 
 
 def _pack_graph_physical_split_creations(operations, *, table_count, max_value_bytes, max_records,
@@ -7442,16 +7470,17 @@ def stage_rooted_bitmap_indexed_auto_identity_batch_gubid_draft(
     index_pages = _collect_rooted_bitmap_index_reservations_gubid(
         runtime, write_set, outgoing_root_page, incoming_root_page, max_children=max_children,
         max_file_pages=max_file_pages, max_owned_pages=max_owned_pages)
-    creations, edge_ids = _prepare_auto_edge_creations(
+    creations, aliases, edge_ids = _prepare_auto_graph_creations(
         runtime, write_set, operations, table_count=table_count, other_pages=(*other_pages, *index_pages),
         max_directory_pages=max_directory_pages, max_ranges=max_ranges, max_file_pages=max_file_pages,
         max_owned_pages=max_owned_pages, max_value_bytes=max_value_bytes, max_records=max_records,
         max_total_bytes=max_total_bytes, max_operations=max_operations)
-    result = stage_rooted_bitmap_indexed_auto_node_batch_gubid_draft(
-        runtime, write_set, outgoing_root_page, incoming_root_page, creations, **limits,
+    result = stage_rooted_bitmap_indexed_create_edit_remove_gubid_draft(
+        runtime, write_set, outgoing_root_page, incoming_root_page, creations, [], [], **limits,
         max_write_set_bytes=max_write_set_bytes, max_staged_pages=max_staged_pages, max_operations=max_operations,
-        max_creation_splits=max_creation_splits, allocate_creation_overflow=allocate_creation_overflow)
-    return {**result, "edge_ids": edge_ids}
+        max_intention_bytes=0, max_constant_bytes=0, max_creation_splits=max_creation_splits,
+        max_node_splits=0, max_constant_splits=0, allocate_creation_overflow=allocate_creation_overflow)
+    return {**result, "aliases": aliases, "edge_ids": edge_ids}
 
 
 def stage_discoverable_rooted_bitmap_graph_batch(runtime, write_set, document, *, table_count, max_children,

@@ -71,7 +71,7 @@ it on validated version-two drafts.
 `plan_rooted_bitmap_edge_ids_gubid` exposes this on validated version-two
 drafts; requested IDs still require separate existence checks.
 `stage_rooted_bitmap_auto_identity_batch_gubid_draft` plans both node and edge
-IDs for an unindexed creation draft and returns its edge IDs in input order;
+IDs with 68:258 for an unindexed creation draft and returns edge IDs in input order;
 indexed and discoverable counterparts also maintain adjacency indexes.
 `stage_rooted_bitmap_auto_node_batch_gubid_draft` uses
 the plan for unindexed creation drafts, resolving aliases in Python while

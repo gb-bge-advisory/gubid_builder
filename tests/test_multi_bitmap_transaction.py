@@ -17717,12 +17717,18 @@ class MultiBitmapTransactionTests(unittest.TestCase):
         with self.assertRaises((ValueError, NativeCatalogError)):
             identity_stage(runtime, identities, duplicate_edges, **identity_limits)
         self.assertEqual(self.contents(identities, size), saved)
+        with patch.object(bitmap_directory, "_invoke", side_effect=fail_graph_identity_plan):
+            with self.assertRaisesRegex(RuntimeError, "injected graph identity plan"):
+                identity_stage(runtime, identities, identity_operations, **identity_limits)
+        self.assertEqual(self.contents(identities, size), saved)
         with patch.object(bitmap_directory, "_invoke", side_effect=fail_auto_creation):
             with self.assertRaisesRegex(RuntimeError, "injected automatic creation"):
                 identity_stage(runtime, identities, identity_operations, **identity_limits)
         self.assertEqual(self.contents(identities, size), saved)
-        with patch("sqlite3.connect", side_effect=AssertionError("SQLite must not be used")):
+        with patch("sqlite3.connect", side_effect=AssertionError("SQLite must not be used")), \
+                patch.object(bitmap_directory, "_invoke", wraps=invoke) as identity_invocations:
             identity_result = identity_stage(runtime, identities, identity_operations, **identity_limits)
+        self.assertEqual(sum(call.args[1:3] == (68, 258) for call in identity_invocations.call_args_list), 1)
         self.assertEqual(identity_result, {"nodes": 5, "edges": 3, "aliases": identity_reference_result["aliases"],
                                            "edge_ids": identity_reference_result["edges"]})
         self.assertEqual(json.dumps(identity_operations, sort_keys=True), identity_original)
@@ -17779,11 +17785,13 @@ class MultiBitmapTransactionTests(unittest.TestCase):
                 indexed_identity_stage(runtime, indexed_identities, outgoing, incoming, identity_operations,
                                        **indexed_identity_limits)
         self.assertEqual(self.contents(indexed_identities, size), indexed_before)
-        with patch("sqlite3.connect", side_effect=AssertionError("SQLite must not be used")):
+        with patch("sqlite3.connect", side_effect=AssertionError("SQLite must not be used")), \
+                patch.object(bitmap_directory, "_invoke", wraps=invoke) as identity_invocations:
             indexed_id_result = indexed_identity_stage(runtime, indexed_identities, outgoing, incoming,
                                                        identity_operations, **indexed_identity_limits)
             indexed_id_report = bitmap_directory.validate_rooted_bitmap_catalog_adjacency_gubid_draft(
                 runtime, indexed_identities, outgoing, incoming, **plan_limits, max_children=1, max_scanned_edges=8)
+        self.assertEqual(sum(call.args[1:3] == (68, 258) for call in identity_invocations.call_args_list), 1)
         self.assertEqual(indexed_id_result["aliases"], identity_reference_result["aliases"])
         self.assertEqual(indexed_id_result["edge_ids"], identity_reference_result["edges"])
         self.assertEqual((indexed_id_result["outgoing_changes"], indexed_id_result["incoming_changes"]), (3, 3))
@@ -17848,9 +17856,15 @@ class MultiBitmapTransactionTests(unittest.TestCase):
             with self.assertRaisesRegex(RuntimeError, "injected final discovered validation"):
                 discovered_identity_stage(runtime, discovered_identities, identity_operations, **indexed_identity_limits)
         self.assertEqual(self.contents(discovered_identities, size), discovered_before)
-        with patch("sqlite3.connect", side_effect=AssertionError("SQLite must not be used")):
+        with patch.object(bitmap_directory, "_invoke", side_effect=fail_graph_identity_plan):
+            with self.assertRaisesRegex(RuntimeError, "injected graph identity plan"):
+                discovered_identity_stage(runtime, discovered_identities, identity_operations, **indexed_identity_limits)
+        self.assertEqual(self.contents(discovered_identities, size), discovered_before)
+        with patch("sqlite3.connect", side_effect=AssertionError("SQLite must not be used")), \
+                patch.object(bitmap_directory, "_invoke", wraps=invoke) as identity_invocations:
             discovered_id_result = discovered_identity_stage(runtime, discovered_identities, identity_operations,
                                                              **indexed_identity_limits)
+        self.assertEqual(sum(call.args[1:3] == (68, 258) for call in identity_invocations.call_args_list), 1)
         self.assertEqual(discovered_id_result["aliases"], identity_reference_result["aliases"])
         self.assertEqual(discovered_id_result["edge_ids"], identity_reference_result["edges"])
         self.assertEqual((discovered_id_result["outgoing_changes"], discovered_id_result["incoming_changes"]), (3, 3))

@@ -231,8 +231,8 @@ autopilot inbox and question/answer file protocol.
   These auto-node wrappers still require explicit edge IDs.
   `stage_rooted_bitmap_auto_identity_batch_gubid_draft` also plans edge IDs
   for unindexed version-two creation drafts; indexed and discoverable
-  auto-identity wrappers maintain both adjacency indexes. Publication and SQLite
-  authority are unchanged.
+  auto-identity wrappers maintain both adjacency indexes. These use 68:258
+  for combined identity planning. Publication and SQLite authority are unchanged.
   Callers supply complete roots and external reservations. It does not validate
   graph semantics or publish.
   Library 77 operation 3 returns an inclusive lower-bound key from a staged

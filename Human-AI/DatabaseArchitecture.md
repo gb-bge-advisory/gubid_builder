@@ -2454,7 +2454,7 @@ already exist or reserve the planned IDs.
 SQLite, packs explicit signed IDs and exposes this edge plan. It does not
 check whether explicitly requested IDs already exist.
 `stage_rooted_bitmap_auto_identity_batch_gubid_draft` combines both planners
-with the unindexed version-two creation path. It returns edge IDs in input
+through 68:258 with the unindexed version-two creation path. It returns edge IDs in input
 order, skips all explicit edge IDs and resolves node aliases in Python.
 Plans and staging require the same stable exclusive view and do not publish.
 `stage_rooted_bitmap_indexed_auto_node_batch_gubid_draft` extends automatic
@@ -2467,7 +2467,7 @@ version-three indexed draft privately, reserves the discovered manifest,
 stages the same indexed creation path and validates the restored draft before
 copying it back. It has the same stable-view and final-copy requirements.
 The indexed and discoverable `auto_identity` draft wrappers also plan edge IDs,
-including index pages and the discovered manifest in planner reservations.
+using 68:258 and including index pages and the discovered manifest in planner reservations.
 They retain the same publication, stable-view and final-copy limitations and
 currently repeat validation across the composed planner and staging calls.
 Callers must supply complete roots and external reservations, separately
