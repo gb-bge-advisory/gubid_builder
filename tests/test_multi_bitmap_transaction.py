@@ -18600,6 +18600,26 @@ class MultiBitmapTransactionTests(unittest.TestCase):
             self.assertEqual(compare(runtime, snapshot, updated_overflow,
                                      **(snapshot_limits | {"max_value_bytes": 6100,
                                                            "max_total_bytes": 12000}))["edges"], None)
+        split_updated_overflow = self.buffer(size)
+        self.write(split_updated_overflow, overflow_before)
+        split_updated_overflow_limits = updated_overflow_limits | {
+            "auto_split_node_updates": True, "max_node_splits": 1}
+        with patch("sqlite3.connect", side_effect=AssertionError("SQLite must not be used")):
+            split_updated_overflow_result = post_stage(
+                runtime, split_updated_overflow, overflow_removals, auto_overflow_creation,
+                **split_updated_overflow_limits)
+        self.assertEqual(split_updated_overflow_result, updated_overflow_result)
+        with CatalogSnapshot(updated_overflow_reference, multi_bitmap=True) as snapshot:
+            self.assertEqual(compare(runtime, snapshot, split_updated_overflow,
+                                     **(snapshot_limits | {"max_value_bytes": 6100,
+                                                           "max_total_bytes": 12000}))["edges"], None)
+        rejected_split_overflow = self.buffer(size)
+        self.write(rejected_split_overflow, overflow_before)
+        for invalid in ({"allocate_update_overflow": False}, {"reclaim_update_overflow": False}):
+            with self.assertRaises((ValueError, NativeCatalogError)):
+                post_stage(runtime, rejected_split_overflow, overflow_removals, auto_overflow_creation,
+                           **(split_updated_overflow_limits | invalid))
+            self.assertEqual(self.contents(rejected_split_overflow, size), overflow_before)
         for allocate in (False, True):
             before_text, after_text = ("short", "u" * 4800) if allocate else ("n" * 5000, "short")
             independent_reference = self.root / f"post-removal-independent-update-overflow-{allocate}.sqlite"
@@ -18674,6 +18694,21 @@ class MultiBitmapTransactionTests(unittest.TestCase):
         with CatalogSnapshot(updated_overflow_reference, multi_bitmap=True) as snapshot:
             bitmap_directory.verify_rooted_bitmap_catalog_snapshot(
                 runtime, snapshot, indexed_updated_overflow, other_pages=updated_overflow_reservations,
+                **({key: value for key, value in plan_limits.items() if key != "table_count"} |
+                   {"max_value_bytes": 6100, "max_total_bytes": 12000}))
+        indexed_split_updated_overflow = self.buffer(size)
+        self.write(indexed_split_updated_overflow, indexed_overflow_before)
+        with patch("sqlite3.connect", side_effect=AssertionError("SQLite must not be used")):
+            indexed_split_updated_overflow_result = indexed_auto_overflow_stage(
+                runtime, indexed_split_updated_overflow, overflow_outgoing, overflow_incoming, overflow_removals,
+                auto_overflow_creation, **(indexed_overflow_limits | split_updated_overflow_limits))
+        self.assertEqual(indexed_split_updated_overflow_result["graph"], updated_overflow_result)
+        split_overflow_reservations = bitmap_directory._collect_rooted_bitmap_index_reservations_gubid(
+            runtime, indexed_split_updated_overflow, overflow_outgoing, overflow_incoming, max_children=1,
+            max_file_pages=80, max_owned_pages=60)
+        with CatalogSnapshot(updated_overflow_reference, multi_bitmap=True) as snapshot:
+            bitmap_directory.verify_rooted_bitmap_catalog_snapshot(
+                runtime, snapshot, indexed_split_updated_overflow, other_pages=split_overflow_reservations,
                 **({key: value for key, value in plan_limits.items() if key != "table_count"} |
                    {"max_value_bytes": 6100, "max_total_bytes": 12000}))
 
@@ -19295,6 +19330,21 @@ class MultiBitmapTransactionTests(unittest.TestCase):
             bitmap_directory.verify_rooted_bitmap_catalog_snapshot(
                 runtime, snapshot, indexed_updated_binding, other_pages=updated_binding_reservations,
                 **{key: value for key, value in plan_limits.items() if key != "table_count"})
+        indexed_split_updated_binding = self.buffer(size)
+        self.write(indexed_split_updated_binding, indexed_post_before)
+        with patch("sqlite3.connect", side_effect=AssertionError("SQLite must not be used")):
+            indexed_split_updated_binding_result = indexed_post_stage(
+                runtime, indexed_split_updated_binding, outgoing, incoming, planned_removals,
+                [post_binding_creations[0], post_binding_creations[1] | {"as": "new"}],
+                **(updated_binding_limits | {"auto_split_node_updates": True, "max_node_splits": 0}))
+        self.assertEqual(indexed_split_updated_binding_result["graph"], indexed_updated_binding_result["graph"])
+        split_updated_binding_reservations = bitmap_directory._collect_rooted_bitmap_index_reservations_gubid(
+            runtime, indexed_split_updated_binding, outgoing, incoming, max_children=1, max_file_pages=80,
+            max_owned_pages=60)
+        with CatalogSnapshot(post_updated_binding_reference, multi_bitmap=True) as snapshot:
+            bitmap_directory.verify_rooted_bitmap_catalog_snapshot(
+                runtime, snapshot, indexed_split_updated_binding, other_pages=split_updated_binding_reservations,
+                **{key: value for key, value in plan_limits.items() if key != "table_count"})
         indexed_post_physical = self.buffer(size)
         self.write(indexed_post_physical, indexed_post_before)
         with patch("sqlite3.connect", side_effect=AssertionError("SQLite must not be used")):
@@ -19598,6 +19648,16 @@ class MultiBitmapTransactionTests(unittest.TestCase):
         self.assertEqual(discovered_post_binding_result["graph"], post_binding_result)
         with CatalogSnapshot(post_binding_reference, multi_bitmap=True) as snapshot:
             self.assertEqual(compare(runtime, snapshot, discovered_post_binding, **snapshot_limits)["edges"], 1)
+        discovered_split_updated_binding = self.buffer(size)
+        self.write(discovered_split_updated_binding, discovered_post_before)
+        with patch("sqlite3.connect", side_effect=AssertionError("SQLite must not be used")):
+            discovered_split_updated_binding_result = discovered_post_stage(
+                runtime, discovered_split_updated_binding, planned_removals,
+                [post_binding_creations[0], post_binding_creations[1] | {"as": "new"}],
+                **(updated_binding_limits | {"auto_split_node_updates": True, "max_node_splits": 0}))
+        self.assertEqual(discovered_split_updated_binding_result["graph"], indexed_updated_binding_result["graph"])
+        with CatalogSnapshot(post_updated_binding_reference, multi_bitmap=True) as snapshot:
+            self.assertEqual(compare(runtime, snapshot, discovered_split_updated_binding, **snapshot_limits)["edges"], 1)
         self.assertEqual(self.contents(discovered_identities, size), discovered_post_before)
         discovered_post_physical = self.buffer(size)
         self.write(discovered_post_physical, discovered_post_before)
@@ -19669,6 +19729,17 @@ class MultiBitmapTransactionTests(unittest.TestCase):
         self.assertEqual(discovered_updated_overflow_result["graph"], updated_overflow_result)
         with CatalogSnapshot(updated_overflow_reference, multi_bitmap=True) as snapshot:
             self.assertEqual(compare(runtime, snapshot, discovered_updated_overflow,
+                                     **(snapshot_limits | {"max_value_bytes": 6100,
+                                                           "max_total_bytes": 12000}))["edges"], 3)
+        discovered_split_updated_overflow = self.buffer(size)
+        self.write(discovered_split_updated_overflow, discovered_overflow_before)
+        with patch("sqlite3.connect", side_effect=AssertionError("SQLite must not be used")):
+            discovered_split_updated_overflow_result = discovered_post_stage(
+                runtime, discovered_split_updated_overflow, overflow_removals, auto_overflow_creation,
+                **(indexed_overflow_limits | split_updated_overflow_limits))
+        self.assertEqual(discovered_split_updated_overflow_result["graph"], updated_overflow_result)
+        with CatalogSnapshot(updated_overflow_reference, multi_bitmap=True) as snapshot:
+            self.assertEqual(compare(runtime, snapshot, discovered_split_updated_overflow,
                                      **(snapshot_limits | {"max_value_bytes": 6100,
                                                            "max_total_bytes": 12000}))["edges"], 3)
         self.assertEqual(self.contents(discovered_overflow, size), discovered_overflow_before)
