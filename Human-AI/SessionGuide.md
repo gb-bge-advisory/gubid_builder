@@ -264,8 +264,8 @@ catalog validation and graph-batch path still depend on Python/SQLite; the
 separate explicit-ID GUBID draft graph interfaces are experimental and cannot
 publish.
 The newest pinned Windows launcher
-`Windows-Validation/20270203-gubid-phase-alias-resolution/validate.ps1`
-includes unified phased alias resolution and earlier work; it validates the
+`Windows-Validation/20270204-gubid-indexed-identity-preflight/validate.ps1`
+includes indexed graph and node identity preflight and earlier work; it validates the
 commit that introduces the launcher. Its native result is pending, and later
 commits are not included.
 Native Windows snapshot `3957eb5` failed one
