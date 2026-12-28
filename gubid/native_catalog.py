@@ -106,8 +106,12 @@ class NativeCatalogRuntime:
     def commit_catalog(self, write_set, journal, transaction, scratch, indexes, images,
                        directory, roots, root, leaf, overflow, ownership, bitmap,
                        cycle_workspace, *, directory_path, database_name, temporary_name,
-                       journal_name, table_count=9):
-        """Validate and journal a staged catalog; failures require recovery."""
+                       journal_name, table_count=9, validate_graph=True):
+        """Journal a staged catalog; failures require recovery.
+
+        validate_graph=False is for callers that already checked the staged
+        graph: only the tree structure is verified before journaling.
+        """
         if type(table_count) is not int or table_count not in (9, 10):
             raise ValueError("Native catalog requires nine or ten tables")
         integers = (write_set, journal, transaction, scratch, indexes, images, directory,
@@ -115,8 +119,10 @@ class NativeCatalogRuntime:
         if any(type(value) is not int or not -(2**63) <= value < 2**63 for value in integers):
             raise ValueError("Native catalog arguments must be signed int64 integers")
         storage, views = _texts((directory_path, database_name, temporary_name, journal_name))
-        library = 57 if table_count == 10 else 49
-        function = getattr(self.libraries[library], f"gubid_lib_{library}_fn_2")
+        library, operation = (57 if table_count == 10 else 49), 2
+        if not validate_graph:
+            library, operation, integers = 45, 4, integers[:-1]
+        function = getattr(self.libraries[library], f"gubid_lib_{library}_fn_{operation}")
         function.argtypes = [ctypes.c_int64] * len(integers) + [_Bytes] * len(views) + [
             ctypes.POINTER(ctypes.c_int64)
         ]
@@ -124,7 +130,7 @@ class NativeCatalogRuntime:
         result = ctypes.c_int64()
         error = function(*integers, *views, ctypes.byref(result))
         if error:
-            raise NativeCatalogError(library, 2, error)
+            raise NativeCatalogError(library, operation, error)
         return result.value
 
     def bootstrap_catalog(self, write_set, journal, transaction, table_ids, free_pages,
@@ -1035,12 +1041,13 @@ def migrate_snapshot_to_native(runtime, snapshot, *, directory_path, private_nam
 
 
 def export_native_catalog_sqlite(call, cache, capacity, path, *, max_record_bytes=None,
-                                 max_catalog_records=None, max_catalog_bytes=None, table_count=9):
+                                 max_catalog_records=None, max_catalog_bytes=None, table_count=9, trusted=False):
     """Export a stable recovered native catalog to a new SQLite file.
 
     The caller must exclusively lock the recovered database and keep its cache
     and contents unchanged throughout both passes. The destination directory
-    must be trusted and support no-replace hard-link publication.
+    must be trusted and support no-replace hard-link publication. trusted
+    exports committed pages without validating the whole graph.
     """
     from .catalog_interchange import write_catalog_sqlite
 
@@ -1062,7 +1069,8 @@ def export_native_catalog_sqlite(call, cache, capacity, path, *, max_record_byte
             call, write_set, work.directory, work.roots, work.root, work.leaf,
             work.overflow, work.ownership, work.bitmap, work.cycle_workspace,
             max_record_bytes=max_record_bytes, max_records=max_catalog_records,
-            max_total_record_bytes=max_catalog_bytes, read_buffer=getattr(call, "read_buffer", None), **options,
+            max_total_record_bytes=max_catalog_bytes, read_buffer=getattr(call, "read_buffer", None),
+            trusted=trusted, **options,
         )
         with closing(records):
             write_catalog_sqlite(records, path, **options)
@@ -1187,7 +1195,7 @@ def validate_native_catalog_semantics(call, cache, capacity, *, profile, node_co
 
 @contextmanager
 def _native_staging_connection(call, cache, capacity, *, max_record_bytes=None, max_catalog_records=None,
-                               max_catalog_bytes=None, table_count=9):
+                               max_catalog_bytes=None, table_count=9, trusted=False):
     import sqlite3
     from .catalog_interchange import _load_records
 
@@ -1208,7 +1216,7 @@ def _native_staging_connection(call, cache, capacity, *, max_record_bytes=None, 
                 work.overflow, work.ownership, work.bitmap, work.cycle_workspace,
                 max_record_bytes=max_record_bytes, max_records=max_catalog_records,
                 max_total_record_bytes=max_catalog_bytes,
-                read_buffer=getattr(call, "read_buffer", None), **options,
+                read_buffer=getattr(call, "read_buffer", None), trusted=trusted, **options,
             )
             with closing(records):
                 _load_records(connection, records, **options)
@@ -1270,13 +1278,14 @@ def inspect_native_intention_graph(call, cache, capacity, node_id, libraries=(),
 
 def apply_native_catalog_edits(runtime, edits, cache, journal, transaction, capacity, node_count, *,
                                directory_path, database_name, temporary_name, journal_name,
-                               max_record_bytes=None, semantic_profile=None, table_count=9):
+                               max_record_bytes=None, semantic_profile=None, table_count=9, trusted=False):
     """Validate and journal physical catalog edits in a bounded write set.
 
     Each edit is a dict with op, table, key and, for put, data bytes. The
     caller owns the locked database, stable cache, private journal and input
     iterator. Node count must be the exact final node count. Discard all
     partial results on failure; after any error close, reopen and recover.
+    trusted skips the whole-graph validation before journaling.
     """
     _limit(max_record_bytes)
     _layout_options(table_count)
@@ -1289,12 +1298,12 @@ def apply_native_catalog_edits(runtime, edits, cache, journal, transaction, capa
     _texts((directory_path, database_name, temporary_name, journal_name))
     return _execute_native_catalog_edits(
         runtime, edits, cache, capacity, node_count, max_record_bytes=max_record_bytes,
-        semantic_profile=semantic_profile, table_count=table_count,
+        semantic_profile=semantic_profile, table_count=table_count, trusted=trusted,
         commit=(journal, transaction, directory_path, database_name, temporary_name, journal_name))
 
 
 def _execute_native_catalog_edits(runtime, edits, cache, capacity, node_count, *, max_record_bytes,
-                                  semantic_profile, table_count, commit):
+                                  semantic_profile, table_count, commit, trusted=False):
     """Stage on a stable locked view; publish only when commit arguments are supplied."""
     options = _layout_options(table_count)
     with NativeCatalogWorkspace(runtime, cache, node_count, **options) as work, ExitStack() as stack:
@@ -1339,10 +1348,11 @@ def _execute_native_catalog_edits(runtime, edits, cache, capacity, node_count, *
             records = iter_native_catalog(
                 runtime, write_set, work.directory, work.roots, work.root, work.leaf,
                 work.overflow, work.ownership, work.bitmap, work.cycle_workspace,
-                max_record_bytes=max_record_bytes, read_buffer=getattr(runtime, "read_buffer", None), **options,
+                max_record_bytes=max_record_bytes, read_buffer=getattr(runtime, "read_buffer", None),
+                trusted=trusted, **options,
             )
             _validate_catalog_semantics(records, semantic_profile, **options)
-        if semantic_profile is None and (not staged or commit is None):
+        if semantic_profile is None and not trusted and (not staged or commit is None):
             if _invoke(runtime, 57 if table_count == 10 else 49, 1, *common, *buffers,
                        work.bitmap, work.cycle_workspace) < 0:
                 raise ValueError("Invalid native catalog record count")
@@ -1356,7 +1366,8 @@ def _execute_native_catalog_edits(runtime, edits, cache, capacity, node_count, *
         committed = runtime.commit_catalog(
             write_set, journal, transaction, work.scratch, indexes, images, *common[1:], *buffers,
             work.bitmap, work.cycle_workspace, directory_path=directory_path,
-            database_name=database_name, temporary_name=temporary_name, journal_name=journal_name, **options,
+            database_name=database_name, temporary_name=temporary_name, journal_name=journal_name,
+            validate_graph=not trusted, **options,
         )
         if committed != staged:
             raise ValueError("Native catalog committed-page count does not match staged pages")
@@ -1552,7 +1563,7 @@ def _tracked_native_graph_edits(connection, max_changes, *, table_count=9):
 
 def _prepare_native_graph_batch(runtime, document, cache, capacity, *, max_record_bytes=None,
                                 max_changes=None, max_touched_rows=None, max_catalog_records=None,
-                                max_catalog_bytes=None, table_count=9):
+                                max_catalog_bytes=None, table_count=9, trusted=False):
     import sqlite3
     from .helper import _apply_batch_connection
     from .migration import _preflight
@@ -1560,7 +1571,7 @@ def _prepare_native_graph_batch(runtime, document, cache, capacity, *, max_recor
     options = _layout_options(table_count)
     with _native_staging_connection(runtime, cache, capacity, max_record_bytes=max_record_bytes,
                                     max_catalog_records=max_catalog_records, max_catalog_bytes=max_catalog_bytes,
-                                    **options) as connection:
+                                    trusted=trusted, **options) as connection:
         original_nodes = connection.execute("SELECT COUNT(*) FROM raw_nodes").fetchone()[0]
         _track_native_graph_changes(connection, max_touched_rows=max_touched_rows)
         try:
@@ -1686,7 +1697,7 @@ def plan_native_graph_growth(*, directory_path, database_name, recovery_journal_
 
 def _apply_native_edits_with_growth(runtime, prepare, error_type, *, directory_path, database_name,
                                     recovery_journal_name, identity, attempts, capacity, cache_capacity,
-                                    max_record_bytes, table_count):
+                                    max_record_bytes, table_count, trusted=False):
     options = _layout_options(table_count)
     _validate_import_attempts(directory_path, database_name, recovery_journal_name, attempts)
     _cache_arguments(1, cache_capacity, identity)
@@ -1723,7 +1734,7 @@ def _apply_native_edits_with_growth(runtime, prepare, error_type, *, directory_p
                             runtime, edits, view.cache, journal.handle, attempt["transaction"], capacity, final_nodes,
                             directory_path=directory_path, database_name=database_name,
                             temporary_name=attempt["temporary_name"], journal_name=current_journal,
-                            max_record_bytes=max_record_bytes, semantic_profile=profile, **options,
+                            max_record_bytes=max_record_bytes, semantic_profile=profile, trusted=trusted, **options,
                         )
                 except NativeCatalogCapacityError:
                     growth = attempt["growth"]
@@ -1749,10 +1760,12 @@ def apply_native_graph_batch_with_growth(runtime, document, *, directory_path, d
                                          recovery_journal_name, identity, attempts, capacity,
                                          cache_capacity=1, max_record_bytes=None, max_changes=None,
                                          max_operations=None, max_touched_rows=None, max_catalog_records=None,
-                                         max_catalog_bytes=None, table_count=9):
+                                         max_catalog_bytes=None, table_count=9, trusted=False):
     """Retry a graph batch after free-page exhaustion while retaining the exclusive lock.
 
-    Growth is a separate committed transaction, not part of the graph edit.
+    trusted reads committed pages and journals the change without the
+    whole-graph validation; the graph rules are still checked on the staged
+    graph. Growth is a separate committed transaction, not part of the graph edit.
     Each attempt and growth step must use distinct, initially absent paths and
     transactions, in the same format as import_snapshot_with_growth. The
     directory and input document must remain trusted and stable. On failure,
@@ -1774,7 +1787,7 @@ def apply_native_graph_batch_with_growth(runtime, document, *, directory_path, d
         graph_result, edits, final_nodes, original_nodes, profile = _prepare_native_graph_batch(
             runtime, document, cache, capacity, max_record_bytes=max_record_bytes, max_changes=max_changes,
             max_touched_rows=max_touched_rows, max_catalog_records=max_catalog_records,
-            max_catalog_bytes=max_catalog_bytes, **options,
+            max_catalog_bytes=max_catalog_bytes, trusted=trusted, **options,
         )
         return {"graph": graph_result, "changes": len(edits)}, edits, final_nodes, original_nodes, profile
 
@@ -1782,6 +1795,7 @@ def apply_native_graph_batch_with_growth(runtime, document, *, directory_path, d
         runtime, prepare, NativeCatalogGraphRetryError, directory_path=directory_path, database_name=database_name,
         recovery_journal_name=recovery_journal_name, identity=identity, attempts=attempts, capacity=capacity,
         cache_capacity=cache_capacity, max_record_bytes=max_record_bytes, table_count=table_count,
+        trusted=trusted,
     )
 
 
@@ -2582,8 +2596,11 @@ def _iter_packed_native_records(call, common, work, table, key, batch_buffer,
 
 def iter_native_catalog(call, write_set, directory, roots, root, leaf, overflow,
                         ownership, bitmap, cycle_workspace, *, max_record_bytes=None, max_records=None,
-                        max_total_record_bytes=None, read_buffer=None, table_count=9):
+                        max_total_record_bytes=None, read_buffer=None, table_count=9, trusted=False):
     """Validate and scan a stable nine- or ten-table view as ordered records.
+
+    trusted skips the whole-graph validation and the record count check; only
+    the pages actually read are checked.
 
     ``call(library_id, operation_id, *int64_args)`` returns (error, result).
     The caller owns all supplied handles and must continuously hold the
@@ -2610,10 +2627,12 @@ def iter_native_catalog(call, write_set, directory, roots, root, leaf, overflow,
 
     common = (write_set, directory, roots)
     work = (root, leaf, overflow, ownership, bitmap)
-    expected = invoke(57 if table_count == 10 else 49, 1, *common, *work, cycle_workspace)
-    if expected < 0:
-        raise ValueError("Invalid native catalog record count")
-    if max_records is not None and expected > max_records:
+    expected = None
+    if not trusted:
+        expected = invoke(57 if table_count == 10 else 49, 1, *common, *work, cycle_workspace)
+        if expected < 0:
+            raise ValueError("Invalid native catalog record count")
+    if expected is not None and max_records is not None and expected > max_records:
         raise ValueError("Native catalog record count exceeds limit")
     count = 0
     total_record_bytes = 0
@@ -2633,10 +2652,12 @@ def iter_native_catalog(call, write_set, directory, roots, root, leaf, overflow,
             with closing(records):
                 for record_key, data in records:
                     count += 1
-                    if count > expected:
+                    if expected is not None and count > expected:
                         raise ValueError("Native catalog record count changed during scan")
+                    if max_records is not None and count > max_records:
+                        raise ValueError("Native catalog record count exceeds limit")
                     yield table, record_key, data
-        if count != expected:
+        if expected is not None and count != expected:
             raise ValueError("Native catalog record count changed during scan")
     finally:
         invoke(6, 17, batch_buffer)

@@ -3,6 +3,9 @@
 The native catalog is the stored program. Read commands run on a SQLite snapshot
 of it, cached by content hash. A graph batch is one native transaction. SQLite
 remains the reference implementation. POSIX only, like native publication.
+
+Opening trusts committed pages, and a commit relies on the graph rules checked
+on the staged snapshot; `native-validate` still checks the whole stored graph.
 """
 
 from contextlib import closing, contextmanager
@@ -26,6 +29,8 @@ DATABASE = "code.gubid"
 _WRITE_SET_PAGES = 4096
 _GROWTH_PAGES = (64, 256, 1024)
 _FIRST_TRANSACTION = 100
+# These take no part in building the database libraries.
+_NOT_BUILD_INPUTS = ("__main__.py", "audit.py", "helper.py", "store.py")
 
 
 def is_store(path):
@@ -44,7 +49,7 @@ def _runtime_key(cc):
     package = Path(__file__).resolve().parent
     digest = hashlib.sha256(f"{cc}\0{shutil.which(cc)}\0".encode())
     for path in sorted(package.rglob("*")):
-        if path.suffix in (".py", ".c", ".h", ".json") and path.is_file():
+        if path.suffix in (".py", ".c", ".h", ".json") and path.name not in _NOT_BUILD_INPUTS and path.is_file():
             digest.update(path.relative_to(package).as_posix().encode() + b"\0" + path.read_bytes())
     return digest.hexdigest()[:16]
 
@@ -143,7 +148,7 @@ class Store:
                         directory_path=str(self.directory), database_name=DATABASE,
                         journal_name=self._recovery_journal(state)) as recovered:
                     export_native_catalog_sqlite(runtime, recovered.cache, _WRITE_SET_PAGES, str(partial),
-                                                 table_count=state["table_count"])
+                                                 table_count=state["table_count"], trusted=True)
                 path = cache / f"{_digest(self.database)}.sqlite"
                 os.replace(partial, path)
             yield str(path)
@@ -167,7 +172,8 @@ class Store:
             result = apply_native_graph_batch_with_growth(
                 runtime, document, directory_path=str(self.directory), database_name=DATABASE,
                 recovery_journal_name=recovery, identity=state["identity"], attempts=attempts,
-                capacity=_WRITE_SET_PAGES, max_operations=max_operations, table_count=state["table_count"])
+                capacity=_WRITE_SET_PAGES, max_operations=max_operations, table_count=state["table_count"],
+                trusted=True)
             self._save({**state, "journals": [result["journal_name"]],
                         "transaction": first + 2 * len(attempts)})
             return result["graph"]

@@ -11,7 +11,8 @@ status changes, and keep history elsewhere.
 - Next, accepted by the user: a native format with trees of any depth, commits
   that validate only what they change, a full check on request, and no
   `rooted-*` family. An AI must be able to understand existing code from the
-  database and helpers alone.
+  database and helpers alone. The database directory already trusts committed
+  pages and commits without whole-graph validation; trees of any depth remain.
 - SQLite stays authoritative until the gates in
   [AutopilotRoadmap.md](AutopilotRoadmap.md) pass and the user approves.
 - Windows journal publication and recovery are unsupported.

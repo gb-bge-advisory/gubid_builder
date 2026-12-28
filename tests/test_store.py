@@ -56,6 +56,14 @@ class StoreTests(unittest.TestCase):
             self.assertEqual(run("export", store)[:2], (0, export_json(source)))
             self.assertEqual(run("compile-c", store)[:2], (0, compile_c(source)))
 
+            # The change was committed without whole-graph validation; a full check still passes.
+            state = json.loads((store / "gubid-store.json").read_text(encoding="utf-8"))
+            code, _, errors = run(
+                "native-validate", store / "code.gubid", "--journal", state["journals"][0],
+                "--identity", state["identity"], "--capacity", 4096,
+                "--build-root", root, "--build-name", "validate")
+            self.assertEqual(code, 0, errors)
+
             # A rejected batch and a command that writes SQLite leave the database unchanged.
             stored = (store / "code.gubid").read_bytes()
             batch.write_text(json.dumps({

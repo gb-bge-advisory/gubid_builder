@@ -711,6 +711,9 @@ autopilot inbox and question/answer file protocol.
   `store-create SOURCE DIRECTORY` turns a SQLite code database into a GUBID
   database directory (POSIX). Read and build commands and `graph-apply` accept
   that directory; `graph-apply` is the only way to change it (`gubid/store.py`).
+  Opening and committing trust the stored pages and check graph rules on the
+  snapshot; run `native-validate DIRECTORY/code.gubid` (journal and identity
+  from `gubid-store.json`) for a full check of the stored graph.
   Library 35 (`constant-validation.json`) is authored this way, not generated
   (`scripts/export_library.py`). Intentions must make the code understandable
   from the database and helpers alone, including inner functions, parameters,

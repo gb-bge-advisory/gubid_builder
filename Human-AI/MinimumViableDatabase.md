@@ -35,7 +35,7 @@ once the `native-*` path meets the gates.
 | Requirement | Today |
 |-------------|-------|
 | Hold the project's own libraries: about 920,000 nodes, the largest 284,000 | About 4,500 small nodes (two-level trees); 26 of 75 libraries are larger |
-| Read and change cost that does not grow with database size | Every open validates the whole graph: 4 s per 2,000 nodes |
+| Read and change cost that does not grow with database size | A database directory trusts committed pages: library 35 (2,271 nodes) changes in under 1 s (was 14 s). The snapshot still reads every record; `native-*` commands still validate the whole graph on open |
 | Compile without copying the database | The catalog is copied into in-memory SQLite |
 | Windows publication and recovery | Unsupported |
 
@@ -44,7 +44,8 @@ once the `native-*` path meets the gates.
 1. With libraries small enough for the current format, make the helper and
    compiler work through the GUBID database and compare with SQLite (P6.3).
 2. Author one such library incrementally and stop regenerating it (P6.4).
-3. Format change for size and cost (needs a decision, see the question in the
-   inbox): trees of any depth, and validation of what a transaction changes
-   instead of the whole graph on every open.
+3. Format change for size and cost (accepted): trees of any depth, and
+   validation of what a transaction changes instead of the whole graph. The
+   database directory already skips whole-graph validation on open and commit;
+   `native-validate` checks the whole graph on request.
 4. Windows publication and recovery.
