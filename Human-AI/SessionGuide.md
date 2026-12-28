@@ -6,8 +6,9 @@ status changes, and keep history elsewhere.
 ## Status
 
 - Development follows [EnhancementPlan.md](EnhancementPlan.md): phases A and B
-  are done; C is implemented and D (helper and compiler on the GUBID database)
-  is next.
+  are done; C is implemented; in D the helper and compiler work on a GUBID
+  database directory (`store-create`, `gubid/store.py`), and authoring a library
+  that way is next.
 - SQLite stays authoritative until the gates in
   [AutopilotRoadmap.md](AutopilotRoadmap.md) pass and the user approves.
 - Windows journal publication and recovery are unsupported.

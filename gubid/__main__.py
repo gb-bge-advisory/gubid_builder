@@ -20,6 +20,13 @@ from .library import bind_function, export_function, library_info, set_library_i
 from .migration import CatalogSnapshot, migration_preflight
 from .native_catalog import plan_native_migration
 from .stdlib import catalog, import_source
+from .store import is_store
+
+
+_STORE_READS = frozenset((
+    "compile-c", "function-inspect", "node-inspect", "nodes-inspect", "nodes-search", "validate", "export",
+    "edges", "edges-batch", "graph-query-batch", "intention-graph", "build", "library-build",
+))
 
 
 def _native_edits(document, table_count, max_edits, max_record_bytes):
@@ -365,6 +372,11 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description="Experimental GUBID database helper")
     commands = parser.add_subparsers(dest="command", required=True)
     commands.add_parser("stdlib-list", help="List bundled standard libraries")
+    store_create = commands.add_parser("store-create", help="Create a GUBID database directory from SQLite")
+    store_create.add_argument("path", help="Path to the SQLite code database")
+    store_create.add_argument("directory", help="New GUBID database directory")
+    store_create.add_argument("--cc", default="cc", help="C compiler executable")
+    store_create.add_argument("--ar", default="ar", help="Archiver executable")
     rooted_create = commands.add_parser("rooted-create", help="Create a private empty fixed-size rooted catalog")
     rooted_create.add_argument("path", help="New private native catalog path")
     rooted_create.add_argument("--identity", type=int, required=True)
@@ -846,8 +858,46 @@ def main(argv=None):
                 help="Route the calculation through a user-defined function",
             )
     args = parser.parse_args(argv)
+    path = getattr(args, "path", None)
+    if path and args.command != "library-intentions" and is_store(path):
+        return _run_on_store(args)
+    return _dispatch(args)
+
+
+def _run_on_store(args):
+    """Run an ordinary helper or compiler command on a GUBID database directory."""
+    from .store import Store
 
     try:
+        store = Store(args.path)
+        if args.command == "graph-apply" and not args.preview:
+            if args.batch == "-":
+                document = json.load(sys.stdin)
+            else:
+                with open(args.batch, encoding="utf-8") as source:
+                    document = json.load(source)
+            print(json.dumps(store.apply(document, max_operations=args.max_operations), indent=2))
+            return 0
+        if args.command not in _STORE_READS and args.command != "graph-apply":
+            raise ValueError(f"{args.command} is not supported on a GUBID database; "
+                             "change it with graph-apply")
+        with store.snapshot() as snapshot:
+            args.path = snapshot
+            return _dispatch(args)
+    except (OSError, RuntimeError, ValueError, sqlite3.Error) as error:
+        print(f"Error: {error}", file=sys.stderr)
+        return 2
+
+
+def _dispatch(args):
+    try:
+        if args.command == "store-create":
+            from .store import Store
+
+            records = Store.create(args.path, args.directory, cc=args.cc, ar=args.ar)
+            print(json.dumps({"format": "gubid-store-result", "version": 1,
+                              "directory": args.directory, "records": records}, indent=2))
+            return 0
         if args.command == "rooted-capacity":
             from .native_bitmap_directory import inspect_rooted_bitmap_capacity
             from .native_catalog import (RecoveredNativeCatalog, _cache_arguments, _catalog_names,

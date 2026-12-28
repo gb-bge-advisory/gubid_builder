@@ -708,6 +708,9 @@ autopilot inbox and question/answer file protocol.
   `Human-AI/Aggregates.md` for representation, ABI limitations and remaining work.
   Before authoring or generating library graphs, follow the size rules in
   `Human-AI/CodingInGubid.md` (shared helpers in `scripts/builder.py`).
+  `store-create SOURCE DIRECTORY` turns a SQLite code database into a GUBID
+  database directory (POSIX). Read and build commands and `graph-apply` accept
+  that directory; `graph-apply` is the only way to change it (`gubid/store.py`).
   Source library 36 uses aggregate values internally for nullable metadata
   descriptors while preserving its existing scalar exports and record format.
   Registry 16 adds distinct numeric- and byte-buffer handle types and
