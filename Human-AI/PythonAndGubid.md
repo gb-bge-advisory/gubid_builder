@@ -358,9 +358,10 @@ experimental components, not yet a complete independent database engine.
   identity planning against the post-removal draft, optionally reclaiming
   overflow. An unindexed draft wrapper resolves aliases and stages creations
   separately, including optional splitting and overflow allocation. Indexed
-  and discoverable wrappers collect before/after edge pairs with 80:3 and
-  stage adjacency differences with 80:2 on private copies, with ownership
-  reservations and final parity validation. None of these paths publishes.
+  and discoverable wrappers combine initial pair capture and identity planning
+  in 80:34, collect final pairs with 80:3, and stage adjacency differences with
+  80:2 on private copies, with ownership reservations and final parity
+  validation. None of these paths publishes.
 - Explicit-index and discoverable-index variants use GUBID 80:29 to stage
   graph changes and adjacency-index differences on private drafts. Python
   validates ownership and parity around staging. Opt-in bounded graph

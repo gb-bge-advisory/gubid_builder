@@ -6022,7 +6022,6 @@ def stage_rooted_bitmap_remove_auto_identity_gubid_draft(
             pair_limit, before_pairs, after_pairs = _pair_output(
                 sum(item.get("op") == "edge" for item in creations),
                 sum(item.get("op") == "remove_edge" for item in removals))
-            _invoke(runtime, 80, 3, private, directory, pair_limit, before_pairs)
         for handle, data in ((source, packed_removals), (node_requests, node_data), (edge_requests, edge_data)):
             runtime.write_buffer(handle, bytes(data))
         if reclaim_removed_overflow:
@@ -6033,11 +6032,13 @@ def stage_rooted_bitmap_remove_auto_identity_gubid_draft(
             descriptors = b""
         sequence = buffer(len(descriptors))
         runtime.write_buffer(sequence, descriptors)
-        planned = _invoke(runtime, 68, 267, private, directory, table_count, source, node_requests, edge_requests,
-                          max_operations, auto_nodes, auto_edges, max_value_bytes, max_staged_pages, max_records,
-                          max_total_bytes, ROUTING_CAPACITY * (PAGE_SIZE - LEAF_HEADER), totals, summary,
-                          node_output, edge_output, sequence, max_owned_pages if reclaim_removed_overflow else 0,
-                          int(reclaim_removed_overflow))
+        arguments = (private, directory, table_count, source, node_requests, edge_requests,
+                     max_operations, auto_nodes, auto_edges, max_value_bytes, max_staged_pages, max_records,
+                     max_total_bytes, ROUTING_CAPACITY * (PAGE_SIZE - LEAF_HEADER), totals, summary,
+                     node_output, edge_output, sequence, max_owned_pages if reclaim_removed_overflow else 0,
+                     int(reclaim_removed_overflow))
+        planned = (_invoke(runtime, 68, 267, *arguments) if _pair_output is None else
+                   _invoke(runtime, 80, 34, *arguments, pair_limit, before_pairs))
         if planned != auto_nodes + auto_edges:
             raise ValueError("Graph identity plan changed during collection")
         node_bytes, edge_bytes = runtime.read_buffer(node_output, auto_nodes * 8), runtime.read_buffer(edge_output, auto_edges * 16)

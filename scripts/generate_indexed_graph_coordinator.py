@@ -1597,6 +1597,51 @@ def build():
                           "holds the exclusive view stable and discards private drafts and outputs on failure. "
                           "No publication."),
         return_argument_intention="Number of inserted physical graph records.")
+    function = g.node(K.EXTERNAL_FUNCTION, "Call graph library 68:267.")
+    prototype, definitions = g.prototype(("int64",) * 21, "int64")
+    g.edge(function, prototype, 1, 0)
+    g.imports.append({"local_node_id": function, "library_id": 68, "external_id": 267,
+                      "source": 0, "bundle_version": None})
+    imports[68, 267] = function, definitions
+
+    def snapshot_remove_plan(block, args):
+        s = Steps(block)
+        state = s.declare(c(0), "Isolate the initial pair output from all live handles.")
+        cache = s.declare(call(18, 9, a(args, 0)), "Borrow the active write set's cache.")
+        handles = (a(args, 0), v(cache), *(a(args, index) for index in (1, 3, 4, 5, 14, 15, 16, 17, 18, 22)))
+        for index, first in enumerate(handles):
+            for second in handles[index + 1:]:
+                s.require(op("equal", op("equal", first, second), c(0)), state)
+        s.edge(g.call(pair_function, pair_arguments, (a(args, 0), a(args, 1), a(args, 21), a(args, 22))))
+        return call(68, 267, *(a(args, index) for index in range(21))), s.position
+
+    g.function(
+        34, ("int64",) * 23, "int64", "Capture initial edge pairs and plan identities after removals.",
+        snapshot_remove_plan,
+        parameter_intentions=("Disposable private active write set bound to a stable exclusively locked cache.",
+                              "Distinct caller-validated directory page.", "Catalog table count, nine or ten.",
+                              "Distinct packed 24-byte logical removal entries.",
+                              "Distinct complete set of explicit positive node IDs.",
+                              "Distinct complete set of encoded explicit signed edge IDs.",
+                              "Nonnegative shared removal and identity-request limit.",
+                              "Nonnegative number of automatic node IDs.", "Nonnegative number of automatic edge IDs.",
+                              "Nonnegative maximum record bytes.", "Nonnegative maximum staged pages.",
+                              "Nonnegative maximum catalog records.", "Nonnegative maximum catalog bytes.",
+                              "Nonnegative per-tree logical footprint limit.",
+                              "Distinct 16-byte post-removal record totals output.",
+                              "Distinct 16-byte removed node and edge counts output.",
+                              "Distinct output sized to eight bytes per automatic node ID.",
+                              "Distinct output sized to sixteen bytes per automatic edge ID.",
+                              "Distinct complete validated bitmap descriptor sequence; required for reclamation.",
+                              "Nonnegative maximum overflow pages reclaimed per removed record.",
+                              "Zero or one to reclaim removed overflow chains.",
+                              "Nonnegative maximum number of scanned edges.",
+                              "Distinct exact 56-byte-per-edge initial ordered pair output."),
+        result_intention=("Number of planned identities. Caller validates ownership, complete reservations and "
+                          "initial index parity, holds the exclusive view stable and discards the private draft "
+                          "and all outputs on failure. The post-removal draft must be valid; planning reserves "
+                          "nothing. Creation, index maintenance and publication remain separate."),
+        return_argument_intention="Number of planned automatic node and edge IDs.")
     document = g.document()
     document["metadata"][0]["library_id"] = 80
     return document

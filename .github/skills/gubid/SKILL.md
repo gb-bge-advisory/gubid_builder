@@ -258,7 +258,8 @@ autopilot inbox and question/answer file protocol.
   operation with alias resolution and creation staging on private unindexed
   drafts. Automatic IDs are planned after removals; splitting and overflow
   handling are optional and bounded. Both phases must be valid; it does not
-  publish. Indexed and discoverable variants capture edge pairs using 80:3
+  publish. Indexed and discoverable variants capture initial edge pairs and
+  plan post-removal identities using 80:34, capture final pairs using 80:3,
   and stage index differences using 80:2 on private copies. They require
   complete non-index reservations and validate final graph/index parity.
   `stage_rooted_bitmap_remove_create_gubid_draft` uses 68:266 to remove
