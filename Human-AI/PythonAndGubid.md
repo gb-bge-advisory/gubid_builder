@@ -100,10 +100,11 @@ resolve creation-node aliases in later updates and removals; edge update and
 removal IDs can use separate aliases declared on creation edges.
 Optional post-phase logical binding inserts also resolve node aliases and
 require creation, node-update and constant-update split modes.
-In these phase wrappers Python maps names to tokens, and library 78:3 resolves
-creation endpoints, subsequent references and logical binding inserts to signed
-IDs. Node and edge namespaces remain separate. It reserves no IDs and does not
-validate graph semantics; discard its output on failure.
+In these phase wrappers Python maps names to tokens and collects creation
+endpoints, subsequent references and logical binding inserts together. Library
+78:3 resolves one namespace to signed IDs, while 78:4 coordinates both. Node
+and edge namespaces remain separate. Neither reserves IDs or validates graph
+semantics; discard outputs on failure.
 Library 78:3 requires sorted binding tokens and uses binary search; 78:2
 remains available for unordered bindings.
 Library 78:4 composes node and edge resolutions under a shared limit when

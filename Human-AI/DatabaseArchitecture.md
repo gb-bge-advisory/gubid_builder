@@ -2481,9 +2481,8 @@ These phase wrappers map names to numeric tokens in Python and use libraries
 binding inserts. Automatic-node and automatic-identity creation-only wrappers also use
 78:3 for endpoints. Wrappers submit only aliases actually requested in each
 resolution call, assigning increasing tokens and sharing one for repeated requests.
-For post-creation phases, updates, removals and logical binding inserts share
-one combined 78:4 resolution when both namespaces are needed; a single
-namespace uses 78:3.
+Creation endpoints, updates, removals and logical binding inserts share one
+78:4 resolution when both namespaces are needed; a single namespace uses 78:3.
 The automatic-identity phase wrappers reject an excessive combined count of
 creations, updates, removals and binding inserts before planning or staging.
 Library 78:2's distinct byte buffers hold

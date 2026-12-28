@@ -4591,7 +4591,8 @@ def stage_rooted_bitmap_create_batch_gubid_draft(runtime, write_set, operations,
         auto_compact_creations=auto_compact_creations, max_compactions=max_compactions)
 
 
-def _prepare_auto_node_creations(runtime, write_set, operations, *, max_operations, _planned=None, **plan_limits):
+def _prepare_auto_node_creations(runtime, write_set, operations, *, max_operations, _planned=None,
+                                 _node_references=None, **plan_limits):
     if (type(max_operations) is not int or not 0 <= max_operations < 2**63 or
             not isinstance(operations, (tuple, list)) or len(operations) > max_operations):
         raise ValueError("Invalid graph operation limit")
@@ -4627,7 +4628,10 @@ def _prepare_auto_node_creations(runtime, write_set, operations, *, max_operatio
                 aliases[alias] = entry["id"]
     references = [(entry, name) for entry, _ in normalized if entry["op"] == "edge"
                   for name in ("source", "target") if isinstance(entry.get(name), str)]
-    _resolve_graph_alias_references(runtime, references, aliases, "node")
+    if _node_references is None:
+        _resolve_graph_alias_references(runtime, references, aliases, "node")
+    else:
+        _node_references.extend(references)
     return [entry for entry, _ in normalized], aliases
 
 
@@ -4687,7 +4691,8 @@ def _prepare_auto_edge_creations(runtime, write_set, operations, *, max_operatio
     return normalized, edge_ids
 
 
-def _prepare_auto_graph_creations(runtime, write_set, operations, *, max_operations, **plan_limits):
+def _prepare_auto_graph_creations(runtime, write_set, operations, *, max_operations, _node_references=None,
+                                  **plan_limits):
     if (type(max_operations) is not int or not 0 <= max_operations < 2**63 or
             not isinstance(operations, (tuple, list)) or len(operations) > max_operations):
         raise ValueError("Invalid graph operation limit")
@@ -4711,7 +4716,8 @@ def _prepare_auto_graph_creations(runtime, write_set, operations, *, max_operati
     normalized, edge_ids = _prepare_auto_edge_creations(
         runtime, write_set, operations, max_operations=max_operations, _planned=plan["edges"])
     normalized, aliases = _prepare_auto_node_creations(
-        runtime, write_set, normalized, max_operations=max_operations, _planned=plan["nodes"])
+        runtime, write_set, normalized, max_operations=max_operations, _planned=plan["nodes"],
+        _node_references=_node_references)
     return normalized, aliases, edge_ids
 
 
@@ -4755,7 +4761,8 @@ def _validate_auto_graph_phase_operation_limit(creations, updates, removals, bin
         raise ValueError("Graph operation limit exceeded")
 
 
-def _prepare_auto_phase_creations(runtime, write_set, operations, *, max_operations, **plan_limits):
+def _prepare_auto_phase_creations(runtime, write_set, operations, *, max_operations, _node_references=None,
+                                  **plan_limits):
     if (type(max_operations) is not int or not 0 <= max_operations < 2**63 or
             not isinstance(operations, (tuple, list)) or len(operations) > max_operations):
         raise ValueError("Invalid graph operation limit")
@@ -4775,7 +4782,7 @@ def _prepare_auto_phase_creations(runtime, write_set, operations, *, max_operati
             edge_names.append(alias)
         normalized.append(entry)
     creations, aliases, edge_ids = _prepare_auto_graph_creations(
-        runtime, write_set, normalized, max_operations=max_operations, **plan_limits)
+        runtime, write_set, normalized, max_operations=max_operations, _node_references=_node_references, **plan_limits)
     edge_aliases = {name: edge_id for name, edge_id in zip(edge_names, edge_ids) if name is not None}
     return creations, aliases, edge_ids, edge_aliases
 
@@ -4894,8 +4901,9 @@ def _collect_auto_graph_binding_aliases(bindings, aliases, references, *, max_op
     return normalized
 
 
-def _resolve_auto_graph_aliases(runtime, updates, removals, bindings, aliases, edge_aliases, *, max_operations):
-    node_references, edge_references = [], []
+def _resolve_auto_graph_aliases(runtime, updates, removals, bindings, aliases, edge_aliases, *, max_operations,
+                                _creation_references=()):
+    node_references, edge_references = list(_creation_references), []
     resolved_updates = _collect_auto_graph_phase_aliases(
         updates, aliases, edge_aliases, node_references, edge_references, removals=False, max_operations=max_operations)
     resolved_removals = _collect_auto_graph_phase_aliases(
@@ -4925,13 +4933,15 @@ def stage_rooted_bitmap_auto_identity_phases_gubid_draft(
     after an unexpected final-copy failure. Edge exhaustion fails closed.
     """
     _validate_auto_graph_phase_operation_limit(creations, updates, removals, binding_inserts, max_operations)
+    creation_references = []
     normalized, aliases, edge_ids, edge_aliases = _prepare_auto_phase_creations(
         runtime, write_set, creations, max_operations=max_operations, table_count=table_count,
         max_directory_pages=max_directory_pages, max_ranges=max_ranges, max_file_pages=max_file_pages,
         max_owned_pages=max_owned_pages, max_value_bytes=max_value_bytes, max_records=max_records,
-        max_total_bytes=max_total_bytes)
+        max_total_bytes=max_total_bytes, _node_references=creation_references)
     resolved_updates, resolved_removals, resolved_bindings = _resolve_auto_graph_aliases(
-        runtime, updates, removals, binding_inserts, aliases, edge_aliases, max_operations=max_operations)
+        runtime, updates, removals, binding_inserts, aliases, edge_aliases, max_operations=max_operations,
+        _creation_references=creation_references)
     result = stage_rooted_bitmap_create_edit_remove_gubid_draft(
         runtime, write_set, normalized, resolved_updates, resolved_removals, table_count=table_count,
         max_directory_pages=max_directory_pages, max_ranges=max_ranges, max_file_pages=max_file_pages,
@@ -7709,13 +7719,15 @@ def stage_rooted_bitmap_indexed_auto_identity_phases_gubid_draft(
     index_pages = _collect_rooted_bitmap_index_reservations_gubid(
         runtime, write_set, outgoing_root_page, incoming_root_page, max_children=max_children,
         max_file_pages=max_file_pages, max_owned_pages=max_owned_pages)
+    creation_references = []
     normalized, aliases, edge_ids, edge_aliases = _prepare_auto_phase_creations(
         runtime, write_set, creations, table_count=table_count, other_pages=(*other_pages, *index_pages),
         max_directory_pages=max_directory_pages, max_ranges=max_ranges, max_file_pages=max_file_pages,
         max_owned_pages=max_owned_pages, max_value_bytes=max_value_bytes, max_records=max_records,
-        max_total_bytes=max_total_bytes, max_operations=max_operations)
+        max_total_bytes=max_total_bytes, max_operations=max_operations, _node_references=creation_references)
     resolved_updates, resolved_removals, resolved_bindings = _resolve_auto_graph_aliases(
-        runtime, updates, removals, binding_inserts, aliases, edge_aliases, max_operations=max_operations)
+        runtime, updates, removals, binding_inserts, aliases, edge_aliases, max_operations=max_operations,
+        _creation_references=creation_references)
     result = stage_rooted_bitmap_indexed_create_edit_remove_gubid_draft(
         runtime, write_set, outgoing_root_page, incoming_root_page, normalized, resolved_updates, resolved_removals,
         **limits, max_write_set_bytes=max_write_set_bytes, max_staged_pages=max_staged_pages,

@@ -219,8 +219,8 @@ requires discarding output on failure. It reserves no IDs.
 It requires strictly increasing binding tokens and uses binary search;
 78:2 remains available for unordered bindings.
 Library 78:4 composes two sorted namespaces under a shared limit; phase
-wrappers use it when both namespaces have requests and discard both outputs
-on failure.
+wrappers collect creation endpoints and later references together, use 78:4
+when both namespaces have requests and discard both outputs on failure.
 Explicit-root and discovered draft validators do not authorize a switch.
 Experimental library 80:4 combines pre-phase adjacency key collection with
 graph phases and post-phase key collection on a private write set. It uses

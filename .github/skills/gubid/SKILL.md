@@ -249,8 +249,8 @@ autopilot inbox and question/answer file protocol.
   Optional post-phase logical binding inserts accept node aliases and require
   all three split modes.
   These phase wrappers map names to numeric tokens in Python and resolve
-  creation endpoints, later references and logical binding inserts using
-  library 78:3. Node and edge token namespaces remain separate. Binding
+  creation endpoints, later references and logical binding inserts together
+  using library 78:3 or 78:4. Node and edge token namespaces remain separate. Binding
   tokens must be unique, request tokens may repeat, and output must be
   discarded on failure. The resolver does not validate graph semantics or
   reserve IDs. Automatic-node and automatic-identity creation-only wrappers

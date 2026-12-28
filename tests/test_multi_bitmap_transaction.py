@@ -109,6 +109,44 @@ class AutoGraphAliasTests(unittest.TestCase):
                 bitmap_directory._prepare_auto_phase_creations(None, None, [operation], max_operations=1)
         self.assertIsNone(operation["as"])
 
+    def test_deferred_creation_reference_rejects_unknown_alias(self):
+        creation = {"op": "edge", "target": "missing"}
+        with self.assertRaisesRegex(ValueError, "Unknown node alias"):
+            bitmap_directory._resolve_auto_graph_aliases(
+                None, [], [], None, {}, {}, max_operations=1,
+                _creation_references=[(creation, "target")])
+        self.assertEqual(creation["target"], "missing")
+
+    def test_creation_and_later_references_share_resolution(self):
+        creations = [{"op": "node", "as": "n"},
+                     {"op": "edge", "as": "n", "source": "n", "target": "n"}]
+        updates = [{"op": "update_edge", "id": "n", "target": "n"}]
+        bindings = [{"op": "export", "node": "n", "external_id": 1}]
+        references = []
+        with patch.object(bitmap_directory, "plan_rooted_bitmap_graph_ids_gubid",
+                          return_value={"nodes": (1000001,), "edges": (-1,)}):
+            normalized, aliases, edge_ids, edge_aliases = bitmap_directory._prepare_auto_phase_creations(
+                None, None, creations, max_operations=4, _node_references=references)
+
+        def resolve(runtime, groups):
+            for entries, names, _ in groups:
+                for entry, field in entries:
+                    entry[field] = names[entry[field]]
+
+        with patch.object(bitmap_directory, "_resolve_graph_alias_namespaces", side_effect=resolve) as resolver:
+            resolved, removals, resolved_bindings = bitmap_directory._resolve_auto_graph_aliases(
+                None, updates, [], bindings, aliases, edge_aliases, max_operations=4,
+                _creation_references=references)
+        self.assertEqual(resolver.call_count, 1)
+        self.assertEqual(normalized, [{"op": "node", "id": 1000001},
+                                      {"op": "edge", "id": -1, "source": 1000001, "target": 1000001}])
+        self.assertEqual((resolved, removals, resolved_bindings, edge_ids),
+                         ([{"op": "update_edge", "id": -1, "target": 1000001}], [],
+                          [{"op": "export", "node": 1000001, "external_id": 1}], [-1]))
+        self.assertEqual(creations[1]["target"], "n")
+        self.assertEqual(updates[0]["id"], "n")
+        self.assertEqual(bindings[0]["node"], "n")
+
 
 class BindingPackingTests(unittest.TestCase):
     def test_logical_bindings_and_invalid_inputs(self):
@@ -17968,7 +18006,7 @@ class MultiBitmapTransactionTests(unittest.TestCase):
 
         with patch.object(bitmap_directory, "_invoke", side_effect=fail_alias_resolution):
             with self.assertRaisesRegex(RuntimeError, "injected alias resolution"):
-                phase_identity_stage(runtime, phased_identity, phase_creations, phase_updates, phase_removals,
+                phase_identity_stage(runtime, phased_identity, phase_creations, [], [],
                                      **phase_identity_limits)
         self.assertEqual(self.contents(phased_identity, size), saved)
         def fail_combined_alias_resolution(call, library, operation, *values):
@@ -17987,7 +18025,7 @@ class MultiBitmapTransactionTests(unittest.TestCase):
                 patch.object(bitmap_directory, "_invoke", wraps=invoke) as phase_invocations:
             phase_identity_result = phase_identity_stage(
                 runtime, phased_identity, phase_creations, phase_updates, phase_removals, **phase_identity_limits)
-        self.assertEqual(sum(call.args[1:3] == (78, 3) for call in phase_invocations.call_args_list), 1)
+        self.assertEqual(sum(call.args[1:3] == (78, 3) for call in phase_invocations.call_args_list), 0)
         self.assertEqual(sum(call.args[1:3] == (78, 4) for call in phase_invocations.call_args_list), 1)
         self.assertEqual(phase_identity_result["aliases"], phase_reference_result["aliases"])
         self.assertEqual(phase_identity_result["edge_ids"], phase_reference_result["edges"])
@@ -18040,7 +18078,7 @@ class MultiBitmapTransactionTests(unittest.TestCase):
                 patch.object(bitmap_directory, "_invoke", wraps=invoke) as binding_invocations:
             auto_binding_result = phase_identity_stage(
                 runtime, auto_binding, auto_binding_creations, auto_binding_updates, [], **auto_binding_limits)
-        self.assertEqual(sum(call.args[1:3] == (78, 3) for call in binding_invocations.call_args_list), 2)
+        self.assertEqual(sum(call.args[1:3] == (78, 3) for call in binding_invocations.call_args_list), 1)
         self.assertEqual(auto_binding_result["created_bindings"], 2)
         self.assertEqual(auto_binding_result["aliases"], auto_binding_reference_result["aliases"])
         self.assertEqual(auto_binding_result["edge_ids"], auto_binding_reference_result["edges"])
@@ -18147,7 +18185,7 @@ class MultiBitmapTransactionTests(unittest.TestCase):
                                                       phase_updates, indexed_phase_removals, **indexed_phase_limits)
             indexed_phase_report = bitmap_directory.validate_rooted_bitmap_catalog_adjacency_gubid_draft(
                 runtime, indexed_phase, outgoing, incoming, **plan_limits, max_children=1, max_scanned_edges=8)
-        self.assertEqual(sum(call.args[1:3] == (78, 3) for call in phase_invocations.call_args_list), 1)
+        self.assertEqual(sum(call.args[1:3] == (78, 3) for call in phase_invocations.call_args_list), 0)
         self.assertEqual(sum(call.args[1:3] == (78, 4) for call in phase_invocations.call_args_list), 1)
         self.assertEqual(indexed_phase_result["aliases"], indexed_phase_reference_result["aliases"])
         self.assertEqual(indexed_phase_result["edge_ids"], indexed_phase_reference_result["edges"])
@@ -18309,7 +18347,7 @@ class MultiBitmapTransactionTests(unittest.TestCase):
             discovered_auto_binding_result = discovered_phase_stage(
                 runtime, discovered_auto_binding, auto_binding_creations, auto_binding_updates, [],
                 **indexed_auto_binding_limits)
-        self.assertEqual(sum(call.args[1:3] == (78, 3) for call in binding_invocations.call_args_list), 2)
+        self.assertEqual(sum(call.args[1:3] == (78, 3) for call in binding_invocations.call_args_list), 1)
         self.assertEqual(discovered_auto_binding_result["graph"]["created_bindings"], 2)
         self.assertEqual(discovered_auto_binding_result["aliases"], auto_binding_reference_result["aliases"])
         with CatalogSnapshot(auto_binding_reference, multi_bitmap=True) as snapshot:
