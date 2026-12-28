@@ -2479,10 +2479,11 @@ follow creation, share the operation limit, and can refer to newly created node
 aliases. Creation edges can have unique aliases, returned in `edge_aliases`
 when supplied; their namespace is separate from node aliases. Optional
 post-creation updates precede binding inserts, share the operation limit, and
-can refer to created node and edge aliases. Updates do not split; bounded
-update overflow allocation and reclamation are independent options. With
-updates, the unindexed wrapper delegates creation and updates together to
-79:63, using a zero split budget when splitting is disabled.
+can refer to created node and edge aliases. Optional bounded inline node-update
+splitting and update overflow allocation and reclamation are independent;
+split node updates cannot modify overflow-backed nodes. Constant updates do
+not split. The unindexed wrapper delegates creation and updates together to
+79:63, or 79:62 for split node updates, with zero split budgets when disabled.
 Every graph phase must be valid; this wrapper does not publish.
 The indexed and discoverable-index variants retain complete index and
 external page reservations during the same private graph phases. They collect
@@ -2501,8 +2502,9 @@ for that path when there are no post-creation updates. The removal stream must
 be empty because removals and identity planning have already completed. When
 splitting is disabled the split budget is zero. Operations 80:38–39 combine
 creation, bounded unsplit updates and index maintenance using pre-removal
-pairs; their removal stream must also be empty. Optional binding inserts then
-use freshly collected index-page reservations.
+pairs; 80:40–41 support split inline node updates and unsplit constant updates.
+Their removal streams must also be empty. Optional binding inserts then use
+freshly collected index-page reservations.
 `stage_rooted_bitmap_auto_identity_batch_gubid_draft` combines both planners
 through 68:263 with the unindexed version-two creation path. It returns edge IDs in input
 order, skips all explicit edge IDs and resolves node alias tokens with 78:3.

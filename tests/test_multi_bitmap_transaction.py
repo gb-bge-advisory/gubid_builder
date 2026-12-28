@@ -5318,7 +5318,7 @@ class MultiBitmapTransactionTests(unittest.TestCase):
         self.assertEqual(json.loads((base.ROOT / "gubid/data/stdlib/indexed-graph-coordinator.json").read_text()),
                          indexed_coordinator)
         indexed_ids = [item["external_id"] for item in indexed_coordinator["public_functions"]]
-        self.assertEqual(indexed_ids[:39], list(range(1, 40)))
+        self.assertEqual(indexed_ids[:41], list(range(1, 42)))
         self.assertEqual([item["external_id"] for item in read_library(self.loaded[80]._name)["exports"]],
                          indexed_ids)
         for exported in indexed_coordinator["public_functions"]:
@@ -18442,6 +18442,46 @@ class MultiBitmapTransactionTests(unittest.TestCase):
                                      "operations": [{"op": "remove_edge", "id": 1}, *new_node]})
         with CatalogSnapshot(full_reference, multi_bitmap=True) as snapshot:
             self.assertEqual(compare(runtime, snapshot, full, **snapshot_limits)["edges"], None)
+        node_split_reference = self.root / "post-removal-node-update-split-reference.sqlite"
+        initialize(node_split_reference)
+        apply_batch(node_split_reference, {"format": "gubid-graph-batch", "version": 1,
+                                           "operations": reference_operations})
+        node_split_updates = [{"op": "intention", "node": base + 1, "value": "z" * 1000}]
+        apply_batch(node_split_reference, {"format": "gubid-graph-batch", "version": 1,
+                                           "operations": [*full_removals, *node_split_updates]})
+        node_split_limits = ordered_limits | {
+            "max_value_bytes": 1200, "max_operations": 2, "post_creation_updates": node_split_updates,
+            "max_intention_bytes": 1000}
+        node_split = self.buffer(size)
+        self.write(node_split, full_before)
+        for invalid in ({"auto_split_node_updates": 1}, {"max_node_splits": -1},
+                        {"auto_split_node_updates": False, "max_node_splits": 1},
+                        {"auto_split_node_updates": True, "max_node_splits": 0}):
+            with self.assertRaises((ValueError, NativeCatalogError)):
+                post_stage(runtime, node_split, full_removals, [], **(node_split_limits | invalid))
+            self.assertEqual(self.contents(node_split, size), full_before)
+
+        def fail_post_node_split(call, library, operation, *values):
+            result = invoke(call, library, operation, *values)
+            if (library, operation) in ((79, 62), (80, 41)):
+                raise RuntimeError("injected post-removal node split failure")
+            return result
+
+        with patch.object(bitmap_directory, "_invoke", side_effect=fail_post_node_split):
+            with self.assertRaisesRegex(RuntimeError, "injected post-removal node split"):
+                post_stage(runtime, node_split, full_removals, [],
+                           **(node_split_limits | {"auto_split_node_updates": True, "max_node_splits": 1}))
+        self.assertEqual(self.contents(node_split, size), full_before)
+        with patch("sqlite3.connect", side_effect=AssertionError("SQLite must not be used")), \
+                patch.object(bitmap_directory, "_invoke", wraps=invoke) as node_split_calls:
+            node_split_result = post_stage(
+                runtime, node_split, full_removals, [],
+                **(node_split_limits | {"auto_split_node_updates": True, "max_node_splits": 1}))
+        self.assertEqual(sum(call.args[1:3] == (79, 62) for call in node_split_calls.call_args_list), 1)
+        self.assertEqual(node_split_result["updates"], 1)
+        with CatalogSnapshot(node_split_reference, multi_bitmap=True) as snapshot:
+            self.assertEqual(compare(runtime, snapshot, node_split,
+                                     **(snapshot_limits | {"max_value_bytes": 1200}))["edges"], None)
         overflow_id = base + 100
         old_overflow = {"op": "node", "id": overflow_id, "kind": int(NodeKind.FUNCTION_DEFINITION),
                         "intention": "o" * 5000}
@@ -18704,6 +18744,43 @@ class MultiBitmapTransactionTests(unittest.TestCase):
             "max_children": 1, "max_scanned_edges": 8, "auto_split_creations": True, "max_creation_splits": 0}
         indexed_split_stage = bitmap_directory.stage_rooted_bitmap_indexed_remove_create_gubid_draft
         indexed_auto_split_stage = bitmap_directory.stage_rooted_bitmap_indexed_remove_auto_identity_gubid_draft
+        indexed_node_split = self.buffer(size)
+        self.write(indexed_node_split, indexed_full_before)
+        indexed_node_split_limits = node_split_limits | {
+            "max_children": 1, "max_scanned_edges": 8, "auto_split_node_updates": True, "max_node_splits": 1}
+        with patch.object(bitmap_directory, "_invoke", side_effect=fail_post_node_split):
+            with self.assertRaisesRegex(RuntimeError, "injected post-removal node split"):
+                indexed_auto_split_stage(runtime, indexed_node_split, split_outgoing, split_incoming,
+                                         full_removals, [], **indexed_node_split_limits)
+        self.assertEqual(self.contents(indexed_node_split, size), indexed_full_before)
+        nonempty_split_removal = self.buffer(24)
+
+        def check_post_node_split_arguments(call, library, operation, *values):
+            if (library, operation) == (80, 41):
+                invalid = list(values)
+                invalid[6] = nonempty_split_removal
+                self.assertNotEqual(self.call(80, 41, *invalid)[0], 0)
+                for index in (0, 1, 3, 4, 5, 6, 13, 14, 21, 25, 32):
+                    invalid = list(values)
+                    invalid[33] = invalid[index]
+                    self.assertNotEqual(self.call(80, 41, *invalid)[0], 0)
+            return invoke(call, library, operation, *values)
+
+        with patch("sqlite3.connect", side_effect=AssertionError("SQLite must not be used")), \
+                patch.object(bitmap_directory, "_invoke", side_effect=check_post_node_split_arguments) as indexed_node_split_calls:
+            indexed_node_split_result = indexed_auto_split_stage(
+                runtime, indexed_node_split, split_outgoing, split_incoming, full_removals, [],
+                **indexed_node_split_limits)
+        self.assertEqual(sum(call.args[1:3] == (80, 41) for call in indexed_node_split_calls.call_args_list), 1)
+        self.assertEqual(indexed_node_split_result["graph"], node_split_result)
+        node_split_reservations = bitmap_directory._collect_rooted_bitmap_index_reservations_gubid(
+            runtime, indexed_node_split, split_outgoing, split_incoming, max_children=1, max_file_pages=80,
+            max_owned_pages=60)
+        with CatalogSnapshot(node_split_reference, multi_bitmap=True) as snapshot:
+            bitmap_directory.verify_rooted_bitmap_catalog_snapshot(
+                runtime, snapshot, indexed_node_split, other_pages=node_split_reservations,
+                **({key: value for key, value in plan_limits.items() if key != "table_count"} |
+                   {"max_value_bytes": 1200}))
         indexed_auto_full = self.buffer(size)
         self.write(indexed_auto_full, indexed_full_before)
         auto_full_node = [{key: value for key, value in new_node[0].items() if key != "id"} | {"as": "new"}]
@@ -19502,6 +19579,17 @@ class MultiBitmapTransactionTests(unittest.TestCase):
         self.assertEqual(discovered_updated_result["graph"], updated_post_result)
         with CatalogSnapshot(post_update_reference, multi_bitmap=True) as snapshot:
             self.assertEqual(compare(runtime, snapshot, discovered_updated_post, **snapshot_limits)["edges"], 1)
+        discovered_split_updated_post = self.buffer(size)
+        self.write(discovered_split_updated_post, discovered_post_before)
+        with patch("sqlite3.connect", side_effect=AssertionError("SQLite must not be used")), \
+                patch.object(bitmap_directory, "_invoke", wraps=invoke) as discovered_node_split_calls:
+            discovered_split_updated_result = discovered_post_stage(
+                runtime, discovered_split_updated_post, planned_removals, aliased_post_creations,
+                **(indexed_post_update_limits | {"auto_split_node_updates": True, "max_node_splits": 0}))
+        self.assertEqual(sum(call.args[1:3] == (80, 41) for call in discovered_node_split_calls.call_args_list), 1)
+        self.assertEqual(discovered_split_updated_result["graph"], updated_post_result)
+        with CatalogSnapshot(post_update_reference, multi_bitmap=True) as snapshot:
+            self.assertEqual(compare(runtime, snapshot, discovered_split_updated_post, **snapshot_limits)["edges"], 1)
         discovered_post_binding = self.buffer(size)
         self.write(discovered_post_binding, discovered_post_before)
         with patch("sqlite3.connect", side_effect=AssertionError("SQLite must not be used")):

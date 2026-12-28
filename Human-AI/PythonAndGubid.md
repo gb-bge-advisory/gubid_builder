@@ -361,16 +361,18 @@ experimental components, not yet a complete independent database engine.
   binding inserts can reference created node aliases and share the operation
   limit. Optional creation-edge aliases are returned in a separate namespace;
   bounded post-creation updates can reference node and edge aliases and share
-  that limit. Updates do not split; allocation and reclamation of update
-  overflow are separately bounded options. The unindexed wrapper coordinates
-  creation and updates through 79:63. Indexed and discoverable
+  that limit. Inline node-update splitting and allocation and reclamation of
+  update overflow are separately bounded options; split node updates cannot
+  modify overflow-backed nodes. Constant updates do not split. The unindexed
+  wrapper coordinates creation and updates through 79:63 or 79:62. Indexed and discoverable
   wrappers combine initial pair capture and identity planning
   in 80:34, and combine final pair capture and adjacency differences in 80:35
   on private copies. Indexed creation uses 80:37 to combine creation and index
   maintenance with directory workspaces when updates are absent; a zero split
   budget preserves non-splitting behavior. Operations 80:38–39 combine
-  creation, updates and index maintenance from the pre-removal pairs. Later
-  binding inserts use updated index-page reservations. Ownership and final
+  creation, unsplit updates and index maintenance from the pre-removal pairs;
+  80:40–41 support split node updates. Later binding inserts use updated
+  index-page reservations. Ownership and final
   parity are validated; none publishes.
 - Explicit-index and discoverable-index variants use GUBID 80:29 to stage
   graph changes and adjacency-index differences on private drafts. Python

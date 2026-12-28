@@ -104,13 +104,15 @@ publish.
 Library 68:267 plans identities against a validated post-removal draft.
 Remove-before-create identity wrappers resolve separate node and edge aliases,
 and optionally stage bounded post-creation updates and binding inserts under
-one operation budget. Every graph phase must be valid; updates do not split,
-and update overflow allocation and reclamation are optional and bounded.
-The unindexed wrapper coordinates creation and updates with 79:63. Indexed
-and discoverable variants capture pre-removal
+one operation budget. Every graph phase must be valid; optional inline
+node-update splitting cannot update overflow-backed nodes. Constant updates do
+not split; update overflow allocation and reclamation are optional and bounded.
+The unindexed wrapper coordinates creation and updates with 79:63 or 79:62.
+Indexed and discoverable variants capture pre-removal
 pairs with 80:34 and validate final parity. With updates, 80:39 combines
-creation, unsplit updates and index maintenance; without updates, 80:37
-combines creation and index maintenance. Bindings use recollected index
+creation, unsplit updates and index maintenance; 80:41 supports split node
+updates. Without updates, 80:37 combines creation and index maintenance.
+Bindings use recollected index
 reservations. These private drafts do not publish; hold the exclusive
 view stable and discard failed private drafts and outputs.
 Eligible inserts and deletes in existing nonempty index leaves now use GUBID
