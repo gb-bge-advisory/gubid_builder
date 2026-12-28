@@ -18,13 +18,20 @@ decision genuinely requires the user's input.
 Backward compatibility is not required unless the user changes that direction.
 Breaking changes are permitted, but the resulting implementation must work.
 
-GUBID is designed for AI authors, not human source-code authors. Prioritize
-efficient generated programs and help AI agents understand and change large
-codebases without prior knowledge. Write clear, informative intentions,
-especially for definitions, prototype arguments and returns. Support linear,
-incremental authoring without requiring a human-oriented file architecture.
-Add or improve the coding helper when it is needed, and propose language
-enhancements when the current representation obstructs AI authoring.
+GUBID is designed for AI authors, not human source-code authors. The target is
+that an AI can write and enhance large programs better and more easily than in
+a language made for humans such as Python. There is no need to keep a
+human-oriented code architecture: choose what an AI understands and updates
+best. Prioritize efficient generated programs and help AI agents understand and
+change large codebases without prior knowledge.
+
+Use intentions throughout the code, not only on public functions: inner
+functions, parameters, returns, variables and imports too. Code must be
+understandable from the database and helpers alone. Support linear,
+incremental authoring. When a tool or a way to inspect or change GUBID code is
+missing, build or enhance a helper; do not work around it with a one-off script.
+Propose language enhancements when the current representation obstructs AI
+authoring. The user's guidelines may be refined as long as this target is kept.
 
 Specialized types or alternative representations are welcome when they offer
 a real, defensible long-term benefit, such as a meaningful performance or

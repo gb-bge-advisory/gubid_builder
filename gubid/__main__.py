@@ -25,7 +25,7 @@ from .store import is_store
 
 _STORE_READS = frozenset((
     "compile-c", "function-inspect", "node-inspect", "nodes-inspect", "nodes-search", "validate", "export",
-    "edges", "edges-batch", "graph-query-batch", "intention-graph", "build", "library-build",
+    "edges", "edges-batch", "graph-query-batch", "intention-graph", "intention-gaps", "build", "library-build",
 ))
 
 
@@ -377,6 +377,11 @@ def main(argv=None):
     store_create.add_argument("directory", help="New GUBID database directory")
     store_create.add_argument("--cc", default="cc", help="C compiler executable")
     store_create.add_argument("--ar", default="ar", help="Archiver executable")
+    gaps = commands.add_parser("intention-gaps",
+                               help="List functions, parameters and variables whose intention is missing or unclear")
+    gaps.add_argument("path", help="Path to the code database")
+    gaps.add_argument("--lower", type=int, help="Inclusive minimum node ID")
+    gaps.add_argument("--max-results", type=int, default=100)
     rooted_create = commands.add_parser("rooted-create", help="Create a private empty fixed-size rooted catalog")
     rooted_create.add_argument("path", help="New private native catalog path")
     rooted_create.add_argument("--identity", type=int, required=True)
@@ -1472,6 +1477,11 @@ def _dispatch(args):
             result = inspect_nodes(args.path, args.node_ids, max_nodes=args.max_nodes, max_edges=args.max_edges)
             print(json.dumps({"format": "gubid-nodes-inspection", "version": 1, "nodes": result},
                              indent=2, ensure_ascii=True))
+            return 0
+        if args.command == "intention-gaps":
+            from .audit import intention_gaps
+
+            print(json.dumps(intention_gaps(args.path, lower=args.lower, max_results=args.max_results), indent=2))
             return 0
         if args.command == "nodes-search":
             rows, next_lower = search_nodes(args.path, lower=args.lower, upper=args.upper, kind=args.kind,

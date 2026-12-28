@@ -1009,6 +1009,36 @@ def _apply_batch(document, connect, owned, *, preview=False, max_operations=None
                     if not connection.execute("UPDATE raw_nodes SET intention = ? WHERE id = ?",
                                               (operation["value"], node)).rowcount:
                         raise ValueError(f"Node {node} does not exist")
+                elif name == "signature_intentions":
+                    _fields(operation, ("op", "function"), ("parameters", "result"))
+                    function = reference(operation["function"])
+
+                    def contained(source, kind):
+                        return [row[0] for row in connection.execute(
+                            "SELECT e.target_id FROM edges e JOIN raw_nodes n ON n.id = e.target_id "
+                            "WHERE e.source_id = ? AND e.kind = ? AND n.kind = ? ORDER BY e.position",
+                            (source, CONTAINMENT, kind))]
+
+                    prototypes = contained(function, K.FUNCTION_PROTOTYPE)
+                    if len(prototypes) != 1:
+                        raise ValueError(f"Node {function} does not have exactly one prototype")
+                    updates = []
+                    for field, listing, definition in (
+                        ("parameters", K.ARGUMENT_DEFINITIONS_LIST, K.ARGUMENT_DEFINITION),
+                        ("result", K.RETURN_DEFINITIONS_LIST, K.RETURN_DEFINITION),
+                    ):
+                        if field not in operation:
+                            continue
+                        texts = operation[field] if field == "parameters" else [operation[field]]
+                        definitions = [node for owner in contained(prototypes[0], listing)
+                                       for node in contained(owner, definition)]
+                        if not isinstance(texts, list) or len(texts) != len(definitions):
+                            raise ValueError(f"Function {function} has {len(definitions)} {field} to describe")
+                        # A null text keeps the current intention.
+                        if any(text is not None and not isinstance(text, str) for text in texts):
+                            raise ValueError("Intention must be text")
+                        updates.extend((text, node) for text, node in zip(texts, definitions) if text is not None)
+                    connection.executemany("UPDATE raw_nodes SET intention = ? WHERE id = ?", updates)
                 elif name == "activation":
                     _fields(operation, ("op", "node", "value"))
                     active = operation["value"]

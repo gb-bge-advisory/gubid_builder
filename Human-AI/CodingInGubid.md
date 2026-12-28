@@ -24,14 +24,21 @@ database holds a limited number of them.
    read is a call with two arguments and an index constant, about six nodes,
    against one node for an argument. Records make long signatures safer to
    author; they do not make the graph smaller.
-6. **Write intentions** so that the database and the helper are enough to
-   understand the code, without source files or other libraries:
-   - a public function says what it checks or returns, and differs from its
-     siblings;
-   - each parameter says which value or handle it is;
+6. **Write intentions** everywhere, so that the database and the helper are
+   enough to understand the code, without source files or other libraries:
+   - a function, public or internal, says what it checks or returns, and
+     differs from its siblings;
+   - each parameter and return says which value or handle it is;
    - each import says what the called operation does, not only its number.
+
+   `intention-gaps DATABASE` lists what is missing, unclear or duplicated, with
+   the owning function and position. The `signature_intentions` graph operation
+   sets a function's parameter and return intentions together.
 7. **Test at the public boundary**, table-driven, comparing with SQLite; keep
    focused tests for failure and rollback paths.
+8. **Extend the helper, do not write one-off scripts.** A missing way to
+   inspect or change code becomes a helper command or graph operation, so the
+   next AI finds it.
 
 ## Shared builder
 
@@ -54,6 +61,10 @@ or when it must fit the database. Do not rewrite libraries only for style.
 its source and the JSON is its export. `scripts/export_library.py` shows the
 commands. Change such a library with graph batches in a GUBID database
 directory, not by editing the JSON.
+
+It has no intention gaps. The generated libraries still lack most parameter
+and return intentions; fill them when a library is next changed or moved to
+authoring through the helper.
 
 ## Trial result
 

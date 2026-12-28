@@ -713,7 +713,13 @@ autopilot inbox and question/answer file protocol.
   that directory; `graph-apply` is the only way to change it (`gubid/store.py`).
   Library 35 (`constant-validation.json`) is authored this way, not generated
   (`scripts/export_library.py`). Intentions must make the code understandable
-  from the database and helpers alone, including parameters and imports.
+  from the database and helpers alone, including inner functions, parameters,
+  returns, variables and imports. Check with `intention-gaps DATABASE [--lower
+  ID] [--max-results N]` (SQLite or directory). Set a function's parameter and
+  return intentions with `{"op":"signature_intentions","function":ID,
+  "parameters":[...],"result":"..."}`: one text per parameter in order, null
+  keeps the current one. When a way to inspect or change code is missing, add
+  it to the helper instead of writing a one-off script.
   Source library 36 uses aggregate values internally for nullable metadata
   descriptors while preserving its existing scalar exports and record format.
   Registry 16 adds distinct numeric- and byte-buffer handle types and
