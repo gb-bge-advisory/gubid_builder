@@ -4742,6 +4742,18 @@ def stage_rooted_bitmap_auto_identity_batch_gubid_draft(
     return {**result, "aliases": aliases, "edge_ids": edge_ids}
 
 
+def _validate_auto_graph_phase_operation_limit(creations, updates, removals, bindings, max_operations):
+    if (type(max_operations) is not int or not 0 <= max_operations < 2**63 or
+            not isinstance(creations, (tuple, list)) or len(creations) > max_operations):
+        raise ValueError("Invalid graph operation limit")
+    if any(not isinstance(phase, (tuple, list)) or len(phase) > max_operations for phase in (updates, removals)):
+        raise ValueError("Invalid graph phase operations")
+    if bindings is not None and (not isinstance(bindings, (tuple, list)) or len(bindings) > max_operations):
+        raise ValueError("Invalid graph binding insertions")
+    if len(creations) + len(updates) + len(removals) + (len(bindings) if bindings is not None else 0) > max_operations:
+        raise ValueError("Graph operation limit exceeded")
+
+
 def _prepare_auto_phase_creations(runtime, write_set, operations, *, max_operations, **plan_limits):
     if (type(max_operations) is not int or not 0 <= max_operations < 2**63 or
             not isinstance(operations, (tuple, list)) or len(operations) > max_operations):
@@ -4887,6 +4899,7 @@ def stage_rooted_bitmap_auto_identity_phases_gubid_draft(
     Keep the exclusive view stable; this does not publish. Discard the original
     after an unexpected final-copy failure. Edge exhaustion fails closed.
     """
+    _validate_auto_graph_phase_operation_limit(creations, updates, removals, binding_inserts, max_operations)
     normalized, aliases, edge_ids, edge_aliases = _prepare_auto_phase_creations(
         runtime, write_set, creations, max_operations=max_operations, table_count=table_count,
         max_directory_pages=max_directory_pages, max_ranges=max_ranges, max_file_pages=max_file_pages,
@@ -7661,6 +7674,7 @@ def stage_rooted_bitmap_indexed_auto_identity_phases_gubid_draft(
     view and reservations stable; this does not publish. Discard the original
     after an unexpected final-copy failure. Edge exhaustion fails closed.
     """
+    _validate_auto_graph_phase_operation_limit(creations, updates, removals, binding_inserts, max_operations)
     limits = dict(table_count=table_count, max_children=max_children, max_scanned_edges=max_scanned_edges,
                   other_pages=other_pages, max_directory_pages=max_directory_pages, max_ranges=max_ranges,
                   max_file_pages=max_file_pages, max_owned_pages=max_owned_pages, max_value_bytes=max_value_bytes,
@@ -7869,6 +7883,8 @@ def stage_discoverable_rooted_bitmap_auto_identity_phases_gubid_draft(
     edge updates or removals. This does not publish; discard the original after
     an unexpected final-copy failure. Edge exhaustion fails closed.
     """
+    _validate_auto_graph_phase_operation_limit(creations, updates, removals, binding_inserts, max_operations)
+
     def stage_projected(private, metadata):
         return stage_rooted_bitmap_indexed_auto_identity_phases_gubid_draft(
             runtime, private, metadata["outgoing_root"], metadata["incoming_root"], creations, updates, removals,

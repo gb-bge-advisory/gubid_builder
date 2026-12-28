@@ -8,7 +8,8 @@ import tempfile
 import unittest
 
 from gubid.helper import inspect_function
-from gubid.native_bitmap_directory import _pack_graph_creations, _pack_ordered_graph_creations
+from gubid.native_bitmap_directory import (_pack_graph_creations, _pack_ordered_graph_creations,
+                                           _validate_auto_graph_phase_operation_limit)
 from gubid.native_build import _build_catalog_libraries
 from gubid.spec import NodeKind
 from scripts.generate_graph_phase_inputs import build as generate
@@ -17,6 +18,19 @@ import tests.test_adjacency_leaf as leaf_tests
 
 CC, AR = shutil.which("cc"), shutil.which("ar")
 MINGW, MINGW_AR = shutil.which("x86_64-w64-mingw32-gcc"), shutil.which("x86_64-w64-mingw32-ar")
+
+
+class AutoGraphPhaseLimitTests(unittest.TestCase):
+    def test_combined_limit_and_input_shapes(self):
+        check = _validate_auto_graph_phase_operation_limit
+        check([], [], [], None, 0)
+        check([{}], [{}], [], [{}], 3)
+        for args in (([{}], [{}], [], [{}], 2), ([], [], [], None, True),
+                     ([], [], [], None, -1), ([], [], [], None, 2**63),
+                     (None, [], [], None, 1), ([], None, [], None, 1),
+                     ([], [], [], {}, 1), ([], [], [], [{}, {}], 1)):
+            with self.subTest(args=args), self.assertRaises(ValueError):
+                check(*args)
 
 
 @unittest.skipUnless(CC and AR, "C compiler and archiver required")

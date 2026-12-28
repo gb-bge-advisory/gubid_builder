@@ -17889,9 +17889,11 @@ class MultiBitmapTransactionTests(unittest.TestCase):
             phase_identity_stage(runtime, auto_binding, auto_binding_creations, auto_binding_updates, [],
                                  **(auto_binding_limits | {"binding_inserts": invalid_binding}))
         self.assertEqual(self.contents(auto_binding, size), saved)
-        with self.assertRaises(ValueError):
+        with patch.object(bitmap_directory, "_invoke", wraps=invoke) as rejected, \
+                self.assertRaisesRegex(ValueError, "Graph operation limit exceeded"):
             phase_identity_stage(runtime, auto_binding, auto_binding_creations, auto_binding_updates, [],
                                  **(auto_binding_limits | {"max_operations": 5}))
+        self.assertEqual(rejected.call_args_list, [])
         self.assertEqual(self.contents(auto_binding, size), saved)
         with self.assertRaisesRegex(ValueError, "binding insertions"):
             phase_identity_stage(runtime, auto_binding, auto_binding_creations, auto_binding_updates, [],
@@ -18026,6 +18028,12 @@ class MultiBitmapTransactionTests(unittest.TestCase):
             "max_operations": 6, "max_intention_bytes": 0, "max_constant_bytes": 0,
             "max_node_splits": 1, "max_constant_splits": 1,
             "binding_inserts": auto_bindings, "max_binding_splits": 1}
+        with patch.object(bitmap_directory, "_invoke", wraps=invoke) as rejected, \
+                self.assertRaisesRegex(ValueError, "Graph operation limit exceeded"):
+            indexed_phase_stage(runtime, indexed_auto_binding, outgoing, incoming, auto_binding_creations,
+                                auto_binding_updates, [], **(indexed_auto_binding_limits | {"max_operations": 5}))
+        self.assertEqual(rejected.call_args_list, [])
+        self.assertEqual(self.contents(indexed_auto_binding, size), indexed_before)
         with patch("sqlite3.connect", side_effect=AssertionError("SQLite must not be used")):
             indexed_auto_binding_result = indexed_phase_stage(
                 runtime, indexed_auto_binding, outgoing, incoming, auto_binding_creations, auto_binding_updates, [],
@@ -18140,6 +18148,12 @@ class MultiBitmapTransactionTests(unittest.TestCase):
         self.assertEqual(self.contents(ws, size), discovered_before)
         discovered_auto_binding = self.buffer(size)
         self.write(discovered_auto_binding, discovered_before)
+        with patch.object(bitmap_directory, "_invoke", wraps=invoke) as rejected, \
+                self.assertRaisesRegex(ValueError, "Graph operation limit exceeded"):
+            discovered_phase_stage(runtime, discovered_auto_binding, auto_binding_creations,
+                                   auto_binding_updates, [], **(indexed_auto_binding_limits | {"max_operations": 5}))
+        self.assertEqual(rejected.call_args_list, [])
+        self.assertEqual(self.contents(discovered_auto_binding, size), discovered_before)
 
         def fail_auto_bindings(call, library, operation, *values):
             result = invoke(call, library, operation, *values)
