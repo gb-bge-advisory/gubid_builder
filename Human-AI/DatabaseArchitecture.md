@@ -2476,8 +2476,9 @@ Automatic identities are selected after removals, so removed IDs can be
 reused. Optional creation splitting, creation overflow allocation and removed
 overflow reclamation are bounded. Optional logical or physical binding inserts
 follow creation, share the operation limit, and can refer to newly created node
-aliases. Both graph phases must be valid; this unindexed wrapper does not
-publish.
+aliases. Creation edges can have unique aliases, returned in `edge_aliases`
+when supplied; their namespace is separate from node aliases. Both graph
+phases must be valid; this unindexed wrapper does not publish.
 The indexed and discoverable-index variants retain complete index and
 external page reservations during the same private graph phases. They collect
 initial primary-edge pairs and plan post-removal identities with 80:34, collect

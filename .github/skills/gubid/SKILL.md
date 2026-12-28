@@ -258,9 +258,10 @@ autopilot inbox and question/answer file protocol.
   operation with alias resolution and creation staging on private unindexed
   drafts. Automatic IDs are planned after removals; splitting and overflow
   handling are optional and bounded. Optional binding inserts can reference
-  created node aliases and share the operation limit. Both phases must be valid; it does not
-  publish. Indexed and discoverable variants capture initial edge pairs and
-  plan post-removal identities using 80:34, then capture final pairs and
+  created node aliases and share the operation limit. Optional edge aliases
+  are returned separately from node aliases. Both phases must be valid; it
+  does not publish. Indexed and discoverable variants capture initial edge
+  pairs and plan post-removal identities using 80:34, then capture final pairs and
   stage index differences using 80:35 on private copies. They require complete
   non-index reservations and validate final graph/index parity. Creation uses
   80:37 to combine creation and index updates using the pre-removal pairs; the

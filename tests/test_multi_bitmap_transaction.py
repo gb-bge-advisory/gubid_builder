@@ -18272,6 +18272,21 @@ class MultiBitmapTransactionTests(unittest.TestCase):
         self.assertEqual(self.contents(identities, size), ordered_before)
         with CatalogSnapshot(post_reference, multi_bitmap=True) as snapshot:
             self.assertEqual(compare(runtime, snapshot, post_draft, **snapshot_limits)["edges"], None)
+        aliased_post_creations = [post_creations[0], post_creations[1] | {"as": "new"}]
+        aliased_post = self.buffer(size)
+        self.write(aliased_post, ordered_before)
+        duplicate_edge_aliases = [*aliased_post_creations, aliased_post_creations[1] | {"position": 1}]
+        with self.assertRaisesRegex(ValueError, "Edge aliases must be unique"):
+            post_stage(runtime, aliased_post, planned_removals, duplicate_edge_aliases,
+                       **(post_limits | {"max_operations": 7}))
+        self.assertEqual(self.contents(aliased_post, size), ordered_before)
+        with patch("sqlite3.connect", side_effect=AssertionError("SQLite must not be used")):
+            aliased_post_result = post_stage(runtime, aliased_post, planned_removals, aliased_post_creations,
+                                             **post_limits)
+        self.assertEqual(aliased_post_result, post_stage_result | {"edge_aliases": {"new": post_result["edges"][0]}})
+        self.assertEqual(aliased_post_creations[1]["as"], "new")
+        with CatalogSnapshot(post_reference, multi_bitmap=True) as snapshot:
+            self.assertEqual(compare(runtime, snapshot, aliased_post, **snapshot_limits)["edges"], None)
         post_binding_creations = [post_creations[0] | {"kind": int(NodeKind.EXTERNAL_FUNCTION)}, post_creations[1]]
         post_bindings = [{"op": "import", "node": "new", "library_id": 123, "external_id": 42}]
         post_binding_reference = self.root / "post-removal-identity-binding-reference.sqlite"
@@ -18966,6 +18981,19 @@ class MultiBitmapTransactionTests(unittest.TestCase):
                 runtime, snapshot, indexed_post, other_pages=post_reservations,
                 **{key: value for key, value in plan_limits.items() if key != "table_count"})
         self.assertEqual(self.contents(indexed_identities, size), indexed_post_before)
+        indexed_aliased_post = self.buffer(size)
+        self.write(indexed_aliased_post, indexed_post_before)
+        with patch("sqlite3.connect", side_effect=AssertionError("SQLite must not be used")):
+            indexed_aliased_result = indexed_post_stage(
+                runtime, indexed_aliased_post, outgoing, incoming, planned_removals, aliased_post_creations,
+                **indexed_post_limits)
+        self.assertEqual(indexed_aliased_result["graph"], aliased_post_result)
+        aliased_reservations = bitmap_directory._collect_rooted_bitmap_index_reservations_gubid(
+            runtime, indexed_aliased_post, outgoing, incoming, max_children=1, max_file_pages=80, max_owned_pages=60)
+        with CatalogSnapshot(post_reference, multi_bitmap=True) as snapshot:
+            bitmap_directory.verify_rooted_bitmap_catalog_snapshot(
+                runtime, snapshot, indexed_aliased_post, other_pages=aliased_reservations,
+                **{key: value for key, value in plan_limits.items() if key != "table_count"})
         indexed_post_binding = self.buffer(size)
         self.write(indexed_post_binding, indexed_post_before)
         indexed_post_binding_limits = indexed_post_limits | {"max_operations": 7, "binding_inserts": post_bindings,
@@ -19253,6 +19281,14 @@ class MultiBitmapTransactionTests(unittest.TestCase):
         with CatalogSnapshot(post_reference, multi_bitmap=True) as snapshot:
             self.assertEqual(compare(runtime, snapshot, discovered_post, **snapshot_limits)["edges"], 1)
         self.assertEqual(self.contents(discovered_identities, size), discovered_post_before)
+        discovered_aliased_post = self.buffer(size)
+        self.write(discovered_aliased_post, discovered_post_before)
+        with patch("sqlite3.connect", side_effect=AssertionError("SQLite must not be used")):
+            discovered_aliased_result = discovered_post_stage(
+                runtime, discovered_aliased_post, planned_removals, aliased_post_creations, **indexed_post_limits)
+        self.assertEqual(discovered_aliased_result["graph"], aliased_post_result)
+        with CatalogSnapshot(post_reference, multi_bitmap=True) as snapshot:
+            self.assertEqual(compare(runtime, snapshot, discovered_aliased_post, **snapshot_limits)["edges"], 1)
         discovered_post_binding = self.buffer(size)
         self.write(discovered_post_binding, discovered_post_before)
         with patch("sqlite3.connect", side_effect=AssertionError("SQLite must not be used")):

@@ -4847,7 +4847,7 @@ def _validate_auto_graph_phase_operation_limit(creations, updates, removals, bin
 
 
 def _prepare_auto_phase_creations(runtime, write_set, operations, *, max_operations, _node_references=None,
-                                  _indexed=None, **plan_limits):
+                                  _indexed=None, _planned=None, **plan_limits):
     if (type(max_operations) is not int or not 0 <= max_operations < 2**63 or
             not isinstance(operations, (tuple, list)) or len(operations) > max_operations):
         raise ValueError("Invalid graph operation limit")
@@ -4868,7 +4868,7 @@ def _prepare_auto_phase_creations(runtime, write_set, operations, *, max_operati
         normalized.append(entry)
     creations, aliases, edge_ids = _prepare_auto_graph_creations(
         runtime, write_set, normalized, max_operations=max_operations, _node_references=_node_references,
-        _indexed=_indexed, **plan_limits)
+        _indexed=_indexed, _planned=_planned, **plan_limits)
     edge_aliases = {name: edge_id for name, edge_id in zip(edge_names, edge_ids) if name is not None}
     return creations, aliases, edge_ids, edge_aliases
 
@@ -5977,10 +5977,11 @@ def stage_rooted_bitmap_remove_auto_identity_gubid_draft(
     """Remove graph records, then plan and stage automatic identities privately.
 
     Both phases must leave valid drafts. Automatically allocated nodes need
-    unique aliases; edge IDs may be omitted. Optional binding inserts can
-    refer to created node aliases and share the operation budget. This
-    unindexed path does not publish. Hold the exclusive view stable and
-    discard the original after a failed final copy.
+    unique aliases; edge IDs may be omitted and edges may have unique aliases.
+    When edge aliases are supplied, return them in ``edge_aliases``. Optional
+    binding inserts can refer to created node aliases and share the
+    operation budget. This unindexed path does not publish. Hold the exclusive
+    view stable and discard the original after a failed final copy.
     """
     from .migration import LEAF_HEADER, PAGE_SIZE, ROUTING_CAPACITY, _number, _signed
 
@@ -6058,7 +6059,7 @@ def stage_rooted_bitmap_remove_auto_identity_gubid_draft(
             if sign not in (0, 1) or magnitude >= 2**63:
                 raise ValueError("Invalid graph edge identity plan output")
             edges.append(-magnitude - 1 if sign else magnitude)
-        normalized, aliases, edge_ids = _prepare_auto_graph_creations(
+        normalized, aliases, edge_ids, edge_aliases = _prepare_auto_phase_creations(
             runtime, private, creations, max_operations=max_operations - len(removals) - binding_count,
             _planned={"nodes": nodes, "edges": tuple(edges)})
         data = runtime.read_buffer(summary, 16)
@@ -6106,9 +6107,12 @@ def stage_rooted_bitmap_remove_auto_identity_gubid_draft(
                 max_total_bytes=max_total_bytes, max_edits=binding_count, max_edit_bytes=max_total_bytes,
                 max_splits=max_binding_splits, _reserved_pages=_reserved_pages)
         _invoke(runtime, 6, 15, private, 0, write_set, 0, size)
-    return {"removed_nodes": removed_nodes, "removed_edges": removed_edges,
-            "removed_bindings": len(removals) - removed_nodes - removed_edges,
-            **created, "aliases": aliases, "edge_ids": edge_ids}
+    result = {"removed_nodes": removed_nodes, "removed_edges": removed_edges,
+              "removed_bindings": len(removals) - removed_nodes - removed_edges,
+              **created, "aliases": aliases, "edge_ids": edge_ids}
+    if edge_aliases:
+        result["edge_aliases"] = edge_aliases
+    return result
 
 
 def stage_rooted_bitmap_remove_batch_gubid_draft(
@@ -7921,10 +7925,11 @@ def stage_rooted_bitmap_indexed_remove_auto_identity_gubid_draft(
         allocate_creation_overflow=False, reclaim_removed_overflow=False, binding_inserts=None, max_binding_splits=0):
     """Stage removals, post-removal automatic identities and both indexes privately.
 
-    Both graph phases must be valid. Optional binding inserts can reference
-    created node aliases and share the operation budget. Keep the exclusive
-    view and complete reservations stable; this does not publish. Discard
-    the original after a failed final copy.
+    Both graph phases must be valid. Optional creation-edge aliases are returned
+    in the graph result; node and edge alias namespaces are separate. Optional
+    binding inserts can reference created node aliases and share the operation
+    budget. Keep the exclusive view and complete reservations stable; this does
+    not publish. Discard the original after a failed final copy.
     """
     def stage_primary(private, reservations, pair_output, index_output):
         outcome = stage_rooted_bitmap_remove_auto_identity_gubid_draft(
@@ -8217,10 +8222,11 @@ def stage_discoverable_rooted_bitmap_remove_auto_identity_gubid_draft(
         reclaim_removed_overflow=False, binding_inserts=None, max_binding_splits=0):
     """Stage removals and post-removal identities with discovered indexes privately.
 
-    Both graph phases must be valid. Optional binding inserts can reference
-    created node aliases and share the operation budget. Keep the exclusive
-    view and complete reservations stable; this does not publish. Discard
-    the original after a failed final copy.
+    Both graph phases must be valid. Optional creation-edge aliases are returned
+    in the graph result; node and edge alias namespaces are separate. Optional
+    binding inserts can reference created node aliases and share the operation
+    budget. Keep the exclusive view and complete reservations stable; this does
+    not publish. Discard the original after a failed final copy.
     """
     def stage_projected(private, metadata):
         return stage_rooted_bitmap_indexed_remove_auto_identity_gubid_draft(
