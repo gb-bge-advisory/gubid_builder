@@ -79,7 +79,7 @@ creations can declare separate aliases for subsequent edge updates and removals.
 Optional post-phase logical bindings resolve node aliases when all three split
 modes are enabled.
 `stage_rooted_bitmap_auto_node_batch_gubid_draft` uses
-the plan for unindexed creation drafts, resolving alias tokens with 78:2 while
+the plan for unindexed creation drafts, resolving alias tokens with 78:3 while
 requiring explicit edge IDs. The indexed auto-node draft wrapper also maintains
 explicitly located adjacency indexes; its discoverable counterpart supports
 indexed version-three drafts. None of these paths reserves IDs or publishes.
@@ -205,13 +205,13 @@ split updates without bindings use 80:26 and 80:25 respectively, selecting the e
 underlying overflow coordinators.
 Python still packs operations and validates ownership; experimental draft
 catalog and index validation runs without SQLite. Publication is separate.
-Library 78:2 resolves bounded numeric alias requests to signed ID pairs in the
+Library 78:3 resolves bounded numeric alias requests to signed ID pairs in the
 automatic-node and automatic-identity draft wrappers; Python maps user-facing
 names to tokens. The resolver requires
 distinct buffers and unique binding tokens, permits repeated requests and
 requires discarding output on failure. It reserves no IDs.
-Library 78:3 is a standalone alternative requiring strictly increasing binding
-tokens and using binary search; draft wrappers still use 78:2.
+It requires strictly increasing binding tokens and uses binary search;
+78:2 remains available for unordered bindings.
 Explicit-root and discovered draft validators do not authorize a switch.
 Experimental library 80:4 combines pre-phase adjacency key collection with
 graph phases and post-phase key collection on a private write set. It uses

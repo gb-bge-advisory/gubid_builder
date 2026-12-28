@@ -223,7 +223,7 @@ autopilot inbox and question/answer file protocol.
   `plan_rooted_bitmap_graph_ids_gubid` exposes it after version-two draft
   validation without SQLite.
   `stage_rooted_bitmap_auto_node_batch_gubid_draft` uses this plan for an
-  unindexed version-two creation draft, resolving node alias tokens with 78:2.
+  unindexed version-two creation draft, resolving node alias tokens with 78:3.
   `stage_rooted_bitmap_indexed_auto_node_batch_gubid_draft` also maintains
   explicitly located adjacency indexes on a private version-two draft.
   `stage_discoverable_rooted_bitmap_auto_node_batch_gubid_draft` supports
@@ -241,14 +241,14 @@ autopilot inbox and question/answer file protocol.
   all three split modes.
   These phase wrappers map names to numeric tokens in Python and resolve
   creation endpoints, later references and logical binding inserts using
-  library 78:2. Node and edge token namespaces remain separate. Binding
+  library 78:3. Node and edge token namespaces remain separate. Binding
   tokens must be unique, request tokens may repeat, and output must be
   discarded on failure. The resolver does not validate graph semantics or
   reserve IDs. Automatic-node and automatic-identity creation-only wrappers
-  also resolve endpoint tokens with 78:2.
+  also resolve endpoint tokens with 78:3.
   Library 78:3 accepts strictly increasing binding tokens and uses binary
   search; it has the same buffer, limit and failure-discard contract as 78:2.
-  It is a standalone primitive, not yet used by the draft wrappers.
+  Draft wrappers assign increasing tokens before invoking it.
   Callers supply complete roots and external reservations. It does not validate
   graph semantics or publish.
   Library 77 operation 3 returns an inclusive lower-bound key from a staged

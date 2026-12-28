@@ -94,15 +94,15 @@ resolve creation-node aliases in later updates and removals; edge update and
 removal IDs can use separate aliases declared on creation edges.
 Optional post-phase logical binding inserts also resolve node aliases and
 require creation, node-update and constant-update split modes.
-In these phase wrappers Python maps names to tokens, and library 78:2 resolves
+In these phase wrappers Python maps names to tokens, and library 78:3 resolves
 creation endpoints, subsequent references and logical binding inserts to signed
 IDs. Node and edge namespaces remain separate. It reserves no IDs and does not
 validate graph semantics; discard its output on failure.
-Library 78:3 separately supports sorted binding tokens with binary search;
-draft wrappers do not yet use it.
+Library 78:3 requires sorted binding tokens and uses binary search; 78:2
+remains available for unordered bindings.
 An experimental unindexed auto-node creation-draft wrapper uses the plan and
-resolves endpoint tokens with 78:2; edge IDs are explicit and publication is separate.
-Automatic-identity creation-only wrappers also use 78:2 for endpoint tokens.
+resolves endpoint tokens with 78:3; edge IDs are explicit and publication is separate.
+Automatic-identity creation-only wrappers also use 78:3 for endpoint tokens.
 An explicit-index draft wrapper also maintains adjacency indexes while
 including their pages in planner reservations.
 A discoverable-index wrapper adds a private version-three projection and

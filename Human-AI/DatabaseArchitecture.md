@@ -2428,7 +2428,7 @@ aliases, graph staging and publication remain separate.
 draft after GUBID ownership and catalog validation. It does not check whether
 explicitly requested IDs already exist.
 `stage_rooted_bitmap_auto_node_batch_gubid_draft` plans missing node IDs,
-maps names to tokens in Python, resolves them with 78:2 and stages the resulting
+maps names to tokens in Python, resolves them with 78:3 and stages the resulting
 unindexed creation batch through the existing private GUBID draft path. Edge IDs must be explicit;
 this is not a general graph batch or publication interface. The exclusive
 view must remain stable, and the original write set must be discarded after
@@ -2455,7 +2455,7 @@ SQLite, packs explicit signed IDs and exposes this edge plan. It does not
 check whether explicitly requested IDs already exist.
 `stage_rooted_bitmap_auto_identity_batch_gubid_draft` combines both planners
 through 68:258 with the unindexed version-two creation path. It returns edge IDs in input
-order, skips all explicit edge IDs and resolves node alias tokens with 78:2.
+order, skips all explicit edge IDs and resolves node alias tokens with 78:3.
 Plans and staging require the same stable exclusive view and do not publish.
 `stage_rooted_bitmap_auto_identity_phases_gubid_draft` extends unindexed
 automatic-identity drafts to separately validated creation, update and removal
@@ -2467,10 +2467,11 @@ Optional logical export/import binding inserts resolve creation-node aliases
 and run after the graph phases; all three split modes are required. Explicit
 physical binding frames remain supported without alias substitution.
 These phase wrappers map names to numeric tokens in Python and use library
-78:2 to resolve creation endpoints, later references and logical binding
+78:3 to resolve creation endpoints, later references and logical binding
 inserts. Automatic-node and automatic-identity creation-only wrappers also use
-78:2 for endpoints. Wrappers submit only aliases actually requested in each
-resolution call, sharing one token for repeated requests. Its distinct byte buffers hold
+78:3 for endpoints. Wrappers submit only aliases actually requested in each
+resolution call, assigning increasing tokens and sharing one for repeated requests.
+Library 78:2's distinct byte buffers hold
 24-byte `(positive token, sign, complemented magnitude)` bindings, 8-byte
 positive request tokens, and exactly 16 output bytes per request. Numbers
 are little-endian catalog numbers; sign is zero or one and negative IDs use
@@ -2484,14 +2485,14 @@ not validate graph semantics, allocate or reserve IDs, stage or publish.
 Library 78:3 has the same framing, distinct-buffer, limit and failure-discard
 contract, but requires strictly increasing binding tokens. It validates their
 order in one pass and binary-searches them for each request. Request order and
-repetitions are unrestricted. Draft wrappers currently use 78:2, not 78:3.
+repetitions are unrestricted. The draft wrappers use 78:3.
 Explicit-index and discoverable-index auto-identity phase variants also stage
 adjacency changes with the graph and reserve index and manifest pages as
 applicable. They retain the same phase-validity and publication restrictions.
 `stage_rooted_bitmap_indexed_auto_node_batch_gubid_draft` extends automatic
 node creation to explicitly located adjacency indexes. It validates index
 parity, includes index pages in planner reservations and stages index changes
-with the graph on a private draft. Node alias tokens are resolved with 78:2; edge
+with the graph on a private draft. Node alias tokens are resolved with 78:3; edge
 IDs remain explicit. It does not publish or reserve planned IDs.
 `stage_discoverable_rooted_bitmap_auto_node_batch_gubid_draft` projects a
 version-three indexed draft privately, reserves the discovered manifest,

@@ -4797,7 +4797,7 @@ def _resolve_graph_alias_references(runtime, references, aliases, namespace):
         binding_buffer, request_buffer, output = buffer(len(bindings)), buffer(len(requests)), buffer(16 * len(references))
         runtime.write_buffer(binding_buffer, bytes(bindings))
         runtime.write_buffer(request_buffer, requests)
-        if _invoke(runtime, 78, 2, binding_buffer, request_buffer, count, output) != len(references):
+        if _invoke(runtime, 78, 3, binding_buffer, request_buffer, count, output) != len(references):
             raise ValueError("Graph alias resolution changed during collection")
         data = runtime.read_buffer(output, 16 * len(references))
         resolved = []
