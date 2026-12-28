@@ -17633,6 +17633,37 @@ class MultiBitmapTransactionTests(unittest.TestCase):
         with patch("sqlite3.connect", side_effect=AssertionError("SQLite must not be used")):
             self.assertEqual(edge_planner(runtime, negative_auto, (-4, -2, 0), 4, **plan_limits,
                                           max_operations=7), (-3, -1, 1, 2))
+        identity_reference = self.root / "automatic-identities-reference.sqlite"
+        initialize(identity_reference)
+        identity_document = {"format": "gubid-graph-batch", "version": 1, "operations": [
+            *plan_document["operations"],
+            {"op": "edge", "source": "second", "target": "third", "kind": 2, "position": 0},
+            {"op": "edge", "source": "third", "target": "first", "kind": 2, "position": 0}]}
+        identity_reference_result = apply_batch(identity_reference, identity_document)
+        identity_operations = [
+            operation | ({"intention": ""} if operation["op"] == "node" else {})
+            for operation in identity_document["operations"]]
+        identity_operations[-2]["id"] = identity_reference_result["edges"][1]
+        identity_original = json.dumps(identity_operations, sort_keys=True)
+        identity_limits = auto_limits | {"max_operations": len(identity_operations)}
+        identity_stage = bitmap_directory.stage_rooted_bitmap_auto_identity_batch_gubid_draft
+        identities = self.buffer(size)
+        self.assertEqual(self.call(6, 15, ws, 0, identities, 0, size), (0, 0))
+        duplicate_edges = [identity_operations[0] | {"id": 2}, *identity_operations[1:]]
+        with self.assertRaises((ValueError, NativeCatalogError)):
+            identity_stage(runtime, identities, duplicate_edges, **identity_limits)
+        self.assertEqual(self.contents(identities, size), saved)
+        with patch.object(bitmap_directory, "_invoke", side_effect=fail_auto_creation):
+            with self.assertRaisesRegex(RuntimeError, "injected automatic creation"):
+                identity_stage(runtime, identities, identity_operations, **identity_limits)
+        self.assertEqual(self.contents(identities, size), saved)
+        with patch("sqlite3.connect", side_effect=AssertionError("SQLite must not be used")):
+            identity_result = identity_stage(runtime, identities, identity_operations, **identity_limits)
+        self.assertEqual(identity_result, {"nodes": 5, "edges": 3, "aliases": identity_reference_result["aliases"],
+                                           "edge_ids": identity_reference_result["edges"]})
+        self.assertEqual(json.dumps(identity_operations, sort_keys=True), identity_original)
+        with CatalogSnapshot(identity_reference, multi_bitmap=True) as snapshot:
+            self.assertEqual(compare(runtime, snapshot, identities, **snapshot_limits)["edges"], None)
         indexed_auto = self.buffer(size)
         self.assertEqual(self.call(6, 15, ws, 0, indexed_auto, 0, size), (0, 0))
         roots = build_rooted_bitmap_adjacency_indexes(runtime, indexed_auto, **limits, **validation)

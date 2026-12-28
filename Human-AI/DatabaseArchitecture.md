@@ -2446,8 +2446,12 @@ not a reservation and does not stage or publish.
 `plan_rooted_bitmap_edge_ids_gubid` validates a version-two draft without
 SQLite, packs explicit signed IDs and exposes this edge plan. It does not
 check whether explicitly requested IDs already exist.
-`stage_rooted_bitmap_indexed_auto_node_batch_gubid_draft` extends this
-creation path to explicitly located adjacency indexes. It validates index
+`stage_rooted_bitmap_auto_identity_batch_gubid_draft` combines both planners
+with the unindexed version-two creation path. It returns edge IDs in input
+order, skips all explicit edge IDs and resolves node aliases in Python.
+Plans and staging require the same stable exclusive view and do not publish.
+`stage_rooted_bitmap_indexed_auto_node_batch_gubid_draft` extends automatic
+node creation to explicitly located adjacency indexes. It validates index
 parity, includes index pages in planner reservations and stages index changes
 with the graph on a private draft. Node aliases are resolved in Python; edge
 IDs remain explicit. It does not publish or reserve planned IDs.

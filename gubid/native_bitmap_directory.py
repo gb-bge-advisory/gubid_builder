@@ -4605,6 +4605,62 @@ def stage_rooted_bitmap_auto_node_batch_gubid_draft(
     return {**result, "aliases": aliases}
 
 
+def _prepare_auto_edge_creations(runtime, write_set, operations, *, max_operations, **plan_limits):
+    if (type(max_operations) is not int or not 0 <= max_operations < 2**63 or
+            not isinstance(operations, (tuple, list)) or len(operations) > max_operations):
+        raise ValueError("Invalid graph operation limit")
+    normalized = []
+    explicit = []
+    automatic = 0
+    for operation in operations:
+        if type(operation) is not dict or operation.get("op") not in ("node", "integer", "constant", "edge"):
+            raise ValueError("Invalid direct graph operation")
+        entry = dict(operation)
+        if entry["op"] == "edge":
+            if "id" in entry:
+                explicit.append(entry["id"])
+            else:
+                automatic += 1
+        normalized.append(entry)
+    planned = iter(plan_rooted_bitmap_edge_ids_gubid(
+        runtime, write_set, explicit, automatic, max_operations=max_operations, **plan_limits))
+    edge_ids = []
+    for entry in normalized:
+        if entry["op"] == "edge":
+            if "id" not in entry:
+                entry["id"] = next(planned)
+            edge_ids.append(entry["id"])
+    return normalized, edge_ids
+
+
+def stage_rooted_bitmap_auto_identity_batch_gubid_draft(
+        runtime, write_set, operations, *, table_count, max_directory_pages, max_ranges, max_file_pages,
+        max_owned_pages, max_write_set_bytes, max_staged_pages, max_value_bytes, max_records, max_total_bytes,
+        max_operations, auto_compact_creations=False, max_compactions=0, allocate_overflow=False,
+        auto_split_creations=False, max_splits=0):
+    """Stage an unindexed creation draft with planned node and edge IDs.
+
+    Automatically allocated nodes need unique aliases; edge IDs may be omitted.
+    Explicit edge IDs are skipped during planning. This does not publish; the
+    caller holds the exclusive view stable and discards the original after an
+    unexpected final-copy failure. Exhaustion fails without random fallback.
+    """
+    normalized, edge_ids = _prepare_auto_edge_creations(
+        runtime, write_set, operations, max_operations=max_operations, table_count=table_count,
+        max_directory_pages=max_directory_pages, max_ranges=max_ranges, max_file_pages=max_file_pages,
+        max_owned_pages=max_owned_pages, max_value_bytes=max_value_bytes, max_records=max_records,
+        max_total_bytes=max_total_bytes)
+    result = stage_rooted_bitmap_auto_node_batch_gubid_draft(
+        runtime, write_set, normalized, table_count=table_count, max_directory_pages=max_directory_pages,
+        max_ranges=max_ranges, max_file_pages=max_file_pages, max_owned_pages=max_owned_pages,
+        max_write_set_bytes=max_write_set_bytes, max_staged_pages=max_staged_pages,
+        max_value_bytes=max_value_bytes, max_records=max_records, max_total_bytes=max_total_bytes,
+        max_operations=max_operations, auto_compact_creations=auto_compact_creations,
+        max_compactions=max_compactions, allocate_overflow=allocate_overflow,
+        auto_split_creations=auto_split_creations, max_splits=max_splits)
+    return {**result, "edge_ids": edge_ids}
+
+
 def _pack_graph_physical_split_creations(operations, *, table_count, max_value_bytes, max_records,
                                          max_total_bytes, max_operations, allocate_overflow, _logical_edges=False,
                                          _logical_nodes=False):

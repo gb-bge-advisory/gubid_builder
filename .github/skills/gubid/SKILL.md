@@ -224,7 +224,10 @@ autopilot inbox and question/answer file protocol.
   explicitly located adjacency indexes on a private version-two draft.
   `stage_discoverable_rooted_bitmap_auto_node_batch_gubid_draft` supports
   indexed version-three drafts using the discovered manifest.
-  Edge IDs remain explicit; publication and SQLite authority are unchanged.
+  These auto-node wrappers still require explicit edge IDs.
+  `stage_rooted_bitmap_auto_identity_batch_gubid_draft` also plans edge IDs
+  for unindexed version-two creation drafts. Publication and SQLite authority
+  are unchanged.
   Callers supply complete roots and external reservations. It does not validate
   graph semantics or publish.
   Library 77 operation 3 returns an inclusive lower-bound key from a staged
