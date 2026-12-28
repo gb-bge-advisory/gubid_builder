@@ -78,7 +78,7 @@ Remaining limits, not fixed here:
 
 - Each table is a two-level tree (254 leaves), so about 4,500 small nodes is the
   maximum. The planned 10,000-page size cannot be built; this needs a deeper
-  tree (a format change).
+  tree (a format change). Since removed for database directories (library 81).
 - Time per read and per change is now linear in database size, because every
   open validates the whole graph. Migration grows faster than linearly.
 - Every `native-*` command rebuilds the native libraries before it runs.

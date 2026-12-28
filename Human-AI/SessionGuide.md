@@ -11,15 +11,16 @@ status changes, and keep history elsewhere.
 - Next, accepted by the user: a native format with trees of any depth, commits
   that validate only what they change, a full check on request, and no
   `rooted-*` family. An AI must be able to understand existing code from the
-  database and helpers alone. The database directory already trusts committed
-  pages and commits without whole-graph validation. Trees of any depth:
-  library 81 (deep B+tree) is built and tested on its own; next are multiple
-  allocation bitmaps and moving the catalog libraries (43 to 58) onto it.
+  database and helpers alone. The database directory now has the first three:
+  its own layout on deep B+trees (library 81), trusted commits and
+  `store-check`. Next there: multiple allocation bitmaps, faster import and
+  snapshot export, then removing the old catalog and `rooted-*` code.
 - SQLite stays authoritative until the gates in
   [AutopilotRoadmap.md](AutopilotRoadmap.md) pass and the user approves.
 - Windows journal publication and recovery are unsupported.
-- Native database size limit: about 4,500 small nodes (two-level tables).
-  Measurements and other limits are in the enhancement plan.
+- Size limits: a database directory is at most about 133 MB (one allocation
+  bitmap); 284,000 nodes fit. The `native-*` commands keep the two-level
+  catalog, about 4,500 small nodes.
 - Native Windows results and checkpoints: [Progress.md](Progress.md).
 
 ## Where things are

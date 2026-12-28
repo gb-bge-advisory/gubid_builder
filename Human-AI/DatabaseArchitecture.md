@@ -927,8 +927,9 @@ capacity is four times the page lower bound (at least 16); a too small explicit
 with at most 254 leaf entries. In the benchmark (integer constants with a short
 intention) `raw_nodes` used 222 entries at 4,000 nodes, so migration fails
 with a bounds error (16) between 4,000 and 5,000 nodes, whatever the capacity.
-Larger databases need a deeper tree, which is a format change
-(see [Experimental deep B+tree](#experimental-deep-btree)).
+Larger databases need a deeper tree, as used by the
+[database directory](#database-directory-layout).
+
 It does not reserve a database identity or transaction IDs; the
 caller must do so and choose a trusted directory and unused names.
 `python -m gubid migration-plan DB --directory DIR --name NAME --identity ID
@@ -1909,8 +1910,7 @@ does not validate metadata, constants, semantic node kinds or transactions.
 ## Experimental deep B+tree
 
 Library 81 (`scripts/generate_deep_tree.py`) is a positive-int64-keyed tree of
-any depth, the first step towards removing the two-level catalog limit. The
-catalog libraries do not use it yet.
+any depth. The database directory uses it; the two-level catalog does not.
 
 - The root page number never changes. Routing pages are library 14 pages (at
   most 254 entries, byte 5 `I`); leaves are library 13 page maps (byte 5 `S`)
@@ -1925,6 +1925,31 @@ catalog libraries do not use it yet.
 
 Limits: emptied or sparse leaves are not merged or returned to the allocator;
 one bitmap covers about 32,000 pages; bitmap page numbers start at 2.
+
+## Database directory layout
+
+`store-create` (`gubid/store.py`, format version 2) writes `code.gubid`, a
+`gubid-store.json` state file (identity, last journal name, next transaction),
+and a cached SQLite snapshot named by the content hash of `code.gubid`.
+
+| Page | Content |
+|------|---------|
+| 0 | Database header |
+| 1 | Unused |
+| 2 | Allocation bitmap for pages 14 onwards |
+| 3 to 12 | Roots of the ten record trees (one per SQLite table), keyed as in the interchange records |
+| 13 | Root of the chunk tree |
+
+- A tree value is `0` followed by the record bytes, or, above 1,023 bytes, `1`,
+  the length and the first chunk key. Chunks of 1,024 bytes have consecutive
+  keys; chunk key 1 holds the next unused key.
+- A graph batch is applied to a copy of the snapshot, checked there, and its
+  changed records are committed as one library 18 transaction. When free pages
+  may not suffice, the file first grows in its own transaction.
+- The journal name is saved in the state file before the journal exists, so the
+  next open recovers an interrupted commit.
+- `store-check` verifies every tree and rebuilds the snapshot, which checks the
+  records and graph storage rules.
 
 ## Design and alternatives
 

@@ -112,7 +112,7 @@ def decode_catalog_record(table, key, data, *, table_count=9):
     return name, row
 
 
-def _load_records(connection, records, *, table_count=9, multi_bitmap=False):
+def _load_records(connection, records, *, table_count=9, multi_bitmap=False, limits=True):
     _check_table_count(table_count)
     connection.executescript(SCHEMA)
     connection.execute("DELETE FROM metadata")
@@ -127,7 +127,7 @@ def _load_records(connection, records, *, table_count=9, multi_bitmap=False):
             columns = TABLES[name]
             placeholders = ", ".join("?" for _ in columns)
             connection.execute(f"INSERT INTO {name} ({', '.join(columns)}) VALUES ({placeholders})", row)
-        report = _preflight(connection, table_count=table_count, multi_bitmap=multi_bitmap)
+        report = _preflight(connection, table_count=table_count, multi_bitmap=multi_bitmap, limits=limits)
         if report["issues"]:
             raise ValueError("; ".join(report["issues"]))
         connection.commit()
@@ -153,7 +153,7 @@ def catalog_records_json(records, *, table_count=9):
         return json.dumps(document, indent=2, ensure_ascii=True, sort_keys=True) + "\n"
 
 
-def write_catalog_sqlite(records, path, *, table_count=9, multi_bitmap=False):
+def write_catalog_sqlite(records, path, *, table_count=9, multi_bitmap=False, limits=True):
     """Publish a new SQLite database from validated records without replacement.
 
     The parent directory must be trusted and support same-filesystem hard
@@ -166,5 +166,6 @@ def write_catalog_sqlite(records, path, *, table_count=9, multi_bitmap=False):
     with tempfile.TemporaryDirectory(prefix=".gubid-catalog-", dir=destination.parent) as temp:
         candidate = Path(temp) / "database.sqlite"
         with closing(sqlite3.connect(candidate)) as connection:
-            _load_records(connection, records, table_count=table_count, multi_bitmap=multi_bitmap)
+            _load_records(connection, records, table_count=table_count, multi_bitmap=multi_bitmap,
+                          limits=limits)
         os.link(candidate, destination)

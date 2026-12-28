@@ -36,7 +36,8 @@ def migration_preflight(path, *, table_count=9):
         return _preflight(connection, table_count=table_count)
 
 
-def _preflight(connection, *, table_count=9, multi_bitmap=False):
+def _preflight(connection, *, table_count=9, multi_bitmap=False, limits=True):
+    """limits=False skips the size limits of the two-level catalog."""
     _check_table_count(table_count)
     if type(multi_bitmap) is not bool:
         raise ValueError("Multi-bitmap mode must be a boolean")
@@ -103,9 +104,9 @@ def _preflight(connection, *, table_count=9, multi_bitmap=False):
                      (PAGE_SIZE - LEAF_HEADER))
         entry["minimum_leaves"] = leaves
         pages += leaves + entry["overflow_pages"]
-        if leaves > ROUTING_CAPACITY:
+        if limits and leaves > ROUTING_CAPACITY:
             issues.append(f"Table {table} necessarily exceeds the single routing-page capacity")
-    if not multi_bitmap and pages > BITMAP_CAPACITY + 2:
+    if limits and not multi_bitmap and pages > BITMAP_CAPACITY + 2:
         issues.append("The catalog necessarily exceeds the single bitmap's page capacity")
     return {
         "format": "gubid-catalog-migration-preflight",
@@ -271,13 +272,14 @@ class CatalogSnapshot:
     the existing single-bitmap capacity check.
     """
 
-    def __init__(self, path, *, table_count=9, multi_bitmap=False):
+    def __init__(self, path, *, table_count=9, multi_bitmap=False, limits=True):
         _check_table_count(table_count)
         self._table_count = table_count
         self._connection = sqlite3.connect(_uri(path, "ro"), uri=True)
         try:
             self._connection.execute("BEGIN")
-            self.report = _preflight(self._connection, table_count=table_count, multi_bitmap=multi_bitmap)
+            self.report = _preflight(self._connection, table_count=table_count, multi_bitmap=multi_bitmap,
+                                     limits=limits)
             if self.report["issues"]:
                 raise ValueError("; ".join(self.report["issues"]))
         except BaseException:

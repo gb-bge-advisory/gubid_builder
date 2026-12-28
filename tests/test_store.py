@@ -15,6 +15,7 @@ from gubid.compiler import compile_c
 from gubid.example import create_example
 from gubid.helper import apply_batch
 from gubid.interchange import export_json, import_json
+from gubid.spec import RESERVED_NODE_ID_MAX, NodeKind
 from scripts.export_library import library_document
 from scripts.generate_page_io import print_document
 
@@ -57,12 +58,9 @@ class StoreTests(unittest.TestCase):
             self.assertEqual(run("compile-c", store)[:2], (0, compile_c(source)))
 
             # The change was committed without whole-graph validation; a full check still passes.
-            state = json.loads((store / "gubid-store.json").read_text(encoding="utf-8"))
-            code, _, errors = run(
-                "native-validate", store / "code.gubid", "--journal", state["journals"][0],
-                "--identity", state["identity"], "--capacity", 4096,
-                "--build-root", root, "--build-name", "validate")
+            code, output, errors = run("store-check", store)
             self.assertEqual(code, 0, errors)
+            self.assertGreater(json.loads(output)["keys"], 0)
 
             # A rejected batch and a command that writes SQLite leave the database unchanged.
             stored = (store / "code.gubid").read_bytes()
@@ -77,6 +75,42 @@ class StoreTests(unittest.TestCase):
 
             self.assertEqual(run("store-create", source, store)[0], 2)
             self.assertEqual((store / "code.gubid").read_bytes(), stored)
+
+    def test_database_larger_than_one_page_of_every_structure(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            source, store = root / "source.sqlite", root / "program"
+            create_example(source)
+
+            def batch(*operations):
+                return {"format": "gubid-graph-batch", "version": 1, "operations": list(operations)}
+
+            def text(node, value):
+                return {"op": "node", "id": RESERVED_NODE_ID_MAX + node,
+                        "kind": int(NodeKind.TEXT_CONSTANT), "value": value}
+
+            # One record spans several chunk values before and after creation.
+            apply_batch(source, batch(text(500000, "a" * 5000)))
+            self.assertEqual(run("store-create", source, store)[0], 0)
+            initial = (store / "code.gubid").stat().st_size
+
+            def apply(document):
+                path = root / "batch.json"
+                path.write_text(json.dumps(document), encoding="utf-8")
+                code, _, errors = run("graph-apply", store, path)
+                self.assertEqual(code, 0, errors)
+                apply_batch(source, document)
+                # Export from the native file, not from the staged SQLite copy.
+                shutil.rmtree(store / "snapshot")
+                self.assertEqual(run("export", store)[:2], (0, export_json(source)))
+
+            # More nodes than the former two-level catalog could hold.
+            apply(batch(*(text(600000 + index, f"{index} " * 20) for index in range(6000))))
+            self.assertGreater((store / "code.gubid").stat().st_size, initial)
+            for value in ("b" * 9000, "c" * 2000, "short", "d" * 3000):
+                apply(batch({"op": "constant", "node": RESERVED_NODE_ID_MAX + 500000, "value": value}))
+            code, _, errors = run("store-check", store)
+            self.assertEqual(code, 0, errors)
 
 
 class AuthoredLibraryTests(unittest.TestCase):

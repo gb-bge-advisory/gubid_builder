@@ -377,6 +377,8 @@ def main(argv=None):
     store_create.add_argument("directory", help="New GUBID database directory")
     store_create.add_argument("--cc", default="cc", help="C compiler executable")
     store_create.add_argument("--ar", default="ar", help="Archiver executable")
+    store_check = commands.add_parser("store-check", help="Verify a whole GUBID database directory")
+    store_check.add_argument("path", help="GUBID database directory")
     gaps = commands.add_parser("intention-gaps",
                                help="List functions, parameters and variables whose intention is missing or unclear")
     gaps.add_argument("path", help="Path to the code database")
@@ -875,6 +877,9 @@ def _run_on_store(args):
 
     try:
         store = Store(args.path)
+        if args.command == "store-check":
+            print(json.dumps({"format": "gubid-store-check-result", "version": 1, **store.check()}, indent=2))
+            return 0
         if args.command == "graph-apply" and not args.preview:
             if args.batch == "-":
                 document = json.load(sys.stdin)
@@ -903,6 +908,8 @@ def _dispatch(args):
             print(json.dumps({"format": "gubid-store-result", "version": 1,
                               "directory": args.directory, "records": records}, indent=2))
             return 0
+        if args.command == "store-check":
+            raise ValueError("Not a GUBID database directory")
         if args.command == "rooted-capacity":
             from .native_bitmap_directory import inspect_rooted_bitmap_capacity
             from .native_catalog import (RecoveredNativeCatalog, _cache_arguments, _catalog_names,
