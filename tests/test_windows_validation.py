@@ -21,6 +21,12 @@ AR = shutil.which("ar")
 
 
 class ValidationHarnessTests(unittest.TestCase):
+    def setUp(self):
+        # Simulated launcher messages must not look like failures of a real validation run.
+        silence = patch("sys.stdout", io.StringIO())
+        silence.start()
+        self.addCleanup(silence.stop)
+
     def test_step_launcher_writes_complete_autopilot_result(self):
         for returncode, status in ((0, "passed"), (1, "failed")):
             with self.subTest(status=status), tempfile.TemporaryDirectory() as directory:

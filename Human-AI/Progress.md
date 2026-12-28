@@ -24,4 +24,5 @@ Earlier checkpoints are in
 | Database format question | Accepted by the user | Deeper trees, commit validates changes, full check on request. An AI must understand existing code from the database and helpers alone. Next large step. |
 | D. Authoring through the helper (P6) | Verified locally | Library 35 changed with graph batches in a database directory (79 intentions: public functions, parameters, imports); its JSON is now the database export and its generator is removed. Full Linux suite: 1,063 tests, 3 skipped. |
 | Phase D native Windows validation | Pending | `Windows-Validation/20261228-enhancement-phase-d/validate.ps1`. |
+| Phase D native Windows validation result | Passed | Snapshot `d96cbc5`: exit code 0, 1,063 tests, 134 skipped. "Harness could not start" in the output came from the launcher's own tests, which are now silent. |
 | D. Intentions everywhere | Verified locally | New user guideline recorded in AGENTS.md. `intention-gaps` helper and `signature_intentions` graph operation; library 35 from 154 gaps to none. Full Linux suite: 1,064 tests, 3 skipped. |
