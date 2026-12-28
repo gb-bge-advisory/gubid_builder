@@ -65,6 +65,8 @@ requests; `plan_rooted_bitmap_node_ids_gubid` exposes this on validated
 version-two drafts. Library 68:256 finds the first key in a validated tree;
 68:257 plans signed edge IDs across all three partitions, failing closed at
 int64 exhaustion rather than using SQLite's random-rowid fallback.
+`plan_rooted_bitmap_edge_ids_gubid` exposes this on validated version-two
+drafts; requested IDs still require separate existence checks.
 `stage_rooted_bitmap_auto_node_batch_gubid_draft` uses
 the plan for unindexed creation drafts, resolving aliases in Python while
 requiring explicit edge IDs. The indexed auto-node draft wrapper also maintains

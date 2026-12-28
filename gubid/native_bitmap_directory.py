@@ -1989,6 +1989,53 @@ def plan_rooted_bitmap_node_ids_gubid(runtime, write_set, explicit_ids, auto_cou
         return tuple(int.from_bytes(data[offset:offset + 8], "little") for offset in range(0, len(data), 8))
 
 
+def plan_rooted_bitmap_edge_ids_gubid(runtime, write_set, explicit_ids, auto_count, *, table_count,
+                                      other_pages=(), max_directory_pages, max_ranges, max_file_pages,
+                                      max_owned_pages, max_value_bytes, max_records, max_total_bytes, max_operations):
+    """Plan signed edge IDs in a validated, stable version-two draft.
+
+    The caller supplies every explicit edge ID and keeps the exclusive view
+    unchanged through staging. The result reserves nothing and does not check
+    whether explicitly requested IDs already exist. Exhaustion fails rather
+    than using SQLite's random-rowid fallback.
+    """
+    from .migration import _number, _signed
+
+    if (type(auto_count) is not int or type(max_operations) is not int or
+            not 0 <= auto_count <= max_operations < 2**63 or
+            not isinstance(explicit_ids, (list, tuple)) or len(explicit_ids) > max_operations - auto_count or
+            max(auto_count, len(explicit_ids)) > (2**63 - 1) // 16 or
+            any(type(value) is not int or not -(2**63) <= value < 2**63 for value in explicit_ids)):
+        raise ValueError("Invalid graph edge identity plan")
+    validate_rooted_bitmap_catalog_gubid_draft(
+        runtime, write_set, table_count=table_count, other_pages=other_pages,
+        max_directory_pages=max_directory_pages, max_ranges=max_ranges, max_file_pages=max_file_pages,
+        max_owned_pages=max_owned_pages, max_value_bytes=max_value_bytes, max_records=max_records,
+        max_total_bytes=max_total_bytes)
+    with ExitStack() as resources:
+        def buffer(length):
+            handle = _invoke(runtime, 6, 10, length)
+            resources.callback(_invoke, runtime, 6, 17, handle)
+            return handle
+
+        directory, requested, output = buffer(4096), buffer(len(explicit_ids) * 16), buffer(auto_count * 16)
+        _invoke(runtime, 18, 4, write_set, 1, directory)
+        roots = [_invoke(runtime, 70, 4, directory, table) for table in (3, 8, 9)]
+        encoded = [_signed(value) for value in explicit_ids]
+        runtime.write_buffer(requested, b"".join(_number(sign) + magnitude for sign, magnitude in encoded))
+        if _invoke(runtime, 68, 257, write_set, *roots, requested, auto_count, max_operations, output) != auto_count:
+            raise ValueError("Graph edge identity plan changed during collection")
+        data = runtime.read_buffer(output, auto_count * 16)
+        result = []
+        for offset in range(0, len(data), 16):
+            sign = int.from_bytes(data[offset:offset + 8], "little")
+            magnitude = int.from_bytes(data[offset + 8:offset + 16], "little")
+            if sign not in (0, 1) or magnitude >= 2**63:
+                raise ValueError("Invalid graph edge identity plan output")
+            result.append(-magnitude - 1 if sign else magnitude)
+        return tuple(result)
+
+
 def _validate_rooted_catalog_gubid(runtime, write_set, *, table_count, max_records,
                                    max_value_bytes, max_total_bytes):
     from .migration import LEAF_HEADER, PAGE_SIZE, ROUTING_CAPACITY

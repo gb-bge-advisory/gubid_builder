@@ -216,6 +216,8 @@ autopilot inbox and question/answer file protocol.
   (or from 1 when empty), skipping supplied explicit IDs. It fails on int64
   exhaustion rather than using SQLite's random-rowid fallback. Both require
   stable validated trees; plans do not reserve or stage IDs.
+  `plan_rooted_bitmap_edge_ids_gubid` validates a version-two draft before
+  exposing the edge plan without SQLite.
   `stage_rooted_bitmap_auto_node_batch_gubid_draft` uses this plan for an
   unindexed version-two creation draft, resolving node aliases in Python.
   `stage_rooted_bitmap_indexed_auto_node_batch_gubid_draft` also maintains
