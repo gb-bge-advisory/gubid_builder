@@ -2462,6 +2462,9 @@ automatic-identity drafts to separately validated creation, update and removal
 phases. Python resolves creation-node aliases in later node references; edge
 update and removal IDs remain explicit. It retains private-copy, stable-view
 and final-copy requirements and does not publish.
+Explicit-index and discoverable-index auto-identity phase variants also stage
+adjacency changes with the graph and reserve index and manifest pages as
+applicable. They retain the same phase-validity and publication restrictions.
 `stage_rooted_bitmap_indexed_auto_node_batch_gubid_draft` extends automatic
 node creation to explicitly located adjacency indexes. It validates index
 parity, includes index pages in planner reservations and stages index changes

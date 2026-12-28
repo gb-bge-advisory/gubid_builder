@@ -89,8 +89,9 @@ not itself validate the catalog or reserve identities.
 An unindexed automatic-identity creation draft combines node and edge plans,
 using 68:258 and returning edge IDs in input order without publication;
 explicit-index and discoverable-index variants also maintain adjacency indexes.
-An unindexed three-phase draft also resolves creation-node aliases in later
-updates and removals; edge update and removal IDs remain explicit.
+Three-phase drafts, including explicit-index and discoverable-index variants,
+resolve creation-node aliases in later updates and removals; edge update and
+removal IDs remain explicit.
 An experimental unindexed creation-draft wrapper uses the plan and resolves
 node aliases in Python; edge IDs are still explicit and publication is separate.
 An explicit-index draft wrapper also maintains adjacency indexes while

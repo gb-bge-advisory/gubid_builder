@@ -17856,6 +17856,42 @@ class MultiBitmapTransactionTests(unittest.TestCase):
             bitmap_directory.verify_rooted_bitmap_catalog_snapshot(
                 runtime, snapshot, indexed_identities, other_pages=reservations,
                 **{key: value for key, value in plan_limits.items() if key != "table_count"})
+        indexed_phase_reference = self.root / "automatic-indexed-phases-reference.sqlite"
+        initialize(indexed_phase_reference)
+        indexed_phase_removals = [phase_removals[-1]]
+        indexed_phase_reference_result = apply_batch(indexed_phase_reference, {
+            "format": "gubid-graph-batch", "version": 1,
+            "operations": [*reference_creations, *phase_updates, *indexed_phase_removals]})
+        indexed_phase_limits = indexed_limits | {"max_operations": 9, "max_intention_bytes": 8,
+                                                 "max_constant_bytes": 64, "max_node_splits": 1,
+                                                 "max_constant_splits": 1}
+        indexed_phase = self.buffer(size)
+        self.write(indexed_phase, indexed_before)
+        indexed_phase_stage = bitmap_directory.stage_rooted_bitmap_indexed_auto_identity_phases_gubid_draft
+        with self.assertRaisesRegex(ValueError, "Unknown node alias"):
+            indexed_phase_stage(runtime, indexed_phase, outgoing, incoming, phase_creations,
+                                [{"op": "entry", "node": "missing"}], [], **indexed_phase_limits)
+        self.assertEqual(self.contents(indexed_phase, size), indexed_before)
+        with patch.object(bitmap_directory, "_invoke", side_effect=fail_indexed_auto):
+            with self.assertRaisesRegex(RuntimeError, "injected indexed automatic creation"):
+                indexed_phase_stage(runtime, indexed_phase, outgoing, incoming, phase_creations, phase_updates,
+                                    indexed_phase_removals, **indexed_phase_limits)
+        self.assertEqual(self.contents(indexed_phase, size), indexed_before)
+        with patch("sqlite3.connect", side_effect=AssertionError("SQLite must not be used")):
+            indexed_phase_result = indexed_phase_stage(runtime, indexed_phase, outgoing, incoming, phase_creations,
+                                                      phase_updates, indexed_phase_removals, **indexed_phase_limits)
+            indexed_phase_report = bitmap_directory.validate_rooted_bitmap_catalog_adjacency_gubid_draft(
+                runtime, indexed_phase, outgoing, incoming, **plan_limits, max_children=1, max_scanned_edges=8)
+        self.assertEqual(indexed_phase_result["aliases"], indexed_phase_reference_result["aliases"])
+        self.assertEqual(indexed_phase_result["edge_ids"], indexed_phase_reference_result["edges"])
+        self.assertEqual((indexed_phase_result["outgoing_changes"], indexed_phase_result["incoming_changes"]), (1, 1))
+        self.assertEqual(indexed_phase_report["edges"], 1)
+        reservations = bitmap_directory._collect_rooted_bitmap_index_reservations_gubid(
+            runtime, indexed_phase, outgoing, incoming, max_children=1, max_file_pages=80, max_owned_pages=60)
+        with CatalogSnapshot(indexed_phase_reference, multi_bitmap=True) as snapshot:
+            bitmap_directory.verify_rooted_bitmap_catalog_snapshot(
+                runtime, snapshot, indexed_phase, other_pages=reservations,
+                **{key: value for key, value in plan_limits.items() if key != "table_count"})
         self.assertEqual(self.contents(ws, size), saved)
         legacy_export = self.root / "discovered-legacy-export.sqlite"
         exporter = bitmap_directory.export_discovered_rooted_bitmap_catalog_sqlite
@@ -17924,6 +17960,26 @@ class MultiBitmapTransactionTests(unittest.TestCase):
         self.assertEqual((discovered_id_result["outgoing_changes"], discovered_id_result["incoming_changes"]), (3, 3))
         with CatalogSnapshot(identity_reference, multi_bitmap=True) as snapshot:
             self.assertEqual(compare(runtime, snapshot, discovered_identities, **snapshot_limits)["edges"], 3)
+        self.assertEqual(self.contents(ws, size), discovered_before)
+        discovered_phase = self.buffer(size)
+        self.write(discovered_phase, discovered_before)
+        discovered_phase_stage = bitmap_directory.stage_discoverable_rooted_bitmap_auto_identity_phases_gubid_draft
+        validation_calls = 0
+        with patch.object(bitmap_directory, "_invoke", side_effect=fail_final_discovered_validation):
+            with self.assertRaisesRegex(RuntimeError, "injected final discovered validation"):
+                discovered_phase_stage(runtime, discovered_phase, phase_creations, phase_updates,
+                                       indexed_phase_removals, **indexed_phase_limits)
+        self.assertEqual(self.contents(discovered_phase, size), discovered_before)
+        with patch("sqlite3.connect", side_effect=AssertionError("SQLite must not be used")):
+            discovered_phase_result = discovered_phase_stage(runtime, discovered_phase, phase_creations,
+                                                            phase_updates, indexed_phase_removals,
+                                                            **indexed_phase_limits)
+        self.assertEqual(discovered_phase_result["aliases"], indexed_phase_reference_result["aliases"])
+        self.assertEqual(discovered_phase_result["edge_ids"], indexed_phase_reference_result["edges"])
+        self.assertEqual((discovered_phase_result["outgoing_changes"], discovered_phase_result["incoming_changes"]),
+                         (1, 1))
+        with CatalogSnapshot(indexed_phase_reference, multi_bitmap=True) as snapshot:
+            self.assertEqual(compare(runtime, snapshot, discovered_phase, **snapshot_limits)["edges"], 1)
         self.assertEqual(self.contents(ws, size), discovered_before)
         expected_validation = validate_versioned(runtime, ws, table_count=9, **snapshot_limits)
         native_before = self.contents(ws, size)
