@@ -17548,8 +17548,11 @@ class MultiBitmapTransactionTests(unittest.TestCase):
             edge_plan([], explicit, 6, tuple(expected))
         malformed = self.buffer(16)
         self.write(malformed, (2).to_bytes(8, "little") + bytes(8))
+        malformed_magnitude = self.buffer(16)
+        self.write(malformed_magnitude, (1).to_bytes(8, "little") + (2**63).to_bytes(8, "little"))
         for requests, count, limit, destination in (
                 (malformed, 1, 2, self.buffer(16)), (self.buffer(15), 1, 2, self.buffer(16)),
+                (malformed_magnitude, 1, 2, self.buffer(16)),
                 (self.buffer(0), 1, 0, self.buffer(16)), (self.buffer(0), 1, 1, self.buffer(15)),
                 (self.buffer(0), -1, 1, self.buffer(0)), (ws, 1, 2, self.buffer(16))):
             self.assertNotEqual(self.call(68, 257, ws, 8, 18, 20, requests, count, limit, destination)[0], 0)
@@ -17596,7 +17599,11 @@ class MultiBitmapTransactionTests(unittest.TestCase):
             (RESERVED_NODE_ID_MAX + value).to_bytes(8, "little") for value in (2, 4, 5)))
         self.assertEqual(self.contents(ws, size), edge_plan_source)
         invalid[6] = unsorted_edges
+        self.write(node_output, b"\xff" * 24)
         self.assertNotEqual(self.call(68, 262, *invalid)[0], 0)
+        self.assertEqual(self.contents(node_output, 24), b"".join(
+            (RESERVED_NODE_ID_MAX + value).to_bytes(8, "little") for value in (2, 4, 5)))
+        self.assertEqual(self.contents(ws, size), edge_plan_source)
         sqlite = self.root / "discovered-index-reference.sqlite"
         initialize(sqlite)
         snapshot_limits = {key: value for key, value in (limits | validation).items()
