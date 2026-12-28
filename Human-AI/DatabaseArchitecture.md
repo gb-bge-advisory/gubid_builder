@@ -2490,6 +2490,14 @@ Library 78:3 has the same framing, distinct-buffer, limit and failure-discard
 contract, but requires strictly increasing binding tokens. It validates their
 order in one pass and binary-searches them for each request. Request order and
 repetitions are unrestricted. The draft wrappers use 78:3.
+Library 78:4 composes two 78:3 calls for separate node and edge namespaces.
+Its arguments are `(node bindings, node requests, node output, edge bindings,
+edge requests, edge output, combined limit)`. All six buffers must be distinct;
+the nonnegative limit bounds bindings plus requests across both namespaces.
+It returns the total number of requests. Either or both outputs can be
+partially written on failure and must be discarded. It validates no graph
+semantics, reserves no IDs and does not stage or publish. Draft wrappers do
+not yet use it.
 Explicit-index and discoverable-index auto-identity phase variants also stage
 adjacency changes with the graph and reserve index and manifest pages as
 applicable. They retain the same phase-validity and publication restrictions.

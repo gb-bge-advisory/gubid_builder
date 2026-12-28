@@ -249,6 +249,9 @@ autopilot inbox and question/answer file protocol.
   Library 78:3 accepts strictly increasing binding tokens and uses binary
   search; it has the same buffer, limit and failure-discard contract as 78:2.
   Draft wrappers assign increasing tokens before invoking it.
+  Library 78:4 composes two 78:3 resolutions for distinct node and edge
+  namespaces under a combined limit. All six buffers must be distinct and
+  both outputs must be discarded on failure; wrappers do not yet use it.
   Callers supply complete roots and external reservations. It does not validate
   graph semantics or publish.
   Library 77 operation 3 returns an inclusive lower-bound key from a staged

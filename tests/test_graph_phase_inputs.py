@@ -213,6 +213,55 @@ class GraphPhaseInputTests(unittest.TestCase):
             for handle in buffers:
                 self.assertEqual(self.call(runtime, 6, 17, handle)[0], 0)
 
+    def test_combined_sorted_graph_alias_resolution(self):
+        runtime, resolver = self.libraries[6], self.libraries[78]
+        buffers = []
+
+        def pack(values):
+            return b"".join(value.to_bytes(8, "little") for value in values)
+
+        def buffer(data):
+            error, handle = self.call(runtime, 6, 10, len(data))
+            self.assertEqual(error, 0)
+            buffers.append(handle)
+            self.write(handle, data)
+            return handle
+
+        try:
+            data = [pack((1, 0, 10, 5, 0, 20)), pack((5, 1, 5)), bytes(48),
+                    pack((1, 1, 2**63 - 1)), pack((1, 1)), bytes(32)]
+            handles = [buffer(item) for item in data]
+            self.assertEqual(self.call(resolver, 78, 4, *handles, 8), (0, 5))
+            self.assertEqual(self.contents(handles[2], 48), pack((0, 20, 0, 10, 0, 20)))
+            self.assertEqual(self.contents(handles[5], 32), pack((1, 2**63 - 1, 1, 2**63 - 1)))
+            saved = [self.contents(handle, len(item)) for handle, item in zip(handles, data)]
+            for left in range(6):
+                for right in range(left + 1, 6):
+                    alias = handles.copy()
+                    alias[right] = alias[left]
+                    self.assertNotEqual(self.call(resolver, 78, 4, *alias, 8)[0], 0)
+                    self.assertEqual([self.contents(handle, len(item)) for handle, item in zip(handles, data)], saved)
+            self.assertNotEqual(self.call(resolver, 78, 4, *handles, 7)[0], 0)
+            self.assertEqual([self.contents(handle, len(item)) for handle, item in zip(handles, data)], saved)
+            self.assertNotEqual(self.call(resolver, 78, 4, *handles, -1)[0], 0)
+            for index, malformed in ((0, bytes(23)), (1, bytes(7)), (3, bytes(23)), (4, bytes(7))):
+                invalid = handles.copy()
+                invalid[index] = buffer(malformed)
+                self.assertNotEqual(self.call(resolver, 78, 4, *invalid, 8)[0], 0)
+                self.assertEqual([self.contents(handle, len(item)) for handle, item in zip(handles, data)], saved)
+            missing = buffer(pack((1, 2)))
+            node_output, edge_output = buffer(bytes(48)), buffer(bytes(32))
+            self.assertNotEqual(self.call(resolver, 78, 4, handles[0], handles[1], node_output,
+                                          handles[3], missing, edge_output, 8)[0], 0)
+            self.assertEqual(self.contents(node_output, 48), pack((0, 20, 0, 10, 0, 20)))
+            self.assertEqual(self.contents(edge_output, 16), pack((1, 2**63 - 1)))
+            self.assertEqual(self.contents(missing, 16), pack((1, 2)))
+            empty = [buffer(b"") for _ in range(6)]
+            self.assertEqual(self.call(resolver, 78, 4, *empty, 0), (0, 0))
+        finally:
+            for handle in buffers:
+                self.assertEqual(self.call(runtime, 6, 17, handle)[0], 0)
+
     @unittest.skipUnless(MINGW and MINGW_AR, "Windows cross-compiler and archiver required")
     def test_windows_cross_build(self):
         paths = _build_catalog_libraries(self.root / "windows-build", "graph-inputs-win", (78,),

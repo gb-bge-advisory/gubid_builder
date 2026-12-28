@@ -5190,7 +5190,8 @@ class MultiBitmapTransactionTests(unittest.TestCase):
         phase_inputs = generate_graph_phase_inputs()
         self.assertEqual(json.loads((base.ROOT / "gubid/data/stdlib/graph-phase-inputs.json").read_text()),
                          phase_inputs)
-        self.assertEqual([item["external_id"] for item in read_library(self.loaded[78]._name)["exports"]], [1, 2, 3])
+        self.assertEqual([item["external_id"] for item in read_library(self.loaded[78]._name)["exports"]],
+                         [1, 2, 3, 4])
         for exported in phase_inputs["public_functions"]:
             signature = inspect_function(self.root / "graph-phase-inputs.sqlite",
                                          exported["node_id"])["functions"][0]["signature"]

@@ -241,7 +241,7 @@ def build():
         fill.edge(g.assign(index, op("add", v(index), c(1))))
         return v(requests), s.position
 
-    g.function(
+    sorted_function, sorted_args = g.function(
         3, ("int64",) * 4, "int64", "Resolve sorted numeric graph alias references.", resolve_sorted_aliases,
         parameter_intentions=("Distinct packed bindings of strictly increasing positive token, sign and complemented magnitude.",
                               "Packed positive tokens to resolve in input order; repetitions are allowed.",
@@ -251,6 +251,40 @@ def build():
                           "Output is a sequence of sign and complemented magnitude pairs. Discard output on failure. "
                           "This does not validate graph semantics or reserve IDs."),
         return_argument_intention="Number of resolved alias references.")
+
+    def resolve_graph_aliases(block, args):
+        s = Steps(block)
+        state = s.declare(c(0), "Check the shared limit and all distinct buffers.")
+        s.require(le(c(0), a(args, 6)), state)
+        for left in range(6):
+            for right in range(left + 1, 6):
+                s.require(eq(eq(a(args, left), a(args, right)), c(0)), state)
+        remaining = s.declare(a(args, 6), "Track the remaining combined binding and request budget.")
+        for index, width in ((0, 24), (1, 8), (3, 24), (4, 8)):
+            size = s.declare(g.native_call(6, 11, a(args, index)), "Measure a packed alias stream.")
+            s.require(eq(op("remainder", v(size), c(width)), c(0)), state)
+            count = s.declare(op("divide", v(size), c(width)), "Count entries in the stream.")
+            s.require(le(v(count), v(remaining)), state)
+            s.edge(g.assign(remaining, op("subtract", v(remaining), v(count))))
+        nodes = s.declare(g.call(sorted_function, sorted_args, (a(args, 0), a(args, 1), a(args, 6), a(args, 2))),
+                          "Resolve node alias requests.")
+        edges = s.declare(g.call(sorted_function, sorted_args, (a(args, 3), a(args, 4), a(args, 6), a(args, 5))),
+                          "Resolve edge alias requests.")
+        return op("add", v(nodes), v(edges)), s.position
+
+    g.function(
+        4, ("int64",) * 7, "int64", "Resolve separate sorted node and edge alias namespaces.", resolve_graph_aliases,
+        parameter_intentions=("Packed sorted node token and signed-ID bindings.",
+                              "Packed node tokens requested in input order.",
+                              "Node signed-ID output sized to sixteen bytes per request.",
+                              "Packed sorted edge token and signed-ID bindings.",
+                              "Packed edge tokens requested in input order.",
+                              "Edge signed-ID output sized to sixteen bytes per request.",
+                              "Nonnegative limit on both namespaces' bindings plus requests."),
+        result_intention=("Total node and edge requests resolved. All six byte buffers must be distinct. "
+                          "Bindings and requests follow operation 3. Discard both outputs on any failure. "
+                          "This does not validate graph semantics or reserve IDs."),
+        return_argument_intention="Total number of resolved graph alias references.")
     document = g.document()
     document["metadata"][0]["library_id"] = 78
     return document
