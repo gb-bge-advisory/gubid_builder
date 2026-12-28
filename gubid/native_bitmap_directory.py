@@ -4797,18 +4797,39 @@ def _resolve_auto_graph_phase_aliases(operations, aliases, edge_aliases, *, remo
     return normalized
 
 
+def _resolve_auto_graph_binding_aliases(bindings, aliases, *, max_operations):
+    if bindings is None:
+        return None
+    if not isinstance(bindings, (tuple, list)) or len(bindings) > max_operations:
+        raise ValueError("Invalid graph binding insertions")
+    normalized = []
+    for binding in bindings:
+        if type(binding) is dict:
+            entry = dict(binding)
+            if entry.get("op") in ("export", "import") and isinstance(entry.get("node"), str):
+                if entry["node"] not in aliases:
+                    raise ValueError(f"Unknown node alias {entry['node']!r}")
+                entry["node"] = aliases[entry["node"]]
+            normalized.append(entry)
+        else:
+            normalized.append(binding)
+    return normalized
+
+
 def stage_rooted_bitmap_auto_identity_phases_gubid_draft(
         runtime, write_set, creations, updates, removals, *, table_count, max_directory_pages, max_ranges,
         max_file_pages, max_owned_pages, max_write_set_bytes, max_staged_pages, max_value_bytes, max_records,
         max_total_bytes, max_operations, max_intention_bytes, max_constant_bytes,
         allocate_creation_overflow=False, allocate_overflow=False, reclaim_overflow=False,
         reclaim_removed_overflow=False, auto_split_creations=False, max_creation_splits=0,
-        auto_split_node_updates=False, max_node_splits=0, auto_split_constant_updates=False, max_constant_splits=0):
+        auto_split_node_updates=False, max_node_splits=0, auto_split_constant_updates=False, max_constant_splits=0,
+        binding_inserts=None, max_binding_splits=0):
     """Stage automatic-identity creations, updates and removals on a private draft.
 
     Node aliases can be used in creation endpoints and later node references;
     creation edges may have separate aliases for later updates or removals.
-    Each phase must be valid.
+    Logical binding insertions can use node aliases and run after graph phases.
+    Each phase must be valid; bindings require all three split modes.
     Keep the exclusive view stable; this does not publish. Discard the original
     after an unexpected final-copy failure. Edge exhaustion fails closed.
     """
@@ -4819,6 +4840,7 @@ def stage_rooted_bitmap_auto_identity_phases_gubid_draft(
         max_total_bytes=max_total_bytes)
     resolved_updates = _resolve_auto_graph_phase_aliases(updates, aliases, edge_aliases, removals=False)
     resolved_removals = _resolve_auto_graph_phase_aliases(removals, aliases, edge_aliases, removals=True)
+    resolved_bindings = _resolve_auto_graph_binding_aliases(binding_inserts, aliases, max_operations=max_operations)
     result = stage_rooted_bitmap_create_edit_remove_gubid_draft(
         runtime, write_set, normalized, resolved_updates, resolved_removals, table_count=table_count,
         max_directory_pages=max_directory_pages, max_ranges=max_ranges, max_file_pages=max_file_pages,
@@ -4829,7 +4851,8 @@ def stage_rooted_bitmap_auto_identity_phases_gubid_draft(
         reclaim_overflow=reclaim_overflow, reclaim_removed_overflow=reclaim_removed_overflow,
         auto_split_creations=auto_split_creations, max_creation_splits=max_creation_splits,
         auto_split_node_updates=auto_split_node_updates, max_node_splits=max_node_splits,
-        auto_split_constant_updates=auto_split_constant_updates, max_constant_splits=max_constant_splits)
+        auto_split_constant_updates=auto_split_constant_updates, max_constant_splits=max_constant_splits,
+        binding_inserts=resolved_bindings, max_binding_splits=max_binding_splits)
     return {**result, "aliases": aliases, "edge_ids": edge_ids, "edge_aliases": edge_aliases}
 
 
@@ -7576,11 +7599,12 @@ def stage_rooted_bitmap_indexed_auto_identity_phases_gubid_draft(
         max_file_pages, max_owned_pages, max_write_set_bytes, max_staged_pages, max_value_bytes, max_records,
         max_total_bytes, max_operations, max_intention_bytes, max_constant_bytes, max_creation_splits,
         max_node_splits, max_constant_splits, allocate_creation_overflow=False, allocate_update_overflow=False,
-        reclaim_update_overflow=False, reclaim_removed_overflow=False):
+        reclaim_update_overflow=False, reclaim_removed_overflow=False, binding_inserts=None, max_binding_splits=0):
     """Stage indexed auto-identity graph phases on a private draft.
 
-    Creation-node and creation-edge aliases may be used in later references.
-    Every phase must be valid. Keep the exclusive
+    Creation-node and creation-edge aliases may be used in later references;
+    logical binding insertions can use node aliases. Every phase must be valid.
+    Keep the exclusive
     view and reservations stable; this does not publish. Discard the original
     after an unexpected final-copy failure. Edge exhaustion fails closed.
     """
@@ -7600,6 +7624,7 @@ def stage_rooted_bitmap_indexed_auto_identity_phases_gubid_draft(
         max_total_bytes=max_total_bytes, max_operations=max_operations)
     resolved_updates = _resolve_auto_graph_phase_aliases(updates, aliases, edge_aliases, removals=False)
     resolved_removals = _resolve_auto_graph_phase_aliases(removals, aliases, edge_aliases, removals=True)
+    resolved_bindings = _resolve_auto_graph_binding_aliases(binding_inserts, aliases, max_operations=max_operations)
     result = stage_rooted_bitmap_indexed_create_edit_remove_gubid_draft(
         runtime, write_set, outgoing_root_page, incoming_root_page, normalized, resolved_updates, resolved_removals,
         **limits, max_write_set_bytes=max_write_set_bytes, max_staged_pages=max_staged_pages,
@@ -7607,7 +7632,8 @@ def stage_rooted_bitmap_indexed_auto_identity_phases_gubid_draft(
         max_creation_splits=max_creation_splits, max_node_splits=max_node_splits,
         max_constant_splits=max_constant_splits, allocate_creation_overflow=allocate_creation_overflow,
         allocate_update_overflow=allocate_update_overflow, reclaim_update_overflow=reclaim_update_overflow,
-        reclaim_removed_overflow=reclaim_removed_overflow)
+        reclaim_removed_overflow=reclaim_removed_overflow, binding_inserts=resolved_bindings,
+        max_binding_splits=max_binding_splits)
     return {**result, "aliases": aliases, "edge_ids": edge_ids, "edge_aliases": edge_aliases}
 
 
@@ -7783,7 +7809,7 @@ def stage_discoverable_rooted_bitmap_auto_identity_phases_gubid_draft(
         max_staged_pages, max_value_bytes, max_records, max_total_bytes, max_operations, max_intention_bytes,
         max_constant_bytes, max_creation_splits, max_node_splits, max_constant_splits,
         allocate_creation_overflow=False, allocate_update_overflow=False, reclaim_update_overflow=False,
-        reclaim_removed_overflow=False):
+        reclaim_removed_overflow=False, binding_inserts=None, max_binding_splits=0):
     """Stage auto-identity graph phases and discovered indexes on a private draft.
 
     Requires a stable exclusive view, complete external reservations and valid
@@ -7803,7 +7829,8 @@ def stage_discoverable_rooted_bitmap_auto_identity_phases_gubid_draft(
             max_creation_splits=max_creation_splits, max_node_splits=max_node_splits,
             max_constant_splits=max_constant_splits, allocate_creation_overflow=allocate_creation_overflow,
             allocate_update_overflow=allocate_update_overflow, reclaim_update_overflow=reclaim_update_overflow,
-            reclaim_removed_overflow=reclaim_removed_overflow)
+            reclaim_removed_overflow=reclaim_removed_overflow, binding_inserts=binding_inserts,
+            max_binding_splits=max_binding_splits)
 
     return _stage_discoverable_rooted_bitmap_graph_batch(
         runtime, write_set, stage_projected, lambda: "draft",

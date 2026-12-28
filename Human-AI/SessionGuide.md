@@ -76,6 +76,8 @@ indexed and discoverable counterparts also maintain adjacency indexes.
 Automatic-identity phases wrappers resolve creation-node aliases in later
 updates and removals, including for indexed and discoverable drafts; edge
 creations can declare separate aliases for subsequent edge updates and removals.
+Optional post-phase logical bindings resolve node aliases when all three split
+modes are enabled.
 `stage_rooted_bitmap_auto_node_batch_gubid_draft` uses
 the plan for unindexed creation drafts, resolving aliases in Python while
 requiring explicit edge IDs. The indexed auto-node draft wrapper also maintains

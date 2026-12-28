@@ -92,6 +92,8 @@ explicit-index and discoverable-index variants also maintain adjacency indexes.
 Three-phase drafts, including explicit-index and discoverable-index variants,
 resolve creation-node aliases in later updates and removals; edge update and
 removal IDs can use separate aliases declared on creation edges.
+Optional post-phase logical binding inserts also resolve node aliases and
+require creation, node-update and constant-update split modes.
 An experimental unindexed creation-draft wrapper uses the plan and resolves
 node aliases in Python; edge IDs are still explicit and publication is separate.
 An explicit-index draft wrapper also maintains adjacency indexes while

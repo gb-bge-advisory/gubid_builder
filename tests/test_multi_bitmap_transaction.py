@@ -17805,6 +17805,53 @@ class MultiBitmapTransactionTests(unittest.TestCase):
         self.assertEqual(json.dumps([phase_creations, phase_updates, phase_removals], sort_keys=True), phase_input)
         with CatalogSnapshot(phased_identity_reference, multi_bitmap=True) as snapshot:
             self.assertEqual(compare(runtime, snapshot, phased_identity, **snapshot_limits)["edges"], None)
+        auto_binding_reference = self.root / "automatic-identities-bindings-reference.sqlite"
+        initialize(auto_binding_reference)
+        auto_binding_creations = [
+            {"op": "node", "as": "function", "kind": int(NodeKind.FUNCTION_DEFINITION), "intention": ""},
+            {"op": "node", "as": "foreign", "kind": int(NodeKind.EXTERNAL_FUNCTION), "intention": ""},
+            {"op": "edge", "as": "link", "source": 0, "target": "function", "kind": 1, "position": 0}]
+        auto_binding_updates = [{"op": "library_id", "value": 123}]
+        auto_bindings = [{"op": "export", "node": "function", "external_id": 42},
+                         {"op": "import", "node": "foreign", "library_id": 123, "external_id": 9}]
+        auto_binding_reference_creations = [
+            *auto_binding_creations[:2], {key: value for key, value in auto_binding_creations[2].items()
+                                         if key != "as"}]
+        auto_binding_reference_result = apply_batch(auto_binding_reference, {
+            "format": "gubid-graph-batch", "version": 1,
+            "operations": [*auto_binding_reference_creations, *auto_binding_updates, *auto_bindings]})
+        auto_binding_input = json.dumps([auto_binding_creations, auto_binding_updates, auto_bindings], sort_keys=True)
+        auto_binding_limits = auto_limits | {
+            "max_operations": 6, "max_intention_bytes": 0, "max_constant_bytes": 0,
+            "auto_split_creations": True, "max_creation_splits": 1, "auto_split_node_updates": True,
+            "max_node_splits": 1, "auto_split_constant_updates": True, "max_constant_splits": 1,
+            "binding_inserts": auto_bindings, "max_binding_splits": 1}
+        auto_binding = self.buffer(size)
+        self.assertEqual(self.call(6, 15, ws, 0, auto_binding, 0, size), (0, 0))
+        invalid_binding = [{"op": "export", "node": "missing", "external_id": 42}]
+        with self.assertRaisesRegex(ValueError, "Unknown node alias"):
+            phase_identity_stage(runtime, auto_binding, auto_binding_creations, auto_binding_updates, [],
+                                 **(auto_binding_limits | {"binding_inserts": invalid_binding}))
+        self.assertEqual(self.contents(auto_binding, size), saved)
+        with self.assertRaises(ValueError):
+            phase_identity_stage(runtime, auto_binding, auto_binding_creations, auto_binding_updates, [],
+                                 **(auto_binding_limits | {"max_operations": 5}))
+        self.assertEqual(self.contents(auto_binding, size), saved)
+        with self.assertRaisesRegex(ValueError, "binding insertions"):
+            phase_identity_stage(runtime, auto_binding, auto_binding_creations, auto_binding_updates, [],
+                                 **(auto_binding_limits | {"binding_inserts": auto_bindings * 4}))
+        self.assertEqual(self.contents(auto_binding, size), saved)
+        with patch("sqlite3.connect", side_effect=AssertionError("SQLite must not be used")):
+            auto_binding_result = phase_identity_stage(
+                runtime, auto_binding, auto_binding_creations, auto_binding_updates, [], **auto_binding_limits)
+        self.assertEqual(auto_binding_result["created_bindings"], 2)
+        self.assertEqual(auto_binding_result["aliases"], auto_binding_reference_result["aliases"])
+        self.assertEqual(auto_binding_result["edge_ids"], auto_binding_reference_result["edges"])
+        self.assertEqual(auto_binding_result["edge_aliases"], {"link": auto_binding_result["edge_ids"][0]})
+        self.assertEqual(json.dumps([auto_binding_creations, auto_binding_updates, auto_bindings], sort_keys=True),
+                         auto_binding_input)
+        with CatalogSnapshot(auto_binding_reference, multi_bitmap=True) as snapshot:
+            self.assertEqual(compare(runtime, snapshot, auto_binding, **snapshot_limits)["edges"], None)
         indexed_auto = self.buffer(size)
         self.assertEqual(self.call(6, 15, ws, 0, indexed_auto, 0, size), (0, 0))
         roots = build_rooted_bitmap_adjacency_indexes(runtime, indexed_auto, **limits, **validation)
@@ -17910,6 +17957,27 @@ class MultiBitmapTransactionTests(unittest.TestCase):
             bitmap_directory.verify_rooted_bitmap_catalog_snapshot(
                 runtime, snapshot, indexed_phase, other_pages=reservations,
                 **{key: value for key, value in plan_limits.items() if key != "table_count"})
+        indexed_auto_binding = self.buffer(size)
+        self.write(indexed_auto_binding, indexed_before)
+        indexed_auto_binding_limits = indexed_limits | {
+            "max_operations": 6, "max_intention_bytes": 0, "max_constant_bytes": 0,
+            "max_node_splits": 1, "max_constant_splits": 1,
+            "binding_inserts": auto_bindings, "max_binding_splits": 1}
+        with patch("sqlite3.connect", side_effect=AssertionError("SQLite must not be used")):
+            indexed_auto_binding_result = indexed_phase_stage(
+                runtime, indexed_auto_binding, outgoing, incoming, auto_binding_creations, auto_binding_updates, [],
+                **indexed_auto_binding_limits)
+            binding_report = bitmap_directory.validate_rooted_bitmap_catalog_adjacency_gubid_draft(
+                runtime, indexed_auto_binding, outgoing, incoming, **plan_limits, max_children=1, max_scanned_edges=8)
+        self.assertEqual(indexed_auto_binding_result["graph"]["created_bindings"], 2)
+        self.assertEqual(indexed_auto_binding_result["aliases"], auto_binding_reference_result["aliases"])
+        self.assertEqual(binding_report["edges"], 1)
+        reservations = bitmap_directory._collect_rooted_bitmap_index_reservations_gubid(
+            runtime, indexed_auto_binding, outgoing, incoming, max_children=1, max_file_pages=80, max_owned_pages=60)
+        with CatalogSnapshot(auto_binding_reference, multi_bitmap=True) as snapshot:
+            bitmap_directory.verify_rooted_bitmap_catalog_snapshot(
+                runtime, snapshot, indexed_auto_binding, other_pages=reservations,
+                **{key: value for key, value in plan_limits.items() if key != "table_count"})
         self.assertEqual(self.contents(ws, size), saved)
         legacy_export = self.root / "discovered-legacy-export.sqlite"
         exporter = bitmap_directory.export_discovered_rooted_bitmap_catalog_sqlite
@@ -17999,6 +18067,29 @@ class MultiBitmapTransactionTests(unittest.TestCase):
                          (1, 1))
         with CatalogSnapshot(indexed_phase_reference, multi_bitmap=True) as snapshot:
             self.assertEqual(compare(runtime, snapshot, discovered_phase, **snapshot_limits)["edges"], 1)
+        self.assertEqual(self.contents(ws, size), discovered_before)
+        discovered_auto_binding = self.buffer(size)
+        self.write(discovered_auto_binding, discovered_before)
+
+        def fail_auto_bindings(call, library, operation, *values):
+            result = invoke(call, library, operation, *values)
+            if (library, operation) == (80, 24):
+                raise RuntimeError("injected automatic binding failure")
+            return result
+
+        with patch.object(bitmap_directory, "_invoke", side_effect=fail_auto_bindings):
+            with self.assertRaisesRegex(RuntimeError, "injected automatic binding"):
+                discovered_phase_stage(runtime, discovered_auto_binding, auto_binding_creations,
+                                       auto_binding_updates, [], **indexed_auto_binding_limits)
+        self.assertEqual(self.contents(discovered_auto_binding, size), discovered_before)
+        with patch("sqlite3.connect", side_effect=AssertionError("SQLite must not be used")):
+            discovered_auto_binding_result = discovered_phase_stage(
+                runtime, discovered_auto_binding, auto_binding_creations, auto_binding_updates, [],
+                **indexed_auto_binding_limits)
+        self.assertEqual(discovered_auto_binding_result["graph"]["created_bindings"], 2)
+        self.assertEqual(discovered_auto_binding_result["aliases"], auto_binding_reference_result["aliases"])
+        with CatalogSnapshot(auto_binding_reference, multi_bitmap=True) as snapshot:
+            self.assertEqual(compare(runtime, snapshot, discovered_auto_binding, **snapshot_limits)["edges"], 1)
         self.assertEqual(self.contents(ws, size), discovered_before)
         expected_validation = validate_versioned(runtime, ws, table_count=9, **snapshot_limits)
         native_before = self.contents(ws, size)

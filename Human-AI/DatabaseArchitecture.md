@@ -2463,6 +2463,9 @@ phases. Python resolves creation-node aliases in later node references; edge
 creations can also define separate aliases for later edge updates and removals.
 Node and edge aliases have separate namespaces. The draft retains private-copy,
 stable-view and final-copy requirements and does not publish.
+Optional logical export/import binding inserts resolve creation-node aliases
+and run after the graph phases; all three split modes are required. Explicit
+physical binding frames remain supported without alias substitution.
 Explicit-index and discoverable-index auto-identity phase variants also stage
 adjacency changes with the graph and reserve index and manifest pages as
 applicable. They retain the same phase-validity and publication restrictions.
