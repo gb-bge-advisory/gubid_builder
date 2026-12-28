@@ -30,7 +30,7 @@ python3 -m gubid example example.sqlite --user-function
 python3 -m gubid validate example.sqlite --profile executable
 python3 -m gubid build example.sqlite --name test-001
 ./build/test-versions/test-001
-python3 -m unittest discover -s tests
+python3 scripts/run_tests.py
 ```
 
 The example prints `42`. Generated C is stored in `build/compiled-data/` and

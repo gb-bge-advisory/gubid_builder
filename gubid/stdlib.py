@@ -1,5 +1,6 @@
 """Discover and prepare the bundled, database-backed standard libraries."""
 
+from functools import lru_cache
 import json
 from pathlib import Path
 import re
@@ -7,6 +8,7 @@ import shutil
 import subprocess
 import tempfile
 
+from .build_cache import compile_cached
 from .interchange import import_json
 from .spec import BUILTINS, REGISTRY
 
@@ -49,6 +51,17 @@ def import_source(library_id, path):
     if source is None:
         raise ValueError(f"Unknown source library: {library_id}")
     import_json(path, (ROOT / source).read_text(encoding="utf-8"))
+
+
+@lru_cache(maxsize=64)
+def _entries(load, root, version):
+    # The arguments are the cache key, so a replaced loader or data root is honoured.
+    return {entry["library_id"]: entry for entry in load(version)["libraries"]}
+
+
+def library_entry(library_id, version=None):
+    """Return one shared, read-only catalog entry, or None."""
+    return _entries(catalog, ROOT, version).get(library_id)
 
 
 def catalog(version=None):
@@ -189,13 +202,14 @@ def resolve(required, root, cc, ar, linkage="static"):
                     source = ROOT / source_name
                     obj = stage / f"stdlib-{library_id}.o"
                     archive = stage / f"libstdlib-{library_id}.a"
-                    for command in (
+                    for index, command in enumerate((
                         [cc, "-std=c99", "-O2", "-Wall", "-Wextra", "-Werror",
                          "-c", str(source), "-o", str(obj)],
                         [ar, "rcs", str(archive), str(obj)],
-                    ):
-                        result = subprocess.run(command, capture_output=True, text=True, check=False,
-                                                env=_tool_environment())
+                    )):
+                        result = (compile_cached(command, [source], obj, _tool_environment()) if not index else
+                                  subprocess.run(command, capture_output=True, text=True, check=False,
+                                                 env=_tool_environment()))
                         if result.returncode:
                             raise ValueError(f"Library tool failed:\n{result.stderr or result.stdout}")
                     shutil.copyfile(source, stage / source.name)
@@ -293,12 +307,11 @@ def _resolve_shared(needed, root, cc, target):
                                              encoding="utf-8")
                     metadata.append(str(metadata_file))
                 pic = [] if _platform(target) == "windows" else ["-fPIC"]
-                result = subprocess.run(
+                result = compile_cached(
                     [cc, "-std=c99", "-O2", "-Wall", "-Wextra", "-Werror", *pic,
                      *_shared_link_flags(target, name), str(source), *metadata,
                      "-o", str(stage / name)],
-                    capture_output=True, text=True, check=False, env=_tool_environment(),
-                )
+                    [source, *metadata], stage / name, _tool_environment())
                 if result.returncode:
                     raise ValueError(f"Library tool failed:\n{result.stderr or result.stdout}")
                 (stage / "manifest.json").write_text(

@@ -477,6 +477,9 @@ in a later session.
 When development is authorized, continue independent implementation while
 waiting; do not treat a proposal as approved or perform a change that requires
 explicit approval without it.
+During a step run `python3 scripts/run_tests.py --affected`; run the full suite
+(the same command without arguments) once per Windows batch. See
+[EnhancementPlan.md](EnhancementPlan.md#running-tests).
 Combine related unittest selectors in one invocation when they share costly
 class setup; rerun when changes, failures or unresolved concerns warrant it.
 `MultiBitmapTransactionTests` uses the checked native bulk-buffer reader for

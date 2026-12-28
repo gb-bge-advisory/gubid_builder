@@ -9,6 +9,7 @@ import subprocess
 import sys
 import tempfile
 
+from .build_cache import compile_cached
 from .compiler import compile_executable, compile_library
 from .spec import BUILTINS
 
@@ -281,7 +282,7 @@ def _libraries(manifests, required, cc, expected_abis=None, expected_signatures=
             if actual != _signature_document(expected_signatures[(library_id, external_id)]):
                 raise ValueError(f"Incompatible signature for library {library_id} external function {external_id}")
     identities = {}
-    from .stdlib import catalog
+    from .stdlib import library_entry
     for item in requirements:
         library_id, external_id = item["library_id"], item["external_id"]
         identity = (item["source"], item["bundle_version"])
@@ -293,8 +294,7 @@ def _libraries(manifests, required, cc, expected_abis=None, expected_signatures=
             raise ValueError(f"Missing library {library_id} external function {external_id}")
         document = entry[0]
         if item["source"] == 1:
-            standard = next((entry for entry in catalog(item["bundle_version"])["libraries"]
-                             if entry["library_id"] == library_id), None)
+            standard = library_entry(library_id, item["bundle_version"])
             if (standard is None or document["abi"] != standard.get("abi", ABI)
                     or document.get("bundle_version") != item["bundle_version"]):
                 raise ValueError(f"Invalid or incompatible library manifest for library {library_id}")
@@ -363,14 +363,11 @@ def build(database, name, cc="cc", windows=False, output_root=None, libraries=()
         if library_id in identities and identities[library_id] != identity:
             raise ValueError(f"Conflicting library sources for ID {library_id}")
         identities[library_id] = identity
-    from .stdlib import catalog, resolve
+    from .stdlib import library_entry, resolve
     automatic = resolve(_unresolved_standard_imports(imports, libraries),
                         root, cc, ar, linkage=linkage)
     expected_abis = {
-        library_id: next(
-            item.get("abi", ABI)
-            for item in catalog(bundle_version)["libraries"] if item["library_id"] == library_id
-        )
+        library_id: library_entry(library_id, bundle_version).get("abi", ABI)
         for library_id, _, source_kind, bundle_version in imports
         if source_kind == 1
     }
@@ -444,13 +441,11 @@ def build_library(database, name, cc="cc", ar="ar", output_root=None, linkage="s
     archive = root / "test-versions" / artifact_name
     if any(path.exists() or path.is_symlink() for path in (source, object_file, manifest, archive)):
         raise FileExistsError(f"Build version {name!r} already exists")
-    from .stdlib import catalog, resolve
+    from .stdlib import library_entry, resolve
     automatic = resolve(_unresolved_standard_imports(imports, libraries),
                         root, cc, ar, linkage=linkage)
     expected_abis = {
-        dependency_id: next(item.get("abi", ABI)
-                            for item in catalog(version)["libraries"]
-                            if item["library_id"] == dependency_id)
+        dependency_id: library_entry(dependency_id, version).get("abi", ABI)
         for dependency_id, _, source_kind, version in imports if source_kind == 1
     }
     dependency_manifests = [*libraries, *automatic]
@@ -475,13 +470,15 @@ def build_library(database, name, cc="cc", ar="ar", output_root=None, linkage="s
                 [cc, *_shared_link_flags(target, artifact_name), str(temporary_object),
                  *map(str, (path for path, _ in artifacts)),
                  *(_runtime_flags(target) if artifacts else []), "-o", str(temporary_archive)])
-        for command in (
-            [cc, "-std=c99", "-O2", "-Wall", "-Wextra", "-Werror", *pic, "-c",
-             str(source), "-o", str(temporary_object)],
-            link,
+        for step in (
+            lambda: compile_cached(
+                [cc, "-std=c99", "-O2", "-Wall", "-Wextra", "-Werror", *pic, "-c",
+                 str(source), "-o", str(temporary_object)],
+                [source], temporary_object, _tool_environment()),
+            lambda: subprocess.run(link, capture_output=True, text=True, check=False,
+                                   env=_tool_environment()),
         ):
-            result = subprocess.run(command, capture_output=True, text=True, check=False,
-                                    env=_tool_environment())
+            result = step()
             if result.returncode:
                 raise ValueError(f"Library tool failed:\n{result.stderr or result.stdout}")
         for temporary, destination in ((temporary_object, object_file), (temporary_archive, archive)):

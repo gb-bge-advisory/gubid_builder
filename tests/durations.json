@@ -1,0 +1,33 @@
+{
+ "setup": {
+  "test_constant_store.ConstantStoreTests": 17,
+  "test_graph_catalog.GraphCatalogTests": 14,
+  "test_multi_bitmap_transaction.MultiBitmapTransactionTests": 29,
+  "test_multi_tree.MultiTreeTests": 11,
+  "test_node_store.NodeStoreTests": 14,
+  "test_shared_growth.SharedGrowthTests": 11,
+  "test_shared_splits.SharedSplitsTests": 14,
+  "test_signed_edges.SignedEdgesTests": 17,
+  "test_value_tree.ValueTreeTests": 12
+ },
+ "tests": {
+  "test_journal.JournalTests.test_journal_preparation_and_replay_survive_injected_failures": 6,
+  "test_multi_bitmap_transaction.MultiBitmapTransactionTests.test_gubid_draft_catalog_validation_with_bytes_constants": 6,
+  "test_multi_bitmap_transaction.MultiBitmapTransactionTests.test_gubid_stages_inline_creation_records_with_splits": 84,
+  "test_multi_bitmap_transaction.MultiBitmapTransactionTests.test_indexed_graph_batch_splits_full_outgoing_leaf": 38,
+  "test_multi_bitmap_transaction.MultiBitmapTransactionTests.test_inventory_and_rejections_preserve_inputs": 142,
+  "test_multi_bitmap_transaction.MultiBitmapTransactionTests.test_seeded_discovered_indexed_graph_batches_match_sqlite": 8,
+  "test_multi_bitmap_transaction.MultiBitmapTransactionTests.test_validate_rooted_catalog_records_and_semantics": 14,
+  "test_multi_bitmap_transaction.MultiBitmapTransactionTests.test_windows_cross_build": 27,
+  "test_native_build.NativeBuildTests.test_build_rooted_runtime_bundle": 22,
+  "test_native_build.NativeBuildTests.test_build_rooted_runtime_bundle_for_windows": 22,
+  "test_native_build.NativeBuildTests.test_cli_builds_shared_libraries_and_migrates_in_fresh_process": 17,
+  "test_native_build.NativeBuildTests.test_cli_compiles_native_program_to_c": 50,
+  "test_native_build.NativeBuildTests.test_cli_ten_table_byte_migration_and_export": 66,
+  "test_native_build.NativeBuildTests.test_rooted_migration_cli_with_fresh_runtime_process": 22,
+  "test_node_store.NodeStoreTests.test_cross_compiles_for_windows": 8,
+  "test_signed_edges.SignedEdgesTests.test_native_executable_and_library_compile_match_sqlite": 263,
+  "test_signed_edges.SignedEdgesTests.test_signed_graph_validation_lists_multiple_node_batches": 51,
+  "test_windows_validation.ValidationHarnessTests.test_cli_writes_report_without_overwriting": 16
+ }
+}

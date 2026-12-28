@@ -10,6 +10,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
+from scripts.run_tests import affected_modules, run_suite
 from scripts.windows_validation import run
 from scripts.windows_step_validation import main as step_main, prepare_snapshot
 
@@ -86,7 +87,8 @@ class ValidationHarnessTests(unittest.TestCase):
             snapshot = root / "s"
             (snapshot / "scripts").mkdir(parents=True)
             (snapshot / "tests").mkdir()
-            shutil.copyfile(ROOT / "scripts" / "windows_validation.py", snapshot / "scripts" / "windows_validation.py")
+            for name in ("windows_validation.py", "run_tests.py"):
+                shutil.copyfile(ROOT / "scripts" / name, snapshot / "scripts" / name)
             with patch("scripts.windows_step_validation.ROOT", root), \
                  patch("scripts.windows_step_validation.prepare_snapshot", return_value=(snapshot, "abc")), \
                  patch.dict(os.environ, {"GUBID_TOOLCHAIN_BIN": ""}):
@@ -246,6 +248,47 @@ class ValidationHarnessTests(unittest.TestCase):
             second = subprocess.run(command, cwd=ROOT, capture_output=True, text=True)
             self.assertNotEqual(second.returncode, 0)
             self.assertEqual((output / "report.json").read_bytes(), original)
+
+    def test_parallel_runner_matches_serial_counts(self):
+        with tempfile.TemporaryDirectory(prefix=".validation-test-", dir=ROOT) as directory:
+            directory = Path(directory)
+            (directory / "test_parallel_sample.py").write_text(
+                "import os, unittest\n"
+                "class Shared(unittest.TestCase):\n"
+                "    @classmethod\n"
+                "    def setUpClass(cls): cls.value = 1\n"
+                "    def test_pass(self): self.assertEqual(self.value, 1)\n"
+                "    def test_fail(self): self.assertEqual(self.value, 2)\n"
+                "    def test_skip(self): self.skipTest('not here')\n"
+                "class Broken(unittest.TestCase):\n"
+                "    @classmethod\n"
+                "    def setUpClass(cls): raise RuntimeError('fixture')\n"
+                "    def test_never(self): pass\n"
+                "    def test_never_either(self): pass\n"
+                "class Crash(unittest.TestCase):\n"
+                "    def test_dies(self): os._exit(3)\n", encoding="utf-8")
+            sys.path.insert(0, str(directory))
+            try:
+                suite = unittest.defaultTestLoader.loadTestsFromName("test_parallel_sample")
+                log = io.StringIO()
+                result = run_suite(suite, 3, log, directory / "work", [str(ROOT), str(directory)])
+            finally:
+                sys.path.remove(str(directory))
+                sys.modules.pop("test_parallel_sample", None)
+            self.assertFalse(result["successful"])
+            self.assertEqual((result["run"], result["failures"], result["errors"], result["skipped"]),
+                             (4, 1, 2, 1), log.getvalue())
+            self.assertIn("exit code 3", log.getvalue())
+            self.assertEqual(result["skips"][0]["reason"], "not here")
+
+    def test_affected_selection_follows_libraries_and_imports(self):
+        sources = {"test_a": "", "test_b": "from test_a import X\n", "test_c": "", "test_new": ""}
+        libraries = {"test_a": [9], "test_b": [], "test_c": [68]}
+        self.assertEqual(affected_modules(["gubid/data/stdlib/multi-bitmap-transaction.json"],
+                                          libraries, sources), ["test_c", "test_new"])
+        self.assertEqual(affected_modules(["tests/test_a.py", "Human-AI/Progress.md"],
+                                          libraries, sources), ["test_a", "test_b"])
+        self.assertIsNone(affected_modules(["gubid/compiler.py"], libraries, sources))
 
     def test_external_output_is_rejected(self):
         with self.assertRaisesRegex(ValueError, "inside the repository"):

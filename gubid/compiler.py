@@ -125,6 +125,78 @@ static int gubid_absolute(int64_t a, int64_t *result) {
 }
 
 
+def _ids(*names):
+    return frozenset(BUILTINS[name] for name in names)
+
+
+_COMPARISON_NAMES = (*(f"{name}_int64" for name in COMPARISONS),
+                     *(f"{name}_{side}_argument" for name in COMPARISONS for side in ("left", "right")))
+_ARITHMETIC_NAMES = (*(f"{name}_int64" for name in ARITHMETIC),
+                     *(argument for arguments in ARITHMETIC.values() for argument in arguments))
+_BOOLEAN_NAMES = (*(f"{name}_int64" for name in BOOLEAN),
+                  *(argument for arguments in BOOLEAN.values() for argument in arguments))
+_BITWISE_NAMES = (*(f"{name}_int64" for name in BITWISE),
+                  *(argument for _, arguments in BITWISE.values() for argument in arguments))
+_SHIFT_NAMES = (*(f"{name}_int64" for name in BIT_SHIFTS),
+                *(f"{name}_{side}_argument" for name in BIT_SHIFTS for side in ("left", "right")))
+_FOR_NAMES = ("for_loop", "for_before_argument", "for_after_argument", "for_condition_argument",
+              "for_body_argument", "for_break_argument", "for_continue_argument")
+_AGGREGATE_NAMES = ("aggregate_get", "aggregate_get_value_argument", "aggregate_get_index_argument",
+                    "aggregate_set", "aggregate_set_value_argument", "aggregate_set_index_argument",
+                    "aggregate_set_field_argument")
+_OPTIONAL_FILE_NAMES = ("optional_positioned_file_handle_type", "optional_file_present",
+                        "optional_file_present_value_argument", "optional_file_get",
+                        "optional_file_get_value_argument")
+
+# Checked in this order; the first violated requirement is reported.
+VERSION_REQUIREMENTS = (
+    (5, _ids("if_then_else", "while_loop", "if_condition_argument", "if_then_argument",
+             "if_else_argument", "while_condition_argument", "while_body_argument",
+             "while_break_argument", "while_continue_argument", *_COMPARISON_NAMES),
+     "Control flow requires language registry version 5"),
+    (6, _ids("scoped_cleanup", "scoped_body_argument", "scoped_finally_argument"),
+     "Scoped cleanup requires language registry version 6"),
+    (7, _ids("division_by_zero_exception", *_ARITHMETIC_NAMES),
+     "Checked arithmetic requires language registry version 7"),
+    (9, _ids(*_FOR_NAMES), "For loops require language registry version 9"),
+    (10, _ids(*_BOOLEAN_NAMES), "Boolean operations require language registry version 10"),
+    (11, _ids(*_BITWISE_NAMES), "Bitwise operations require language registry version 11"),
+    (12, _ids(*_SHIFT_NAMES), "Bit shifts and rotations require language registry version 12"),
+    (13, _ids("try_statement", "try_body_argument", "try_catches_argument", "try_finally_argument"),
+     "Statement try/catch requires language registry version 13"),
+    (14, _ids(*_AGGREGATE_NAMES), "Aggregates require language registry version 14"),
+    (21, _ids(*_OPTIONAL_FILE_NAMES), "Optional file handles require language registry version 21"),
+    (19, _ids("positioned_file_handle_type"),
+     "Checked positioned files require language registry version 19"),
+    (16, frozenset(HANDLE_TYPES), "Checked buffer handles require language registry version 16"),
+)
+
+BUILTIN_KINDS = {
+    **dict.fromkeys(_ids("int64_type", "text_type", "bytes_type", "numeric_buffer_handle_type",
+                         "byte_buffer_handle_type", "positioned_file_handle_type",
+                         "optional_positioned_file_handle_type"), K.BUILTIN_TYPE),
+    **dict.fromkeys(_ids("add_int64", "if_then_else", "while_loop", "for_loop", "scoped_cleanup",
+                         "try_statement", "aggregate_get", "aggregate_set",
+                         "optional_file_present", "optional_file_get",
+                         *(f"{name}_int64" for name in (*COMPARISONS, *BOOLEAN, *BITWISE,
+                                                       *BIT_SHIFTS, *ARITHMETIC))),
+                    K.BUILTIN_FUNCTION),
+    **dict.fromkeys(_ids(
+        "add_left_argument", "add_right_argument",
+        "if_condition_argument", "if_then_argument", "if_else_argument",
+        "while_condition_argument", "while_body_argument",
+        "while_break_argument", "while_continue_argument", *_FOR_NAMES[1:],
+        "scoped_body_argument", "scoped_finally_argument",
+        "try_body_argument", "try_catches_argument", "try_finally_argument",
+        *(name for name in (*_AGGREGATE_NAMES, *_OPTIONAL_FILE_NAMES) if name.endswith("_argument")),
+        *(argument for arguments in ARITHMETIC.values() for argument in arguments),
+        *(argument for arguments in BOOLEAN.values() for argument in arguments),
+        *(argument for _, arguments in BITWISE.values() for argument in arguments),
+        *(f"{name}_{side}_argument" for name in (*BIT_SHIFTS, *COMPARISONS)
+          for side in ("left", "right"))), K.ARGUMENT_DEFINITION),
+}
+
+
 class CompileError(ValueError):
     """A program cannot be compiled by the supported subset."""
 
@@ -213,111 +285,14 @@ class _Compiler:
             BUILTINS["binary_format_exception"], BUILTINS["numeric_range_exception"],
         }:
             raise CompileError("Byte types and errors require language registry version 4")
-        builtin_kinds = {
-            BUILTINS["int64_type"]: K.BUILTIN_TYPE,
-            BUILTINS["add_int64"]: K.BUILTIN_FUNCTION,
-            BUILTINS["add_left_argument"]: K.ARGUMENT_DEFINITION,
-            BUILTINS["add_right_argument"]: K.ARGUMENT_DEFINITION,
-            BUILTINS["text_type"]: K.BUILTIN_TYPE,
-            BUILTINS["bytes_type"]: K.BUILTIN_TYPE,
-            BUILTINS["numeric_buffer_handle_type"]: K.BUILTIN_TYPE,
-            BUILTINS["byte_buffer_handle_type"]: K.BUILTIN_TYPE,
-            BUILTINS["positioned_file_handle_type"]: K.BUILTIN_TYPE,
-            BUILTINS["optional_positioned_file_handle_type"]: K.BUILTIN_TYPE,
-        }
-        for name in ("if_then_else", "while_loop", "for_loop", "scoped_cleanup", "try_statement",
-                     "aggregate_get", "aggregate_set", "optional_file_present", "optional_file_get",
-                     *(f"{name}_int64" for name in COMPARISONS),
-                     *(f"{name}_int64" for name in BOOLEAN),
-                     *(f"{name}_int64" for name in BITWISE),
-                     *(f"{name}_int64" for name in BIT_SHIFTS),
-                     *(f"{name}_int64" for name in ARITHMETIC)):
-            builtin_kinds[BUILTINS[name]] = K.BUILTIN_FUNCTION
-        for name in ("if_condition_argument", "if_then_argument", "if_else_argument",
-                     "while_condition_argument", "while_body_argument",
-                     "while_break_argument", "while_continue_argument",
-                     "for_before_argument", "for_after_argument", "for_condition_argument",
-                     "for_body_argument", "for_break_argument", "for_continue_argument",
-                     "scoped_body_argument", "scoped_finally_argument",
-                     "try_body_argument", "try_catches_argument", "try_finally_argument",
-                     "aggregate_get_value_argument", "aggregate_get_index_argument",
-                     "aggregate_set_value_argument", "aggregate_set_index_argument",
-                     "aggregate_set_field_argument",
-                     "optional_file_present_value_argument", "optional_file_get_value_argument",
-                     *(argument for arguments in ARITHMETIC.values() for argument in arguments),
-                     *(argument for arguments in BOOLEAN.values() for argument in arguments),
-                     *(argument for _, arguments in BITWISE.values() for argument in arguments),
-                     *(f"{name}_{side}_argument" for name in BIT_SHIFTS for side in ("left", "right")),
-                     *(f"{name}_{side}_argument" for name in COMPARISONS
-                       for side in ("left", "right"))):
-            builtin_kinds[BUILTINS[name]] = K.ARGUMENT_DEFINITION
-        if self.language_version < 5 and node_id in {
-            BUILTINS[name] for name in (
-                "if_then_else", "while_loop", *(f"{name}_int64" for name in COMPARISONS),
-                "if_condition_argument", "if_then_argument", "if_else_argument",
-                "while_condition_argument", "while_body_argument",
-                "while_break_argument", "while_continue_argument",
-                *(f"{name}_{side}_argument" for name in COMPARISONS for side in ("left", "right")))
-        }:
-            raise CompileError("Control flow requires language registry version 5")
-        if self.language_version < 6 and node_id in {
-            BUILTINS["scoped_cleanup"], BUILTINS["scoped_body_argument"],
-            BUILTINS["scoped_finally_argument"],
-        }:
-            raise CompileError("Scoped cleanup requires language registry version 6")
-        if self.language_version < 7 and node_id in {
-            BUILTINS["division_by_zero_exception"],
-            *(BUILTINS[f"{name}_int64"] for name in ARITHMETIC),
-            *(BUILTINS[argument] for arguments in ARITHMETIC.values() for argument in arguments),
-        }:
-            raise CompileError("Checked arithmetic requires language registry version 7")
-        if self.language_version < 9 and node_id in {
-            BUILTINS[name] for name in (
-                "for_loop", "for_before_argument", "for_after_argument", "for_condition_argument",
-                "for_body_argument", "for_break_argument", "for_continue_argument")
-        }:
-            raise CompileError("For loops require language registry version 9")
-        if self.language_version < 10 and node_id in {
-            *(BUILTINS[f"{name}_int64"] for name in BOOLEAN),
-            *(BUILTINS[argument] for arguments in BOOLEAN.values() for argument in arguments),
-        }:
-            raise CompileError("Boolean operations require language registry version 10")
-        if self.language_version < 11 and node_id in {
-            *(BUILTINS[f"{name}_int64"] for name in BITWISE),
-            *(BUILTINS[argument] for _, arguments in BITWISE.values() for argument in arguments),
-        }:
-            raise CompileError("Bitwise operations require language registry version 11")
-        if self.language_version < 12 and node_id in {
-            *(BUILTINS[f"{name}_int64"] for name in BIT_SHIFTS),
-            *(BUILTINS[f"{name}_{side}_argument"] for name in BIT_SHIFTS for side in ("left", "right")),
-        }:
-            raise CompileError("Bit shifts and rotations require language registry version 12")
-        if self.language_version < 13 and node_id in {
-            BUILTINS["try_statement"], BUILTINS["try_body_argument"],
-            BUILTINS["try_catches_argument"], BUILTINS["try_finally_argument"],
-        }:
-            raise CompileError("Statement try/catch requires language registry version 13")
-        if self.language_version < 14 and node_id in {
-            BUILTINS[name] for name in (
-                "aggregate_get", "aggregate_get_value_argument", "aggregate_get_index_argument",
-                "aggregate_set", "aggregate_set_value_argument", "aggregate_set_index_argument",
-                "aggregate_set_field_argument")
-        }:
-            raise CompileError("Aggregates require language registry version 14")
-        if self.language_version < 21 and node_id in {
-            BUILTINS[name] for name in ("optional_positioned_file_handle_type", "optional_file_present",
-                                       "optional_file_present_value_argument", "optional_file_get",
-                                       "optional_file_get_value_argument")
-        }:
-            raise CompileError("Optional file handles require language registry version 21")
-        if self.language_version < 19 and node_id == BUILTINS["positioned_file_handle_type"]:
-            raise CompileError("Checked positioned files require language registry version 19")
-        if self.language_version < 16 and node_id in HANDLE_TYPES:
-            raise CompileError("Checked buffer handles require language registry version 16")
-        builtin_kinds.update({node_id: K.EXCEPTION_TYPE for node_id in self.exception_parents
-                              if node_id <= RESERVED_NODE_ID_MAX})
-        if node_id <= RESERVED_NODE_ID_MAX and builtin_kinds.get(node_id) != expected:
-            raise CompileError(f"Node {node_id} uses a reserved ID incorrectly")
+        for version, node_ids, message in VERSION_REQUIREMENTS:
+            if self.language_version < version and node_id in node_ids:
+                raise CompileError(message)
+        if node_id <= RESERVED_NODE_ID_MAX:
+            reserved_kind = (K.EXCEPTION_TYPE if node_id in self.exception_parents
+                             else BUILTIN_KINDS.get(node_id))
+            if reserved_kind != expected:
+                raise CompileError(f"Node {node_id} uses a reserved ID incorrectly")
         if not active:
             raise CompileError(f"Node {node_id} is inactive; activation semantics are not supported")
         if kind != expected:
@@ -709,9 +684,8 @@ class _Compiler:
             self.imports_used.add((library_id, external_id, source, bundle_version))
             entry = None
             if source == 1:
-                from .stdlib import catalog
-                entry = next((item for item in catalog(bundle_version)["libraries"]
-                              if item["library_id"] == library_id), None)
+                from .stdlib import library_entry
+                entry = library_entry(library_id, bundle_version)
                 if entry is None:
                     raise CompileError(f"Unknown standard library {library_id}")
             if entry is not None and entry.get("abi") in (
@@ -854,9 +828,8 @@ class _Compiler:
             result_abi = "int64"
         count = len(parameter_names)
         parameter_types = [BUILTINS[f"{name}_type"] for name in parameter_names]
-        from .stdlib import catalog
-        entry = next((item for item in catalog(bundle_version)["libraries"]
-                      if item["library_id"] == library_id), None)
+        from .stdlib import library_entry
+        entry = library_entry(library_id, bundle_version)
         function = (next((item for item in entry["functions"] if item["external_id"] == external_id), None)
                     if entry is not None else None)
         if (function is None or function["parameters"] != parameter_names
