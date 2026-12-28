@@ -6019,7 +6019,7 @@ def stage_rooted_bitmap_remove_auto_identity_gubid_draft(
         _rooted_catalog_tables(runtime, private, **validation, _gubid_directory=True)
         _invoke(runtime, 18, 4, private, 1, directory)
         if _pair_output is not None:
-            pair_limit, before_pairs, after_pairs = _pair_output(
+            pair_limit, before_pairs, _ = _pair_output(
                 sum(item.get("op") == "edge" for item in creations),
                 sum(item.get("op") == "remove_edge" for item in removals))
         for handle, data in ((source, packed_removals), (node_requests, node_data), (edge_requests, edge_data)):
@@ -6075,8 +6075,6 @@ def stage_rooted_bitmap_remove_auto_identity_gubid_draft(
                 max_creation_splits=max_creation_splits, allocate_creation_overflow=allocate_creation_overflow,
                 _reserved_pages=_reserved_pages)
             created = {"nodes": created["nodes"], "edges": created["edges"]}
-            _invoke(runtime, 18, 4, private, 1, directory)
-            _invoke(runtime, 80, 3, private, directory, pair_limit, after_pairs)
         _invoke(runtime, 6, 15, private, 0, write_set, 0, size)
     return {"removed_nodes": removed_nodes, "removed_edges": removed_edges,
             "removed_bindings": len(removals) - removed_nodes - removed_edges,
@@ -7678,7 +7676,7 @@ def _stage_rooted_bitmap_indexed_graph_batch(runtime, write_set, outgoing_root_p
                                              other_pages, max_directory_pages, max_ranges, max_file_pages,
                                              max_owned_pages, max_write_set_bytes, max_staged_pages, max_value_bytes,
                                              max_records, max_total_bytes, batch_existing_index_leaves,
-                                             gubid_draft=False):
+                                             gubid_draft=False, defer_final_pair_capture=False):
     if type(batch_existing_index_leaves) is not bool:
         raise ValueError("Invalid existing-leaf index batch flag")
     if type(max_write_set_bytes) is not int or not 1 <= max_write_set_bytes < 2**63:
@@ -7814,9 +7812,14 @@ def _stage_rooted_bitmap_indexed_graph_batch(runtime, write_set, outgoing_root_p
                 runtime.write_buffer(sequence, descriptors)
                 ids = _invoke(runtime, 7, 1, len(descriptors) // 32)
                 batch.callback(_invoke, runtime, 7, 10, ids)
-                count = _invoke(runtime, 80, 2, private, outgoing_root_page, incoming_root_page,
-                                before, after, max_scanned_edges, max_children, max_staged_pages,
-                                sequence, ids, summary)
+                if defer_final_pair_capture:
+                    count = _invoke(runtime, 80, 35, private, directory, outgoing_root_page, incoming_root_page,
+                                    before, after, max_scanned_edges, max_children, max_staged_pages,
+                                    sequence, ids, summary)
+                else:
+                    count = _invoke(runtime, 80, 2, private, outgoing_root_page, incoming_root_page,
+                                    before, after, max_scanned_edges, max_children, max_staged_pages,
+                                    sequence, ids, summary)
                 data = runtime.read_buffer(summary, 32)
                 counts = [int.from_bytes(data[offset:offset + 8], "little") for offset in range(0, 32, 8)]
                 if count != sum(counts):
@@ -7910,7 +7913,8 @@ def stage_rooted_bitmap_indexed_remove_auto_identity_gubid_draft(
         other_pages=other_pages, max_directory_pages=max_directory_pages, max_ranges=max_ranges,
         max_file_pages=max_file_pages, max_owned_pages=max_owned_pages, max_write_set_bytes=max_write_set_bytes,
         max_staged_pages=max_staged_pages, max_value_bytes=max_value_bytes, max_records=max_records,
-        max_total_bytes=max_total_bytes, batch_existing_index_leaves=True, gubid_draft=True)
+        max_total_bytes=max_total_bytes, batch_existing_index_leaves=True, gubid_draft=True,
+        defer_final_pair_capture=True)
 
 
 def stage_rooted_bitmap_indexed_remove_create_gubid_draft(

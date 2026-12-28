@@ -2479,13 +2479,14 @@ unindexed wrapper does not publish.
 The indexed and discoverable-index variants retain complete index and
 external page reservations during the same private graph phases. They collect
 initial primary-edge pairs and plan post-removal identities with 80:34, collect
-final pairs with 80:3, apply index differences with 80:2 and validate final
+final pairs and apply index differences with 80:35, and validate final
 graph/index parity before copying the private draft.
 Indexes are transiently stale only inside disposable drafts. This composition
 does not publish and requires the same stable exclusive view and failure
 discard rules. Operation 80:34 itself combines initial pair capture with
-68:267; it leaves creation and index maintenance to later phases and all
-outputs must be discarded on failure.
+68:267; it leaves creation and index maintenance to later phases. Operation
+80:35 combines final pair capture and index differences. Both require all
+outputs and the private draft to be discarded on failure.
 `stage_rooted_bitmap_auto_identity_batch_gubid_draft` combines both planners
 through 68:263 with the unindexed version-two creation path. It returns edge IDs in input
 order, skips all explicit edge IDs and resolves node alias tokens with 78:3.

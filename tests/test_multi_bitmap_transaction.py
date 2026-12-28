@@ -18793,6 +18793,15 @@ class MultiBitmapTransactionTests(unittest.TestCase):
         self.assertEqual(int.from_bytes(self.contents(planned_node_ids, 8), "little"), post_result["aliases"]["new"])
         self.assertEqual(self.contents(planned_edge_ids, 16), signed_edge_ids(post_result["edges"]))
         self.assertEqual(self.contents(indexed_identities, size), indexed_post_before)
+        final_pairs, final_summary = self.buffer(3 * 56), self.buffer(32)
+        index_ids = self.vector([0])
+        indexed_finish_args = (indexed_post, indexed_plan_directory, outgoing, incoming, initial_pairs, final_pairs,
+                               8, 1, 48, sequence, index_ids, final_summary)
+        for index in (0, 1, 4, 9, 11):
+            invalid = list(indexed_finish_args)
+            invalid[5] = invalid[index]
+            self.assertNotEqual(self.call(80, 35, *invalid)[0], 0)
+        self.assertEqual(self.contents(indexed_post, size), indexed_post_before)
         indexed_post_stage = bitmap_directory.stage_rooted_bitmap_indexed_remove_auto_identity_gubid_draft
         indexed_post_limits = ordered_limits | {"max_children": 1, "max_scanned_edges": 8, "max_operations": 6}
         for bad_limits in ({"max_operations": 5}, {"max_scanned_edges": 2}, {"other_pages": (outgoing,)}):
@@ -18800,7 +18809,7 @@ class MultiBitmapTransactionTests(unittest.TestCase):
                 indexed_post_stage(runtime, indexed_post, outgoing, incoming, planned_removals, post_creations,
                                    **(indexed_post_limits | bad_limits))
             self.assertEqual(self.contents(indexed_post, size), indexed_post_before)
-        for failure in ((80, 34), (80, 3), (80, 2)):
+        for failure in ((80, 34), (80, 35)):
             def fail_indexed_post(call, library, operation, *values):
                 result = invoke(call, library, operation, *values)
                 if (library, operation) == failure:
@@ -18816,9 +18825,8 @@ class MultiBitmapTransactionTests(unittest.TestCase):
                 patch.object(bitmap_directory, "_invoke", wraps=invoke) as indexed_post_calls:
             indexed_post_result = indexed_post_stage(
                 runtime, indexed_post, outgoing, incoming, planned_removals, post_creations, **indexed_post_limits)
-        self.assertEqual(sum(call.args[1:3] == (80, 3) for call in indexed_post_calls.call_args_list), 1)
         self.assertEqual(sum(call.args[1:3] == (80, 34) for call in indexed_post_calls.call_args_list), 1)
-        self.assertEqual(sum(call.args[1:3] == (80, 2) for call in indexed_post_calls.call_args_list), 1)
+        self.assertEqual(sum(call.args[1:3] == (80, 35) for call in indexed_post_calls.call_args_list), 1)
         self.assertEqual(indexed_post_result["graph"], post_stage_result)
         post_reservations = bitmap_directory._collect_rooted_bitmap_index_reservations_gubid(
             runtime, indexed_post, outgoing, incoming, max_children=1, max_file_pages=80, max_owned_pages=60)

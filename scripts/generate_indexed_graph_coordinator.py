@@ -1642,6 +1642,37 @@ def build():
                           "and all outputs on failure. The post-removal draft must be valid; planning reserves "
                           "nothing. Creation, index maintenance and publication remain separate."),
         return_argument_intention="Number of planned automatic node and edge IDs.")
+
+    def snapshot_and_index(block, args):
+        s = Steps(block)
+        state = s.declare(c(0), "Isolate pair collection from the index workspaces.")
+        cache = s.declare(call(18, 9, a(args, 0)), "Borrow the active write set's cache.")
+        handles = (a(args, 0), v(cache), *(a(args, index) for index in (1, 4, 5, 9, 11)))
+        for index, first in enumerate(handles):
+            for second in handles[index + 1:]:
+                s.require(op("equal", op("equal", first, second), c(0)), state)
+        s.edge(g.call(pair_function, pair_arguments, (a(args, 0), a(args, 1), a(args, 6), a(args, 5))))
+        return g.call(index_function, index_arguments,
+                      (a(args, 0), a(args, 2), a(args, 3), a(args, 4), a(args, 5),
+                       a(args, 6), a(args, 7), a(args, 8), a(args, 9), a(args, 10), a(args, 11))), s.position
+
+    g.function(
+        35, ("int64",) * 12, "int64", "Capture final edge pairs and stage both adjacency index differences.",
+        snapshot_and_index,
+        parameter_intentions=("Disposable private active write set bound to a stable exclusively locked cache.",
+                              "Distinct caller-validated directory page.",
+                              "Already-owned outgoing index root.", "Distinct already-owned incoming index root.",
+                              "Distinct ordered primary-edge pair stream from before graph phases.",
+                              "Distinct exact 56-byte-per-edge final ordered pair output.",
+                              "Nonnegative maximum pair count for each stream.",
+                              "Nonnegative maximum index children.", "Nonnegative maximum staged index pages.",
+                              "Distinct complete validated bitmap descriptor sequence.",
+                              "Descriptor-ID numeric vector with one slot per descriptor.",
+                              "Distinct 32-byte output receiving four sorted key-change counts."),
+        result_intention=("Number of staged adjacency edits. Caller validates ownership, complete reservations "
+                          "and initial/final graph/index parity, holds the exclusive view stable and discards "
+                          "the private draft and all outputs on failure. No publication."),
+        return_argument_intention="Number of staged adjacency key edits.")
     document = g.document()
     document["metadata"][0]["library_id"] = 80
     return document
