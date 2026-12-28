@@ -185,6 +185,72 @@ def build():
                           "every request present. Output is a sequence of sign and complemented magnitude pairs. "
                           "Discard output on failure. This does not validate graph semantics or reserve IDs."),
         return_argument_intention="Number of resolved alias references.")
+
+    def resolve_sorted_aliases(block, args):
+        s = Steps(block)
+        state = s.declare(c(0), "Check limits and distinct input and output buffers.")
+        s.require(le(c(0), a(args, 2)), state)
+        for left in (0, 1, 3):
+            for right in (0, 1, 3):
+                if left < right:
+                    s.require(eq(eq(a(args, left), a(args, right)), c(0)), state)
+        binding_bytes = s.declare(g.native_call(6, 11, a(args, 0)), "Measure sorted alias bindings.")
+        request_bytes = s.declare(g.native_call(6, 11, a(args, 1)), "Measure requested aliases.")
+        s.require(eq(op("remainder", v(binding_bytes), c(24)), c(0)), state)
+        s.require(eq(op("remainder", v(request_bytes), c(8)), c(0)), state)
+        bindings = s.declare(op("divide", v(binding_bytes), c(24)), "Count alias bindings.")
+        requests = s.declare(op("divide", v(request_bytes), c(8)), "Count requested aliases.")
+        s.require(le(v(bindings), a(args, 2)), state)
+        s.require(le(v(requests), op("subtract", a(args, 2), v(bindings))), state)
+        s.require(le(v(requests), c((2**63 - 1) // 16)), state)
+        s.require(eq(g.native_call(6, 11, a(args, 3)), op("multiply", v(requests), c(16))), state)
+        index = s.declare(c(0), "Validate bindings in strictly increasing token order.")
+        previous = s.declare(c(0), "Track the previous positive token.")
+        scan = s.loop(op("less", v(index), v(bindings)))
+        offset = scan.declare(op("multiply", v(index), c(24)), "Locate the alias binding.")
+        token = scan.declare(read(a(args, 0), v(offset)), "Read the positive alias token.")
+        scan.require(op("less", v(previous), v(token)), state)
+        sign = scan.declare(read(a(args, 0), op("add", v(offset), c(8))), "Read the sign.")
+        scan.require(le(v(sign), c(1)), state)
+        scan.edge(read(a(args, 0), op("add", v(offset), c(16))))
+        scan.edge(g.assign(previous, v(token)))
+        scan.edge(g.assign(index, op("add", v(index), c(1))))
+        s.edge(g.assign(index, c(0)))
+        fill = s.loop(op("less", v(index), v(requests)))
+        requested = fill.declare(read(a(args, 1), op("multiply", v(index), c(8))), "Read the requested token.")
+        fill.require(op("less", c(0), v(requested)), state)
+        lower = fill.declare(c(0), "Track the inclusive binary-search bound.")
+        upper = fill.declare(v(bindings), "Track the exclusive binary-search bound.")
+        search = fill.loop(op("less", v(lower), v(upper)))
+        middle = search.declare(op("add", v(lower), op("divide", op("subtract", v(upper), v(lower)), c(2))),
+                                "Locate the midpoint without overflowing.")
+        candidate = search.declare(read(a(args, 0), op("multiply", v(middle), c(24))), "Read the candidate token.")
+        before, after = search.branch(op("less", v(candidate), v(requested)))
+        before.edge(g.assign(lower, op("add", v(middle), c(1))))
+        after.edge(g.assign(upper, v(middle)))
+        found = fill.declare(c(0), "Record whether the requested token exists.")
+        in_range, _ = fill.branch(op("less", v(lower), v(bindings)))
+        binding_offset = in_range.declare(op("multiply", v(lower), c(24)), "Locate the candidate binding.")
+        match, _ = in_range.branch(eq(v(requested), read(a(args, 0), v(binding_offset))))
+        target_offset = match.declare(op("multiply", v(index), c(16)), "Locate the resolved signed ID.")
+        match.edge(write(a(args, 3), v(target_offset), read(a(args, 0), op("add", v(binding_offset), c(8)))))
+        match.edge(write(a(args, 3), op("add", v(target_offset), c(8)),
+                         read(a(args, 0), op("add", v(binding_offset), c(16)))))
+        match.edge(g.assign(found, c(1)))
+        fill.require(eq(v(found), c(1)), state)
+        fill.edge(g.assign(index, op("add", v(index), c(1))))
+        return v(requests), s.position
+
+    g.function(
+        3, ("int64",) * 4, "int64", "Resolve sorted numeric graph alias references.", resolve_sorted_aliases,
+        parameter_intentions=("Distinct packed bindings of strictly increasing positive token, sign and complemented magnitude.",
+                              "Packed positive tokens to resolve in input order; repetitions are allowed.",
+                              "Nonnegative limit on bindings plus requested tokens.",
+                              "Distinct output sized to sixteen bytes per requested token."),
+        result_intention=("Number of resolved tokens. Signs must be zero or one and every request present. "
+                          "Output is a sequence of sign and complemented magnitude pairs. Discard output on failure. "
+                          "This does not validate graph semantics or reserve IDs."),
+        return_argument_intention="Number of resolved alias references.")
     document = g.document()
     document["metadata"][0]["library_id"] = 78
     return document

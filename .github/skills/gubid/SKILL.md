@@ -246,6 +246,9 @@ autopilot inbox and question/answer file protocol.
   discarded on failure. The resolver does not validate graph semantics or
   reserve IDs. Automatic-node and automatic-identity creation-only wrappers
   also resolve endpoint tokens with 78:2.
+  Library 78:3 accepts strictly increasing binding tokens and uses binary
+  search; it has the same buffer, limit and failure-discard contract as 78:2.
+  It is a standalone primitive, not yet used by the draft wrappers.
   Callers supply complete roots and external reservations. It does not validate
   graph semantics or publish.
   Library 77 operation 3 returns an inclusive lower-bound key from a staged

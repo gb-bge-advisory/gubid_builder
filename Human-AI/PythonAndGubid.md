@@ -98,6 +98,8 @@ In these phase wrappers Python maps names to tokens, and library 78:2 resolves
 creation endpoints, subsequent references and logical binding inserts to signed
 IDs. Node and edge namespaces remain separate. It reserves no IDs and does not
 validate graph semantics; discard its output on failure.
+Library 78:3 separately supports sorted binding tokens with binary search;
+draft wrappers do not yet use it.
 An experimental unindexed auto-node creation-draft wrapper uses the plan and
 resolves endpoint tokens with 78:2; edge IDs are explicit and publication is separate.
 Automatic-identity creation-only wrappers also use 78:2 for endpoint tokens.

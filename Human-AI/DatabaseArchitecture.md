@@ -2481,6 +2481,10 @@ Duplicate checks and lookup scan bindings linearly, so this bound does not
 make the work linear; this prototype is not large-batch performance-qualified.
 Discard output on failure: it may be partially written. This operation does
 not validate graph semantics, allocate or reserve IDs, stage or publish.
+Library 78:3 has the same framing, distinct-buffer, limit and failure-discard
+contract, but requires strictly increasing binding tokens. It validates their
+order in one pass and binary-searches them for each request. Request order and
+repetitions are unrestricted. Draft wrappers currently use 78:2, not 78:3.
 Explicit-index and discoverable-index auto-identity phase variants also stage
 adjacency changes with the graph and reserve index and manifest pages as
 applicable. They retain the same phase-validity and publication restrictions.

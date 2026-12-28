@@ -137,6 +137,68 @@ class GraphPhaseInputTests(unittest.TestCase):
                 for handle in buffers:
                     self.assertEqual(self.call(runtime, 6, 17, handle)[0], 0)
 
+    def test_sorted_numeric_alias_resolution(self):
+        rng = random.Random(217)
+        runtime, resolver = self.libraries[6], self.libraries[78]
+        buffers = []
+
+        def pack(values):
+            return b"".join(value.to_bytes(8, "little") for value in values)
+
+        def buffer(data):
+            error, handle = self.call(runtime, 6, 10, len(data))
+            self.assertEqual(error, 0)
+            buffers.append(handle)
+            self.write(handle, data)
+            return handle
+
+        try:
+            empty1, empty2, empty3 = buffer(b""), buffer(b""), buffer(b"")
+            self.assertEqual(self.call(resolver, 78, 3, empty1, empty2, 0, empty3), (0, 0))
+            for count in (1, 2, 3, 10, 31):
+                tokens = sorted(rng.sample(range(1, 500), count))
+                values = [(rng.randrange(2), rng.randrange(2**63)) for _ in tokens]
+                bindings = pack(item for token, pair in zip(tokens, values) for item in (token, *pair))
+                selected = [rng.choice(tokens) for _ in range(count * 2)]
+                requests = pack(selected)
+                expected = pack(item for token in selected for item in values[tokens.index(token)])
+                source, query = buffer(bindings), buffer(requests)
+                reference, actual = buffer(bytes(len(expected))), buffer(bytes(len(expected)))
+                limit = count + len(selected)
+                self.assertEqual(self.call(resolver, 78, 2, source, query, limit, reference), (0, len(selected)))
+                self.assertEqual(self.call(resolver, 78, 3, source, query, limit, actual), (0, len(selected)))
+                self.assertEqual(self.contents(reference, len(expected)), expected)
+                self.assertEqual(self.contents(actual, len(expected)), expected)
+                self.assertEqual(self.contents(source, len(bindings)), bindings)
+                self.assertEqual(self.contents(query, len(requests)), requests)
+            valid = buffer(pack((3, 1, 2**63 - 1, 9, 0, 2**63 - 1)))
+            requests = buffer(pack((9, 3, 9)))
+            output = buffer(bytes(48))
+            self.assertEqual(self.call(resolver, 78, 3, valid, requests, 5, output), (0, 3))
+            self.assertEqual(self.contents(output, 48), pack((0, 2**63 - 1, 1, 2**63 - 1, 0, 2**63 - 1)))
+            for data in (pack((3, 0, 0, 3, 1, 0)), pack((9, 0, 0, 3, 1, 0)),
+                         pack((0, 0, 0)), pack((1, 2, 0)), pack((1, 0, 2**63)), bytes(23)):
+                source = buffer(data)
+                self.assertNotEqual(self.call(resolver, 78, 3, source, empty2, 2, empty3)[0], 0)
+                self.assertEqual(self.contents(source, len(data)), data)
+            for token in (0, 1, 4, 10, 2**63):
+                query = buffer(pack((token,)))
+                self.assertNotEqual(self.call(resolver, 78, 3, valid, query, 3, buffer(bytes(16)))[0], 0)
+            partial_query, partial_output = buffer(pack((3, 10))), buffer(bytes(32))
+            self.assertNotEqual(self.call(resolver, 78, 3, valid, partial_query, 4, partial_output)[0], 0)
+            self.assertEqual(self.contents(partial_output, 16), pack((1, 2**63 - 1)))
+            self.assertEqual(self.contents(partial_query, 16), pack((3, 10)))
+            for source, query, limit, destination in (
+                    (valid, requests, 4, output), (valid, requests, -1, output),
+                    (valid, requests, 5, buffer(bytes(47))), (valid, requests, 5, valid),
+                    (valid, valid, 5, output)):
+                self.assertNotEqual(self.call(resolver, 78, 3, source, query, limit, destination)[0], 0)
+            self.assertEqual(self.contents(valid, 48), pack((3, 1, 2**63 - 1, 9, 0, 2**63 - 1)))
+            self.assertEqual(self.contents(requests, 24), pack((9, 3, 9)))
+        finally:
+            for handle in buffers:
+                self.assertEqual(self.call(runtime, 6, 17, handle)[0], 0)
+
     @unittest.skipUnless(MINGW and MINGW_AR, "Windows cross-compiler and archiver required")
     def test_windows_cross_build(self):
         paths = _build_catalog_libraries(self.root / "windows-build", "graph-inputs-win", (78,),

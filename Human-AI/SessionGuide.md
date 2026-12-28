@@ -210,6 +210,8 @@ automatic-node and automatic-identity draft wrappers; Python maps user-facing
 names to tokens. The resolver requires
 distinct buffers and unique binding tokens, permits repeated requests and
 requires discarding output on failure. It reserves no IDs.
+Library 78:3 is a standalone alternative requiring strictly increasing binding
+tokens and using binary search; draft wrappers still use 78:2.
 Explicit-root and discovered draft validators do not authorize a switch.
 Experimental library 80:4 combines pre-phase adjacency key collection with
 graph phases and post-phase key collection on a private write set. It uses
