@@ -17510,6 +17510,12 @@ class MultiBitmapTransactionTests(unittest.TestCase):
         edge_plan([(3, 2**63 - 1)], (), 1, None)
         edge_plan([(3, 2**63 - 1)], (), 0, ())
         edge_plan([(3, 2**63 - 2)], (2**63 - 1,), 1, None)
+        edge_rng = random.Random(168257)
+        for _ in range(16):
+            ids = edge_rng.sample(range(-24, 25), edge_rng.randrange(0, 9))
+            physical = [(3, value) if value > 0 else (8, -value) if value < 0 else (9, 2) for value in ids]
+            start = max(ids) + 1 if ids else 1
+            edge_plan(physical, (), 3, tuple(range(start, start + 3)))
         malformed = self.buffer(16)
         self.write(malformed, (2).to_bytes(8, "little") + bytes(8))
         for requests, count, limit, destination in (
@@ -17633,6 +17639,22 @@ class MultiBitmapTransactionTests(unittest.TestCase):
         with patch("sqlite3.connect", side_effect=AssertionError("SQLite must not be used")):
             self.assertEqual(edge_planner(runtime, negative_auto, (-4, -2, 0), 4, **plan_limits,
                                           max_operations=7), (-3, -1, 1, 2))
+        negative_reference = self.root / "automatic-negative-edge-reference.sqlite"
+        with closing(sqlite3.connect(plan_reference)) as source, closing(sqlite3.connect(negative_reference)) as target:
+            source.backup(target)
+            target.execute("UPDATE edges SET id = -5")
+            target.commit()
+        negative_addition = {"op": "edge", "source": aliases["second"], "target": aliases["third"],
+                             "kind": 2, "position": 0}
+        negative_result = apply_batch(negative_reference, {
+            "format": "gubid-graph-batch", "version": 1, "operations": [negative_addition]})
+        with patch("sqlite3.connect", side_effect=AssertionError("SQLite must not be used")):
+            result = bitmap_directory.stage_rooted_bitmap_auto_identity_batch_gubid_draft(
+                runtime, negative_auto, [negative_addition], **auto_limits)
+        self.assertEqual(result["edge_ids"], negative_result["edges"])
+        self.assertEqual(result["edge_ids"], [-4])
+        with CatalogSnapshot(negative_reference, multi_bitmap=True) as snapshot:
+            self.assertEqual(compare(runtime, snapshot, negative_auto, **snapshot_limits)["edges"], None)
         identity_reference = self.root / "automatic-identities-reference.sqlite"
         initialize(identity_reference)
         identity_document = {"format": "gubid-graph-batch", "version": 1, "operations": [
