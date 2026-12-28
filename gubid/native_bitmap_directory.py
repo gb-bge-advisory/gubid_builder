@@ -4746,6 +4746,63 @@ def stage_rooted_bitmap_auto_identity_batch_gubid_draft(
     return {**result, "aliases": aliases, "edge_ids": edge_ids}
 
 
+def _resolve_auto_graph_phase_aliases(operations, aliases, *, removals):
+    if not isinstance(operations, (tuple, list)):
+        raise ValueError("Invalid graph phase operations")
+    normalized = []
+    for operation in operations:
+        if type(operation) is not dict:
+            raise ValueError("Invalid graph phase operation")
+        entry = dict(operation)
+        name = entry.get("op")
+        fields = (("node",) if name in (
+            ("remove_node", "remove_export", "remove_import") if removals
+            else ("intention", "activation", "constant", "entry"))
+                  else ("source", "target") if not removals and name == "update_edge" else ())
+        for field in fields:
+            if isinstance(entry.get(field), str):
+                if entry[field] not in aliases:
+                    raise ValueError(f"Unknown node alias {entry[field]!r}")
+                entry[field] = aliases[entry[field]]
+        normalized.append(entry)
+    return normalized
+
+
+def stage_rooted_bitmap_auto_identity_phases_gubid_draft(
+        runtime, write_set, creations, updates, removals, *, table_count, max_directory_pages, max_ranges,
+        max_file_pages, max_owned_pages, max_write_set_bytes, max_staged_pages, max_value_bytes, max_records,
+        max_total_bytes, max_operations, max_intention_bytes, max_constant_bytes,
+        allocate_creation_overflow=False, allocate_overflow=False, reclaim_overflow=False,
+        reclaim_removed_overflow=False, auto_split_creations=False, max_creation_splits=0,
+        auto_split_node_updates=False, max_node_splits=0, auto_split_constant_updates=False, max_constant_splits=0):
+    """Stage automatic-identity creations, updates and removals on a private draft.
+
+    Node aliases can be used in creation endpoints and later node references;
+    edge update and removal IDs remain explicit. Each phase must be valid.
+    Keep the exclusive view stable; this does not publish. Discard the original
+    after an unexpected final-copy failure. Edge exhaustion fails closed.
+    """
+    normalized, aliases, edge_ids = _prepare_auto_graph_creations(
+        runtime, write_set, creations, max_operations=max_operations, table_count=table_count,
+        max_directory_pages=max_directory_pages, max_ranges=max_ranges, max_file_pages=max_file_pages,
+        max_owned_pages=max_owned_pages, max_value_bytes=max_value_bytes, max_records=max_records,
+        max_total_bytes=max_total_bytes)
+    resolved_updates = _resolve_auto_graph_phase_aliases(updates, aliases, removals=False)
+    resolved_removals = _resolve_auto_graph_phase_aliases(removals, aliases, removals=True)
+    result = stage_rooted_bitmap_create_edit_remove_gubid_draft(
+        runtime, write_set, normalized, resolved_updates, resolved_removals, table_count=table_count,
+        max_directory_pages=max_directory_pages, max_ranges=max_ranges, max_file_pages=max_file_pages,
+        max_owned_pages=max_owned_pages, max_write_set_bytes=max_write_set_bytes, max_staged_pages=max_staged_pages,
+        max_value_bytes=max_value_bytes, max_records=max_records, max_total_bytes=max_total_bytes,
+        max_operations=max_operations, max_intention_bytes=max_intention_bytes, max_constant_bytes=max_constant_bytes,
+        allocate_creation_overflow=allocate_creation_overflow, allocate_overflow=allocate_overflow,
+        reclaim_overflow=reclaim_overflow, reclaim_removed_overflow=reclaim_removed_overflow,
+        auto_split_creations=auto_split_creations, max_creation_splits=max_creation_splits,
+        auto_split_node_updates=auto_split_node_updates, max_node_splits=max_node_splits,
+        auto_split_constant_updates=auto_split_constant_updates, max_constant_splits=max_constant_splits)
+    return {**result, "aliases": aliases, "edge_ids": edge_ids}
+
+
 def _pack_graph_physical_split_creations(operations, *, table_count, max_value_bytes, max_records,
                                          max_total_bytes, max_operations, allocate_overflow, _logical_edges=False,
                                          _logical_nodes=False):

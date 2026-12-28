@@ -17734,6 +17734,60 @@ class MultiBitmapTransactionTests(unittest.TestCase):
         self.assertEqual(json.dumps(identity_operations, sort_keys=True), identity_original)
         with CatalogSnapshot(identity_reference, multi_bitmap=True) as snapshot:
             self.assertEqual(compare(runtime, snapshot, identities, **snapshot_limits)["edges"], None)
+        phased_identity_reference = self.root / "automatic-identities-phases-reference.sqlite"
+        initialize(phased_identity_reference)
+        phase_creations = [
+            {"op": "integer", "as": "a", "value": 7, "intention": ""},
+            {"op": "node", "as": "b", "kind": int(NodeKind.FUNCTION_DEFINITION), "intention": ""},
+            {"op": "edge", "source": "a", "target": "b", "kind": 2, "position": 0}]
+        phase_updates = [
+            {"op": "intention", "node": "a", "value": "b"},
+            {"op": "constant", "node": "a", "value": 99},
+            {"op": "update_edge", "id": 1, "source": "a", "target": "a"},
+            {"op": "entry", "node": "a"}]
+        phase_removals = [{"op": "remove_edge", "id": 1}, {"op": "remove_node", "node": "b"}]
+        reference_creations = [
+            {"op": "node", "as": "a", "kind": int(NodeKind.INTEGER_CONSTANT), "value": 7, "intention": ""},
+            *phase_creations[1:]]
+        phase_reference_result = apply_batch(phased_identity_reference, {
+            "format": "gubid-graph-batch", "version": 1,
+            "operations": [*reference_creations, *phase_updates, *phase_removals]})
+        phased_identity = self.buffer(size)
+        self.assertEqual(self.call(6, 15, ws, 0, phased_identity, 0, size), (0, 0))
+        phase_identity_limits = auto_limits | {
+            "max_operations": 9, "max_intention_bytes": 8, "max_constant_bytes": 64}
+        phase_identity_stage = bitmap_directory.stage_rooted_bitmap_auto_identity_phases_gubid_draft
+        phase_input = json.dumps([phase_creations, phase_updates, phase_removals], sort_keys=True)
+        for bad_updates, bad_removals in (
+                ([{"op": "intention", "node": "missing", "value": "x"}], []),
+                ([], [{"op": "remove_node", "node": "missing"}])):
+            with self.assertRaisesRegex(ValueError, "Unknown node alias"):
+                phase_identity_stage(runtime, phased_identity, phase_creations, bad_updates, bad_removals,
+                                     **phase_identity_limits)
+            self.assertEqual(self.contents(phased_identity, size), saved)
+
+        def fail_identity_phases(call, library, operation, *values):
+            result = invoke(call, library, operation, *values)
+            if (library, operation) == (68, 83):
+                raise RuntimeError("injected identity phases failure")
+            return result
+
+        with patch.object(bitmap_directory, "_invoke", side_effect=fail_identity_phases):
+            with self.assertRaisesRegex(RuntimeError, "injected identity phases"):
+                phase_identity_stage(runtime, phased_identity, phase_creations, phase_updates, phase_removals,
+                                     **phase_identity_limits)
+        self.assertEqual(self.contents(phased_identity, size), saved)
+        with patch("sqlite3.connect", side_effect=AssertionError("SQLite must not be used")):
+            phase_identity_result = phase_identity_stage(
+                runtime, phased_identity, phase_creations, phase_updates, phase_removals, **phase_identity_limits)
+        self.assertEqual(phase_identity_result["aliases"], phase_reference_result["aliases"])
+        self.assertEqual(phase_identity_result["edge_ids"], phase_reference_result["edges"])
+        self.assertEqual((phase_identity_result["created_nodes"], phase_identity_result["created_edges"],
+                          phase_identity_result["updates"], phase_identity_result["removed_nodes"],
+                          phase_identity_result["removed_edges"]), (2, 1, 4, 1, 1))
+        self.assertEqual(json.dumps([phase_creations, phase_updates, phase_removals], sort_keys=True), phase_input)
+        with CatalogSnapshot(phased_identity_reference, multi_bitmap=True) as snapshot:
+            self.assertEqual(compare(runtime, snapshot, phased_identity, **snapshot_limits)["edges"], None)
         indexed_auto = self.buffer(size)
         self.assertEqual(self.call(6, 15, ws, 0, indexed_auto, 0, size), (0, 0))
         roots = build_rooted_bitmap_adjacency_indexes(runtime, indexed_auto, **limits, **validation)

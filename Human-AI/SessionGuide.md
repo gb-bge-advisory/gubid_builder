@@ -73,6 +73,8 @@ drafts; requested IDs still require separate existence checks.
 `stage_rooted_bitmap_auto_identity_batch_gubid_draft` plans both node and edge
 IDs with 68:258 for an unindexed creation draft and returns edge IDs in input order;
 indexed and discoverable counterparts also maintain adjacency indexes.
+The unindexed automatic-identity phases wrapper resolves creation-node aliases
+in later updates and removals; edge update and removal IDs remain explicit.
 `stage_rooted_bitmap_auto_node_batch_gubid_draft` uses
 the plan for unindexed creation drafts, resolving aliases in Python while
 requiring explicit edge IDs. The indexed auto-node draft wrapper also maintains

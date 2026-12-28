@@ -2457,6 +2457,11 @@ check whether explicitly requested IDs already exist.
 through 68:258 with the unindexed version-two creation path. It returns edge IDs in input
 order, skips all explicit edge IDs and resolves node aliases in Python.
 Plans and staging require the same stable exclusive view and do not publish.
+`stage_rooted_bitmap_auto_identity_phases_gubid_draft` extends unindexed
+automatic-identity drafts to separately validated creation, update and removal
+phases. Python resolves creation-node aliases in later node references; edge
+update and removal IDs remain explicit. It retains private-copy, stable-view
+and final-copy requirements and does not publish.
 `stage_rooted_bitmap_indexed_auto_node_batch_gubid_draft` extends automatic
 node creation to explicitly located adjacency indexes. It validates index
 parity, includes index pages in planner reservations and stages index changes

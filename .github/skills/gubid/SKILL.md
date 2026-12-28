@@ -233,6 +233,9 @@ autopilot inbox and question/answer file protocol.
   for unindexed version-two creation drafts; indexed and discoverable
   auto-identity wrappers maintain both adjacency indexes. These use 68:258
   for combined identity planning. Publication and SQLite authority are unchanged.
+  `stage_rooted_bitmap_auto_identity_phases_gubid_draft` additionally stages
+  unindexed updates and removals, resolving node aliases in those phases.
+  Edge update and removal IDs remain explicit.
   Callers supply complete roots and external reservations. It does not validate
   graph semantics or publish.
   Library 77 operation 3 returns an inclusive lower-bound key from a staged
