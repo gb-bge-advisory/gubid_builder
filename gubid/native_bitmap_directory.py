@@ -5678,7 +5678,7 @@ def _binding_insert_buffer(runtime, buffer, prepared, *, max_edits, max_edit_byt
 def stage_rooted_bitmap_binding_inserts_gubid_draft(
         runtime, write_set, bindings, *, table_count, max_directory_pages, max_ranges, max_file_pages,
         max_owned_pages, max_write_set_bytes, max_staged_pages, max_value_bytes, max_records, max_total_bytes,
-        max_edits, max_edit_bytes, max_splits):
+        max_edits, max_edit_bytes, max_splits, _reserved_pages=()):
     """Insert physical export and import records on an unindexed private draft.
 
     Bindings are (table, key, encoded record) tuples or logical export/import
@@ -5703,7 +5703,7 @@ def stage_rooted_bitmap_binding_inserts_gubid_draft(
     size = _invoke(runtime, 6, 11, write_set)
     if size > max_write_set_bytes:
         raise ValueError("Bitmap directory write-set byte limit exceeded")
-    validation = dict(table_count=table_count, other_pages=(), max_directory_pages=max_directory_pages,
+    validation = dict(table_count=table_count, other_pages=_reserved_pages, max_directory_pages=max_directory_pages,
                       max_ranges=max_ranges, max_file_pages=max_file_pages, max_owned_pages=max_owned_pages,
                       max_value_bytes=max_value_bytes, max_records=max_records, max_total_bytes=max_total_bytes)
     with ExitStack() as resources:
@@ -5968,17 +5968,20 @@ def stage_rooted_bitmap_remove_auto_identity_gubid_draft(
         runtime, write_set, removals, creations, *, table_count, max_directory_pages, max_ranges,
         max_file_pages, max_owned_pages, max_write_set_bytes, max_staged_pages, max_value_bytes,
         max_records, max_total_bytes, max_operations, auto_split_creations=False, max_creation_splits=0,
-        allocate_creation_overflow=False, reclaim_removed_overflow=False, _reserved_pages=(), _pair_output=None):
+        allocate_creation_overflow=False, reclaim_removed_overflow=False, binding_inserts=None, max_binding_splits=0,
+        _reserved_pages=(), _pair_output=None):
     """Remove graph records, then plan and stage automatic identities privately.
 
     Both phases must leave valid drafts. Automatically allocated nodes need
-    unique aliases; edge IDs may be omitted. This unindexed path does not
-    publish. Hold the exclusive view stable and discard the original after a
-    failed final copy.
+    unique aliases; edge IDs may be omitted. Optional binding inserts can
+    refer to created node aliases and share the operation budget. This
+    unindexed path does not publish. Hold the exclusive view stable and
+    discard the original after a failed final copy.
     """
     from .migration import LEAF_HEADER, PAGE_SIZE, ROUTING_CAPACITY, _number, _signed
 
-    _validate_auto_graph_phase_operation_limit(creations, [], removals, None, max_operations)
+    _validate_auto_graph_phase_operation_limit(creations, [], removals, binding_inserts, max_operations)
+    binding_count = len(binding_inserts) if binding_inserts is not None else 0
     if type(auto_split_creations) is not bool:
         raise ValueError("Invalid automatic graph splitting flag")
     if type(max_creation_splits) is not int or not 0 <= max_creation_splits < 2**63:
@@ -5997,7 +6000,7 @@ def stage_rooted_bitmap_remove_auto_identity_gubid_draft(
     _validate_catalog_draft_limits(**validation)
     packed_removals = _pack_graph_removals(removals, max_operations)
     explicit_nodes, explicit_edges, auto_nodes, auto_edges = _graph_creation_identity_requests(
-        creations, max_operations - len(removals))
+        creations, max_operations - len(removals) - binding_count)
     node_data = b"".join(_number(value, positive=True) for value in explicit_nodes)
     signed_edges = [_signed(value) for value in explicit_edges]
     edge_data = b"".join(_number(sign) + magnitude for sign, magnitude in signed_edges)
@@ -6033,7 +6036,7 @@ def stage_rooted_bitmap_remove_auto_identity_gubid_draft(
         sequence = buffer(len(descriptors))
         runtime.write_buffer(sequence, descriptors)
         arguments = (private, directory, table_count, source, node_requests, edge_requests,
-                     max_operations, auto_nodes, auto_edges, max_value_bytes, max_staged_pages, max_records,
+                     max_operations - binding_count, auto_nodes, auto_edges, max_value_bytes, max_staged_pages, max_records,
                      max_total_bytes, ROUTING_CAPACITY * (PAGE_SIZE - LEAF_HEADER), totals, summary,
                      node_output, edge_output, sequence, max_owned_pages if reclaim_removed_overflow else 0,
                      int(reclaim_removed_overflow))
@@ -6052,7 +6055,7 @@ def stage_rooted_bitmap_remove_auto_identity_gubid_draft(
                 raise ValueError("Invalid graph edge identity plan output")
             edges.append(-magnitude - 1 if sign else magnitude)
         normalized, aliases, edge_ids = _prepare_auto_graph_creations(
-            runtime, private, creations, max_operations=max_operations - len(removals),
+            runtime, private, creations, max_operations=max_operations - len(removals) - binding_count,
             _planned={"nodes": nodes, "edges": tuple(edges)})
         data = runtime.read_buffer(summary, 16)
         removed_nodes, removed_edges = (int.from_bytes(data[offset:offset + 8], "little") for offset in (0, 8))
@@ -6064,7 +6067,7 @@ def stage_rooted_bitmap_remove_auto_identity_gubid_draft(
                                max_ranges=max_ranges, max_file_pages=max_file_pages, max_owned_pages=max_owned_pages,
                                max_write_set_bytes=max_write_set_bytes, max_staged_pages=max_staged_pages,
                                max_value_bytes=max_value_bytes, max_records=max_records, max_total_bytes=max_total_bytes,
-                               max_operations=max_operations - len(removals))
+                               max_operations=max_operations - len(removals) - binding_count)
         if _pair_output is None:
             created = stage_rooted_bitmap_create_batch_gubid_draft(
                 runtime, private, normalized, **creation_limits, auto_split_creations=auto_split_creations,
@@ -6075,6 +6078,16 @@ def stage_rooted_bitmap_remove_auto_identity_gubid_draft(
                 max_creation_splits=max_creation_splits, allocate_creation_overflow=allocate_creation_overflow,
                 _reserved_pages=_reserved_pages)
             created = {"nodes": created["nodes"], "edges": created["edges"]}
+        if binding_inserts is not None:
+            _, _, resolved_bindings = _resolve_auto_graph_aliases(
+                runtime, [], [], binding_inserts, aliases, {}, max_operations=binding_count)
+            created["created_bindings"] = stage_rooted_bitmap_binding_inserts_gubid_draft(
+                runtime, private, resolved_bindings, table_count=table_count,
+                max_directory_pages=max_directory_pages, max_ranges=max_ranges, max_file_pages=max_file_pages,
+                max_owned_pages=max_owned_pages, max_write_set_bytes=max_write_set_bytes,
+                max_staged_pages=max_staged_pages, max_value_bytes=max_value_bytes, max_records=max_records,
+                max_total_bytes=max_total_bytes, max_edits=binding_count, max_edit_bytes=max_total_bytes,
+                max_splits=max_binding_splits, _reserved_pages=_reserved_pages)
         _invoke(runtime, 6, 15, private, 0, write_set, 0, size)
     return {"removed_nodes": removed_nodes, "removed_edges": removed_edges,
             "removed_bindings": len(removals) - removed_nodes - removed_edges,
@@ -7888,12 +7901,13 @@ def stage_rooted_bitmap_indexed_remove_auto_identity_gubid_draft(
         table_count, max_children, max_scanned_edges, other_pages=(), max_directory_pages, max_ranges,
         max_file_pages, max_owned_pages, max_write_set_bytes, max_staged_pages, max_value_bytes,
         max_records, max_total_bytes, max_operations, auto_split_creations=False, max_creation_splits=0,
-        allocate_creation_overflow=False, reclaim_removed_overflow=False):
+        allocate_creation_overflow=False, reclaim_removed_overflow=False, binding_inserts=None, max_binding_splits=0):
     """Stage removals, post-removal automatic identities and both indexes privately.
 
-    Both graph phases must be valid. Keep the exclusive view and complete
-    reservations stable; this does not publish. Discard the original after a
-    failed final copy.
+    Both graph phases must be valid. Optional binding inserts can reference
+    created node aliases and share the operation budget. Keep the exclusive
+    view and complete reservations stable; this does not publish. Discard
+    the original after a failed final copy.
     """
     def stage_primary(private, reservations, pair_output, index_output):
         outcome = stage_rooted_bitmap_remove_auto_identity_gubid_draft(
@@ -7904,6 +7918,7 @@ def stage_rooted_bitmap_indexed_remove_auto_identity_gubid_draft(
             max_total_bytes=max_total_bytes, max_operations=max_operations,
             auto_split_creations=auto_split_creations, max_creation_splits=max_creation_splits,
             allocate_creation_overflow=allocate_creation_overflow, reclaim_removed_overflow=reclaim_removed_overflow,
+            binding_inserts=binding_inserts, max_binding_splits=max_binding_splits,
             _reserved_pages=reservations, _pair_output=pair_output)
         return {"graph": outcome}
 
@@ -8182,12 +8197,13 @@ def stage_discoverable_rooted_bitmap_remove_auto_identity_gubid_draft(
         other_pages=(), max_directory_pages, max_ranges, max_file_pages, max_owned_pages, max_write_set_bytes,
         max_staged_pages, max_value_bytes, max_records, max_total_bytes, max_operations,
         auto_split_creations=False, max_creation_splits=0, allocate_creation_overflow=False,
-        reclaim_removed_overflow=False):
+        reclaim_removed_overflow=False, binding_inserts=None, max_binding_splits=0):
     """Stage removals and post-removal identities with discovered indexes privately.
 
-    Both graph phases must be valid. Keep the exclusive view and complete
-    reservations stable; this does not publish. Discard the original after a
-    failed final copy.
+    Both graph phases must be valid. Optional binding inserts can reference
+    created node aliases and share the operation budget. Keep the exclusive
+    view and complete reservations stable; this does not publish. Discard
+    the original after a failed final copy.
     """
     def stage_projected(private, metadata):
         return stage_rooted_bitmap_indexed_remove_auto_identity_gubid_draft(
@@ -8199,7 +8215,8 @@ def stage_discoverable_rooted_bitmap_remove_auto_identity_gubid_draft(
             max_value_bytes=max_value_bytes, max_records=max_records, max_total_bytes=max_total_bytes,
             max_operations=max_operations, auto_split_creations=auto_split_creations,
             max_creation_splits=max_creation_splits, allocate_creation_overflow=allocate_creation_overflow,
-            reclaim_removed_overflow=reclaim_removed_overflow)
+            reclaim_removed_overflow=reclaim_removed_overflow, binding_inserts=binding_inserts,
+            max_binding_splits=max_binding_splits)
 
     return _stage_discoverable_rooted_bitmap_graph_batch(
         runtime, write_set, stage_projected, lambda: "draft",

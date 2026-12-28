@@ -357,7 +357,9 @@ experimental components, not yet a complete independent database engine.
 - Library 68:267 combines graph removal with automatic node and signed-edge
   identity planning against the post-removal draft, optionally reclaiming
   overflow. An unindexed draft wrapper resolves aliases and stages creations
-  separately, including optional splitting and overflow allocation. Indexed
+  separately, including optional splitting and overflow allocation; optional
+  binding inserts can reference created node aliases and share the operation
+  limit. Indexed
   and discoverable wrappers combine initial pair capture and identity planning
   in 80:34, and combine final pair capture and adjacency differences in 80:35
   on private copies, with ownership reservations and final parity validation.
