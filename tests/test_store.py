@@ -30,7 +30,8 @@ def run(*arguments):
 
 
 @unittest.skipUnless(CC and AR and os.name == "posix", "POSIX C toolchain required")
-class StoreTests(unittest.TestCase):    def test_commands_on_database_directory_match_sqlite(self):
+class StoreTests(unittest.TestCase):
+    def test_commands_on_database_directory_match_sqlite(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             source, store = root / "source.sqlite", root / "program"
