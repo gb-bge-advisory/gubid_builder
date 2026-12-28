@@ -18300,14 +18300,16 @@ class MultiBitmapTransactionTests(unittest.TestCase):
         with CatalogSnapshot(post_reference, multi_bitmap=True) as snapshot:
             self.assertEqual(compare(runtime, snapshot, aliased_post, **snapshot_limits)["edges"], None)
         post_updates = [{"op": "intention", "node": "new", "value": "updated"},
-                        {"op": "update_edge", "id": "new", "position": 1}]
+                        {"op": "update_edge", "id": "new", "source": "new",
+                         "target": aliases["first"], "position": 1}]
         post_update_reference = self.root / "post-removal-identity-update-reference.sqlite"
         with closing(sqlite3.connect(post_reference)) as source, \
                 closing(sqlite3.connect(post_update_reference)) as target:
             source.backup(target)
         apply_batch(post_update_reference, {"format": "gubid-graph-batch", "version": 1, "operations": [
             {"op": "intention", "node": post_result["aliases"]["new"], "value": "updated"},
-            {"op": "update_edge", "id": post_result["edges"][0], "position": 1}]})
+            {"op": "update_edge", "id": post_result["edges"][0], "source": post_result["aliases"]["new"],
+             "target": aliases["first"], "position": 1}]})
         updated_post = self.buffer(size)
         self.write(updated_post, ordered_before)
         post_update_limits = post_limits | {"max_operations": 8, "post_creation_updates": post_updates,
@@ -19183,7 +19185,8 @@ class MultiBitmapTransactionTests(unittest.TestCase):
             source.backup(target)
         apply_batch(post_updated_binding_reference, {"format": "gubid-graph-batch", "version": 1, "operations": [
             {"op": "intention", "node": post_result["aliases"]["new"], "value": "updated"},
-            {"op": "update_edge", "id": post_result["edges"][0], "position": 1}]})
+            {"op": "update_edge", "id": post_result["edges"][0], "source": post_result["aliases"]["new"],
+             "target": aliases["first"], "position": 1}]})
         unindexed_updated_binding = self.buffer(size)
         self.write(unindexed_updated_binding, ordered_before)
         unindexed_updated_binding_limits = post_limits | {
