@@ -158,6 +158,9 @@ class IndexedIdentityPreflightTests(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     bitmap_directory._plan_rooted_bitmap_graph_ids(
                         None, None, (), (), 1, 1, _indexed=indexed, **limits)
+                with self.assertRaises(ValueError):
+                    bitmap_directory._plan_rooted_bitmap_node_ids(
+                        None, None, (), 1, _indexed=indexed, **limits)
                 invoke.assert_not_called()
 
 
@@ -18122,6 +18125,16 @@ class MultiBitmapTransactionTests(unittest.TestCase):
             with self.assertRaisesRegex(RuntimeError, "injected indexed automatic creation"):
                 indexed_stage(runtime, indexed_auto, outgoing, incoming, auto_operations, **indexed_limits)
         self.assertEqual(self.contents(indexed_auto, size), indexed_before)
+        def fail_indexed_node_plan(call, library, operation, *values):
+            result = invoke(call, library, operation, *values)
+            if (library, operation) == (77, 51):
+                raise RuntimeError("injected indexed node plan failure")
+            return result
+
+        with patch.object(bitmap_directory, "_invoke", side_effect=fail_indexed_node_plan):
+            with self.assertRaisesRegex(RuntimeError, "injected indexed node plan"):
+                indexed_stage(runtime, indexed_auto, outgoing, incoming, auto_operations, **indexed_limits)
+        self.assertEqual(self.contents(indexed_auto, size), indexed_before)
         with patch("sqlite3.connect", side_effect=AssertionError("SQLite must not be used")), \
                 patch.object(bitmap_directory, "_invoke", wraps=invoke) as auto_invocations:
             indexed_result = indexed_stage(runtime, indexed_auto, outgoing, incoming, auto_operations,
@@ -18129,6 +18142,7 @@ class MultiBitmapTransactionTests(unittest.TestCase):
             report = bitmap_directory.validate_rooted_bitmap_catalog_adjacency_gubid_draft(
                 runtime, indexed_auto, outgoing, incoming, **plan_limits, max_children=1, max_scanned_edges=8)
         self.assertEqual(sum(call.args[1:3] == (78, 3) for call in auto_invocations.call_args_list), 1)
+        self.assertEqual(sum(call.args[1:3] == (77, 51) for call in auto_invocations.call_args_list), 1)
         self.assertEqual((indexed_result["graph"]["created_nodes"], indexed_result["graph"]["created_edges"]),
                          (5, 1))
         self.assertEqual((indexed_result["outgoing_changes"], indexed_result["incoming_changes"]), (1, 1))
@@ -18149,6 +18163,22 @@ class MultiBitmapTransactionTests(unittest.TestCase):
         plan_args = (indexed_identities, reservations, 1, 1, 80, 60, outgoing, incoming, 1, 8,
                      9, 50, 256, 5000, ROUTING_CAPACITY * (PAGE_SIZE - LEAF_HEADER),
                      node_requests, edge_requests, 2, 2, 8, node_output, edge_output)
+        node_args = (*plan_args[:15], node_requests, 2, 4, node_output)
+        self.assertEqual(self.call(77, 51, *node_args), (0, 2))
+        expected_nodes = planner(runtime, ws, (base + 3, base + 1), 2, **plan_limits, max_operations=4)
+        self.assertEqual(self.contents(node_output, 16), b"".join(
+            value.to_bytes(8, "little") for value in expected_nodes))
+        for first in (0, 1, 15, 18):
+            for second in (0, 1, 15, 18):
+                if second <= first:
+                    continue
+                invalid = list(node_args)
+                invalid[second] = invalid[first]
+                self.assertNotEqual(self.call(77, 51, *invalid)[0], 0)
+        for index, value in ((6, 1), (9, -1), (17, 3), (18, self.buffer(15)), (18, cache)):
+            invalid = list(node_args)
+            invalid[index] = value
+            self.assertNotEqual(self.call(77, 51, *invalid)[0], 0)
         self.assertEqual(self.call(77, 50, *plan_args), (0, 4))
         expected_plan = graph_planner(runtime, ws, (base + 3, base + 1), (3, -1), 2, 2,
                                       **plan_limits, max_operations=8)
@@ -18287,6 +18317,10 @@ class MultiBitmapTransactionTests(unittest.TestCase):
             with self.assertRaisesRegex(RuntimeError, "injected indexed automatic creation"):
                 discovered_auto_stage(runtime, discovered_auto, auto_operations, **indexed_limits)
         self.assertEqual(self.contents(discovered_auto, size), discovered_before)
+        with patch.object(bitmap_directory, "_invoke", side_effect=fail_indexed_node_plan):
+            with self.assertRaisesRegex(RuntimeError, "injected indexed node plan"):
+                discovered_auto_stage(runtime, discovered_auto, auto_operations, **indexed_limits)
+        self.assertEqual(self.contents(discovered_auto, size), discovered_before)
         with patch.object(bitmap_directory, "_invoke", side_effect=fail_creation_alias_resolution):
             with self.assertRaisesRegex(RuntimeError, "injected creation alias resolution"):
                 discovered_auto_stage(runtime, discovered_auto, auto_operations, **indexed_limits)
@@ -18310,6 +18344,7 @@ class MultiBitmapTransactionTests(unittest.TestCase):
                 patch.object(bitmap_directory, "_invoke", wraps=invoke) as auto_invocations:
             discovered_result = discovered_auto_stage(runtime, discovered_auto, auto_operations, **indexed_limits)
         self.assertEqual(sum(call.args[1:3] == (78, 3) for call in auto_invocations.call_args_list), 1)
+        self.assertEqual(sum(call.args[1:3] == (77, 51) for call in auto_invocations.call_args_list), 1)
         self.assertEqual(discovered_result["aliases"], aliases)
         self.assertEqual((discovered_result["outgoing_changes"], discovered_result["incoming_changes"]), (1, 1))
         with CatalogSnapshot(plan_reference, multi_bitmap=True) as snapshot:

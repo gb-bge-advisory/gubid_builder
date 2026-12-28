@@ -99,6 +99,8 @@ Those indexed variants use 77:50 to combine index ownership, draft validation
 and identity planning in GUBID. The caller supplies complete external
 non-index reservations and keeps the exclusive view stable; the plan reserves
 nothing and both outputs must be discarded on failure.
+Indexed auto-node creation drafts use 77:51 for the corresponding validation
+and node-only plan; edge identities remain explicit.
 Three-phase drafts, including explicit-index and discoverable-index variants,
 resolve creation-node aliases in later updates and removals; edge update and
 removal IDs can use separate aliases declared on creation edges.

@@ -2474,6 +2474,9 @@ buffers and uses scoped workspaces. Indexed automatic-identity creation and
 phase wrappers use it; discoverable variants use it on a private version-two
 projection with the manifest reserved. Explicit IDs still require staging-time
 existence checks, and both outputs must be discarded on failure.
+Library 77:51 similarly validates an indexed draft and plans only node IDs
+using 68:264. Indexed and discoverable auto-node creation wrappers use it;
+edge IDs remain explicit. Discard its output on failure.
 `stage_rooted_bitmap_auto_identity_phases_gubid_draft` extends unindexed
 automatic-identity drafts to separately validated creation, update and removal
 phases. Creation-node aliases can be used in later node references; edge

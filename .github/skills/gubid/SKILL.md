@@ -237,7 +237,10 @@ autopilot inbox and question/answer file protocol.
   explicitly located adjacency indexes on a private version-two draft.
   `stage_discoverable_rooted_bitmap_auto_node_batch_gubid_draft` supports
   indexed version-three drafts using the discovered manifest.
-  These auto-node wrappers still require explicit edge IDs.
+  The indexed and discoverable auto-node wrappers use 77:51 to validate
+  indexed ownership, graph and parity before 68:264 plans node identities.
+  Supply complete non-index reservations, keep the exclusive view stable and
+  discard output on failure. These wrappers still require explicit edge IDs.
   `stage_rooted_bitmap_auto_identity_batch_gubid_draft` also plans edge IDs
   for unindexed version-two creation drafts; indexed and discoverable
   auto-identity wrappers maintain both adjacency indexes. Library 77:50

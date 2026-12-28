@@ -92,7 +92,9 @@ modes are enabled.
 the plan for unindexed creation drafts, resolving alias tokens with 78:3 while
 requiring explicit edge IDs. The indexed auto-node draft wrapper also maintains
 explicitly located adjacency indexes; its discoverable counterpart supports
-indexed version-three drafts. None of these paths reserves IDs or publishes.
+indexed version-three drafts. They use 77:51 to validate the indexed draft
+and plan node IDs with 68:264 in one GUBID call. None of these paths reserves
+IDs or publishes; discard the planning output on failure.
 Eligible inserts and deletes in existing nonempty index leaves now use GUBID
 batch staging. Full-leaf split and insertion also use GUBID on private pages;
 first-leaf creation and last-key removal now do as well. GUBID also validates
