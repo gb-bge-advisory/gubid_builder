@@ -104,9 +104,9 @@ publish.
 Library 68:267 plans identities against a validated post-removal draft.
 Remove-before-create identity wrappers resolve separate node and edge aliases,
 and optionally stage bounded post-creation updates and binding inserts under
-one operation budget. Every graph phase must be valid; optional inline
-node-update splitting cannot update overflow-backed nodes. Constant updates do
-not split; update overflow allocation and reclamation are optional and bounded.
+one operation budget. Every graph phase must be valid; node-update splitting,
+update overflow allocation and reclamation are optional and bounded. Constant
+updates do not split.
 The unindexed wrapper coordinates creation and updates with 79:63 or 79:62.
 Indexed and discoverable variants capture pre-removal
 pairs with 80:34 and validate final parity. With updates, 80:39 combines

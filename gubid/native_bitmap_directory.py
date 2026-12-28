@@ -5982,11 +5982,10 @@ def stage_rooted_bitmap_remove_auto_identity_gubid_draft(
     unique aliases; edge IDs may be omitted and edges may have unique aliases.
     When edge aliases are supplied, return them in ``edge_aliases``. Optional
     post-creation updates and binding inserts can reference the corresponding
-    aliases and share the operation budget. Inline node-update splitting and
-    update overflow allocation and reclamation are independent bounded options;
-    split node updates cannot modify overflow-backed nodes. This unindexed path
-    does not publish. Hold the exclusive view stable and discard the original
-    after a failed final copy.
+    aliases and share the operation budget. Node-update splitting and update
+    overflow allocation and reclamation are independent bounded options. This
+    unindexed path does not publish. Hold the exclusive view stable and discard
+    the original after a failed final copy.
     """
     from .migration import LEAF_HEADER, PAGE_SIZE, ROUTING_CAPACITY, _number, _signed
 

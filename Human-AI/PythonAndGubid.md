@@ -361,9 +361,8 @@ experimental components, not yet a complete independent database engine.
   binding inserts can reference created node aliases and share the operation
   limit. Optional creation-edge aliases are returned in a separate namespace;
   bounded post-creation updates can reference node and edge aliases and share
-  that limit. Inline node-update splitting and allocation and reclamation of
-  update overflow are separately bounded options; split node updates cannot
-  modify overflow-backed nodes. Constant updates do not split. The unindexed
+  that limit. Node-update splitting and allocation and reclamation of
+  update overflow are separately bounded options. Constant updates do not split. The unindexed
   wrapper coordinates creation and updates through 79:63 or 79:62. Indexed and discoverable
   wrappers combine initial pair capture and identity planning
   in 80:34, and combine final pair capture and adjacency differences in 80:35

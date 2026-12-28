@@ -2479,10 +2479,9 @@ follow creation, share the operation limit, and can refer to newly created node
 aliases. Creation edges can have unique aliases, returned in `edge_aliases`
 when supplied; their namespace is separate from node aliases. Optional
 post-creation updates precede binding inserts, share the operation limit, and
-can refer to created node and edge aliases. Optional bounded inline node-update
-splitting and update overflow allocation and reclamation are independent;
-split node updates cannot modify overflow-backed nodes. Constant updates do
-not split. The unindexed wrapper delegates creation and updates together to
+can refer to created node and edge aliases. Optional bounded node-update
+splitting and update overflow allocation and reclamation are independent.
+Constant updates do not split. The unindexed wrapper delegates creation and updates together to
 79:63, or 79:62 for split node updates, with zero split budgets when disabled.
 Every graph phase must be valid; this wrapper does not publish.
 The indexed and discoverable-index variants retain complete index and
@@ -2502,7 +2501,7 @@ for that path when there are no post-creation updates. The removal stream must
 be empty because removals and identity planning have already completed. When
 splitting is disabled the split budget is zero. Operations 80:38–39 combine
 creation, bounded unsplit updates and index maintenance using pre-removal
-pairs; 80:40–41 support split inline node updates and unsplit constant updates.
+pairs; 80:40–41 support split node updates and unsplit constant updates.
 Their removal streams must also be empty. Optional binding inserts then use
 freshly collected index-page reservations.
 `stage_rooted_bitmap_auto_identity_batch_gubid_draft` combines both planners
