@@ -4602,8 +4602,9 @@ def _prepare_auto_node_creations(runtime, write_set, operations, *, max_operatio
             raise ValueError("Invalid direct graph operation")
         entry = dict(operation)
         if entry["op"] != "edge":
+            has_alias = "as" in entry
             alias = entry.pop("as", None)
-            if alias is not None:
+            if has_alias:
                 if type(alias) is not str or not alias or alias in aliases:
                     raise ValueError("Node aliases must be unique nonempty strings")
                 aliases[alias] = None

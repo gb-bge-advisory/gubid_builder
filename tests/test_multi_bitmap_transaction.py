@@ -81,6 +81,35 @@ import tests.test_tree_inventory as tree
 import tests.test_two_level as base
 
 
+class AutoGraphAliasTests(unittest.TestCase):
+    def test_explicit_node_alias_must_be_a_nonempty_string(self):
+        prepare = bitmap_directory._prepare_auto_node_creations
+        for category in ("node", "integer", "constant"):
+            for alias in (None, "", 0, False):
+                operation = {"op": category, "id": 1000001, "as": alias}
+                with self.subTest(category=category, alias=alias), self.assertRaisesRegex(
+                        ValueError, "Node aliases must be unique nonempty strings"):
+                    prepare(None, None, [operation], max_operations=1, _planned=())
+                self.assertIn("as", operation)
+
+        self.assertEqual(prepare(None, None, [{"op": "node", "id": 1000001}],
+                                 max_operations=1, _planned=()),
+                         ([{"op": "node", "id": 1000001}], {}))
+        self.assertEqual(prepare(None, None, [{"op": "node", "id": 1000001, "as": "n"}],
+                                 max_operations=1, _planned=()),
+                         ([{"op": "node", "id": 1000001}], {"n": 1000001}))
+        with self.assertRaisesRegex(ValueError, "automatically allocated node requires an alias"):
+            prepare(None, None, [{"op": "node"}], max_operations=1, _planned=())
+
+    def test_phased_graph_rejects_null_node_alias(self):
+        operation = {"op": "node", "id": 1000001, "as": None}
+        with patch.object(bitmap_directory, "plan_rooted_bitmap_graph_ids_gubid",
+                          return_value={"nodes": (), "edges": ()}):
+            with self.assertRaisesRegex(ValueError, "Node aliases must be unique nonempty strings"):
+                bitmap_directory._prepare_auto_phase_creations(None, None, [operation], max_operations=1)
+        self.assertIsNone(operation["as"])
+
+
 class BindingPackingTests(unittest.TestCase):
     def test_logical_bindings_and_invalid_inputs(self):
         pack = bitmap_directory._pack_rooted_bitmap_binding_inserts
