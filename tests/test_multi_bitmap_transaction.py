@@ -5318,7 +5318,7 @@ class MultiBitmapTransactionTests(unittest.TestCase):
         self.assertEqual(json.loads((base.ROOT / "gubid/data/stdlib/indexed-graph-coordinator.json").read_text()),
                          indexed_coordinator)
         indexed_ids = [item["external_id"] for item in indexed_coordinator["public_functions"]]
-        self.assertEqual(indexed_ids[:37], list(range(1, 38)))
+        self.assertEqual(indexed_ids[:39], list(range(1, 40)))
         self.assertEqual([item["external_id"] for item in read_library(self.loaded[80]._name)["exports"]],
                          indexed_ids)
         for exported in indexed_coordinator["public_functions"]:
@@ -19054,17 +19054,36 @@ class MultiBitmapTransactionTests(unittest.TestCase):
         self.write(indexed_updated_post, indexed_post_before)
         indexed_post_update_limits = indexed_post_limits | {"max_operations": 8, "post_creation_updates": post_updates,
                                                              "max_intention_bytes": 7, "max_constant_bytes": 0}
-        with patch.object(bitmap_directory, "_invoke", side_effect=fail_post_update):
+        def fail_indexed_post_update(call, library, operation, *values):
+            result = invoke(call, library, operation, *values)
+            if (library, operation) == (80, 39):
+                raise RuntimeError("injected post-creation update failure")
+            return result
+
+        with patch.object(bitmap_directory, "_invoke", side_effect=fail_indexed_post_update):
             with self.assertRaisesRegex(RuntimeError, "injected post-creation update"):
                 indexed_post_stage(runtime, indexed_updated_post, outgoing, incoming, planned_removals,
                                    aliased_post_creations, **indexed_post_update_limits)
         self.assertEqual(self.contents(indexed_updated_post, size), indexed_post_before)
+        nonempty_removal = self.buffer(24)
+
+        def check_post_update_arguments(call, library, operation, *values):
+            if (library, operation) == (80, 39):
+                invalid = list(values)
+                invalid[5] = nonempty_removal
+                self.assertNotEqual(self.call(80, 39, *invalid)[0], 0)
+                for index in (0, 1, 3, 4, 5, 12, 13, 25, 26, 33):
+                    invalid = list(values)
+                    invalid[34] = invalid[index]
+                    self.assertNotEqual(self.call(80, 39, *invalid)[0], 0)
+            return invoke(call, library, operation, *values)
+
         with patch("sqlite3.connect", side_effect=AssertionError("SQLite must not be used")), \
-                patch.object(bitmap_directory, "_invoke", wraps=invoke) as indexed_updated_calls:
+                patch.object(bitmap_directory, "_invoke", side_effect=check_post_update_arguments) as indexed_updated_calls:
             indexed_updated_result = indexed_post_stage(
                 runtime, indexed_updated_post, outgoing, incoming, planned_removals, aliased_post_creations,
                 **indexed_post_update_limits)
-        self.assertEqual(sum(call.args[1:3] == (80, 35) for call in indexed_updated_calls.call_args_list), 1)
+        self.assertEqual(sum(call.args[1:3] == (80, 39) for call in indexed_updated_calls.call_args_list), 1)
         self.assertEqual(indexed_updated_result["graph"], updated_post_result)
         updated_reservations = bitmap_directory._collect_rooted_bitmap_index_reservations_gubid(
             runtime, indexed_updated_post, outgoing, incoming, max_children=1, max_file_pages=80, max_owned_pages=60)

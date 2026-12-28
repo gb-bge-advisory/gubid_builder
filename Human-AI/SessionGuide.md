@@ -106,9 +106,10 @@ Remove-before-create identity wrappers resolve separate node and edge aliases,
 and optionally stage bounded post-creation updates and binding inserts under
 one operation budget. Every graph phase must be valid; updates do not split
 or handle overflow. Indexed and discoverable variants capture pre-removal
-pairs with 80:34, defer final index maintenance to 80:35 when updates are
-present, and validate final parity. Without updates, 80:37 combines creation
-and index maintenance. These private drafts do not publish; hold the exclusive
+pairs with 80:34 and validate final parity. With updates, 80:39 combines
+creation, unsplit updates and index maintenance; without updates, 80:37
+combines creation and index maintenance. Bindings use recollected index
+reservations. These private drafts do not publish; hold the exclusive
 view stable and discard failed private drafts and outputs.
 Eligible inserts and deletes in existing nonempty index leaves now use GUBID
 batch staging. Full-leaf split and insertion also use GUBID on private pages;

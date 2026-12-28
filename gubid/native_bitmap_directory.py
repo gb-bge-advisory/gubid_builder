@@ -6084,7 +6084,26 @@ def stage_rooted_bitmap_remove_auto_identity_gubid_draft(
                                max_write_set_bytes=max_write_set_bytes, max_staged_pages=max_staged_pages,
                                max_value_bytes=max_value_bytes, max_records=max_records, max_total_bytes=max_total_bytes,
                                max_operations=max_operations - len(removals) - update_count - binding_count)
-        if _pair_output is None:
+        combined_updates = _pair_output is not None and _index_output is not None and bool(resolved_updates)
+        if combined_updates:
+            index_reservations = []
+
+            def tracked_update_index_output():
+                output, updated_reservations = _index_output()
+                index_reservations.append(updated_reservations)
+                return output, updated_reservations
+
+            combined = stage_rooted_bitmap_create_edit_remove_gubid_draft(
+                runtime, private, normalized, resolved_updates, [], **(creation_limits | {
+                    "max_operations": max_operations - len(removals) - binding_count}),
+                max_intention_bytes=max_intention_bytes, max_constant_bytes=max_constant_bytes,
+                auto_split_creations=True, max_creation_splits=max_creation_splits if auto_split_creations else 0,
+                allocate_creation_overflow=allocate_creation_overflow, _reserved_pages=_reserved_pages,
+                _index_output=tracked_update_index_output, _initial_pairs=before_pairs)
+            created = {"nodes": combined["created_nodes"], "edges": combined["created_edges"]}
+            if binding_inserts is not None:
+                _reserved_pages = index_reservations[0](private)
+        elif _pair_output is None:
             created = stage_rooted_bitmap_create_batch_gubid_draft(
                 runtime, private, normalized, **creation_limits, auto_split_creations=auto_split_creations,
                 max_splits=max_creation_splits, allocate_overflow=allocate_creation_overflow)
@@ -6107,7 +6126,7 @@ def stage_rooted_bitmap_remove_auto_identity_gubid_draft(
             created = {"nodes": created["nodes"], "edges": created["edges"]}
             if combine_indexes and binding_inserts is not None:
                 _reserved_pages = index_reservations[0](private)
-        if resolved_updates:
+        if resolved_updates and not combined_updates:
             updated = stage_rooted_bitmap_create_edit_remove_gubid_draft(
                 runtime, private, [], resolved_updates, [], table_count=table_count,
                 max_directory_pages=max_directory_pages, max_ranges=max_ranges, max_file_pages=max_file_pages,
@@ -7017,7 +7036,7 @@ def stage_rooted_bitmap_create_edit_remove_gubid_draft(
         auto_split_creations=False, max_creation_splits=0,
         auto_split_node_updates=False, max_node_splits=0,
         auto_split_constant_updates=False, max_constant_splits=0, binding_inserts=None, max_binding_splits=0,
-        _reserved_pages=(), _pair_output=None, _index_output=None):
+        _reserved_pages=(), _pair_output=None, _index_output=None, _initial_pairs=None):
     """Stage explicit creations, updates and removals in three valid draft phases.
 
     Creation stages nodes before edges, followed by updates and then removals.
@@ -7072,6 +7091,10 @@ def stage_rooted_bitmap_create_edit_remove_gubid_draft(
                                      (auto_split_node_updates and not auto_split_constant_updates and
                                       not (allocate_overflow or reclaim_overflow or reclaim_removed_overflow))):
         raise ValueError("Index pair collection requires split graph phases")
+    if _initial_pairs is not None and (not auto_split_creations or auto_split_node_updates or
+                                       _pair_output is not None or _index_output is None or removals or
+                                       binding_inserts is not None):
+        raise ValueError("Prior edge pairs require split creations and unsplit updates without removals or bindings")
     if type(auto_compact_updates) is not bool:
         raise ValueError("Invalid automatic graph update compaction flag")
     if type(reclaim_replaced_inline) is not bool:
@@ -7177,7 +7200,7 @@ def stage_rooted_bitmap_create_edit_remove_gubid_draft(
             _invoke(runtime, 18, 4, private, 1, directory)
             for handle, data in ((update_source, packed_updates), (removal_source, packed_removals)):
                 runtime.write_buffer(handle, bytes(data))
-            directory_scoped = _pair_output is not None and _index_output is not None
+            directory_scoped = (_pair_output is not None or _initial_pairs is not None) and _index_output is not None
             if directory_scoped:
                 sequence = max_directory_pages
             else:
@@ -7271,7 +7294,10 @@ def stage_rooted_bitmap_create_edit_remove_gubid_draft(
                              int(auto_compact_updates), int(allocate_overflow), int(reclaim_overflow),
                              int(reclaim_replaced_inline), int(reclaim_removed_overflow), max_update_compactions,
                              max_creation_splits, created, edge_source)
-                if _pair_output is None:
+                if _initial_pairs is not None:
+                    index_arguments, index_reservations = _index_output()
+                    count = _invoke(runtime, 80, 39, *arguments, *index_arguments, _initial_pairs)
+                elif _pair_output is None:
                     count = _invoke(runtime, 79, 63, *arguments)
                 elif _index_output is not None:
                     index_arguments, index_reservations = _index_output()

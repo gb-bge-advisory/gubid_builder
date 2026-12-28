@@ -2497,9 +2497,10 @@ For indexed creation, 80:36 combines creation, final edge collection and
 index maintenance using pre-removal pairs; 80:37 collects directory workspaces
 for that path when there are no post-creation updates. The removal stream must
 be empty because removals and identity planning have already completed. When
-splitting is disabled the split budget is zero. Optional binding inserts then
-use freshly collected index-page reservations. With updates, creation, updates
-and bindings precede 80:35's final pair capture and index maintenance.
+splitting is disabled the split budget is zero. Operations 80:38–39 combine
+creation, bounded unsplit updates and index maintenance using pre-removal
+pairs; their removal stream must also be empty. Optional binding inserts then
+use freshly collected index-page reservations.
 `stage_rooted_bitmap_auto_identity_batch_gubid_draft` combines both planners
 through 68:263 with the unindexed version-two creation path. It returns edge IDs in input
 order, skips all explicit edge IDs and resolves node alias tokens with 78:3.

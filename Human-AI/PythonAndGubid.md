@@ -366,9 +366,10 @@ experimental components, not yet a complete independent database engine.
   in 80:34, and combine final pair capture and adjacency differences in 80:35
   on private copies. Indexed creation uses 80:37 to combine creation and index
   maintenance with directory workspaces when updates are absent; a zero split
-  budget preserves non-splitting behavior. Later binding inserts use updated
-  index-page reservations. With updates, final index maintenance follows all
-  graph phases. Ownership and final parity are validated; none publishes.
+  budget preserves non-splitting behavior. Operations 80:38–39 combine
+  creation, updates and index maintenance from the pre-removal pairs. Later
+  binding inserts use updated index-page reservations. Ownership and final
+  parity are validated; none publishes.
 - Explicit-index and discoverable-index variants use GUBID 80:29 to stage
   graph changes and adjacency-index differences on private drafts. Python
   validates ownership and parity around staging. Opt-in bounded graph

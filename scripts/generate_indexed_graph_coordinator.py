@@ -1735,6 +1735,85 @@ def build():
                           "initial/final index parity, holds the exclusive view stable and discards the "
                           "private draft and outputs on failure. No removal or publication."),
         return_argument_intention="Number of inserted physical graph records.")
+
+    def create_update_with_prior_pairs(block, args):
+        s = Steps(block)
+        state = s.declare(c(0), "Check the empty removal phase and isolate live byte handles.")
+        s.require(op("equal", g.native_call(6, 11, a(args, 5)), c(0)), state)
+        for index in (27, 30, 31):
+            s.require(op("equal", op("less", a(args, index), c(0)), c(0)), state)
+        s.require(op("equal", op("equal", a(args, 28), a(args, 29)), c(0)), state)
+        cache = s.declare(call(18, 9, a(args, 0)), "Borrow the active write set's cache.")
+        handles = (a(args, 0), v(cache), *(a(args, index) for index in
+                   (1, 3, 4, 5, 12, 13, 16, 25, 26, 33, 34)))
+        for index, first in enumerate(handles):
+            for second in handles[index + 1:]:
+                s.require(op("equal", op("equal", first, second), c(0)), state)
+        staged = s.declare(call(79, 63, *(a(args, index) for index in range(27))),
+                           "Stage creation and update phases after removals.")
+        roots = [s.declare(call(70, 4, a(args, 1), c(table)), "Locate a validated edge tree.")
+                 for table in (3, 8, 9)]
+        count = s.declare(c(0), "Count the final primary-edge pairs.")
+
+        def scan(steps, work):
+            steps.edge(g.assign(count, call(77, 19, a(args, 0), *(v(root) for root in roots),
+                                            a(args, 27), c(0), *work[:4], *work[4:])))
+            steps.require(op("equal", op("less", c((2**63 - 1) // 72), v(count)), c(0)), state)
+
+        scoped_buffers(s, tuple(c(size) for size in
+                       (0, 0, 0, 0, 4096, 4096, 4096, 32, 88, 56, 24, 32)), scan)
+
+        def finish(steps, work):
+            steps.edge(g.call(finish_function, finish_arguments,
+                              (a(args, 0), a(args, 1), a(args, 28), a(args, 29),
+                               a(args, 34), work[0], a(args, 27), a(args, 30), a(args, 31),
+                               a(args, 16), a(args, 32), a(args, 33))))
+
+        scoped_buffers(s, (op("multiply", v(count), c(56)),), finish)
+        return v(staged), s.position
+
+    post_update_intentions = (
+        "Disposable private active write set bound to a stable exclusively locked cache.",
+        "Distinct caller-validated directory page.", "Catalog table count, nine or ten.",
+        "Distinct tagged ordered logical node stream.", "Distinct packed graph update stream.",
+        "Distinct empty graph removal stream.", "Nonnegative shared operation limit.",
+        "Nonnegative maximum record bytes.", "Nonnegative maximum staged graph pages.",
+        "Nonnegative maximum catalog records.", "Nonnegative maximum catalog bytes.",
+        "Nonnegative per-tree footprint limit.", "Distinct 16-byte record totals output.",
+        "Distinct 16-byte removal counts output.", "Nonnegative node intention byte limit.",
+        "Nonnegative constant update byte limit.", "Distinct validated bitmap sequence.",
+        "Nonnegative maximum allocated or retired overflow pages per record.",
+        "Zero or one to compact update targets.", "Zero or one to allocate update overflow.",
+        "Zero or one to retire replaced overflow chains.", "Zero or one to compact replacements.",
+        "Zero or one to retire removed overflow chains.",
+        "Nonnegative update-target compaction limit.", "Nonnegative creation split limit.",
+        "Distinct 16-byte creation counts output.", "Distinct logical edge creation stream.",
+        "Nonnegative edge scan limit.", "Already-owned outgoing index root.",
+        "Distinct already-owned incoming index root.", "Nonnegative maximum index children.",
+        "Nonnegative maximum staged index pages.", "Descriptor-ID numeric vector with one slot per descriptor.",
+        "Distinct 32-byte output receiving four sorted key-change counts.",
+        "Distinct ordered primary-edge pair stream from before removals.")
+    post_update_function, post_update_arguments = g.function(
+        38, ("int64",) * 35, "int64", "Stage creations, updates and indexes from prior pairs.",
+        create_update_with_prior_pairs, parameter_intentions=post_update_intentions,
+        result_intention=("Number of graph operations. The removal stream must be empty and the post-removal "
+                          "draft valid. Caller validates ownership, complete reservations and initial/final "
+                          "index parity, holds the exclusive view stable and discards private drafts and "
+                          "outputs on failure. No publication."),
+        return_argument_intention="Number of staged creation and update operations.")
+    g.function(
+        39, ("int64",) * 35, "int64",
+        "Stage creations, updates and indexes from prior pairs with directory workspaces.",
+        lambda block, args: stage_graph_with_directory(
+            block, args, post_update_function, post_update_arguments, 35, 16, 32),
+        parameter_intentions=post_update_intentions[:16] + (
+            "Positive bitmap directory page limit.", *post_update_intentions[17:32],
+            "Positive bitmap descriptor limit.", *post_update_intentions[33:]),
+        result_intention=("Number of graph operations. The removal stream must be empty and the post-removal "
+                          "draft valid. Caller validates ownership, complete reservations and initial/final "
+                          "index parity, holds the exclusive view stable and discards private drafts and "
+                          "outputs on failure. No publication."),
+        return_argument_intention="Number of staged creation and update operations.")
     document = g.document()
     document["metadata"][0]["library_id"] = 80
     return document

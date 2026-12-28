@@ -269,8 +269,9 @@ autopilot inbox and question/answer file protocol.
   80:37 to combine creation and index updates using the pre-removal pairs when
   post-creation updates are absent; the removal stream must be empty. Splitting
   disabled means a zero split budget. Subsequent binding inserts use freshly
-  collected index-page reservations. With updates, 80:35 maintains indexes
-  after updates and bindings.
+  collected index-page reservations. With updates, 80:39 combines creation,
+  unsplit updates and index maintenance using pre-removal pairs; subsequent
+  bindings also use freshly collected index-page reservations.
   `stage_rooted_bitmap_remove_create_gubid_draft` uses 68:266 to remove
   explicit graph records before creating explicit nodes and edges. Both
   phases must be valid. Opt-in bounded creation-leaf splitting uses 79:69.
