@@ -17432,6 +17432,7 @@ class MultiBitmapTransactionTests(unittest.TestCase):
 
     def test_indexed_graph_batch_splits_full_outgoing_leaf(self):
         from gubid.database import initialize
+        from gubid.spec import RESERVED_NODE_ID_MAX
 
         ranges = [(2, 158, 2)]
         _, _, file_id, cache = self.database(160, ranges, releases={2: tuple(range(3, 160))})
@@ -17455,6 +17456,8 @@ class MultiBitmapTransactionTests(unittest.TestCase):
         initial = {"format": "gubid-graph-batch", "version": 1, "operations": [
             {"op": "node", "as": "n", "kind": int(NodeKind.INTEGER_CONSTANT), "value": 7},
             {"op": "node", "as": "unused", "kind": int(NodeKind.FUNCTION_DEFINITION)},
+            *[{"op": "node", "as": f"fill{index}", "kind": int(NodeKind.FUNCTION_DEFINITION),
+               "intention": "x" * 200} for index in range(13)],
             *[{"op": "edge", "source": 0, "target": "n", "kind": 1, "position": position}
               for position in range((PAGE_SIZE - 16) // 24)]]}
         initial_result = apply_batch(sqlite, initial)
@@ -17566,6 +17569,47 @@ class MultiBitmapTransactionTests(unittest.TestCase):
         with CatalogSnapshot(sqlite, multi_bitmap=True) as snapshot:
             bitmap_directory.verify_rooted_bitmap_catalog_snapshot(
                 runtime, snapshot, ordered, other_pages=reservations,
+                **{name: value for name, value in (limits | validation).items()
+                   if name not in ("table_count", "max_write_set_bytes", "max_staged_pages")})
+        self.assertEqual(self.contents(ws, size), ordered_before)
+        both = self.buffer(size)
+        self.assertEqual(self.call(6, 15, ws, 0, both, 0, size), (0, 0))
+        new_node_id = RESERVED_NODE_ID_MAX + 100
+        both_removals = [{"op": "remove_node", "node": initial_result["aliases"]["unused"]}]
+        both_creations = [
+            {"op": "node", "id": new_node_id, "kind": int(NodeKind.FUNCTION_DEFINITION), "intention": "y" * 200},
+            {"op": "edge", "id": edge_id, "source": 0, "target": new_node_id, "kind": 1, "position": 200}]
+        both_limits = remove_create_limits | {
+            "max_operations": 3, "auto_split_creations": True, "max_creation_splits": 0}
+        with self.assertRaises((ValueError, NativeCatalogError)):
+            bitmap_directory.stage_rooted_bitmap_indexed_remove_create_gubid_draft(
+                runtime, both, outgoing, incoming, both_removals, both_creations, **both_limits)
+        self.assertEqual(self.contents(both, size), ordered_before)
+        with patch("sqlite3.connect", side_effect=AssertionError("SQLite must not be used")):
+            both_result = bitmap_directory.stage_rooted_bitmap_indexed_remove_create_gubid_draft(
+                runtime, both, outgoing, incoming, both_removals, both_creations,
+                **(both_limits | {"max_creation_splits": 1}))
+        self.assertEqual(both_result["graph"]["nodes"], 1)
+        self.assertEqual(both_result["graph"]["edges"], 1)
+        self.assertEqual((both_result["outgoing_changes"], both_result["incoming_changes"]), (1, 1))
+        _, both_leaves = bitmap_directory._read_rooted_bitmap_adjacency_tree_pages(
+            runtime, both, outgoing, max_children=3, max_file_pages=160)
+        self.assertEqual(len(both_leaves), 2)
+        both_reference = self.root / "indexed-graph-and-index-split-reference.sqlite"
+        with closing(sqlite3.connect(sqlite)) as source, closing(sqlite3.connect(both_reference)) as target_db:
+            source.backup(target_db)
+        apply_batch(both_reference, {"format": "gubid-graph-batch", "version": 1, "operations": [
+            both_creations[0], {"op": "update_edge", "id": edge_id, "target": new_node_id}]})
+        both_reservations = bitmap_directory._collect_rooted_bitmap_index_reservations_gubid(
+            runtime, both, outgoing, incoming, max_children=3, max_file_pages=160, max_owned_pages=140)
+        bitmap_directory.validate_rooted_bitmap_catalog_adjacency_gubid_draft(
+            runtime, both, outgoing, incoming,
+            **{name: value for name, value in (limits | validation).items()
+               if name not in ("max_write_set_bytes", "max_staged_pages")},
+            max_children=3, max_scanned_edges=171)
+        with CatalogSnapshot(both_reference, multi_bitmap=True) as snapshot:
+            bitmap_directory.verify_rooted_bitmap_catalog_snapshot(
+                runtime, snapshot, both, other_pages=both_reservations,
                 **{name: value for name, value in (limits | validation).items()
                    if name not in ("table_count", "max_write_set_bytes", "max_staged_pages")})
         self.assertEqual(self.contents(ws, size), ordered_before)
