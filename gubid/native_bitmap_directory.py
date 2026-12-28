@@ -1982,8 +1982,8 @@ def plan_rooted_bitmap_node_ids_gubid(runtime, write_set, explicit_ids, auto_cou
         directory, requested, output = buffer(4096), buffer(len(explicit_ids) * 8), buffer(auto_count * 8)
         _invoke(runtime, 18, 4, write_set, 1, directory)
         root = _invoke(runtime, 70, 4, directory, 2)
-        runtime.write_buffer(requested, b"".join(value.to_bytes(8, "little") for value in sorted(explicit_ids)))
-        if _invoke(runtime, 68, 259, write_set, root, requested, auto_count, max_operations, output) != auto_count:
+        runtime.write_buffer(requested, b"".join(value.to_bytes(8, "little") for value in explicit_ids))
+        if _invoke(runtime, 68, 264, write_set, root, requested, auto_count, max_operations, output) != auto_count:
             raise ValueError("Graph node identity plan changed during collection")
         data = runtime.read_buffer(output, auto_count * 8)
         return tuple(int.from_bytes(data[offset:offset + 8], "little") for offset in range(0, len(data), 8))
@@ -2021,9 +2021,9 @@ def plan_rooted_bitmap_edge_ids_gubid(runtime, write_set, explicit_ids, auto_cou
         directory, requested, output = buffer(4096), buffer(len(explicit_ids) * 16), buffer(auto_count * 16)
         _invoke(runtime, 18, 4, write_set, 1, directory)
         roots = [_invoke(runtime, 70, 4, directory, table) for table in (3, 8, 9)]
-        encoded = [_signed(value) for value in sorted(explicit_ids)]
+        encoded = [_signed(value) for value in explicit_ids]
         runtime.write_buffer(requested, b"".join(_number(sign) + magnitude for sign, magnitude in encoded))
-        if _invoke(runtime, 68, 261, write_set, *roots, requested, auto_count, max_operations, output) != auto_count:
+        if _invoke(runtime, 68, 265, write_set, *roots, requested, auto_count, max_operations, output) != auto_count:
             raise ValueError("Graph edge identity plan changed during collection")
         data = runtime.read_buffer(output, auto_count * 16)
         result = []

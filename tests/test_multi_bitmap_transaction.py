@@ -5183,7 +5183,7 @@ class MultiBitmapTransactionTests(unittest.TestCase):
             signature = next(function["signature"] for function in functions if function["node_id"] == item["node_id"])
             self.assertTrue(all(argument["intention"] for argument in signature["parameters"]))
             self.assertTrue(signature["returns"][0]["intention"])
-        expected_exports = list(range(1, 264))
+        expected_exports = list(range(1, 266))
         self.assertEqual(json.loads(self.transaction_manifests["shared"].read_text())["exports"], expected_exports)
         intentions = read_library(self.loaded[68]._name)
         self.assertEqual([item["external_id"] for item in intentions["exports"]], expected_exports)
@@ -17498,14 +17498,20 @@ class MultiBitmapTransactionTests(unittest.TestCase):
             self.write(sorted_requests, signed_edge_ids(sorted(explicit)))
             sorted_result = self.call(68, 261, draft, 8, 18, 20, sorted_requests, count,
                                       len(explicit) + count, sorted_output)
+            native_output = self.buffer(16 * count)
+            native_result = self.call(68, 265, draft, 8, 18, 20, requests, count,
+                                      len(explicit) + count, native_output)
             if expected is None:
                 self.assertNotEqual(result[0], 0)
                 self.assertNotEqual(sorted_result[0], 0)
+                self.assertNotEqual(native_result[0], 0)
             else:
                 self.assertEqual(result, (0, count))
                 self.assertEqual(self.contents(output, 16 * count), signed_edge_ids(expected))
                 self.assertEqual(sorted_result, (0, count))
                 self.assertEqual(self.contents(sorted_output, 16 * count), signed_edge_ids(expected))
+                self.assertEqual(native_result, (0, count))
+                self.assertEqual(self.contents(native_output, 16 * count), signed_edge_ids(expected))
                 if not explicit:
                     with closing(sqlite3.connect(":memory:")) as reference:
                         reference.execute("CREATE TABLE edge_ids (id INTEGER PRIMARY KEY)")
@@ -17557,10 +17563,14 @@ class MultiBitmapTransactionTests(unittest.TestCase):
                 (self.buffer(0), -1, 1, self.buffer(0)), (ws, 1, 2, self.buffer(16))):
             self.assertNotEqual(self.call(68, 257, ws, 8, 18, 20, requests, count, limit, destination)[0], 0)
             self.assertNotEqual(self.call(68, 261, ws, 8, 18, 20, requests, count, limit, destination)[0], 0)
+            self.assertNotEqual(self.call(68, 265, ws, 8, 18, 20, requests, count, limit, destination)[0], 0)
             self.assertEqual(self.contents(ws, size), edge_plan_source)
         unsorted_edges = self.buffer(32)
         self.write(unsorted_edges, signed_edge_ids((1, -1)))
         self.assertNotEqual(self.call(68, 261, ws, 8, 18, 20, unsorted_edges, 1, 3, self.buffer(16))[0], 0)
+        edge_result = self.buffer(16)
+        self.assertEqual(self.call(68, 265, ws, 8, 18, 20, unsorted_edges, 1, 3, edge_result), (0, 1))
+        self.assertEqual(self.contents(edge_result, 16), signed_edge_ids((2,)))
         node_requests, edge_requests = self.buffer(16), self.buffer(32)
         node_output, edge_output = self.buffer(24), self.buffer(48)
         self.write(node_requests, (RESERVED_NODE_ID_MAX + 1).to_bytes(8, "little") +
@@ -17613,6 +17623,7 @@ class MultiBitmapTransactionTests(unittest.TestCase):
         self.write(duplicate_nodes, (RESERVED_NODE_ID_MAX + 1).to_bytes(8, "little") * 2)
         self.write(duplicate_edges, signed_edge_ids((1, 1)))
         self.write(duplicate_min, signed_edge_ids((-(2**63), -(2**63))))
+        self.assertNotEqual(self.call(68, 265, ws, 8, 18, 20, duplicate_min, 1, 3, self.buffer(16))[0], 0)
         for index, replacement in ((5, duplicate_nodes), (6, duplicate_edges), (6, duplicate_min),
                                    (6, malformed_magnitude)):
             invalid = list(graph_plan)
@@ -17718,7 +17729,7 @@ class MultiBitmapTransactionTests(unittest.TestCase):
 
         def fail_identity_plan(call, library, operation, *values):
             result = invoke(call, library, operation, *values)
-            if (library, operation) == (68, 259):
+            if (library, operation) == (68, 264):
                 raise RuntimeError("injected identity plan failure")
             return result
 
@@ -17729,7 +17740,7 @@ class MultiBitmapTransactionTests(unittest.TestCase):
 
         def fail_edge_identity_plan(call, library, operation, *values):
             result = invoke(call, library, operation, *values)
-            if (library, operation) == (68, 261):
+            if (library, operation) == (68, 265):
                 raise RuntimeError("injected edge identity plan failure")
             return result
 
@@ -19467,6 +19478,8 @@ class MultiBitmapTransactionTests(unittest.TestCase):
             self.assertEqual(self.call(68, 255, ws, 2, unsorted, count, limit, old), (0, count))
             self.assertEqual(self.call(68, 259, ws, 2, sorted_ids, count, limit, new), (0, count))
             self.assertEqual(self.contents(new, count * 8), self.contents(old, count * 8))
+            self.assertEqual(self.call(68, 264, ws, 2, unsorted, count, limit, new), (0, count))
+            self.assertEqual(self.contents(new, count * 8), self.contents(old, count * 8))
             self.assertEqual(self.contents(sorted_ids, len(ids) * 8),
                              b"".join(value.to_bytes(8, "little") for value in sorted(ids)))
         for requested, count, limit, destination in (
@@ -19477,6 +19490,13 @@ class MultiBitmapTransactionTests(unittest.TestCase):
                 (packed((base + 1, base + 3)), -1, 5, output),
                 (explicit, 2, 4, explicit), (ws, 1, 2, self.buffer(8))):
             self.assertNotEqual(self.call(68, 259, ws, 2, requested, count, limit, destination)[0], 0)
+            self.assertEqual(self.contents(ws, size), saved)
+        for requested, count, limit, destination in (
+                (duplicate, 3, 5, output), (negative, 1, 2, self.buffer(8)),
+                (packed((0,)), 1, 2, self.buffer(8)), (self.buffer(7), 1, 2, self.buffer(8)),
+                (explicit, 3, 4, output), (explicit, 3, 5, self.buffer(23)),
+                (explicit, -1, 5, output), (explicit, 2, 4, explicit), (ws, 1, 2, self.buffer(8))):
+            self.assertNotEqual(self.call(68, 264, ws, 2, requested, count, limit, destination)[0], 0)
             self.assertEqual(self.contents(ws, size), saved)
 
         advanced = self.buffer(size)
@@ -19496,12 +19516,15 @@ class MultiBitmapTransactionTests(unittest.TestCase):
         requested_max = packed((2**63 - 2, 2**63 - 1))
         self.assertNotEqual(self.call(68, 255, advanced, 2, requested_max, 1, 3, self.buffer(8))[0], 0)
         self.assertNotEqual(self.call(68, 259, advanced, 2, requested_max, 1, 3, self.buffer(8))[0], 0)
+        self.assertNotEqual(self.call(68, 264, advanced, 2, requested_max, 1, 3, self.buffer(8))[0], 0)
         self.assertEqual(stage_rooted_bitmap_inline(runtime, advanced, 1, 2**63 - 1, b"", **edit_limits), 1)
         empty_output = self.buffer(0)
         self.assertEqual(self.call(68, 255, advanced, 2, empty_ids, 0, 0, empty_output), (0, 0))
         self.assertNotEqual(self.call(68, 255, advanced, 2, empty_ids, 1, 1, self.buffer(8))[0], 0)
         self.assertEqual(self.call(68, 259, advanced, 2, empty_ids, 0, 0, empty_output), (0, 0))
         self.assertNotEqual(self.call(68, 259, advanced, 2, empty_ids, 1, 1, self.buffer(8))[0], 0)
+        self.assertEqual(self.call(68, 264, advanced, 2, empty_ids, 0, 0, empty_output), (0, 0))
+        self.assertNotEqual(self.call(68, 264, advanced, 2, empty_ids, 1, 1, self.buffer(8))[0], 0)
         self.assertEqual(self.contents(ws, size), saved)
         self.assertEqual(self.read_locked(file_id), before)
         self.assertEqual(self.call(18, 2, ws), (0, 0))

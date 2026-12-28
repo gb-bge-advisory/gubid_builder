@@ -8226,6 +8226,109 @@ def build():
                           "IDs. Planning does not reserve IDs, stage graph records or publish."),
         return_argument_intention="Total number of planned automatic node and edge IDs.")
 
+    def plan_unsorted_identity(block, args, edge):
+        request_index, count_index, limit_index, output_index = (4, 5, 6, 7) if edge else (2, 3, 4, 5)
+        stride = 16 if edge else 8
+        s = Steps(block)
+        state = s.declare(c(0), "Check limits and distinct caller buffers.")
+        cache = s.declare(call(18, 9, a(args, 0)), "Borrow the active write set's cache.")
+        handles = (a(args, 0), v(cache), a(args, request_index), a(args, output_index))
+        for index, first in enumerate(handles):
+            for second in handles[index + 1:]:
+                s.require(eq(eq(first, second), c(0)), state, "bounds_exception")
+        for index in (count_index, limit_index):
+            s.require(le(c(0), a(args, index)), state, "bounds_exception")
+        length = s.declare(g.native_call(6, 11, a(args, request_index)), "Measure explicit identity requests.")
+        s.require(eq(op("remainder", v(length), c(stride)), c(0)), state, "bounds_exception")
+        count = s.declare(op("divide", v(length), c(stride)), "Count explicit identity requests.")
+        s.require(le(v(count), a(args, limit_index)), state, "bounds_exception")
+        s.require(le(a(args, count_index), op("subtract", a(args, limit_index), v(count))),
+                  state, "bounds_exception")
+        s.require(le(a(args, count_index), c((2**63 - 1) // stride)), state, "bounds_exception")
+        s.require(eq(g.native_call(6, 11, a(args, output_index)),
+                     op("multiply", a(args, count_index), c(stride))), state, "bounds_exception")
+        result = s.declare(c(0), "Count planned identities.")
+        vector = s.declare(call(7, 1, v(count)), "Allocate the identity sorting vector.")
+        body, release_vector = Steps(g.node(K.BLOCK)), Steps(g.node(K.BLOCK))
+        index = body.declare(c(0), "Load explicit identity requests.")
+        load = body.loop(op("less", v(index), v(count)))
+        offset = load.declare(op("multiply", v(index), c(stride)), "Locate the packed identity.")
+        if edge:
+            sign = load.declare(call(9, 14, a(args, request_index), v(offset)), "Read the signed edge sign.")
+            load.require(le(v(sign), c(1)), state, "binary_format_exception")
+            value = load.declare(call(9, 14, a(args, request_index), op("add", v(offset), c(8))),
+                                 "Read the complemented edge magnitude.")
+            negative, _ = load.branch(eq(v(sign), c(1)))
+            negative.edge(g.assign(value, op("subtract", op("subtract", c(0), v(value)), c(1))))
+        else:
+            value = load.declare(call(9, 14, a(args, request_index), v(offset)), "Read the positive node ID.")
+            load.require(op("less", c(0), v(value)), state, "bounds_exception")
+        load.edge(call(7, 4, v(vector), v(index), v(value)))
+        load.edge(g.assign(index, op("add", v(index), c(1))))
+        body.edge(call(7, 26, v(vector)))
+        packed = body.declare(g.native_call(6, 10, v(length)), "Allocate the sorted identity stream.")
+        encode, release_packed = Steps(g.node(K.BLOCK)), Steps(g.node(K.BLOCK))
+        position = encode.declare(c(0), "Encode identities in sorted order.")
+        write = encode.loop(op("less", v(position), v(count)))
+        offset = write.declare(op("multiply", v(position), c(stride)), "Locate the sorted identity.")
+        value = write.declare(call(7, 3, v(vector), v(position)), "Read a sorted identity.")
+        if edge:
+            sign = write.declare(c(0), "Encode the edge sign.")
+            magnitude = write.declare(v(value), "Encode the complemented edge magnitude.")
+            negative, _ = write.branch(op("less", v(value), c(0)))
+            negative.edge(g.assign(sign, c(1)))
+            negative.edge(g.assign(magnitude, op("subtract", c(0), op("add", v(value), c(1)))))
+            write.edge(call(9, 15, v(packed), v(offset), v(sign)))
+            write.edge(call(9, 15, v(packed), op("add", v(offset), c(8)), v(magnitude)))
+        else:
+            write.edge(call(9, 15, v(packed), v(offset), v(value)))
+        write.edge(g.assign(position, op("add", v(position), c(1))))
+        function, definitions = ((sorted_edge_ids_fn, sorted_edge_ids_args) if edge
+                                 else (sorted_node_ids_fn, sorted_node_ids_args))
+        encode.edge(g.assign(result, g.call(
+            function, definitions,
+            tuple(v(packed) if index == request_index else a(args, index) for index in range(len(args))))))
+        release_packed.edge(g.native_call(6, 17, v(packed)))
+        body.edge(g.call(BUILTINS["scoped_cleanup"],
+                         (BUILTINS["scoped_body_argument"], BUILTINS["scoped_finally_argument"]),
+                         (encode.block, release_packed.block)))
+        release_vector.edge(call(7, 10, v(vector)))
+        s.edge(g.call(BUILTINS["scoped_cleanup"],
+                      (BUILTINS["scoped_body_argument"], BUILTINS["scoped_finally_argument"]),
+                      (body.block, release_vector.block)))
+        return v(result), s.position
+
+    g.function(
+        264, ("int64",) * 6, "int64", "Sort explicit node IDs and plan automatic node identities.",
+        lambda block, args: plan_unsorted_identity(block, args, False),
+        parameter_intentions=("Active write set bound to a stable exclusively locked cache.",
+                              "Root page ID of the previously validated node tree.",
+                              "Distinct complete set of explicit positive node IDs in any order.",
+                              "Nonnegative number of automatic node IDs to plan.",
+                              "Nonnegative limit on explicit plus automatic node IDs.",
+                              "Distinct output sized to exactly eight bytes per automatic node ID."),
+        result_intention=("Number of planned IDs. Caller supplies every explicit node ID, validates the tree, "
+                          "ownership and requested IDs, holds the exclusive view stable through staging and "
+                          "discards output on failure. Planning does not reserve, stage or publish."),
+        return_argument_intention="Number of planned automatic node IDs.")
+    g.function(
+        265, ("int64",) * 8, "int64", "Sort explicit edge IDs and plan automatic edge identities.",
+        lambda block, args: plan_unsorted_identity(block, args, True),
+        parameter_intentions=("Active write set bound to a stable exclusively locked cache.",
+                              "Root page ID of the previously validated positive edge tree.",
+                              "Root page ID of the previously validated negative edge tree.",
+                              "Root page ID of the previously validated special edge tree.",
+                              "Distinct complete set of explicit signed edge IDs in any order, "
+                              "each encoded as sign and complemented magnitude.",
+                              "Nonnegative number of automatic edge IDs to plan.",
+                              "Nonnegative limit on explicit plus automatic edge IDs.",
+                              "Distinct output sized to exactly sixteen bytes per automatic edge ID."),
+        result_intention=("Number of planned IDs. Caller supplies every explicit edge ID, validates trees, "
+                          "ownership and requested IDs, holds the exclusive view stable through staging and "
+                          "discards output on failure. Exhaustion fails rather than using SQLite random IDs. "
+                          "Planning does not reserve, stage or publish."),
+        return_argument_intention="Number of planned automatic edge IDs.")
+
     document = g.document()
     document["metadata"][0]["library_id"] = 68
     return document

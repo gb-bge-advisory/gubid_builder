@@ -2426,8 +2426,9 @@ staging. Plans are not reservations; discard output on failure. Edge IDs,
 aliases, graph staging and publication remain separate.
 Library 68:259 has the same planning and failure contract but requires strictly
 increasing positive explicit IDs and scans them linearly. The version-two
-`plan_rooted_bitmap_node_ids_gubid` sorts its input and uses 259 after GUBID
-ownership and catalog validation. It does not check whether explicitly
+`plan_rooted_bitmap_node_ids_gubid` uses 68:264 after GUBID ownership and
+catalog validation. Operation 264 sorts unordered requests in scoped GUBID
+workspaces and calls 259 without changing the input. It does not check whether explicitly
 requested IDs already exist.
 `stage_rooted_bitmap_auto_node_batch_gubid_draft` plans missing node IDs,
 maps names to tokens in Python, resolves them with 78:3 and stages the resulting
@@ -2459,8 +2460,9 @@ must be discarded on failure.
 validation. It does not check whether explicit IDs
 already exist or reserve the planned IDs.
 `plan_rooted_bitmap_edge_ids_gubid` validates a version-two draft without
-SQLite, sorts and packs explicit signed IDs and uses 68:261. It does not
-check whether explicitly requested IDs already exist.
+SQLite, packs explicit signed IDs and uses 68:265. Operation 265 sorts
+unordered requests in scoped GUBID workspaces and calls 261 without changing
+the input. It does not check whether explicitly requested IDs already exist.
 `stage_rooted_bitmap_auto_identity_batch_gubid_draft` combines both planners
 through 68:263 with the unindexed version-two creation path. It returns edge IDs in input
 order, skips all explicit edge IDs and resolves node alias tokens with 78:3.

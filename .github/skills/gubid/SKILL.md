@@ -209,17 +209,21 @@ autopilot inbox and question/answer file protocol.
   Library 68:255 plans automatic node IDs above the existing and reserved
   IDs while skipping complete, distinct explicit requests. Library 68:259
   requires strictly increasing positive explicit IDs and scans them linearly.
-  The version-two draft wrapper `plan_rooted_bitmap_node_ids_gubid` sorts its
-  requests and uses 259 after ownership and draft catalog validation. The plan
-  reserves and stages nothing and requires the same stable exclusive view.
+  Library 68:264 sorts unordered requests in scoped GUBID workspaces and calls
+  259 without changing the input. The version-two draft wrapper
+  `plan_rooted_bitmap_node_ids_gubid` uses 264 after ownership and draft catalog
+  validation. The plan reserves and stages nothing and requires the same stable
+  exclusive view.
   Library 68:256 finds the first physical key in a previously validated staged
   tree. Library 68:257 plans signed edge IDs above the existing signed maximum
   (or from 1 when empty), skipping supplied explicit IDs. It fails on int64
   exhaustion rather than using SQLite's random-rowid fallback. Both require
   stable validated trees; plans do not reserve or stage IDs.
   Library 68:261 requires strictly increasing numerical signed IDs and scans
-  them linearly. `plan_rooted_bitmap_edge_ids_gubid` sorts requests and uses
-  261 after version-two draft validation without SQLite.
+  them linearly. Library 68:265 sorts unordered requests in scoped GUBID
+  workspaces and calls 261 without changing the input.
+  `plan_rooted_bitmap_edge_ids_gubid` uses 265 after version-two draft
+  validation without SQLite.
   Library 68:258 composes node and signed-edge plans under one combined
   operation limit; 68:260 uses 68:259 and requires sorted explicit node IDs,
   while 68:262 uses both sorted planners. Library 68:263 sorts unordered

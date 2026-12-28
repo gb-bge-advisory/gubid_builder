@@ -78,14 +78,15 @@ Library 68:254 finds the greatest physical key at or below a positive bound in
 a previously validated staged tree. Library 68:255 plans automatic node IDs,
 skipping all supplied explicit requests. Library 68:259 accepts strictly
 increasing explicit IDs and scans them linearly. A Python test-facing wrapper
-sorts the requests, validates version-two drafts and calls 259; planning does
-not reserve or stage IDs.
+validates version-two drafts and calls 68:264, which sorts unordered requests
+in scoped GUBID workspaces and calls 259; planning does not reserve or stage IDs.
 Library 68:256 finds the first physical key of a validated staged tree;
 68:257 uses the signed-edge partitions to plan automatic edge IDs. Its
 bounded plan fails on int64 exhaustion rather than using SQLite's random
 rowid fallback. Library 68:261 scans numerically sorted explicit signed IDs
-linearly. `plan_rooted_bitmap_edge_ids_gubid` sorts its requests and uses 261 after
-version-two draft validation; the plan does not reserve or stage IDs.
+linearly. `plan_rooted_bitmap_edge_ids_gubid` uses 68:265 after version-two
+draft validation; 265 sorts unordered requests in GUBID and calls 261. The
+plan does not reserve or stage IDs.
 Library 68:258 composes both plans under a combined operation limit; 68:260
 uses the sorted node planner and 68:262 uses both sorted planners. Library
 68:263 sorts unordered requests in scoped GUBID workspaces and calls 262. None
