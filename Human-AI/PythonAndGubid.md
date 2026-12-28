@@ -83,14 +83,16 @@ not reserve or stage IDs.
 Library 68:256 finds the first physical key of a validated staged tree;
 68:257 uses the signed-edge partitions to plan automatic edge IDs. Its
 bounded plan fails on int64 exhaustion rather than using SQLite's random
-rowid fallback. `plan_rooted_bitmap_edge_ids_gubid` exposes it after
+rowid fallback. Library 68:261 scans numerically sorted explicit signed IDs
+linearly. `plan_rooted_bitmap_edge_ids_gubid` sorts its requests and uses 261 after
 version-two draft validation; the plan does not reserve or stage IDs.
 Library 68:258 composes both plans under a combined operation limit; 68:260
-uses the sorted node planner. Neither validates the catalog or reserves identities.
-`plan_rooted_bitmap_graph_ids_gubid` sorts node requests and uses 260 after
+uses the sorted node planner and 68:262 uses both sorted planners. None validates
+the catalog or reserves identities.
+`plan_rooted_bitmap_graph_ids_gubid` sorts both request sets and uses 262 after
 version-two draft validation.
 An unindexed automatic-identity creation draft combines node and edge plans,
-using 68:260 and returning edge IDs in input order without publication;
+using 68:262 and returning edge IDs in input order without publication;
 explicit-index and discoverable-index variants also maintain adjacency indexes.
 Three-phase drafts, including explicit-index and discoverable-index variants,
 resolve creation-node aliases in later updates and removals; edge update and

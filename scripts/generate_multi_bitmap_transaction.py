@@ -7809,7 +7809,7 @@ def build():
                           "and ownership and keeps the exclusive view stable. This does not allocate or publish."),
         return_argument_intention="Least positive physical key, or zero when absent.")
 
-    def plan_edge_ids(block, args):
+    def plan_edge_ids(block, args, sorted_input=False):
         s = Steps(block)
         state = s.declare(c(0), "Check limits and isolate caller-owned buffers.")
         cache = s.declare(call(18, 9, a(args, 0)), "Borrow the active write set's cache.")
@@ -7839,13 +7839,20 @@ def build():
             return value
 
         index = s.declare(c(0), "Validate unique explicit IDs.")
+        if sorted_input:
+            previous = s.declare(c(0), "Remember the previous explicit signed ID.")
         scan = s.loop(op("less", v(index), v(explicit)))
         identifier = signed_read(scan, v(index))
-        earlier = scan.declare(c(0), "Check earlier requested IDs.")
-        duplicates = scan.loop(op("less", v(earlier), v(index)))
-        prior = signed_read(duplicates, v(earlier))
-        duplicates.require(eq(eq(v(identifier), v(prior)), c(0)), state, "bounds_exception")
-        duplicates.edge(g.assign(earlier, op("add", v(earlier), c(1))))
+        if sorted_input:
+            later, _ = scan.branch(op("less", c(0), v(index)))
+            later.require(op("less", v(previous), v(identifier)), state, "bounds_exception")
+            scan.edge(g.assign(previous, v(identifier)))
+        else:
+            earlier = scan.declare(c(0), "Check earlier requested IDs.")
+            duplicates = scan.loop(op("less", v(earlier), v(index)))
+            prior = signed_read(duplicates, v(earlier))
+            duplicates.require(eq(eq(v(identifier), v(prior)), c(0)), state, "bounds_exception")
+            duplicates.edge(g.assign(earlier, op("add", v(earlier), c(1))))
         scan.edge(g.assign(index, op("add", v(index), c(1))))
 
         maximum = s.declare(g.call(previous_rooted_key_fn, previous_rooted_key_args,
@@ -7864,17 +7871,33 @@ def build():
         only_minimum.edge(g.assign(maximum, c(-(2**63))))
         count = s.declare(c(0), "Count planned automatic edge IDs.")
         candidate = s.declare(v(maximum), "Start above the greatest existing signed ID, or zero if empty.")
+        if sorted_input:
+            position = s.declare(c(0), "Advance through sorted explicit IDs at most once.")
         plan = s.loop(op("less", v(count), a(args, 5)))
         plan.require(op("less", v(candidate), c(2**63 - 1)), state, "numeric_range_exception")
         plan.edge(g.assign(candidate, op("add", v(candidate), c(1))))
-        position = plan.declare(c(0), "Skip every explicitly requested ID.")
-        search = plan.loop(op("less", v(position), v(explicit)))
-        requested = signed_read(search, v(position))
-        conflict, distinct = search.branch(eq(v(candidate), v(requested)))
-        conflict.require(op("less", v(candidate), c(2**63 - 1)), state, "numeric_range_exception")
-        conflict.edge(g.assign(candidate, op("add", v(candidate), c(1))))
-        conflict.edge(g.assign(position, c(0)))
-        distinct.edge(g.assign(position, op("add", v(position), c(1))))
+        if sorted_input:
+            done = plan.declare(c(0), "Find the next candidate outside the explicit set.")
+            search = plan.loop(eq(v(done), c(0)))
+            exhausted, available = search.branch(eq(v(position), v(explicit)))
+            exhausted.edge(g.assign(done, c(1)))
+            requested = signed_read(available, v(position))
+            earlier, not_earlier = available.branch(op("less", v(requested), v(candidate)))
+            earlier.edge(g.assign(position, op("add", v(position), c(1))))
+            conflict, later = not_earlier.branch(eq(v(candidate), v(requested)))
+            conflict.require(op("less", v(candidate), c(2**63 - 1)), state, "numeric_range_exception")
+            conflict.edge(g.assign(candidate, op("add", v(candidate), c(1))))
+            conflict.edge(g.assign(position, op("add", v(position), c(1))))
+            later.edge(g.assign(done, c(1)))
+        else:
+            position = plan.declare(c(0), "Skip every explicitly requested ID.")
+            search = plan.loop(op("less", v(position), v(explicit)))
+            requested = signed_read(search, v(position))
+            conflict, distinct = search.branch(eq(v(candidate), v(requested)))
+            conflict.require(op("less", v(candidate), c(2**63 - 1)), state, "numeric_range_exception")
+            conflict.edge(g.assign(candidate, op("add", v(candidate), c(1))))
+            conflict.edge(g.assign(position, c(0)))
+            distinct.edge(g.assign(position, op("add", v(position), c(1))))
         offset = plan.declare(op("multiply", v(count), c(16)), "Locate the output ID.")
         sign = plan.declare(c(0), "Encode its sign.")
         magnitude = plan.declare(v(candidate), "Encode its complemented magnitude.")
@@ -7904,7 +7927,8 @@ def build():
                           "Planning does not reserve IDs, stage graph records or publish."),
         return_argument_intention="Number of planned automatic edge IDs.")
 
-    def plan_graph_ids(block, args, node_function=plan_node_ids_fn, node_arguments=plan_node_ids_args):
+    def plan_graph_ids(block, args, node_function=plan_node_ids_fn, node_arguments=plan_node_ids_args,
+                       edge_function=plan_edge_ids_fn, edge_arguments=plan_edge_ids_args):
         s = Steps(block)
         state = s.declare(c(0), "Check limits and isolate all caller-owned buffers.")
         cache = s.declare(call(18, 9, a(args, 0)), "Borrow the active write set's cache.")
@@ -7927,7 +7951,7 @@ def build():
         nodes = s.declare(g.call(node_function, node_arguments,
                                  (a(args, 0), a(args, 1), a(args, 5), a(args, 7), a(args, 9), a(args, 10))),
                           "Plan automatic node IDs.")
-        edges = s.declare(g.call(plan_edge_ids_fn, plan_edge_ids_args,
+        edges = s.declare(g.call(edge_function, edge_arguments,
                                  (a(args, 0), a(args, 2), a(args, 3), a(args, 4), a(args, 6), a(args, 8),
                                   a(args, 9), a(args, 11))),
                           "Plan automatic edge IDs.")
@@ -8034,6 +8058,46 @@ def build():
                               "Root page ID of the previously validated special edge tree.",
                               "Distinct complete set of explicit positive node IDs in strictly increasing order.",
                               "Distinct packed complete set of explicit signed edge IDs as sign and magnitude pairs.",
+                              "Nonnegative number of automatic node IDs to plan.",
+                              "Nonnegative number of automatic edge IDs to plan.",
+                              "Nonnegative combined limit on explicit and automatic node and edge IDs.",
+                              "Distinct output sized to exactly eight bytes per automatic node ID.",
+                              "Distinct output sized to exactly sixteen bytes per automatic edge ID."),
+        result_intention=("Total planned node and edge IDs. Caller supplies complete explicit ID sets, validates "
+                          "trees, ownership and requested IDs, holds the exclusive view stable through staging and "
+                          "discards both outputs on failure. Edge exhaustion fails rather than using SQLite random "
+                          "IDs. Planning does not reserve IDs, stage graph records or publish."),
+        return_argument_intention="Total number of planned automatic node and edge IDs.")
+
+    sorted_edge_ids_fn, sorted_edge_ids_args = g.function(
+        261, ("int64",) * 8, "int64", "Plan edge IDs against sorted explicit signed IDs.",
+        lambda block, args: plan_edge_ids(block, args, sorted_input=True),
+        parameter_intentions=("Active write set bound to a stable exclusively locked cache.",
+                              "Root page ID of the previously validated positive edge tree.",
+                              "Root page ID of the previously validated negative edge tree.",
+                              "Root page ID of the previously validated special edge tree.",
+                              "Distinct complete signed edge IDs in strictly increasing numerical order, "
+                              "each encoded as sign and complemented magnitude.",
+                              "Nonnegative number of automatic edge IDs to plan.",
+                              "Nonnegative limit on explicit plus automatic edge IDs.",
+                              "Distinct output sized to exactly sixteen bytes per automatic edge ID."),
+        result_intention=("Number of planned IDs. Caller supplies every explicit edge ID, validates trees, "
+                          "ownership and requested IDs, holds the exclusive view stable through staging and "
+                          "discards output on failure. Exhaustion fails rather than using SQLite random IDs. "
+                          "Planning does not reserve, stage or publish."),
+        return_argument_intention="Number of planned automatic edge IDs.")
+    g.function(
+        262, ("int64",) * 12, "int64", "Plan graph IDs against sorted explicit node and edge IDs.",
+        lambda block, args: plan_graph_ids(block, args, sorted_node_ids_fn, sorted_node_ids_args,
+                                          sorted_edge_ids_fn, sorted_edge_ids_args),
+        parameter_intentions=("Active write set bound to a stable exclusively locked cache.",
+                              "Root page ID of the previously validated node tree.",
+                              "Root page ID of the previously validated positive edge tree.",
+                              "Root page ID of the previously validated negative edge tree.",
+                              "Root page ID of the previously validated special edge tree.",
+                              "Distinct complete set of explicit positive node IDs in strictly increasing order.",
+                              "Distinct complete set of explicit signed edge IDs in strictly increasing numerical "
+                              "order, each encoded as sign and complemented magnitude.",
                               "Nonnegative number of automatic node IDs to plan.",
                               "Nonnegative number of automatic edge IDs to plan.",
                               "Nonnegative combined limit on explicit and automatic node and edge IDs.",
