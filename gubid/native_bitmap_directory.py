@@ -4763,8 +4763,7 @@ def _prepare_auto_edge_creations(runtime, write_set, operations, *, max_operatio
     return normalized, edge_ids
 
 
-def _prepare_auto_graph_creations(runtime, write_set, operations, *, max_operations, _node_references=None,
-                                  _indexed=None, **plan_limits):
+def _graph_creation_identity_requests(operations, max_operations):
     if (type(max_operations) is not int or not 0 <= max_operations < 2**63 or
             not isinstance(operations, (tuple, list)) or len(operations) > max_operations):
         raise ValueError("Invalid graph operation limit")
@@ -4782,7 +4781,16 @@ def _prepare_auto_graph_creations(runtime, write_set, operations, *, max_operati
             explicit_nodes.append(operation["id"])
         else:
             auto_nodes += 1
-    if _indexed is None:
+    return explicit_nodes, explicit_edges, auto_nodes, auto_edges
+
+
+def _prepare_auto_graph_creations(runtime, write_set, operations, *, max_operations, _node_references=None,
+                                  _indexed=None, _planned=None, **plan_limits):
+    explicit_nodes, explicit_edges, auto_nodes, auto_edges = _graph_creation_identity_requests(
+        operations, max_operations)
+    if _planned is not None:
+        plan = _planned
+    elif _indexed is None:
         plan = plan_rooted_bitmap_graph_ids_gubid(
             runtime, write_set, explicit_nodes, explicit_edges, auto_nodes, auto_edges,
             max_operations=max_operations, **plan_limits)
@@ -5954,6 +5962,109 @@ def stage_rooted_bitmap_remove_create_gubid_draft(
         _invoke(runtime, 6, 15, private, 0, write_set, 0, size)
     return {"removed_nodes": removed_nodes, "removed_edges": removed_edges,
             "removed_bindings": len(removals) - removed_nodes - removed_edges, "nodes": nodes, "edges": edges}
+
+
+def stage_rooted_bitmap_remove_auto_identity_gubid_draft(
+        runtime, write_set, removals, creations, *, table_count, max_directory_pages, max_ranges,
+        max_file_pages, max_owned_pages, max_write_set_bytes, max_staged_pages, max_value_bytes,
+        max_records, max_total_bytes, max_operations, auto_split_creations=False, max_creation_splits=0,
+        allocate_creation_overflow=False, reclaim_removed_overflow=False):
+    """Remove graph records, then plan and stage automatic identities privately.
+
+    Both phases must leave valid drafts. Automatically allocated nodes need
+    unique aliases; edge IDs may be omitted. This unindexed path does not
+    publish. Hold the exclusive view stable and discard the original after a
+    failed final copy.
+    """
+    from .migration import LEAF_HEADER, PAGE_SIZE, ROUTING_CAPACITY, _number, _signed
+
+    _validate_auto_graph_phase_operation_limit(creations, [], removals, None, max_operations)
+    if type(auto_split_creations) is not bool:
+        raise ValueError("Invalid automatic graph splitting flag")
+    if type(max_creation_splits) is not int or not 0 <= max_creation_splits < 2**63:
+        raise ValueError("Invalid graph split limit")
+    if type(allocate_creation_overflow) is not bool or type(reclaim_removed_overflow) is not bool:
+        raise ValueError("Invalid graph overflow flag")
+    if (allocate_creation_overflow or reclaim_removed_overflow) and not auto_split_creations:
+        raise ValueError("Remove-create overflow requires creation splitting")
+    if type(max_write_set_bytes) is not int or not 1 <= max_write_set_bytes < 2**63:
+        raise ValueError("Invalid bitmap directory write-set byte limit")
+    if type(max_staged_pages) is not int or not 0 <= max_staged_pages < 2**63:
+        raise ValueError("Invalid bitmap directory staged-page limit")
+    validation = dict(table_count=table_count, other_pages=(), max_directory_pages=max_directory_pages,
+                      max_ranges=max_ranges, max_file_pages=max_file_pages, max_owned_pages=max_owned_pages,
+                      max_value_bytes=max_value_bytes, max_records=max_records, max_total_bytes=max_total_bytes)
+    _validate_catalog_draft_limits(**validation)
+    packed_removals = _pack_graph_removals(removals, max_operations)
+    explicit_nodes, explicit_edges, auto_nodes, auto_edges = _graph_creation_identity_requests(
+        creations, max_operations - len(removals))
+    node_data = b"".join(_number(value, positive=True) for value in explicit_nodes)
+    signed_edges = [_signed(value) for value in explicit_edges]
+    edge_data = b"".join(_number(sign) + magnitude for sign, magnitude in signed_edges)
+    if auto_nodes > (2**63 - 1) // 8 or auto_edges > (2**63 - 1) // 16:
+        raise ValueError("Invalid graph identity plan")
+    size = _invoke(runtime, 6, 11, write_set)
+    if size > max_write_set_bytes:
+        raise ValueError("Bitmap directory write-set byte limit exceeded")
+    with ExitStack() as resources:
+        def buffer(length):
+            handle = _invoke(runtime, 6, 10, length)
+            resources.callback(_invoke, runtime, 6, 17, handle)
+            return handle
+
+        private, directory = buffer(size), buffer(PAGE_SIZE)
+        source, node_requests, edge_requests = buffer(len(packed_removals)), buffer(len(node_data)), buffer(len(edge_data))
+        totals, summary, node_output, edge_output = buffer(16), buffer(16), buffer(auto_nodes * 8), buffer(auto_edges * 16)
+        _invoke(runtime, 6, 15, write_set, 0, private, 0, size)
+        _rooted_catalog_tables(runtime, private, **validation, _gubid_directory=True)
+        _invoke(runtime, 18, 4, private, 1, directory)
+        for handle, data in ((source, packed_removals), (node_requests, node_data), (edge_requests, edge_data)):
+            runtime.write_buffer(handle, bytes(data))
+        if reclaim_removed_overflow:
+            descriptors, _ = read_bitmap_directory_gubid(
+                runtime, private, _invoke(runtime, 70, 8, directory),
+                max_pages=max_directory_pages, max_ranges=max_ranges)
+        else:
+            descriptors = b""
+        sequence = buffer(len(descriptors))
+        runtime.write_buffer(sequence, descriptors)
+        planned = _invoke(runtime, 68, 267, private, directory, table_count, source, node_requests, edge_requests,
+                          max_operations, auto_nodes, auto_edges, max_value_bytes, max_staged_pages, max_records,
+                          max_total_bytes, ROUTING_CAPACITY * (PAGE_SIZE - LEAF_HEADER), totals, summary,
+                          node_output, edge_output, sequence, max_owned_pages if reclaim_removed_overflow else 0,
+                          int(reclaim_removed_overflow))
+        if planned != auto_nodes + auto_edges:
+            raise ValueError("Graph identity plan changed during collection")
+        node_bytes, edge_bytes = runtime.read_buffer(node_output, auto_nodes * 8), runtime.read_buffer(edge_output, auto_edges * 16)
+        nodes = tuple(int.from_bytes(node_bytes[offset:offset + 8], "little")
+                      for offset in range(0, len(node_bytes), 8))
+        edges = []
+        for offset in range(0, len(edge_bytes), 16):
+            sign = int.from_bytes(edge_bytes[offset:offset + 8], "little")
+            magnitude = int.from_bytes(edge_bytes[offset + 8:offset + 16], "little")
+            if sign not in (0, 1) or magnitude >= 2**63:
+                raise ValueError("Invalid graph edge identity plan output")
+            edges.append(-magnitude - 1 if sign else magnitude)
+        normalized, aliases, edge_ids = _prepare_auto_graph_creations(
+            runtime, private, creations, max_operations=max_operations - len(removals),
+            _planned={"nodes": nodes, "edges": tuple(edges)})
+        data = runtime.read_buffer(summary, 16)
+        removed_nodes, removed_edges = (int.from_bytes(data[offset:offset + 8], "little") for offset in (0, 8))
+        expected_nodes = sum(item["op"] == "remove_node" for item in removals)
+        expected_edges = sum(item["op"] == "remove_edge" for item in removals)
+        if (removed_nodes, removed_edges) != (expected_nodes, expected_edges):
+            raise ValueError("Graph removal count changed during staging")
+        created = stage_rooted_bitmap_create_batch_gubid_draft(
+            runtime, private, normalized, table_count=table_count, max_directory_pages=max_directory_pages,
+            max_ranges=max_ranges, max_file_pages=max_file_pages, max_owned_pages=max_owned_pages,
+            max_write_set_bytes=max_write_set_bytes, max_staged_pages=max_staged_pages, max_value_bytes=max_value_bytes,
+            max_records=max_records, max_total_bytes=max_total_bytes, max_operations=max_operations - len(removals),
+            auto_split_creations=auto_split_creations, max_splits=max_creation_splits,
+            allocate_overflow=allocate_creation_overflow)
+        _invoke(runtime, 6, 15, private, 0, write_set, 0, size)
+    return {"removed_nodes": removed_nodes, "removed_edges": removed_edges,
+            "removed_bindings": len(removals) - removed_nodes - removed_edges,
+            **created, "aliases": aliases, "edge_ids": edge_ids}
 
 
 def stage_rooted_bitmap_remove_batch_gubid_draft(

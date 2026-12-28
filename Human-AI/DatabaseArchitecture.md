@@ -2470,6 +2470,12 @@ operation limit. The caller supplies complete explicit IDs and reservations,
 validates ownership and mapping, keeps the exclusive view stable and discards
 the draft and all outputs on failure. Plans do not reserve IDs; index
 maintenance, creation and publication remain separate.
+`stage_rooted_bitmap_remove_auto_identity_gubid_draft` composes 68:267,
+alias resolution and explicit creation staging on private write sets.
+Automatic identities are selected after removals, so removed IDs can be
+reused. Optional creation splitting, creation overflow allocation and removed
+overflow reclamation are bounded. Both graph phases must be valid; this
+unindexed wrapper does not publish.
 `stage_rooted_bitmap_auto_identity_batch_gubid_draft` combines both planners
 through 68:263 with the unindexed version-two creation path. It returns edge IDs in input
 order, skips all explicit edge IDs and resolves node alias tokens with 78:3.

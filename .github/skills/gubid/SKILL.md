@@ -254,6 +254,11 @@ autopilot inbox and question/answer file protocol.
   complete explicit IDs and reservations, maintain a stable exclusive view,
   and discard the private draft and all outputs on failure; planning does not
   reserve IDs or stage creations, indexes or publication.
+  `stage_rooted_bitmap_remove_auto_identity_gubid_draft` composes that
+  operation with alias resolution and creation staging on private unindexed
+  drafts. Automatic IDs are planned after removals; splitting and overflow
+  handling are optional and bounded. Both phases must be valid; it does not
+  publish.
   `stage_rooted_bitmap_remove_create_gubid_draft` uses 68:266 to remove
   explicit graph records before creating explicit nodes and edges. Both
   phases must be valid. Opt-in bounded creation-leaf splitting uses 79:69.

@@ -356,7 +356,8 @@ experimental components, not yet a complete independent database engine.
   paths do not maintain indexes or publish.
 - Library 68:267 combines graph removal with automatic node and signed-edge
   identity planning against the post-removal draft, optionally reclaiming
-  overflow. Python must still resolve aliases and stage creations separately.
+  overflow. An unindexed draft wrapper resolves aliases and stages creations
+  separately, including optional splitting and overflow allocation.
 - Explicit-index and discoverable-index variants use GUBID 80:29 to stage
   graph changes and adjacency-index differences on private drafts. Python
   validates ownership and parity around staging. Opt-in bounded graph

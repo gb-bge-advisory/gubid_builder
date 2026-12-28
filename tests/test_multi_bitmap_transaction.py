@@ -18182,6 +18182,42 @@ class MultiBitmapTransactionTests(unittest.TestCase):
         self.assertEqual(self.contents(planned_edge_ids, 16), signed_edge_ids(post_result["edges"]))
         self.assertEqual(post_result["aliases"]["new"], aliases["third"])
         self.assertEqual(post_result["edges"], [1])
+        post_creations = [
+            {"op": "node", "as": "new", "kind": int(NodeKind.FUNCTION_DEFINITION), "intention": ""},
+            {"op": "edge", "source": aliases["first"], "target": "new", "kind": 2, "position": 0}]
+        post_stage = bitmap_directory.stage_rooted_bitmap_remove_auto_identity_gubid_draft
+        post_draft = self.buffer(size)
+        self.assertEqual(self.call(6, 15, identities, 0, post_draft, 0, size), (0, 0))
+        post_input = json.dumps([planned_removals, post_creations], sort_keys=True)
+        post_limits = auto_limits | {"max_operations": 6}
+        with patch.object(bitmap_directory, "_invoke", wraps=invoke) as rejected, \
+                self.assertRaises((ValueError, NativeCatalogError)):
+            post_stage(runtime, post_draft, planned_removals, post_creations, **(post_limits | {"max_operations": 5}))
+        self.assertEqual(rejected.call_args_list, [])
+        self.assertEqual(self.contents(post_draft, size), ordered_before)
+        for failure in ((68, 267), (68, 64)):
+            def fail_post_stage(call, library, operation, *values):
+                result = invoke(call, library, operation, *values)
+                if (library, operation) == failure:
+                    raise RuntimeError("injected post-removal staging failure")
+                return result
+
+            with patch.object(bitmap_directory, "_invoke", side_effect=fail_post_stage):
+                with self.assertRaisesRegex(RuntimeError, "injected post-removal staging"):
+                    post_stage(runtime, post_draft, planned_removals, post_creations, **post_limits)
+            self.assertEqual(self.contents(post_draft, size), ordered_before)
+        with patch("sqlite3.connect", side_effect=AssertionError("SQLite must not be used")), \
+                patch.object(bitmap_directory, "_invoke", wraps=invoke) as post_calls:
+            post_stage_result = post_stage(runtime, post_draft, planned_removals, post_creations, **post_limits)
+        self.assertEqual(sum(call.args[1:3] == (68, 267) for call in post_calls.call_args_list), 1)
+        self.assertEqual(post_stage_result,
+                         {"removed_nodes": 1, "removed_edges": 3, "removed_bindings": 0,
+                          "nodes": 1, "edges": 1, "aliases": post_result["aliases"],
+                          "edge_ids": post_result["edges"]})
+        self.assertEqual(json.dumps([planned_removals, post_creations], sort_keys=True), post_input)
+        self.assertEqual(self.contents(identities, size), ordered_before)
+        with CatalogSnapshot(post_reference, multi_bitmap=True) as snapshot:
+            self.assertEqual(compare(runtime, snapshot, post_draft, **snapshot_limits)["edges"], None)
         full_nodes = [{"op": "node", "id": base + number, "kind": int(NodeKind.FUNCTION_DEFINITION),
                        "intention": "x" * 200} for number in range(1, 15)]
         full_operations = full_nodes + [{"op": "edge", "id": 1, "source": 0, "target": base + 1,
@@ -18290,6 +18326,30 @@ class MultiBitmapTransactionTests(unittest.TestCase):
                                                 "operations": [*overflow_removals, new_overflow]})
         with CatalogSnapshot(overflow_ordered_reference, multi_bitmap=True) as snapshot:
             self.assertEqual(compare(runtime, snapshot, overflow,
+                                     **(snapshot_limits | {"max_value_bytes": 6100,
+                                                           "max_total_bytes": 12000}))["edges"], None)
+        auto_overflow = self.buffer(size)
+        self.write(auto_overflow, overflow_before)
+        auto_overflow_creation = [{key: value for key, value in new_overflow.items() if key != "id"} | {"as": "new"}]
+        with patch("sqlite3.connect", side_effect=AssertionError("SQLite must not be used")):
+            auto_overflow_result = post_stage(
+                runtime, auto_overflow, overflow_removals, auto_overflow_creation, **overflow_options)
+        self.assertEqual(auto_overflow_result["aliases"], {"new": base + 6})
+        self.assertEqual(auto_overflow_result["edge_ids"], [])
+        auto_overflow_reference = self.root / "post-removal-auto-overflow-reference.sqlite"
+        with closing(sqlite3.connect(identity_reference)) as source, \
+                closing(sqlite3.connect(auto_overflow_reference)) as target:
+            source.backup(target)
+        apply_batch(auto_overflow_reference, {"format": "gubid-graph-batch", "version": 1,
+                                              "operations": [old_overflow]})
+        apply_batch(auto_overflow_reference, {"format": "gubid-graph-batch", "version": 1,
+                                             "operations": overflow_removals})
+        auto_overflow_sqlite = apply_batch(
+            auto_overflow_reference, {"format": "gubid-graph-batch", "version": 1,
+                                      "operations": auto_overflow_creation})
+        self.assertEqual(auto_overflow_result["aliases"], auto_overflow_sqlite["aliases"])
+        with CatalogSnapshot(auto_overflow_reference, multi_bitmap=True) as snapshot:
+            self.assertEqual(compare(runtime, snapshot, auto_overflow,
                                      **(snapshot_limits | {"max_value_bytes": 6100,
                                                            "max_total_bytes": 12000}))["edges"], None)
         indexed_overflow = self.buffer(size)
