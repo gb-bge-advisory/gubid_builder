@@ -17609,19 +17609,26 @@ class MultiBitmapTransactionTests(unittest.TestCase):
         self.assertEqual(self.contents(ws, size), edge_plan_source)
         self.assertEqual(self.call(68, 263, *invalid), (0, 6))
         self.assertEqual(self.contents(edge_output, 48), signed_edge_ids((2, 3, 4)))
-        duplicate_nodes, duplicate_edges = self.buffer(16), self.buffer(32)
+        duplicate_nodes, duplicate_edges, duplicate_min = self.buffer(16), self.buffer(32), self.buffer(32)
         self.write(duplicate_nodes, (RESERVED_NODE_ID_MAX + 1).to_bytes(8, "little") * 2)
         self.write(duplicate_edges, signed_edge_ids((1, 1)))
-        for index, replacement in ((5, duplicate_nodes), (6, duplicate_edges), (6, malformed_magnitude)):
+        self.write(duplicate_min, signed_edge_ids((-(2**63), -(2**63))))
+        for index, replacement in ((5, duplicate_nodes), (6, duplicate_edges), (6, duplicate_min),
+                                   (6, malformed_magnitude)):
             invalid = list(graph_plan)
             invalid[index] = replacement
+            self.write(node_output, b"\xff" * 24)
             self.assertNotEqual(self.call(68, 263, *invalid)[0], 0)
+            if replacement in (duplicate_edges, duplicate_min):
+                self.assertEqual(self.contents(node_output, 24), b"".join(
+                    (RESERVED_NODE_ID_MAX + value).to_bytes(8, "little") for value in (2, 4, 5)))
             self.assertEqual(self.contents(ws, size), edge_plan_source)
         planner_rng = random.Random(168263)
-        for case in range(24):
-            nodes = planner_rng.sample(range(RESERVED_NODE_ID_MAX + 1, RESERVED_NODE_ID_MAX + 40),
-                                       planner_rng.randrange(10))
-            edges = planner_rng.sample(range(-20, 21), planner_rng.randrange(10))
+        for case in range(25):
+            node_pool = range(RESERVED_NODE_ID_MAX + 1, RESERVED_NODE_ID_MAX + 300)
+            edge_pool = range(-150, 151)
+            nodes = planner_rng.sample(node_pool, 128 if case == 24 else planner_rng.randrange(10))
+            edges = planner_rng.sample(edge_pool, 128 if case == 24 else planner_rng.randrange(10))
             if case == 0:
                 edges = [2**63 - 1, 0, -(2**63)]
             unsorted_nodes, sorted_nodes = self.buffer(8 * len(nodes)), self.buffer(8 * len(nodes))
