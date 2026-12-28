@@ -234,8 +234,8 @@ catalog validation and graph-batch path still depend on Python/SQLite; the
 separate explicit-ID GUBID draft graph interfaces are experimental and cannot
 publish.
 The newest pinned Windows launcher
-`Windows-Validation/20270120-gubid-automatic-node-drafts/validate.ps1`
-includes automatic-node creation drafts and earlier work; it validates the
+`Windows-Validation/20270121-gubid-automatic-identities/validate.ps1`
+includes automatic node and edge identities and earlier work; it validates the
 commit that introduces the launcher. Its native result is pending, and later
 commits are not included.
 Native Windows snapshot `3957eb5` failed one
