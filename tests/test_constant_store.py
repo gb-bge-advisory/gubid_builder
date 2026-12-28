@@ -8,7 +8,6 @@ from gubid.spec import NodeKind
 from gubid.stdlib import import_source
 from scripts.generate_binding_records import EXPORT_SIZE, IMPORT_SIZE
 from scripts.generate_binding_validation import build as generate_binding_validation
-from scripts.generate_constant_validation import build as generate_validation
 from scripts.generate_constant_records import INTEGER_SIZE, TEXT_HEADER
 from scripts.generate_graph_records import NODE_HEADER
 from scripts.generate_metadata_records import SIZE as METADATA_SIZE
@@ -260,8 +259,6 @@ class ConstantStoreTests(unittest.TestCase):
         self.close_chain(database, cache)
 
     def test_constant_references_and_node_kinds(self):
-        source = json.loads((base.ROOT / "gubid/data/stdlib/constant-validation.json").read_text(encoding="utf-8"))
-        self.assertEqual(source, generate_validation())
         stores = []
         for name in ("validation-nodes", "validation-integers", "validation-text", "validation-bytes"):
             routing, leaf, bitmap = self.buffer(), self.buffer(), self.buffer()

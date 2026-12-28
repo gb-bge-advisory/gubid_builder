@@ -24,8 +24,12 @@ database holds a limited number of them.
    read is a call with two arguments and an index constant, about six nodes,
    against one node for an argument. Records make long signatures safer to
    author; they do not make the graph smaller.
-6. **Write intentions** on definitions, parameters and variables: they are how
-   the next agent understands the code without source files.
+6. **Write intentions** so that the database and the helper are enough to
+   understand the code, without source files or other libraries:
+   - a public function says what it checks or returns, and differs from its
+     siblings;
+   - each parameter says which value or handle it is;
+   - each import says what the called operation does, not only its number.
 7. **Test at the public boundary**, table-driven, comparing with SQLite; keep
    focused tests for failure and rollback paths.
 
@@ -43,6 +47,13 @@ Generators use `scripts/builder.py` (`Builder`, extending the shared `Graph`):
 
 Change a generator to this style when the library is changed for another reason,
 or when it must fit the database. Do not rewrite libraries only for style.
+
+## Libraries authored through the helper
+
+`constant-validation.json` (library 35) is no longer generated: the database is
+its source and the JSON is its export. `scripts/export_library.py` shows the
+commands. Change such a library with graph batches in a GUBID database
+directory, not by editing the JSON.
 
 ## Trial result
 

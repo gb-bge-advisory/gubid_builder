@@ -5,10 +5,13 @@ status changes, and keep history elsewhere.
 
 ## Status
 
-- Development follows [EnhancementPlan.md](EnhancementPlan.md): phases A and B
-  are done; C is implemented; in D the helper and compiler work on a GUBID
-  database directory (`store-create`, `gubid/store.py`), and authoring a library
-  that way is next.
+- Development follows [EnhancementPlan.md](EnhancementPlan.md): phases A to D
+  are done. A GUBID database directory works with the helper and compiler
+  (`store-create`, `gubid/store.py`), and library 35 is authored in it.
+- Next, accepted by the user: a native format with trees of any depth, commits
+  that validate only what they change, a full check on request, and no
+  `rooted-*` family. An AI must be able to understand existing code from the
+  database and helpers alone.
 - SQLite stays authoritative until the gates in
   [AutopilotRoadmap.md](AutopilotRoadmap.md) pass and the user approves.
 - Windows journal publication and recovery are unsupported.
@@ -29,7 +32,7 @@ status changes, and keep history elsewhere.
 | How to write GUBID code; language plan | [CodingInGubid.md](CodingInGubid.md), `scripts/builder.py` |
 | Database scope for the helper and compiler | [MinimumViableDatabase.md](MinimumViableDatabase.md) |
 | Compiler and helper | `gubid/` |
-| Database libraries | `scripts/generate_*.py` write `gubid/data/stdlib/*.json` |
+| Database libraries | `scripts/generate_*.py` write `gubid/data/stdlib/*.json`; library 35 is authored through the helper (`scripts/export_library.py`) |
 | User messages | `autopilot_piloting/` (move read files to `history/`) |
 | Older notes | [archive/](archive/) |
 

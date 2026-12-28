@@ -595,9 +595,9 @@ Call an operation as `library:operation` (for example 6:28).
 
 | Operation | Signature | Intention |
 |---|---|---|
-| 1 | `(int64, int64, int64, int64, int64, int64, int64, int64, int64, int64, int64, int64, int64, int64) -> int64` | Validate constant records and matching node kinds. |
-| 2 | `(int64, int64, int64, int64, int64, int64, int64, int64, int64, int64, int64, int64, int64, int64) -> int64` | Validate constant records and matching node kinds. |
-| 3 | `(int64, int64, int64, int64, int64, int64, int64, int64, int64, int64, int64, int64, int64, int64) -> int64` | Validate constant records and matching node kinds. |
+| 1 | `(int64, int64, int64, int64, int64, int64, int64, int64, int64, int64, int64, int64, int64, int64) -> int64` | Public 35:1. Validate both stores, and that every integer constant belongs to an existing integer-constant node; return the integer constant count. Arguments 1-7 are the node store, 8-14 the integer constant store. |
+| 2 | `(int64, int64, int64, int64, int64, int64, int64, int64, int64, int64, int64, int64, int64, int64) -> int64` | Public 35:2. Validate both stores, and that every text constant belongs to an existing text-constant node; return the text constant count. Arguments 1-7 are the node store, 8-14 the text constant store. |
+| 3 | `(int64, int64, int64, int64, int64, int64, int64, int64, int64, int64, int64, int64, int64, int64) -> int64` | Public 35:3. Validate both stores, and that every bytes constant belongs to an existing bytes-constant node; return the bytes constant count. Arguments 1-7 are the node store, 8-14 the bytes constant store. |
 
 ## Library 36 (`metadata-records.json`)
 
