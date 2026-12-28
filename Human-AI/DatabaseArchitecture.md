@@ -2471,6 +2471,8 @@ These phase wrappers map names to numeric tokens in Python and use library
 inserts. Automatic-node and automatic-identity creation-only wrappers also use
 78:3 for endpoints. Wrappers submit only aliases actually requested in each
 resolution call, assigning increasing tokens and sharing one for repeated requests.
+For post-creation phases, updates, removals and logical binding inserts share
+one node-token resolution and one separate edge-token resolution when needed.
 Library 78:2's distinct byte buffers hold
 24-byte `(positive token, sign, complemented magnitude)` bindings, 8-byte
 positive request tokens, and exactly 16 output bytes per request. Numbers

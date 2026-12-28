@@ -17830,11 +17830,28 @@ class MultiBitmapTransactionTests(unittest.TestCase):
                 phase_identity_stage(runtime, phased_identity, phase_creations, phase_updates, phase_removals,
                                      **phase_identity_limits)
         self.assertEqual(self.contents(phased_identity, size), saved)
+        for failing_call in (2, 3):
+            calls = []
+
+            def fail_later_alias_resolution(call, library, operation, *values):
+                result = invoke(call, library, operation, *values)
+                if (library, operation) == (78, 3):
+                    calls.append(1)
+                    if len(calls) == failing_call:
+                        raise RuntimeError("injected later alias resolution failure")
+                return result
+
+            with patch.object(bitmap_directory, "_invoke", side_effect=fail_later_alias_resolution):
+                with self.assertRaisesRegex(RuntimeError, "injected later alias resolution"):
+                    phase_identity_stage(runtime, phased_identity, phase_creations, phase_updates, phase_removals,
+                                         **phase_identity_limits)
+            self.assertEqual(self.contents(phased_identity, size), saved)
+            self.assertEqual(json.dumps([phase_creations, phase_updates, phase_removals], sort_keys=True), phase_input)
         with patch("sqlite3.connect", side_effect=AssertionError("SQLite must not be used")), \
                 patch.object(bitmap_directory, "_invoke", wraps=invoke) as phase_invocations:
             phase_identity_result = phase_identity_stage(
                 runtime, phased_identity, phase_creations, phase_updates, phase_removals, **phase_identity_limits)
-        self.assertEqual(sum(call.args[1:3] == (78, 3) for call in phase_invocations.call_args_list), 5)
+        self.assertEqual(sum(call.args[1:3] == (78, 3) for call in phase_invocations.call_args_list), 3)
         self.assertEqual(phase_identity_result["aliases"], phase_reference_result["aliases"])
         self.assertEqual(phase_identity_result["edge_ids"], phase_reference_result["edges"])
         self.assertEqual(phase_identity_result["edge_aliases"], {"a": 1})
@@ -17991,7 +18008,7 @@ class MultiBitmapTransactionTests(unittest.TestCase):
                                                       phase_updates, indexed_phase_removals, **indexed_phase_limits)
             indexed_phase_report = bitmap_directory.validate_rooted_bitmap_catalog_adjacency_gubid_draft(
                 runtime, indexed_phase, outgoing, incoming, **plan_limits, max_children=1, max_scanned_edges=8)
-        self.assertEqual(sum(call.args[1:3] == (78, 3) for call in phase_invocations.call_args_list), 4)
+        self.assertEqual(sum(call.args[1:3] == (78, 3) for call in phase_invocations.call_args_list), 3)
         self.assertEqual(indexed_phase_result["aliases"], indexed_phase_reference_result["aliases"])
         self.assertEqual(indexed_phase_result["edge_ids"], indexed_phase_reference_result["edges"])
         self.assertEqual(indexed_phase_result["edge_aliases"], {"a": 1})
@@ -19274,6 +19291,21 @@ class MultiBitmapTransactionTests(unittest.TestCase):
         self.assertEqual([entry["id"] for entry in repeated], [-7, -7])
         self.assertEqual([call.args[3] for call in invocations.call_args_list if call.args[1:3] == (6, 10)],
                          [24, 16, 32])
+        updates = [{"op": "intention", "node": "same", "value": "same"},
+                   {"op": "update_edge", "id": "same", "source": "same", "target": "other"}]
+        removals = [{"op": "remove_node", "node": "other"}, {"op": "remove_edge", "id": "same"}]
+        bindings = [{"op": "export", "node": "same", "external_id": 42}, b"physical"]
+        original = repr((updates, removals, bindings))
+        with patch.object(bitmap_directory, "_invoke", wraps=bitmap_directory._invoke) as invocations:
+            resolved = bitmap_directory._resolve_auto_graph_aliases(
+                runtime, updates, removals, bindings, {"same": 10, "other": 20}, {"same": -7}, max_operations=4)
+        self.assertEqual(resolved, (
+            [{"op": "intention", "node": 10, "value": "same"},
+             {"op": "update_edge", "id": -7, "source": 10, "target": 20}],
+            [{"op": "remove_node", "node": 20}, {"op": "remove_edge", "id": -7}],
+            [{"op": "export", "node": 10, "external_id": 42}, b"physical"]))
+        self.assertEqual(sum(call.args[1:3] == (78, 3) for call in invocations.call_args_list), 2)
+        self.assertEqual(repr((updates, removals, bindings)), original)
 
     def test_gubid_plans_automatic_node_ids(self):
         from gubid.spec import RESERVED_NODE_ID_MAX

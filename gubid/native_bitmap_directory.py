@@ -4811,10 +4811,11 @@ def _resolve_graph_alias_references(runtime, references, aliases, namespace):
         entry[field] = value
 
 
-def _resolve_auto_graph_phase_aliases(runtime, operations, aliases, edge_aliases, *, removals, max_operations):
+def _collect_auto_graph_phase_aliases(operations, aliases, edge_aliases, node_references, edge_references, *,
+                                      removals, max_operations):
     if not isinstance(operations, (tuple, list)) or len(operations) > max_operations:
         raise ValueError("Invalid graph phase operations")
-    normalized, node_references, edge_references = [], [], []
+    normalized = []
     for operation in operations:
         if type(operation) is not dict:
             raise ValueError("Invalid graph phase operation")
@@ -4826,31 +4827,47 @@ def _resolve_auto_graph_phase_aliases(runtime, operations, aliases, edge_aliases
                   else ("source", "target") if not removals and name == "update_edge" else ())
         for field in fields:
             if isinstance(entry.get(field), str):
+                if entry[field] not in aliases:
+                    raise ValueError(f"Unknown node alias {entry[field]!r}")
                 node_references.append((entry, field))
         if name == ("remove_edge" if removals else "update_edge") and isinstance(entry.get("id"), str):
+            if entry["id"] not in edge_aliases:
+                raise ValueError(f"Unknown edge alias {entry['id']!r}")
             edge_references.append((entry, "id"))
         normalized.append(entry)
-    _resolve_graph_alias_references(runtime, node_references, aliases, "node")
-    _resolve_graph_alias_references(runtime, edge_references, edge_aliases, "edge")
     return normalized
 
 
-def _resolve_auto_graph_binding_aliases(runtime, bindings, aliases, *, max_operations):
+def _collect_auto_graph_binding_aliases(bindings, aliases, references, *, max_operations):
     if bindings is None:
         return None
     if not isinstance(bindings, (tuple, list)) or len(bindings) > max_operations:
         raise ValueError("Invalid graph binding insertions")
-    normalized, references = [], []
+    normalized = []
     for binding in bindings:
         if type(binding) is dict:
             entry = dict(binding)
             if entry.get("op") in ("export", "import") and isinstance(entry.get("node"), str):
+                if entry["node"] not in aliases:
+                    raise ValueError(f"Unknown node alias {entry['node']!r}")
                 references.append((entry, "node"))
             normalized.append(entry)
         else:
             normalized.append(binding)
-    _resolve_graph_alias_references(runtime, references, aliases, "node")
     return normalized
+
+
+def _resolve_auto_graph_aliases(runtime, updates, removals, bindings, aliases, edge_aliases, *, max_operations):
+    node_references, edge_references = [], []
+    resolved_updates = _collect_auto_graph_phase_aliases(
+        updates, aliases, edge_aliases, node_references, edge_references, removals=False, max_operations=max_operations)
+    resolved_removals = _collect_auto_graph_phase_aliases(
+        removals, aliases, edge_aliases, node_references, edge_references, removals=True, max_operations=max_operations)
+    resolved_bindings = _collect_auto_graph_binding_aliases(bindings, aliases, node_references,
+                                                             max_operations=max_operations)
+    _resolve_graph_alias_references(runtime, node_references, aliases, "node")
+    _resolve_graph_alias_references(runtime, edge_references, edge_aliases, "edge")
+    return resolved_updates, resolved_removals, resolved_bindings
 
 
 def stage_rooted_bitmap_auto_identity_phases_gubid_draft(
@@ -4875,12 +4892,8 @@ def stage_rooted_bitmap_auto_identity_phases_gubid_draft(
         max_directory_pages=max_directory_pages, max_ranges=max_ranges, max_file_pages=max_file_pages,
         max_owned_pages=max_owned_pages, max_value_bytes=max_value_bytes, max_records=max_records,
         max_total_bytes=max_total_bytes)
-    resolved_updates = _resolve_auto_graph_phase_aliases(
-        runtime, updates, aliases, edge_aliases, removals=False, max_operations=max_operations)
-    resolved_removals = _resolve_auto_graph_phase_aliases(
-        runtime, removals, aliases, edge_aliases, removals=True, max_operations=max_operations)
-    resolved_bindings = _resolve_auto_graph_binding_aliases(runtime, binding_inserts, aliases,
-                                                            max_operations=max_operations)
+    resolved_updates, resolved_removals, resolved_bindings = _resolve_auto_graph_aliases(
+        runtime, updates, removals, binding_inserts, aliases, edge_aliases, max_operations=max_operations)
     result = stage_rooted_bitmap_create_edit_remove_gubid_draft(
         runtime, write_set, normalized, resolved_updates, resolved_removals, table_count=table_count,
         max_directory_pages=max_directory_pages, max_ranges=max_ranges, max_file_pages=max_file_pages,
@@ -7662,12 +7675,8 @@ def stage_rooted_bitmap_indexed_auto_identity_phases_gubid_draft(
         max_directory_pages=max_directory_pages, max_ranges=max_ranges, max_file_pages=max_file_pages,
         max_owned_pages=max_owned_pages, max_value_bytes=max_value_bytes, max_records=max_records,
         max_total_bytes=max_total_bytes, max_operations=max_operations)
-    resolved_updates = _resolve_auto_graph_phase_aliases(
-        runtime, updates, aliases, edge_aliases, removals=False, max_operations=max_operations)
-    resolved_removals = _resolve_auto_graph_phase_aliases(
-        runtime, removals, aliases, edge_aliases, removals=True, max_operations=max_operations)
-    resolved_bindings = _resolve_auto_graph_binding_aliases(runtime, binding_inserts, aliases,
-                                                            max_operations=max_operations)
+    resolved_updates, resolved_removals, resolved_bindings = _resolve_auto_graph_aliases(
+        runtime, updates, removals, binding_inserts, aliases, edge_aliases, max_operations=max_operations)
     result = stage_rooted_bitmap_indexed_create_edit_remove_gubid_draft(
         runtime, write_set, outgoing_root_page, incoming_root_page, normalized, resolved_updates, resolved_removals,
         **limits, max_write_set_bytes=max_write_set_bytes, max_staged_pages=max_staged_pages,
