@@ -348,6 +348,10 @@ experimental components, not yet a complete independent database engine.
 - An experimental logical removal wrapper packs explicit node, signed-edge
   and binding IDs for GUBID operation 67. Python still checks ownership and
   mapping; this is not the general graph batch or an indexed operation.
+- An unindexed remove-before-create draft uses GUBID operation 68:266 to
+  validate and stage removals followed by explicit node and edge creations.
+  Both intermediate and final drafts must be valid; it is inline-only and
+  cannot split, reclaim overflow, maintain indexes or publish.
 - Experimental full-field and partial edge-update wrappers delegate field
   resolution, encoding, sequential position checks and draft validation to
   GUBID. Python packs fields and checks ownership; they remain unindexed and

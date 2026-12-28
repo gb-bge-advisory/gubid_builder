@@ -95,6 +95,11 @@ explicitly located adjacency indexes; its discoverable counterpart supports
 indexed version-three drafts. They use 77:51 to validate the indexed draft
 and plan node IDs with 68:264 in one GUBID call. None of these paths reserves
 IDs or publishes; discard the planning output on failure.
+Library 68:266 stages explicit removals before explicit creations on a private
+unindexed draft, validating both phases under one operation budget. The
+`stage_rooted_bitmap_remove_create_gubid_draft` wrapper verifies ownership
+and copies the private draft back; it is inline-only and does not split,
+reclaim overflow, maintain indexes or publish.
 Eligible inserts and deletes in existing nonempty index leaves now use GUBID
 batch staging. Full-leaf split and insertion also use GUBID on private pages;
 first-leaf creation and last-key removal now do as well. GUBID also validates

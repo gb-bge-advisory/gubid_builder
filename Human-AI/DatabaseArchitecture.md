@@ -2467,6 +2467,16 @@ the input. It does not check whether explicitly requested IDs already exist.
 through 68:263 with the unindexed version-two creation path. It returns edge IDs in input
 order, skips all explicit edge IDs and resolves node alias tokens with 78:3.
 Plans and staging require the same stable exclusive view and do not publish.
+`stage_rooted_bitmap_remove_create_gubid_draft` supports a separate unindexed
+remove-before-create sequence using GUBID 68:266. It packs explicit node,
+edge and binding removals and explicit node and edge creations, checks one
+shared operation limit and verifies ownership around a private write set.
+Library 68:266 validates the intermediate removal draft and final creation
+draft. This enables reusing an identity after removal but is not a general
+ordered transaction: it cannot allocate or reclaim overflow, split, maintain
+indexes or publish. Hold the exclusive view stable and discard the original
+after an unexpected final-copy failure; discard the private set and both
+outputs on any native failure.
 Library 77:50 validates the indexed version-two draft, complete ownership and
 index parity using 77:42, then plans identities using 68:263. It takes complete
 non-index reservations and explicit index roots, checks distinct caller

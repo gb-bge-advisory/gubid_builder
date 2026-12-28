@@ -5854,6 +5854,63 @@ def _pack_graph_removals(operations, max_operations):
     return packed
 
 
+def stage_rooted_bitmap_remove_create_gubid_draft(
+        runtime, write_set, removals, creations, *, table_count, max_directory_pages, max_ranges,
+        max_file_pages, max_owned_pages, max_write_set_bytes, max_staged_pages, max_value_bytes,
+        max_records, max_total_bytes, max_operations):
+    """Stage removals before explicit creations on an unindexed private draft.
+
+    Both phases must leave a valid graph. This inline-only path cannot split,
+    allocate or reclaim overflow pages, maintain indexes or publish. Hold the
+    exclusive view stable and discard the original after a failed final copy.
+    """
+    from .migration import LEAF_HEADER, PAGE_SIZE, ROUTING_CAPACITY
+
+    validation = dict(table_count=table_count, other_pages=(), max_directory_pages=max_directory_pages,
+                      max_ranges=max_ranges, max_file_pages=max_file_pages, max_owned_pages=max_owned_pages,
+                      max_value_bytes=max_value_bytes, max_records=max_records, max_total_bytes=max_total_bytes)
+    _validate_catalog_draft_limits(**validation)
+    packed_removals = _pack_graph_removals(removals, max_operations)
+    packed_nodes, packed_edges, nodes, edges, physical_nodes = _pack_graph_creations(
+        creations, max_operations, max_value_bytes, table_count, max_total_bytes=max_total_bytes)
+    if len(removals) + len(creations) > max_operations:
+        raise ValueError("Graph operation limit exceeded")
+    if type(max_write_set_bytes) is not int or not 1 <= max_write_set_bytes < 2**63:
+        raise ValueError("Invalid bitmap directory write-set byte limit")
+    if type(max_staged_pages) is not int or not 0 <= max_staged_pages < 2**63:
+        raise ValueError("Invalid bitmap directory staged-page limit")
+    size = _invoke(runtime, 6, 11, write_set)
+    if size > max_write_set_bytes:
+        raise ValueError("Bitmap directory write-set byte limit exceeded")
+    with ExitStack() as resources:
+        def buffer(length):
+            handle = _invoke(runtime, 6, 10, length)
+            resources.callback(_invoke, runtime, 6, 17, handle)
+            return handle
+
+        private, directory, source, node_source, edge_source, totals, summary = (
+            buffer(length) for length in (size, PAGE_SIZE, len(packed_removals), len(packed_nodes),
+                                          len(packed_edges), 16, 16))
+        _invoke(runtime, 6, 15, write_set, 0, private, 0, size)
+        _rooted_catalog_tables(runtime, private, **validation, _gubid_directory=True)
+        _invoke(runtime, 18, 4, private, 1, directory)
+        for handle, data in ((source, packed_removals), (node_source, packed_nodes), (edge_source, packed_edges)):
+            runtime.write_buffer(handle, bytes(data))
+        inserted = _invoke(runtime, 68, 266, private, directory, table_count, source, node_source, edge_source,
+                           max_operations, nodes, edges, max_value_bytes, max_staged_pages, max_records,
+                           max_total_bytes, ROUTING_CAPACITY * (PAGE_SIZE - LEAF_HEADER), totals, summary)
+        data = runtime.read_buffer(summary, 16)
+        removed_nodes, removed_edges = (int.from_bytes(data[offset:offset + 8], "little") for offset in (0, 8))
+        expected_nodes = sum(item["op"] == "remove_node" for item in removals)
+        expected_edges = sum(item["op"] == "remove_edge" for item in removals)
+        if inserted != physical_nodes + edges or (removed_nodes, removed_edges) != (expected_nodes, expected_edges):
+            raise ValueError("Graph removal or creation count changed during staging")
+        _rooted_catalog_tables(runtime, private, **validation, _gubid_directory=True)
+        _invoke(runtime, 6, 15, private, 0, write_set, 0, size)
+    return {"removed_nodes": removed_nodes, "removed_edges": removed_edges,
+            "removed_bindings": len(removals) - removed_nodes - removed_edges, "nodes": nodes, "edges": edges}
+
+
 def stage_rooted_bitmap_remove_batch_gubid_draft(
         runtime, write_set, operations, *, table_count, max_directory_pages, max_ranges, max_file_pages,
         max_owned_pages, max_write_set_bytes, max_staged_pages, max_value_bytes, max_records,

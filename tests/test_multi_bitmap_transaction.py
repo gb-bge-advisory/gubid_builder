@@ -5266,7 +5266,7 @@ class MultiBitmapTransactionTests(unittest.TestCase):
             signature = next(function["signature"] for function in functions if function["node_id"] == item["node_id"])
             self.assertTrue(all(argument["intention"] for argument in signature["parameters"]))
             self.assertTrue(signature["returns"][0]["intention"])
-        expected_exports = list(range(1, 266))
+        expected_exports = list(range(1, 267))
         self.assertEqual(json.loads(self.transaction_manifests["shared"].read_text())["exports"], expected_exports)
         intentions = read_library(self.loaded[68]._name)
         self.assertEqual([item["external_id"] for item in intentions["exports"]], expected_exports)
@@ -17954,6 +17954,76 @@ class MultiBitmapTransactionTests(unittest.TestCase):
         self.assertEqual(json.dumps(identity_operations, sort_keys=True), identity_original)
         with CatalogSnapshot(identity_reference, multi_bitmap=True) as snapshot:
             self.assertEqual(compare(runtime, snapshot, identities, **snapshot_limits)["edges"], None)
+        remove_create = bitmap_directory.stage_rooted_bitmap_remove_create_gubid_draft
+        edge_id = identity_reference_result["edges"][0]
+        removals = [{"op": "remove_edge", "id": edge_id}]
+        creations = [{"op": "edge", "id": edge_id, "source": aliases["first"], "target": aliases["second"],
+                      "kind": 2, "position": 0}]
+        remove_create_input = json.dumps([removals, creations], sort_keys=True)
+        ordered_limits = auto_limits | {"max_operations": 2}
+        ordered = self.buffer(size)
+        self.assertEqual(self.call(6, 15, identities, 0, ordered, 0, size), (0, 0))
+        ordered_before = self.contents(ordered, size)
+        directory, remove_source, node_source, edge_source, totals, summary = (
+            self.buffer(length) for length in (PAGE_SIZE, 24, 0, 56, 16, 16))
+        self.assertEqual(self.call(18, 4, ordered, 1, directory), (0, 1))
+        self.write(remove_source, bitmap_directory._pack_graph_removals(removals, 2))
+        packed_nodes, packed_edges, _, _, _ = bitmap_directory._pack_graph_creations(creations, 2, 256, 9)
+        self.write(node_source, packed_nodes)
+        self.write(edge_source, packed_edges)
+        direct_args = (ordered, directory, 9, remove_source, node_source, edge_source, 2, 0, 1, 256, 48, 50,
+                       5000, ROUTING_CAPACITY * (PAGE_SIZE - LEAF_HEADER), totals, summary)
+        for first in (0, 1, 3, 4, 5, 14, 15):
+            for second in (0, 1, 3, 4, 5, 14, 15):
+                if second <= first:
+                    continue
+                invalid = list(direct_args)
+                invalid[second] = invalid[first]
+                self.assertNotEqual(self.call(68, 266, *invalid)[0], 0)
+        for index, value in ((6, 1), (7, -1), (15, cache)):
+            invalid = list(direct_args)
+            invalid[index] = value
+            self.assertNotEqual(self.call(68, 266, *invalid)[0], 0)
+        self.assertEqual(self.contents(ordered, size), ordered_before)
+        with self.assertRaises((ValueError, NativeCatalogError)):
+            bitmap_directory.stage_rooted_bitmap_create_edit_remove_gubid_draft(
+                runtime, ordered, creations, [], removals, **ordered_limits,
+                max_intention_bytes=0, max_constant_bytes=0)
+        self.assertEqual(self.contents(ordered, size), ordered_before)
+        with self.assertRaisesRegex(ValueError, "operation limit"):
+            remove_create(runtime, ordered, removals, creations, **(ordered_limits | {"max_operations": 1}))
+        self.assertEqual(self.contents(ordered, size), ordered_before)
+        with self.assertRaises((ValueError, NativeCatalogError)):
+            remove_create(runtime, ordered, removals, [creations[0] | {"target": base + 999}],
+                          **ordered_limits)
+        self.assertEqual(self.contents(ordered, size), ordered_before)
+
+        def fail_remove_create(call, library, operation, *values):
+            result = invoke(call, library, operation, *values)
+            if (library, operation) == (68, 266):
+                raise RuntimeError("injected remove-create failure")
+            return result
+
+        with patch.object(bitmap_directory, "_invoke", side_effect=fail_remove_create):
+            with self.assertRaisesRegex(RuntimeError, "injected remove-create"):
+                remove_create(runtime, ordered, removals, creations, **ordered_limits)
+        self.assertEqual(self.contents(ordered, size), ordered_before)
+        ordered_reference = self.root / "remove-create-reference.sqlite"
+        with closing(sqlite3.connect(identity_reference)) as source, closing(sqlite3.connect(ordered_reference)) as target:
+            source.backup(target)
+        with closing(sqlite3.connect(ordered_reference)) as reference:
+            self.assertEqual(reference.execute("DELETE FROM edges WHERE id = ?", (edge_id,)).rowcount, 1)
+            reference.execute("INSERT INTO edges (id, source_id, target_id, kind, position) VALUES (?, ?, ?, ?, ?)",
+                              (edge_id, creations[0]["source"], creations[0]["target"], 2, 0))
+            reference.commit()
+        with patch("sqlite3.connect", side_effect=AssertionError("SQLite must not be used")):
+            self.assertEqual(remove_create(runtime, ordered, removals, creations, **ordered_limits),
+                             {"removed_nodes": 0, "removed_edges": 1, "removed_bindings": 0,
+                              "nodes": 0, "edges": 1})
+        self.assertEqual(json.dumps([removals, creations], sort_keys=True), remove_create_input)
+        self.assertEqual(self.contents(identities, size), ordered_before)
+        with CatalogSnapshot(ordered_reference, multi_bitmap=True) as snapshot:
+            self.assertEqual(compare(runtime, snapshot, ordered, **snapshot_limits)["edges"], None)
         phased_identity_reference = self.root / "automatic-identities-phases-reference.sqlite"
         initialize(phased_identity_reference)
         phase_creations = [

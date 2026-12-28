@@ -8329,6 +8329,56 @@ def build():
                           "Planning does not reserve, stage or publish."),
         return_argument_intention="Number of planned automatic edge IDs.")
 
+    def remove_then_create_draft(block, args):
+        s = Steps(block)
+        state = s.declare(c(0), "Check the shared operation budget and isolate caller buffers.")
+        cache = s.declare(call(18, 9, a(args, 0)), "Borrow the active write set's cache.")
+        handles = (a(args, 0), v(cache), *(a(args, index) for index in (1, 3, 4, 5, 14, 15)))
+        for index, first in enumerate(handles):
+            for second in handles[index + 1:]:
+                s.require(eq(eq(first, second), c(0)), state, "bounds_exception")
+        for index in (6, 7, 8):
+            s.require(le(c(0), a(args, index)), state, "bounds_exception")
+        length = s.declare(g.native_call(6, 11, a(args, 3)), "Measure logical removal entries.")
+        s.require(eq(op("remainder", v(length), c(24)), c(0)), state, "bounds_exception")
+        removals = s.declare(op("divide", v(length), c(24)), "Count logical removals.")
+        s.require(le(v(removals), a(args, 6)), state, "bounds_exception")
+        remaining = s.declare(op("subtract", a(args, 6), v(removals)), "Bound creation operations.")
+        s.require(le(a(args, 7), v(remaining)), state, "bounds_exception")
+        s.require(le(a(args, 8), op("subtract", v(remaining), a(args, 7))), state, "bounds_exception")
+        removed = s.declare(g.call(
+            remove_graph_fn, remove_graph_args,
+            (a(args, 0), a(args, 1), a(args, 2), a(args, 3), a(args, 6),
+             *(a(args, index) for index in range(9, 16)))),
+            "Remove explicit graph records and validate the intermediate draft.")
+        s.require(eq(v(removed), v(removals)), state)
+        inserted = s.declare(g.call(
+            create_draft_fn, create_draft_args,
+            (a(args, 0), a(args, 1), a(args, 2), a(args, 4), a(args, 5), a(args, 7), a(args, 8),
+             *(a(args, index) for index in range(9, 15)))),
+            "Create explicit graph records and validate the final draft.")
+        return v(inserted), s.position
+
+    g.function(
+        266, ("int64",) * 16, "int64", "Remove then create graph records on a private draft.",
+        remove_then_create_draft,
+        parameter_intentions=("Disposable private active write set bound to a stable exclusively locked cache.",
+                              "Distinct caller-validated directory page.", "Catalog table count, nine or ten.",
+                              "Distinct packed 24-byte logical removal entries.",
+                              "Distinct framed logical node-creation stream.",
+                              "Distinct packed 56-byte logical edge-creation stream.",
+                              "Nonnegative shared logical-operation limit.",
+                              "Nonnegative maximum created nodes.", "Nonnegative maximum created edges.",
+                              "Nonnegative maximum record bytes.", "Nonnegative maximum staged pages.",
+                              "Nonnegative maximum total catalog records.", "Nonnegative maximum catalog bytes.",
+                              "Nonnegative per-tree logical footprint limit.",
+                              "Distinct 16-byte output receiving final record bytes and count.",
+                              "Distinct 16-byte output receiving removed node and edge counts."),
+        result_intention=("Number of inserted physical records. Each removal and creation phase must leave a "
+                          "valid draft. Caller validates complete ownership and table mapping before and after, "
+                          "holds the exclusive view stable and discards the private set and both outputs on "
+                          "failure. No indexes, overflow allocation or reclamation, splits or publication."),
+        return_argument_intention="Number of inserted physical records.")
     document = g.document()
     document["metadata"][0]["library_id"] = 68
     return document
