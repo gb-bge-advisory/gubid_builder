@@ -6,8 +6,8 @@ status changes, and keep history elsewhere.
 ## Status
 
 - Development follows [EnhancementPlan.md](EnhancementPlan.md): phases A and B
-  are done; C (minimum viable database, coding guide, one family rewritten) and
-  D (helper and compiler on the GUBID database) remain.
+  are done; C is implemented and D (helper and compiler on the GUBID database)
+  is next.
 - SQLite stays authoritative until the gates in
   [AutopilotRoadmap.md](AutopilotRoadmap.md) pass and the user approves.
 - Windows journal publication and recovery are unsupported.
@@ -25,6 +25,8 @@ status changes, and keep history elsewhere.
 | Vision and design | [LanguageVision.md](LanguageVision.md), [Architecture.md](Architecture.md), [DatabaseArchitecture.md](DatabaseArchitecture.md) |
 | Python/SQLite dependencies still to replace | [PythonAndGubid.md](PythonAndGubid.md) |
 | Library operations (generated) | [LibraryReference.md](LibraryReference.md) |
+| How to write GUBID code; language plan | [CodingInGubid.md](CodingInGubid.md), `scripts/builder.py` |
+| Database scope for the helper and compiler | [MinimumViableDatabase.md](MinimumViableDatabase.md) |
 | Compiler and helper | `gubid/` |
 | Database libraries | `scripts/generate_*.py` write `gubid/data/stdlib/*.json` |
 | User messages | `autopilot_piloting/` (move read files to `history/`) |

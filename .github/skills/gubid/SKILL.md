@@ -706,6 +706,8 @@ autopilot inbox and question/answer file protocol.
   aggregates, and `gubid-aggregate-values-v2` supports nested aggregates, with
   manually authored importing prototypes and build-time structural signature checks. See
   `Human-AI/Aggregates.md` for representation, ABI limitations and remaining work.
+  Before authoring or generating library graphs, follow the size rules in
+  `Human-AI/CodingInGubid.md` (shared helpers in `scripts/builder.py`).
   Source library 36 uses aggregate values internally for nullable metadata
   descriptors while preserving its existing scalar exports and record format.
   Registry 16 adds distinct numeric- and byte-buffer handle types and
