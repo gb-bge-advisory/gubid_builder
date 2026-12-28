@@ -28,12 +28,23 @@ typedef struct { const unsigned char *data; size_t length; } gubid_bytes;
 enum { INVALID_UTF8 = 9, NOT_FOUND = 10, EXISTS = 11, IO_ERROR = 12,
        ALLOCATION = 13, INVALID_PATH = 14, BOUNDS = 16, RANGE = 18 };
 
-typedef struct file_handle {
+typedef struct handle {
     int64_t id;
+    struct handle *next;
+} handle;
+
+/* Chained hash table giving constant-time lookup of never-reused ids. */
+typedef struct {
+    handle **slots;
+    size_t size;
+    size_t count;
+} handle_table;
+
+typedef struct file_handle {
+    handle link;
     int fd;
     int locked;
     int writable;
-    struct file_handle *next;
 } file_handle;
 
 typedef struct allocation {
@@ -42,27 +53,68 @@ typedef struct allocation {
 } allocation;
 
 typedef struct byte_buffer {
-    int64_t id;
+    handle link;
     size_t length;
     unsigned char *data;
-    struct byte_buffer *next;
 } byte_buffer;
 
-static file_handle *files;
+static handle_table files;
 static allocation *allocations;
-static byte_buffer *buffers;
+static handle_table buffers;
 static int64_t next_id = 1;
 
+/* Call before insertion. A failed growth only lengthens the chains. */
+static int handle_reserve(handle_table *table) {
+    if (table->count < table->size) return 1;
+    size_t size = table->size ? table->size * 2 : 64;
+    handle **slots = size <= SIZE_MAX / sizeof(*slots) ? calloc(size, sizeof(*slots)) : NULL;
+    if (!slots) return table->size != 0;
+    for (size_t index = 0; index < table->size; index++) {
+        while (table->slots[index]) {
+            handle *item = table->slots[index];
+            table->slots[index] = item->next;
+            item->next = slots[(uint64_t)item->id & (size - 1)];
+            slots[(uint64_t)item->id & (size - 1)] = item;
+        }
+    }
+    free(table->slots);
+    table->slots = slots;
+    table->size = size;
+    return 1;
+}
+
+static void handle_insert(handle_table *table, handle *item) {
+    handle **slot = &table->slots[(uint64_t)item->id & (table->size - 1)];
+    item->next = *slot;
+    *slot = item;
+    table->count++;
+}
+
+static handle *handle_find(const handle_table *table, int64_t id) {
+    if (!table->size) return NULL;
+    handle *item = table->slots[(uint64_t)id & (table->size - 1)];
+    while (item && item->id != id) item = item->next;
+    return item;
+}
+
+static handle *handle_take(handle_table *table, int64_t id) {
+    if (!table->size) return NULL;
+    handle **link = &table->slots[(uint64_t)id & (table->size - 1)];
+    while (*link && (*link)->id != id) link = &(*link)->next;
+    handle *item = *link;
+    if (item) {
+        *link = item->next;
+        table->count--;
+    }
+    return item;
+}
+
 static file_handle *find(int64_t id) {
-    for (file_handle *item = files; item; item = item->next)
-        if (item->id == id) return item;
-    return NULL;
+    return (file_handle *)handle_find(&files, id);
 }
 
 static byte_buffer *find_buffer(int64_t id) {
-    for (byte_buffer *item = buffers; item; item = item->next)
-        if (item->id == id) return item;
-    return NULL;
+    return (byte_buffer *)handle_find(&buffers, id);
 }
 
 static int buffer_range(byte_buffer *item, int64_t start, int64_t count) {
@@ -196,28 +248,37 @@ static int unlock_file(int fd) { return flock(fd, LOCK_UN); }
 #endif
 
 void gubid_positioned_file_cleanup(void) {
-    while (files) {
-        file_handle *item = files;
-        files = item->next;
-        close_file(item->fd);
-        free(item);
+    for (size_t index = 0; index < files.size; index++) {
+        while (files.slots[index]) {
+            file_handle *item = (file_handle *)files.slots[index];
+            files.slots[index] = item->link.next;
+            close_file(item->fd);
+            free(item);
+        }
     }
+    free(files.slots);
+    files = (handle_table){0};
     while (allocations) {
         allocation *item = allocations;
         allocations = item->next;
         free(item->data);
         free(item);
     }
-    while (buffers) {
-        byte_buffer *item = buffers;
-        buffers = item->next;
-        free(item->data);
-        free(item);
+    for (size_t index = 0; index < buffers.size; index++) {
+        while (buffers.slots[index]) {
+            byte_buffer *item = (byte_buffer *)buffers.slots[index];
+            buffers.slots[index] = item->link.next;
+            free(item->data);
+            free(item);
+        }
     }
+    free(buffers.slots);
+    buffers = (handle_table){0};
 }
 
 int64_t gubid_lib_6_fn_1(gubid_text path, int64_t mode, int64_t *result) {
     if (mode < 0 || mode > 2 || !next_id) return RANGE;
+    if (!handle_reserve(&files)) return ALLOCATION;
     file_handle *item = malloc(sizeof(*item));
     if (!item) return ALLOCATION;
     int error = open_path(path, mode, &item->fd);
@@ -227,22 +288,18 @@ int64_t gubid_lib_6_fn_1(gubid_text path, int64_t mode, int64_t *result) {
         free(item);
         return IO_ERROR;
     }
-    item->id = next_id;
+    item->link.id = next_id;
     next_id = next_id == INT64_MAX ? 0 : next_id + 1;
     item->locked = 0;
     item->writable = mode != 0;
-    item->next = files;
-    files = item;
-    *result = item->id;
+    handle_insert(&files, &item->link);
+    *result = item->link.id;
     return 0;
 }
 
 int64_t gubid_lib_6_fn_2(int64_t id, int64_t *result) {
-    file_handle **link = &files;
-    while (*link && (*link)->id != id) link = &(*link)->next;
-    if (!*link) return BOUNDS;
-    file_handle *item = *link;
-    *link = item->next;
+    file_handle *item = (file_handle *)handle_take(&files, id);
+    if (!item) return BOUNDS;
     int error = close_file(item->fd) ? IO_ERROR : 0;
     free(item);
     if (!error) *result = 0;
@@ -334,16 +391,16 @@ int64_t gubid_lib_6_fn_9(int64_t id, int64_t *result) {
 
 int64_t gubid_lib_6_fn_10(int64_t length, int64_t *result) {
     if (length < 0 || (uint64_t)length > SIZE_MAX || !next_id) return RANGE;
+    if (!handle_reserve(&buffers)) return ALLOCATION;
     byte_buffer *item = malloc(sizeof(*item));
     if (!item) return ALLOCATION;
     item->length = (size_t)length;
     item->data = calloc(item->length ? item->length : 1, 1);
     if (!item->data) { free(item); return ALLOCATION; }
-    item->id = next_id;
+    item->link.id = next_id;
     next_id = next_id == INT64_MAX ? 0 : next_id + 1;
-    item->next = buffers;
-    buffers = item;
-    *result = item->id;
+    handle_insert(&buffers, &item->link);
+    *result = item->link.id;
     return 0;
 }
 
@@ -414,11 +471,8 @@ int64_t gubid_lib_6_fn_16(int64_t id, int64_t length, int64_t *result) {
 }
 
 int64_t gubid_lib_6_fn_17(int64_t id, int64_t *result) {
-    byte_buffer **link = &buffers;
-    while (*link && (*link)->id != id) link = &(*link)->next;
-    if (!*link) return BOUNDS;
-    byte_buffer *item = *link;
-    *link = item->next;
+    byte_buffer *item = (byte_buffer *)handle_take(&buffers, id);
+    if (!item) return BOUNDS;
     free(item->data);
     free(item);
     *result = 0;
@@ -759,7 +813,7 @@ int64_t gubid_lib_6_fn_25(int64_t database, gubid_text directory, gubid_text dat
     file_handle *item = NULL;
     if (!error && !absent) {
         if (!next_id) error = RANGE;
-        else if (!(item = malloc(sizeof(*item)))) error = ALLOCATION;
+        else if (!handle_reserve(&files) || !(item = malloc(sizeof(*item)))) error = ALLOCATION;
     }
     if (error) {
         if (fd >= 0) close_file(fd);
@@ -769,14 +823,13 @@ int64_t gubid_lib_6_fn_25(int64_t database, gubid_text directory, gubid_text dat
         *result = 0;
         return 0;
     }
-    item->id = next_id;
+    item->link.id = next_id;
     next_id = next_id == INT64_MAX ? 0 : next_id + 1;
     item->fd = fd;
     item->locked = 2;
     item->writable = 1;
-    item->next = files;
-    files = item;
-    *result = item->id;
+    handle_insert(&files, &item->link);
+    *result = item->link.id;
     return 0;
 #endif
 }

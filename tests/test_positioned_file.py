@@ -585,6 +585,21 @@ raise AssertionError('injected crash did not occur')
         self.assertEqual(self.call(17, args(handle))[0], 16)
         self.assertNotEqual(self.call(10, args(0))[1].value, handle)
 
+    def test_many_buffers_survive_table_growth_and_stay_stale_after_release(self):
+        args = lambda *values: [(ctypes.c_int64, item) for item in values]
+        handles = [self.call(10, args(1))[1].value for _ in range(1000)]
+        for index, handle in enumerate(handles):
+            self.assertEqual(self.call(13, args(handle, 0, index % 256))[0], 0)
+        for handle in handles[::3]:
+            self.assertEqual(self.call(17, args(handle))[0], 0)
+        self.assertNotIn(self.call(10, args(1))[1].value, handles)
+        for index, handle in enumerate(handles):
+            code, result = self.call(12, args(handle, 0))
+            if index % 3:
+                self.assertEqual((code, result.value), (0, index % 256))
+            else:
+                self.assertEqual(code, 16)
+
     def test_native_bulk_buffer_read_checks_range_and_lifetime(self):
         args = lambda *values: [(ctypes.c_int64, item) for item in values]
         _, allocated = self.call(10, args(4))

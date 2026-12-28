@@ -66,6 +66,18 @@ class NumericRuntimeTests(unittest.TestCase):
         self.assertNotEqual(handle, new_handle)
         self.assertEqual(self.call(3, handle, 0)[0], 16)
 
+    def test_many_handles_survive_table_growth_and_stay_stale_after_release(self):
+        handles = [self.call(1, 1)[1] for _ in range(1000)]
+        for index, handle in enumerate(handles):
+            self.assertEqual(self.call(4, handle, 0, index), (0, 0))
+        for handle in handles[::3]:
+            self.assertEqual(self.call(7, handle), (0, 0))
+        replacement = self.call(1, 1)[1]
+        self.assertNotIn(replacement, handles)
+        for index, handle in enumerate(handles):
+            expected = (16, -999) if index % 3 == 0 else (0, index)
+            self.assertEqual(self.call(3, handle, 0), expected)
+
     def test_fill_and_overlap_copy_are_bounds_checked(self):
         _, handle = self.call(1, 4)
         for index, value in enumerate((1, 2, 3, 4)):

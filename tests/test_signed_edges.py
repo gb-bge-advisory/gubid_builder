@@ -944,7 +944,7 @@ class SignedEdgesTests(unittest.TestCase):
                 str(self.root / "snapshot-import"), scratch, 123, directory_path=str(self.root),
                 database_name="snapshot-import", journal_name="snapshot-bootstrap-journal")
             error, cache = self.call(11, 1, database, 1, 123, scratch)
-            self.assertEqual(error, 0, (table, size, after))
+            self.assertEqual(error, 0)
         buffer = self.buffer(3)
         runtime.write_buffer(buffer, b"\x00\xffA")
         self.assertEqual(self.contents(buffer, 3), b"\x00\xffA")

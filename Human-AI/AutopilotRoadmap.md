@@ -1,7 +1,7 @@
 # Ordered implementation roadmap
 
-**Development is paused until the user explicitly authorizes resumption.**
-This pause overrides the normal autopilot instruction to keep working.
+The current work order is the accepted [EnhancementPlan.md](EnhancementPlan.md);
+this roadmap defines the longer-term order and gates.
 Current state and pending Windows validation are in
 [SessionGuide.md](SessionGuide.md) and [Progress.md](Progress.md).
 

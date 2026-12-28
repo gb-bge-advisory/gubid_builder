@@ -12,13 +12,41 @@ typedef struct buffer {
     struct buffer *next;
 } buffer;
 
-static buffer *buffers;
+/* Chained hash table giving constant-time lookup of never-reused ids. */
+static buffer **slots;
+static size_t slot_count;
+static size_t buffer_count;
 static int64_t next_id = 1;
 
+static buffer **slot(int64_t id) {
+    return &slots[(uint64_t)id & (slot_count - 1)];
+}
+
+/* Call before insertion. A failed growth only lengthens the chains. */
+static int reserve(void) {
+    if (buffer_count < slot_count) return 1;
+    size_t size = slot_count ? slot_count * 2 : 64;
+    buffer **grown = size <= SIZE_MAX / sizeof(*grown) ? calloc(size, sizeof(*grown)) : NULL;
+    if (!grown) return slot_count != 0;
+    for (size_t index = 0; index < slot_count; index++) {
+        while (slots[index]) {
+            buffer *item = slots[index];
+            slots[index] = item->next;
+            item->next = grown[(uint64_t)item->id & (size - 1)];
+            grown[(uint64_t)item->id & (size - 1)] = item;
+        }
+    }
+    free(slots);
+    slots = grown;
+    slot_count = size;
+    return 1;
+}
+
 static buffer *find(int64_t id) {
-    for (buffer *item = buffers; item; item = item->next)
-        if (item->id == id) return item;
-    return NULL;
+    if (!slot_count) return NULL;
+    buffer *item = *slot(id);
+    while (item && item->id != id) item = item->next;
+    return item;
 }
 
 static int valid_length(int64_t length) {
@@ -31,17 +59,24 @@ static int valid_range(buffer *item, int64_t start, int64_t count) {
 }
 
 void gubid_numeric_buffer_cleanup(void) {
-    while (buffers) {
-        buffer *item = buffers;
-        buffers = item->next;
-        free(item->data);
-        free(item);
+    for (size_t index = 0; index < slot_count; index++) {
+        while (slots[index]) {
+            buffer *item = slots[index];
+            slots[index] = item->next;
+            free(item->data);
+            free(item);
+        }
     }
+    free(slots);
+    slots = NULL;
+    slot_count = 0;
+    buffer_count = 0;
 }
 
 int64_t gubid_lib_5_fn_1(int64_t length, int64_t *result) {
     if (!valid_length(length)) return RANGE;
     if (!next_id) return RANGE;
+    if (!reserve()) return ALLOCATION;
     buffer *item = malloc(sizeof(*item));
     if (!item) return ALLOCATION;
     item->length = (size_t)length;
@@ -49,8 +84,9 @@ int64_t gubid_lib_5_fn_1(int64_t length, int64_t *result) {
     if (!item->data) { free(item); return ALLOCATION; }
     item->id = next_id;
     next_id = next_id == INT64_MAX ? 0 : next_id + 1;
-    item->next = buffers;
-    buffers = item;
+    item->next = *slot(item->id);
+    *slot(item->id) = item;
+    buffer_count++;
     *result = item->id;
     return 0;
 }
@@ -101,11 +137,13 @@ int64_t gubid_lib_5_fn_6(int64_t source, int64_t source_start, int64_t destinati
 }
 
 int64_t gubid_lib_5_fn_7(int64_t id, int64_t *result) {
-    buffer **link = &buffers;
+    if (!slot_count) return BOUNDS;
+    buffer **link = slot(id);
     while (*link && (*link)->id != id) link = &(*link)->next;
     if (!*link) return BOUNDS;
     buffer *item = *link;
     *link = item->next;
+    buffer_count--;
     free(item->data);
     free(item);
     *result = 0;

@@ -7,7 +7,7 @@ Comments describe what is included and actually verified; use
 `pending` for results not yet obtained. Do not mark the database ready or
 switch away from SQLite without the roadmap's gates and explicit approval.
 
-**Development is paused until the user explicitly authorizes resumption.**
+Development resumed on 2026-12-28 under [EnhancementPlan.md](EnhancementPlan.md).
 
 | Step | Status | Comment |
 | --- | --- | --- |
@@ -962,3 +962,4 @@ switch away from SQLite without the roadmap's gates and explicit approval.
 | Windows cross-build | Passed locally | Focused MinGW static and shared cross-build passed through 80:43. This is cross-compilation, not native Windows execution. The Windows validation harness passed 15 Linux tests. |
 | Native Windows validation | Pending | `Windows-Validation/20261228-joint-update-splitting/validate.ps1` pins its introducing commit and covers joint splitting and earlier work in that snapshot. Native execution and skips remain to be reported; Windows journal publication and recovery remain unsupported. |
 | Project pause and handoff | Documented | The user requested a break after the current task. The new-session guide, roadmap and project guidance record that development remains paused until explicit authorization. The old implementation plan is archived as unmaintained history; original user decisions are preserved. |
+| A. Constant-time runtime handles | Verified locally | Positioned files, byte buffers and numeric buffers are found through hash tables instead of linked lists; ids stay sequential and never reused. Linux runtime tests passed with MinGW `-Werror` compilation. The `test_signed_edges` undefined-name bug is fixed. Stdlib cache is `toolchain-v10`. Native Windows validation pending. |

@@ -3,8 +3,11 @@
 Read `Human-AI/SessionGuide.md`, `.github/skills/gubid/SKILL.md` and the referenced requirements and
 decision records before changing language semantics.
 
-**Development is paused until the user explicitly authorizes resumption.**
-This overrides the normal autopilot instruction to continue working.
+**Development resumed on 2026-12-28.** The user authorized the accepted plan of
+the enhancement review (runtime and test speed, benchmarks, variant
+consolidation, cheaper authoring, the GUBID-database vertical slice, lighter
+documentation). Continue until it is complete or the user stops it through the
+`autopilot_piloting/` inbox.
 
 The user prefers broad, useful standard libraries: when adding or extending a
 library, implement the classic useful operations supported by the language,

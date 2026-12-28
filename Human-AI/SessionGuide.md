@@ -1,11 +1,8 @@
 # New-session guide
 
-**Development is paused until the user explicitly authorizes resumption.**
-The user's break directive overrides normal instructions to continue in
-autopilot. Do not start another development milestone merely because a
-Windows result arrives. When authorized, check the inbox and progress first,
-then process pending validation results, assess the database coordination and
-qualification work in the roadmap, and use the current contracts below.
+Development resumed on 2026-12-28. The current work order is
+[EnhancementPlan.md](EnhancementPlan.md). Check the `autopilot_piloting/` inbox
+and progress first.
 SQLite remains authoritative until the qualification gates and explicit
 approval; Windows journal publication and recovery remain unsupported.
 
