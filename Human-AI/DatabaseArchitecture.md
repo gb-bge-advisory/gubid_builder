@@ -2476,6 +2476,13 @@ Automatic identities are selected after removals, so removed IDs can be
 reused. Optional creation splitting, creation overflow allocation and removed
 overflow reclamation are bounded. Both graph phases must be valid; this
 unindexed wrapper does not publish.
+The indexed and discoverable-index variants retain complete index and
+external page reservations during the same private graph phases. They collect
+initial and final primary-edge pairs with 80:3, apply index differences with
+80:2 and validate final graph/index parity before copying the private draft.
+Indexes are transiently stale only inside disposable drafts. This composition
+does not publish and requires the same stable exclusive view and failure
+discard rules.
 `stage_rooted_bitmap_auto_identity_batch_gubid_draft` combines both planners
 through 68:263 with the unindexed version-two creation path. It returns edge IDs in input
 order, skips all explicit edge IDs and resolves node alias tokens with 78:3.

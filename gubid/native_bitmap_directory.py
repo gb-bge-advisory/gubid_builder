@@ -5968,7 +5968,7 @@ def stage_rooted_bitmap_remove_auto_identity_gubid_draft(
         runtime, write_set, removals, creations, *, table_count, max_directory_pages, max_ranges,
         max_file_pages, max_owned_pages, max_write_set_bytes, max_staged_pages, max_value_bytes,
         max_records, max_total_bytes, max_operations, auto_split_creations=False, max_creation_splits=0,
-        allocate_creation_overflow=False, reclaim_removed_overflow=False):
+        allocate_creation_overflow=False, reclaim_removed_overflow=False, _reserved_pages=(), _pair_output=None):
     """Remove graph records, then plan and stage automatic identities privately.
 
     Both phases must leave valid drafts. Automatically allocated nodes need
@@ -5991,7 +5991,7 @@ def stage_rooted_bitmap_remove_auto_identity_gubid_draft(
         raise ValueError("Invalid bitmap directory write-set byte limit")
     if type(max_staged_pages) is not int or not 0 <= max_staged_pages < 2**63:
         raise ValueError("Invalid bitmap directory staged-page limit")
-    validation = dict(table_count=table_count, other_pages=(), max_directory_pages=max_directory_pages,
+    validation = dict(table_count=table_count, other_pages=_reserved_pages, max_directory_pages=max_directory_pages,
                       max_ranges=max_ranges, max_file_pages=max_file_pages, max_owned_pages=max_owned_pages,
                       max_value_bytes=max_value_bytes, max_records=max_records, max_total_bytes=max_total_bytes)
     _validate_catalog_draft_limits(**validation)
@@ -6018,6 +6018,11 @@ def stage_rooted_bitmap_remove_auto_identity_gubid_draft(
         _invoke(runtime, 6, 15, write_set, 0, private, 0, size)
         _rooted_catalog_tables(runtime, private, **validation, _gubid_directory=True)
         _invoke(runtime, 18, 4, private, 1, directory)
+        if _pair_output is not None:
+            pair_limit, before_pairs, after_pairs = _pair_output(
+                sum(item.get("op") == "edge" for item in creations),
+                sum(item.get("op") == "remove_edge" for item in removals))
+            _invoke(runtime, 80, 3, private, directory, pair_limit, before_pairs)
         for handle, data in ((source, packed_removals), (node_requests, node_data), (edge_requests, edge_data)):
             runtime.write_buffer(handle, bytes(data))
         if reclaim_removed_overflow:
@@ -6054,13 +6059,23 @@ def stage_rooted_bitmap_remove_auto_identity_gubid_draft(
         expected_edges = sum(item["op"] == "remove_edge" for item in removals)
         if (removed_nodes, removed_edges) != (expected_nodes, expected_edges):
             raise ValueError("Graph removal count changed during staging")
-        created = stage_rooted_bitmap_create_batch_gubid_draft(
-            runtime, private, normalized, table_count=table_count, max_directory_pages=max_directory_pages,
-            max_ranges=max_ranges, max_file_pages=max_file_pages, max_owned_pages=max_owned_pages,
-            max_write_set_bytes=max_write_set_bytes, max_staged_pages=max_staged_pages, max_value_bytes=max_value_bytes,
-            max_records=max_records, max_total_bytes=max_total_bytes, max_operations=max_operations - len(removals),
-            auto_split_creations=auto_split_creations, max_splits=max_creation_splits,
-            allocate_overflow=allocate_creation_overflow)
+        creation_limits = dict(table_count=table_count, max_directory_pages=max_directory_pages,
+                               max_ranges=max_ranges, max_file_pages=max_file_pages, max_owned_pages=max_owned_pages,
+                               max_write_set_bytes=max_write_set_bytes, max_staged_pages=max_staged_pages,
+                               max_value_bytes=max_value_bytes, max_records=max_records, max_total_bytes=max_total_bytes,
+                               max_operations=max_operations - len(removals))
+        if _pair_output is None:
+            created = stage_rooted_bitmap_create_batch_gubid_draft(
+                runtime, private, normalized, **creation_limits, auto_split_creations=auto_split_creations,
+                max_splits=max_creation_splits, allocate_overflow=allocate_creation_overflow)
+        else:
+            created = stage_rooted_bitmap_remove_create_gubid_draft(
+                runtime, private, [], normalized, **creation_limits, auto_split_creations=auto_split_creations,
+                max_creation_splits=max_creation_splits, allocate_creation_overflow=allocate_creation_overflow,
+                _reserved_pages=_reserved_pages)
+            created = {"nodes": created["nodes"], "edges": created["edges"]}
+            _invoke(runtime, 18, 4, private, 1, directory)
+            _invoke(runtime, 80, 3, private, directory, pair_limit, after_pairs)
         _invoke(runtime, 6, 15, private, 0, write_set, 0, size)
     return {"removed_nodes": removed_nodes, "removed_edges": removed_edges,
             "removed_bindings": len(removals) - removed_nodes - removed_edges,
@@ -7864,6 +7879,39 @@ def _stage_rooted_bitmap_indexed_graph_batch(runtime, write_set, outgoing_root_p
             "incoming_changes": counts[2] + counts[3]}
 
 
+def stage_rooted_bitmap_indexed_remove_auto_identity_gubid_draft(
+        runtime, write_set, outgoing_root_page, incoming_root_page, removals, creations, *,
+        table_count, max_children, max_scanned_edges, other_pages=(), max_directory_pages, max_ranges,
+        max_file_pages, max_owned_pages, max_write_set_bytes, max_staged_pages, max_value_bytes,
+        max_records, max_total_bytes, max_operations, auto_split_creations=False, max_creation_splits=0,
+        allocate_creation_overflow=False, reclaim_removed_overflow=False):
+    """Stage removals, post-removal automatic identities and both indexes privately.
+
+    Both graph phases must be valid. Keep the exclusive view and complete
+    reservations stable; this does not publish. Discard the original after a
+    failed final copy.
+    """
+    def stage_primary(private, reservations, pair_output, index_output):
+        outcome = stage_rooted_bitmap_remove_auto_identity_gubid_draft(
+            runtime, private, removals, creations, table_count=table_count,
+            max_directory_pages=max_directory_pages, max_ranges=max_ranges, max_file_pages=max_file_pages,
+            max_owned_pages=max_owned_pages, max_write_set_bytes=max_write_set_bytes,
+            max_staged_pages=max_staged_pages, max_value_bytes=max_value_bytes, max_records=max_records,
+            max_total_bytes=max_total_bytes, max_operations=max_operations,
+            auto_split_creations=auto_split_creations, max_creation_splits=max_creation_splits,
+            allocate_creation_overflow=allocate_creation_overflow, reclaim_removed_overflow=reclaim_removed_overflow,
+            _reserved_pages=reservations, _pair_output=pair_output)
+        return {"graph": outcome}
+
+    return _stage_rooted_bitmap_indexed_graph_batch(
+        runtime, write_set, outgoing_root_page, incoming_root_page, stage_primary, lambda: "draft",
+        table_count=table_count, max_children=max_children, max_scanned_edges=max_scanned_edges,
+        other_pages=other_pages, max_directory_pages=max_directory_pages, max_ranges=max_ranges,
+        max_file_pages=max_file_pages, max_owned_pages=max_owned_pages, max_write_set_bytes=max_write_set_bytes,
+        max_staged_pages=max_staged_pages, max_value_bytes=max_value_bytes, max_records=max_records,
+        max_total_bytes=max_total_bytes, batch_existing_index_leaves=True, gubid_draft=True)
+
+
 def stage_rooted_bitmap_indexed_remove_create_gubid_draft(
         runtime, write_set, outgoing_root_page, incoming_root_page, removals, creations, *,
         table_count, max_children, max_scanned_edges, other_pages=(), max_directory_pages, max_ranges,
@@ -8122,6 +8170,38 @@ def _stage_discoverable_rooted_bitmap_graph_batch(
         validator(runtime, private, **({} if gubid_draft else {"profile": profile}), **limits, **validation)
         _invoke(runtime, 6, 15, private, 0, write_set, 0, size)
         return graph
+
+
+def stage_discoverable_rooted_bitmap_remove_auto_identity_gubid_draft(
+        runtime, write_set, removals, creations, *, table_count, max_children, max_scanned_edges,
+        other_pages=(), max_directory_pages, max_ranges, max_file_pages, max_owned_pages, max_write_set_bytes,
+        max_staged_pages, max_value_bytes, max_records, max_total_bytes, max_operations,
+        auto_split_creations=False, max_creation_splits=0, allocate_creation_overflow=False,
+        reclaim_removed_overflow=False):
+    """Stage removals and post-removal identities with discovered indexes privately.
+
+    Both graph phases must be valid. Keep the exclusive view and complete
+    reservations stable; this does not publish. Discard the original after a
+    failed final copy.
+    """
+    def stage_projected(private, metadata):
+        return stage_rooted_bitmap_indexed_remove_auto_identity_gubid_draft(
+            runtime, private, metadata["outgoing_root"], metadata["incoming_root"], removals, creations,
+            table_count=table_count, max_children=max_children, max_scanned_edges=max_scanned_edges,
+            other_pages=(*other_pages, metadata["manifest_page"]), max_directory_pages=max_directory_pages,
+            max_ranges=max_ranges, max_file_pages=max_file_pages, max_owned_pages=max_owned_pages,
+            max_write_set_bytes=max_write_set_bytes, max_staged_pages=max_staged_pages,
+            max_value_bytes=max_value_bytes, max_records=max_records, max_total_bytes=max_total_bytes,
+            max_operations=max_operations, auto_split_creations=auto_split_creations,
+            max_creation_splits=max_creation_splits, allocate_creation_overflow=allocate_creation_overflow,
+            reclaim_removed_overflow=reclaim_removed_overflow)
+
+    return _stage_discoverable_rooted_bitmap_graph_batch(
+        runtime, write_set, stage_projected, lambda: "draft",
+        table_count=table_count, max_children=max_children, max_scanned_edges=max_scanned_edges,
+        other_pages=other_pages, max_directory_pages=max_directory_pages, max_ranges=max_ranges,
+        max_file_pages=max_file_pages, max_owned_pages=max_owned_pages, max_write_set_bytes=max_write_set_bytes,
+        max_value_bytes=max_value_bytes, max_records=max_records, max_total_bytes=max_total_bytes, gubid_draft=True)
 
 
 def stage_discoverable_rooted_bitmap_remove_create_gubid_draft(

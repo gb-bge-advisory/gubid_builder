@@ -18361,6 +18361,34 @@ class MultiBitmapTransactionTests(unittest.TestCase):
         indexed_overflow_before = self.contents(indexed_overflow, size)
         indexed_overflow_limits = overflow_options | {"max_children": 1, "max_scanned_edges": 8}
         indexed_overflow_stage = bitmap_directory.stage_rooted_bitmap_indexed_remove_create_gubid_draft
+        indexed_auto_overflow = self.buffer(size)
+        self.write(indexed_auto_overflow, indexed_overflow_before)
+        indexed_auto_overflow_stage = bitmap_directory.stage_rooted_bitmap_indexed_remove_auto_identity_gubid_draft
+
+        def fail_auto_overflow_creation(call, library, operation, *values):
+            result = invoke(call, library, operation, *values)
+            if (library, operation) == (79, 70):
+                raise RuntimeError("injected automatic overflow creation failure")
+            return result
+
+        with patch.object(bitmap_directory, "_invoke", side_effect=fail_auto_overflow_creation):
+            with self.assertRaisesRegex(RuntimeError, "injected automatic overflow"):
+                indexed_auto_overflow_stage(runtime, indexed_auto_overflow, overflow_outgoing, overflow_incoming,
+                                            overflow_removals, auto_overflow_creation, **indexed_overflow_limits)
+        self.assertEqual(self.contents(indexed_auto_overflow, size), indexed_overflow_before)
+        with patch("sqlite3.connect", side_effect=AssertionError("SQLite must not be used")):
+            indexed_auto_overflow_result = indexed_auto_overflow_stage(
+                runtime, indexed_auto_overflow, overflow_outgoing, overflow_incoming,
+                overflow_removals, auto_overflow_creation, **indexed_overflow_limits)
+        self.assertEqual(indexed_auto_overflow_result["graph"], auto_overflow_result)
+        auto_overflow_reservations = bitmap_directory._collect_rooted_bitmap_index_reservations_gubid(
+            runtime, indexed_auto_overflow, overflow_outgoing, overflow_incoming, max_children=1,
+            max_file_pages=80, max_owned_pages=60)
+        with CatalogSnapshot(auto_overflow_reference, multi_bitmap=True) as snapshot:
+            bitmap_directory.verify_rooted_bitmap_catalog_snapshot(
+                runtime, snapshot, indexed_auto_overflow, other_pages=auto_overflow_reservations,
+                **({key: value for key, value in plan_limits.items() if key != "table_count"} |
+                   {"max_value_bytes": 6100, "max_total_bytes": 12000}))
 
         def fail_indexed_overflow(call, library, operation, *values):
             result = invoke(call, library, operation, *values)
@@ -18748,6 +18776,45 @@ class MultiBitmapTransactionTests(unittest.TestCase):
             bitmap_directory.verify_rooted_bitmap_catalog_snapshot(
                 runtime, snapshot, indexed_identities, other_pages=reservations,
                 **{key: value for key, value in plan_limits.items() if key != "table_count"})
+        indexed_post = self.buffer(size)
+        self.assertEqual(self.call(6, 15, indexed_identities, 0, indexed_post, 0, size), (0, 0))
+        indexed_post_before = self.contents(indexed_post, size)
+        indexed_post_stage = bitmap_directory.stage_rooted_bitmap_indexed_remove_auto_identity_gubid_draft
+        indexed_post_limits = ordered_limits | {"max_children": 1, "max_scanned_edges": 8, "max_operations": 6}
+        for bad_limits in ({"max_operations": 5}, {"max_scanned_edges": 2}, {"other_pages": (outgoing,)}):
+            with self.assertRaises((ValueError, NativeCatalogError)):
+                indexed_post_stage(runtime, indexed_post, outgoing, incoming, planned_removals, post_creations,
+                                   **(indexed_post_limits | bad_limits))
+            self.assertEqual(self.contents(indexed_post, size), indexed_post_before)
+        for failure in ((80, 3), (68, 267), (80, 2)):
+            def fail_indexed_post(call, library, operation, *values):
+                result = invoke(call, library, operation, *values)
+                if (library, operation) == failure:
+                    raise RuntimeError("injected indexed post-removal failure")
+                return result
+
+            with patch.object(bitmap_directory, "_invoke", side_effect=fail_indexed_post):
+                with self.assertRaisesRegex(RuntimeError, "injected indexed post-removal"):
+                    indexed_post_stage(runtime, indexed_post, outgoing, incoming, planned_removals, post_creations,
+                                       **indexed_post_limits)
+            self.assertEqual(self.contents(indexed_post, size), indexed_post_before)
+        with patch("sqlite3.connect", side_effect=AssertionError("SQLite must not be used")), \
+                patch.object(bitmap_directory, "_invoke", wraps=invoke) as indexed_post_calls:
+            indexed_post_result = indexed_post_stage(
+                runtime, indexed_post, outgoing, incoming, planned_removals, post_creations, **indexed_post_limits)
+        self.assertEqual(sum(call.args[1:3] == (80, 3) for call in indexed_post_calls.call_args_list), 2)
+        self.assertEqual(sum(call.args[1:3] == (68, 267) for call in indexed_post_calls.call_args_list), 1)
+        self.assertEqual(sum(call.args[1:3] == (80, 2) for call in indexed_post_calls.call_args_list), 1)
+        self.assertEqual(indexed_post_result["graph"], post_stage_result)
+        post_reservations = bitmap_directory._collect_rooted_bitmap_index_reservations_gubid(
+            runtime, indexed_post, outgoing, incoming, max_children=1, max_file_pages=80, max_owned_pages=60)
+        bitmap_directory.validate_rooted_bitmap_catalog_adjacency_gubid_draft(
+            runtime, indexed_post, outgoing, incoming, **plan_limits, max_children=1, max_scanned_edges=8)
+        with CatalogSnapshot(post_reference, multi_bitmap=True) as snapshot:
+            bitmap_directory.verify_rooted_bitmap_catalog_snapshot(
+                runtime, snapshot, indexed_post, other_pages=post_reservations,
+                **{key: value for key, value in plan_limits.items() if key != "table_count"})
+        self.assertEqual(self.contents(indexed_identities, size), indexed_post_before)
         indexed_ordered = self.buffer(size)
         self.assertEqual(self.call(6, 15, indexed_identities, 0, indexed_ordered, 0, size), (0, 0))
         indexed_ordered_before = self.contents(indexed_ordered, size)
@@ -18976,6 +19043,23 @@ class MultiBitmapTransactionTests(unittest.TestCase):
         with CatalogSnapshot(identity_reference, multi_bitmap=True) as snapshot:
             self.assertEqual(compare(runtime, snapshot, discovered_identities, **snapshot_limits)["edges"], 3)
         self.assertEqual(self.contents(ws, size), discovered_before)
+        discovered_post = self.buffer(size)
+        self.assertEqual(self.call(6, 15, discovered_identities, 0, discovered_post, 0, size), (0, 0))
+        discovered_post_before = self.contents(discovered_post, size)
+        discovered_post_stage = bitmap_directory.stage_discoverable_rooted_bitmap_remove_auto_identity_gubid_draft
+        with patch.object(bitmap_directory, "_invoke", side_effect=fail_indexed_post):
+            with self.assertRaisesRegex(RuntimeError, "injected indexed post-removal"):
+                discovered_post_stage(runtime, discovered_post, planned_removals, post_creations,
+                                      **indexed_post_limits)
+        self.assertEqual(self.contents(discovered_post, size), discovered_post_before)
+        with patch("sqlite3.connect", side_effect=AssertionError("SQLite must not be used")):
+            discovered_post_result = discovered_post_stage(
+                runtime, discovered_post, planned_removals, post_creations,
+                **(indexed_post_limits | {"auto_split_creations": True, "max_creation_splits": 1}))
+        self.assertEqual(discovered_post_result["graph"], post_stage_result)
+        with CatalogSnapshot(post_reference, multi_bitmap=True) as snapshot:
+            self.assertEqual(compare(runtime, snapshot, discovered_post, **snapshot_limits)["edges"], 1)
+        self.assertEqual(self.contents(discovered_identities, size), discovered_post_before)
         discovered_ordered = self.buffer(size)
         self.assertEqual(self.call(6, 15, discovered_identities, 0, discovered_ordered, 0, size), (0, 0))
         discovered_ordered_before = self.contents(discovered_ordered, size)
@@ -19017,6 +19101,18 @@ class MultiBitmapTransactionTests(unittest.TestCase):
         bitmap_directory.stage_discoverable_rooted_bitmap_create_edit_remove_gubid_draft(
             runtime, discovered_overflow, [old_overflow], [], [], **overflow_creation_limits)
         discovered_overflow_before = self.contents(discovered_overflow, size)
+        discovered_auto_overflow = self.buffer(size)
+        self.write(discovered_auto_overflow, discovered_overflow_before)
+        with patch("sqlite3.connect", side_effect=AssertionError("SQLite must not be used")):
+            discovered_auto_overflow_result = discovered_post_stage(
+                runtime, discovered_auto_overflow, overflow_removals, auto_overflow_creation,
+                **indexed_overflow_limits)
+        self.assertEqual(discovered_auto_overflow_result["graph"], auto_overflow_result)
+        with CatalogSnapshot(auto_overflow_reference, multi_bitmap=True) as snapshot:
+            self.assertEqual(compare(runtime, snapshot, discovered_auto_overflow,
+                                     **(snapshot_limits | {"max_value_bytes": 6100,
+                                                           "max_total_bytes": 12000}))["edges"], 3)
+        self.assertEqual(self.contents(discovered_overflow, size), discovered_overflow_before)
         with patch.object(bitmap_directory, "_invoke", side_effect=fail_indexed_overflow):
             with self.assertRaisesRegex(RuntimeError, "injected indexed overflow"):
                 discovered_remove_create(runtime, discovered_overflow, overflow_removals, [new_overflow],
