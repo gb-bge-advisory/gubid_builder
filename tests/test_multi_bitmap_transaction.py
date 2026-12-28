@@ -18328,7 +18328,7 @@ class MultiBitmapTransactionTests(unittest.TestCase):
 
         def fail_post_update(call, library, operation, *values):
             result = invoke(call, library, operation, *values)
-            if (library, operation) == (68, 83):
+            if (library, operation) == (79, 63):
                 raise RuntimeError("injected post-creation update failure")
             return result
 
@@ -18336,9 +18336,11 @@ class MultiBitmapTransactionTests(unittest.TestCase):
             with self.assertRaisesRegex(RuntimeError, "injected post-creation update"):
                 post_stage(runtime, updated_post, planned_removals, aliased_post_creations, **post_update_limits)
         self.assertEqual(self.contents(updated_post, size), ordered_before)
-        with patch("sqlite3.connect", side_effect=AssertionError("SQLite must not be used")):
+        with patch("sqlite3.connect", side_effect=AssertionError("SQLite must not be used")), \
+                patch.object(bitmap_directory, "_invoke", wraps=invoke) as unindexed_updated_calls:
             updated_post_result = post_stage(runtime, updated_post, planned_removals, aliased_post_creations,
                                              **post_update_limits)
+        self.assertEqual(sum(call.args[1:3] == (79, 63) for call in unindexed_updated_calls.call_args_list), 1)
         self.assertEqual(updated_post_result, aliased_post_result | {"updates": 2})
         self.assertEqual(json.dumps([aliased_post_creations, post_updates], sort_keys=True), update_input)
         with CatalogSnapshot(post_update_reference, multi_bitmap=True) as snapshot:
@@ -19118,6 +19120,20 @@ class MultiBitmapTransactionTests(unittest.TestCase):
         apply_batch(post_updated_binding_reference, {"format": "gubid-graph-batch", "version": 1, "operations": [
             {"op": "intention", "node": post_result["aliases"]["new"], "value": "updated"},
             {"op": "update_edge", "id": post_result["edges"][0], "position": 1}]})
+        unindexed_updated_binding = self.buffer(size)
+        self.write(unindexed_updated_binding, ordered_before)
+        unindexed_updated_binding_limits = post_limits | {
+            "max_operations": 9, "post_creation_updates": post_updates, "max_intention_bytes": 7,
+            "binding_inserts": post_bindings, "max_binding_splits": 1}
+        with patch("sqlite3.connect", side_effect=AssertionError("SQLite must not be used")):
+            unindexed_updated_binding_result = post_stage(
+                runtime, unindexed_updated_binding, planned_removals,
+                [post_binding_creations[0], post_binding_creations[1] | {"as": "new"}],
+                **unindexed_updated_binding_limits)
+        self.assertEqual(unindexed_updated_binding_result,
+                         post_binding_result | {"edge_aliases": {"new": post_result["edges"][0]}, "updates": 2})
+        with CatalogSnapshot(post_updated_binding_reference, multi_bitmap=True) as snapshot:
+            self.assertEqual(compare(runtime, snapshot, unindexed_updated_binding, **snapshot_limits)["edges"], None)
         indexed_updated_binding = self.buffer(size)
         self.write(indexed_updated_binding, indexed_post_before)
         updated_binding_limits = indexed_post_binding_limits | {

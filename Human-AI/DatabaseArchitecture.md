@@ -2480,8 +2480,9 @@ aliases. Creation edges can have unique aliases, returned in `edge_aliases`
 when supplied; their namespace is separate from node aliases. Optional
 post-creation updates precede binding inserts, share the operation limit, and
 can refer to created node and edge aliases. They do not split or allocate or
-reclaim overflow. Every graph phase must be valid; this unindexed wrapper does
-not publish.
+reclaim overflow. With updates, the unindexed wrapper delegates creation and
+updates together to 79:63, using a zero split budget when splitting is disabled.
+Every graph phase must be valid; this wrapper does not publish.
 The indexed and discoverable-index variants retain complete index and
 external page reservations during the same private graph phases. They collect
 initial primary-edge pairs and plan post-removal identities with 80:34, collect

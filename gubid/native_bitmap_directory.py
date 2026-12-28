@@ -6084,9 +6084,9 @@ def stage_rooted_bitmap_remove_auto_identity_gubid_draft(
                                max_write_set_bytes=max_write_set_bytes, max_staged_pages=max_staged_pages,
                                max_value_bytes=max_value_bytes, max_records=max_records, max_total_bytes=max_total_bytes,
                                max_operations=max_operations - len(removals) - update_count - binding_count)
-        combined_updates = _pair_output is not None and _index_output is not None and bool(resolved_updates)
-        if combined_updates:
+        if resolved_updates:
             index_reservations = []
+            combine_indexes = _pair_output is not None and _index_output is not None
 
             def tracked_update_index_output():
                 output, updated_reservations = _index_output()
@@ -6099,9 +6099,10 @@ def stage_rooted_bitmap_remove_auto_identity_gubid_draft(
                 max_intention_bytes=max_intention_bytes, max_constant_bytes=max_constant_bytes,
                 auto_split_creations=True, max_creation_splits=max_creation_splits if auto_split_creations else 0,
                 allocate_creation_overflow=allocate_creation_overflow, _reserved_pages=_reserved_pages,
-                _index_output=tracked_update_index_output, _initial_pairs=before_pairs)
+                _index_output=tracked_update_index_output if combine_indexes else None,
+                _initial_pairs=before_pairs if combine_indexes else None)
             created = {"nodes": combined["created_nodes"], "edges": combined["created_edges"]}
-            if binding_inserts is not None:
+            if combine_indexes and binding_inserts is not None:
                 _reserved_pages = index_reservations[0](private)
         elif _pair_output is None:
             created = stage_rooted_bitmap_create_batch_gubid_draft(
@@ -6115,7 +6116,7 @@ def stage_rooted_bitmap_remove_auto_identity_gubid_draft(
                 index_reservations.append(updated_reservations)
                 return output, updated_reservations
 
-            combine_indexes = _index_output is not None and not resolved_updates
+            combine_indexes = _index_output is not None
             created = stage_rooted_bitmap_remove_create_gubid_draft(
                 runtime, private, [], normalized, **creation_limits,
                 auto_split_creations=auto_split_creations or combine_indexes,
@@ -6126,17 +6127,6 @@ def stage_rooted_bitmap_remove_auto_identity_gubid_draft(
             created = {"nodes": created["nodes"], "edges": created["edges"]}
             if combine_indexes and binding_inserts is not None:
                 _reserved_pages = index_reservations[0](private)
-        if resolved_updates and not combined_updates:
-            updated = stage_rooted_bitmap_create_edit_remove_gubid_draft(
-                runtime, private, [], resolved_updates, [], table_count=table_count,
-                max_directory_pages=max_directory_pages, max_ranges=max_ranges, max_file_pages=max_file_pages,
-                max_owned_pages=max_owned_pages, max_write_set_bytes=max_write_set_bytes,
-                max_staged_pages=max_staged_pages, max_value_bytes=max_value_bytes, max_records=max_records,
-                max_total_bytes=max_total_bytes, max_operations=update_count,
-                max_intention_bytes=max_intention_bytes, max_constant_bytes=max_constant_bytes,
-                _reserved_pages=_reserved_pages)
-            if updated["updates"] != update_count:
-                raise ValueError("Graph update count changed during staging")
         if binding_inserts is not None:
             created["created_bindings"] = stage_rooted_bitmap_binding_inserts_gubid_draft(
                 runtime, private, resolved_bindings, table_count=table_count,
