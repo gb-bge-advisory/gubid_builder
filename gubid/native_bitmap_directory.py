@@ -6077,15 +6077,24 @@ def stage_rooted_bitmap_remove_auto_identity_gubid_draft(
                 runtime, private, normalized, **creation_limits, auto_split_creations=auto_split_creations,
                 max_splits=max_creation_splits, allocate_overflow=allocate_creation_overflow)
         else:
-            combine_indexes = binding_inserts is None and _index_output is not None
+            index_reservations = []
+
+            def tracked_index_output():
+                output, updated_reservations = _index_output()
+                index_reservations.append(updated_reservations)
+                return output, updated_reservations
+
+            combine_indexes = _index_output is not None
             created = stage_rooted_bitmap_remove_create_gubid_draft(
                 runtime, private, [], normalized, **creation_limits,
                 auto_split_creations=auto_split_creations or combine_indexes,
                 max_creation_splits=max_creation_splits if auto_split_creations else 0,
                 allocate_creation_overflow=allocate_creation_overflow,
-                _reserved_pages=_reserved_pages, _index_output=_index_output if combine_indexes else None,
+                _reserved_pages=_reserved_pages, _index_output=tracked_index_output if combine_indexes else None,
                 _initial_pairs=before_pairs if combine_indexes else None)
             created = {"nodes": created["nodes"], "edges": created["edges"]}
+            if combine_indexes and binding_inserts is not None:
+                _reserved_pages = index_reservations[0](private)
         if binding_inserts is not None:
             _, _, resolved_bindings = _resolve_auto_graph_aliases(
                 runtime, [], [], binding_inserts, aliases, {}, max_operations=binding_count)

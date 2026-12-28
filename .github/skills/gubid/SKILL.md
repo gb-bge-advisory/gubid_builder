@@ -262,10 +262,10 @@ autopilot inbox and question/answer file protocol.
   publish. Indexed and discoverable variants capture initial edge pairs and
   plan post-removal identities using 80:34, then capture final pairs and
   stage index differences using 80:35 on private copies. They require complete
-  non-index reservations and validate final graph/index parity. Creation
-  without bindings uses 80:37 to combine creation and index updates using
-  the pre-removal pairs; the removal stream must be empty. Splitting disabled
-  means a zero split budget.
+  non-index reservations and validate final graph/index parity. Creation uses
+  80:37 to combine creation and index updates using the pre-removal pairs; the
+  removal stream must be empty. Splitting disabled means a zero split budget.
+  Subsequent binding inserts use freshly collected index-page reservations.
   `stage_rooted_bitmap_remove_create_gubid_draft` uses 68:266 to remove
   explicit graph records before creating explicit nodes and edges. Both
   phases must be valid. Opt-in bounded creation-leaf splitting uses 79:69.

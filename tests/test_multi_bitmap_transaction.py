@@ -17624,6 +17624,46 @@ class MultiBitmapTransactionTests(unittest.TestCase):
                 runtime, snapshot, both, other_pages=both_reservations,
                 **{name: value for name, value in (limits | validation).items()
                    if name not in ("table_count", "max_write_set_bytes", "max_staged_pages")})
+        auto_binding_reference = self.root / "indexed-auto-binding-split-reference.sqlite"
+        with closing(sqlite3.connect(sqlite)) as source, closing(sqlite3.connect(auto_binding_reference)) as target_db:
+            source.backup(target_db)
+        auto_reference = apply_batch(auto_binding_reference, {"format": "gubid-graph-batch", "version": 1,
+            "operations": [
+                {"op": "node", "as": "new", "kind": int(NodeKind.EXTERNAL_FUNCTION), "intention": "y" * 200},
+                {"op": "update_edge", "id": edge_id, "target": "new"},
+                {"op": "import", "node": "new", "library_id": 123, "external_id": 42}]})
+        auto_binding_draft = self.buffer(size)
+        self.write(auto_binding_draft, ordered_before)
+        auto_binding_operations = [
+            {"op": "node", "as": "new", "kind": int(NodeKind.EXTERNAL_FUNCTION), "intention": "y" * 200},
+            {"op": "edge", "source": 0, "target": "new", "kind": 1, "position": 200}]
+        auto_binding_limits = both_limits | {"max_operations": 4, "max_creation_splits": 1,
+                                              "binding_inserts": [{"op": "import", "node": "new",
+                                                                   "library_id": 123, "external_id": 42}],
+                                              "max_binding_splits": 1}
+        with patch("sqlite3.connect", side_effect=AssertionError("SQLite must not be used")), \
+                patch.object(bitmap_directory, "_invoke", wraps=bitmap_directory._invoke) as auto_binding_calls:
+            auto_binding_result = bitmap_directory.stage_rooted_bitmap_indexed_remove_auto_identity_gubid_draft(
+                runtime, auto_binding_draft, outgoing, incoming, both_removals, auto_binding_operations,
+                **auto_binding_limits)
+        self.assertEqual(sum(call.args[1:3] == (80, 37) for call in auto_binding_calls.call_args_list), 1)
+        self.assertEqual(auto_binding_result["graph"]["aliases"], auto_reference["aliases"])
+        self.assertEqual(auto_binding_result["graph"]["created_bindings"], 1)
+        _, auto_leaves = bitmap_directory._read_rooted_bitmap_adjacency_tree_pages(
+            runtime, auto_binding_draft, outgoing, max_children=3, max_file_pages=160)
+        self.assertEqual(len(auto_leaves), 2)
+        auto_reservations = bitmap_directory._collect_rooted_bitmap_index_reservations_gubid(
+            runtime, auto_binding_draft, outgoing, incoming, max_children=3, max_file_pages=160, max_owned_pages=140)
+        bitmap_directory.validate_rooted_bitmap_catalog_adjacency_gubid_draft(
+            runtime, auto_binding_draft, outgoing, incoming,
+            **{name: value for name, value in (limits | validation).items()
+               if name not in ("max_write_set_bytes", "max_staged_pages")},
+            max_children=3, max_scanned_edges=171)
+        with CatalogSnapshot(auto_binding_reference, multi_bitmap=True) as snapshot:
+            bitmap_directory.verify_rooted_bitmap_catalog_snapshot(
+                runtime, snapshot, auto_binding_draft, other_pages=auto_reservations,
+                **{name: value for name, value in (limits | validation).items()
+                   if name not in ("table_count", "max_write_set_bytes", "max_staged_pages")})
         self.assertEqual(self.contents(ws, size), ordered_before)
         self.assertEqual(self.read_locked(file_id), before)
 

@@ -2489,12 +2489,12 @@ discard rules. Operation 80:34 itself combines initial pair capture with
 68:267; it leaves creation and index maintenance to later phases. Operation
 80:35 combines final pair capture and index differences. Both require all
 outputs and the private draft to be discarded on failure.
-For indexed creation without binding inserts, 80:36 combines creation, final
-edge collection and index maintenance using pre-removal pairs; 80:37 collects
-directory workspaces for that path. The removal stream must be empty because
-removals and identity planning have already completed. When splitting is
-disabled the split budget is zero. Binding inserts retain the separate
-finalization path.
+For indexed creation, 80:36 combines creation, final edge collection and
+index maintenance using pre-removal pairs; 80:37 collects directory workspaces
+for that path. The removal stream must be empty because removals and identity
+planning have already completed. When splitting is disabled the split budget
+is zero. Optional binding inserts follow index maintenance on the private
+draft, using freshly collected index-page reservations.
 `stage_rooted_bitmap_auto_identity_batch_gubid_draft` combines both planners
 through 68:263 with the unindexed version-two creation path. It returns edge IDs in input
 order, skips all explicit edge IDs and resolves node alias tokens with 78:3.
