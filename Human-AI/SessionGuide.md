@@ -452,6 +452,12 @@ answers: never update them or use them as a source of current project status
 in a later session.
 Continue independent implementation while waiting; do not treat a proposal as
 approved or perform a change that requires explicit approval without it.
+Combine related unittest selectors in one invocation when they share costly
+class setup; rerun when changes, failures or unresolved concerns warrant it.
+`MultiBitmapTransactionTests` uses the checked native bulk-buffer reader for
+test snapshots rather than byte-at-a-time calls. Its parity test retains
+independent byte-read coverage; the positioned-file test covers range and
+lifetime errors.
 Batch multiple completed steps in a committed `Windows-Validation/<batch>/validate.ps1`;
 record its path and results in Progress. The launcher tests its own committed
 snapshot without changing the live checkout. Native results can arrive through the inbox.

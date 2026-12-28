@@ -213,7 +213,6 @@ class BindingPackingTests(unittest.TestCase):
 class MultiBitmapTransactionTests(unittest.TestCase):
     buffer = tree.TreeInventoryTests.buffer
     call = tree.TreeInventoryTests.call
-    contents = tree.TreeInventoryTests.contents
     read_locked = tree.TreeInventoryTests.read_locked
     write = tree.TreeInventoryTests.write
     fragment = tree.TreeInventoryTests.fragment
@@ -224,6 +223,19 @@ class MultiBitmapTransactionTests(unittest.TestCase):
     fixture = tree.TreeInventoryTests.fixture
     tearDown = tree.TreeInventoryTests.tearDown
     open_journal = writes.PageWriteSetTests.open_journal
+
+    def contents(self, buffer, size=PAGE_SIZE):
+        return NativeCatalogRuntime({6: self.runtimes[6]}).read_buffer(buffer, size)
+
+    def test_bulk_contents_matches_byte_reads(self):
+        data = bytes(range(256)) + b"\x00\xff"
+        buffer = self.buffer(len(data))
+        self.write(buffer, data)
+        expected = bytes(self.call(6, 12, buffer, index)[1] for index in range(len(data)))
+        self.assertEqual(self.contents(buffer, len(data)), expected)
+        self.assertEqual(self.contents(buffer, 0), b"")
+        with self.assertRaises(NativeCatalogError):
+            self.contents(buffer, len(data) + 1)
 
     def test_gubid_encodes_logical_binding_frames(self):
         fields = [(6, 1000001, 42, 0, 0, 0),
