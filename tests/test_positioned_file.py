@@ -10,7 +10,7 @@ import tempfile
 import unittest
 
 from gubid.build import build
-from gubid.native_catalog import NativeCatalogError, NativeCatalogRuntime
+from gubid.native_runtime import NativeCatalogError, NativeCatalogRuntime
 from gubid.spec import BUILTINS, NodeKind, RESERVED_NODE_ID_MAX
 from test_bytes import ByteValue, GraphBuilder, contents, value
 

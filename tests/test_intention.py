@@ -1,4 +1,4 @@
-from contextlib import closing, nullcontext
+from contextlib import closing
 import ctypes
 import json
 import os
@@ -17,7 +17,6 @@ from gubid.example import create_binary_example, create_consumer_example, create
 from gubid.intention import (COMPRESSED_MAGIC, MAX_LEGACY_METADATA, describe_node, graph, metadata_source,
                              read_library, set_intention)
 from gubid.library import export_function, set_library_id
-from gubid.native_catalog import inspect_native_intention_graph
 from gubid.spec import NodeKind, RESERVED_NODE_ID_MAX
 from gubid.stdlib import catalog
 
@@ -121,13 +120,6 @@ class IntentionTests(unittest.TestCase):
             for name in ("max_nodes", "max_edges"):
                 with self.subTest(invalid=invalid, name=name), self.assertRaises(ValueError):
                     describe_node(self.db, root, **{name: invalid})
-        with closing(sqlite3.connect(self.db)) as connection, \
-             patch("gubid.native_catalog._native_staging_connection", return_value=nullcontext(connection)):
-            self.assertEqual(inspect_native_intention_graph(
-                None, 1, 4, root, max_nodes=node_count, max_edges=edge_count), expected)
-            for options in ({"max_nodes": node_count - 1}, {"max_edges": edge_count - 1}):
-                with self.subTest(native=options), self.assertRaisesRegex(ValueError, "exceeds limit"):
-                    inspect_native_intention_graph(None, 1, 4, root, **options)
         for flag in ("--max-nodes", "--max-edges"):
             result = subprocess.run([sys.executable, "-m", "gubid", "intention-graph", str(self.db),
                                      str(root), flag, "0"], text=True, capture_output=True)
@@ -135,24 +127,17 @@ class IntentionTests(unittest.TestCase):
             self.assertEqual(result.stdout, "")
             self.assertIn("exceeds limit", result.stderr)
 
-    def test_native_intention_graph_preserves_library_resolution(self):
+    def test_intention_graph_resolves_libraries_and_rejects_duplicates(self):
         caller = self.root / "caller.sqlite"
         create_consumer_example(caller, library_id=300, external_id=42)
         root = RESERVED_NODE_ID_MAX + 1
         document = {"library_id": 300, "exports": [{"external_id": 42, "local_node_id": 9}],
                     "nodes": [{"id": 9, "intention": "published"}], "edges": []}
-        with closing(sqlite3.connect(caller)) as connection, \
-             patch("gubid.native_catalog._native_staging_connection", return_value=nullcontext(connection)), \
-             patch("gubid.intention.read_library", return_value=document):
-            expected = describe_node(caller, root, ["library"])
-            actual = inspect_native_intention_graph(None, 1, 4, root, ["library"])
-            self.assertEqual(actual, expected)
-            self.assertEqual(actual["dependencies"][0]["status"], "resolved")
-            self.assertEqual(inspect_native_intention_graph(
-                None, 1, 4, root, ["library"], max_nodes=len(expected["nodes"]),
-                max_edges=len(expected["edges"])), expected)
+        with patch("gubid.intention.read_library", return_value=document):
+            result = describe_node(caller, root, ["library"])
+            self.assertEqual(result["dependencies"][0]["status"], "resolved")
             with self.assertRaisesRegex(ValueError, "Duplicate intention metadata"):
-                inspect_native_intention_graph(None, 1, 4, root, ["library", "library"])
+                describe_node(caller, root, ["library", "library"])
 
     @unittest.skipUnless(CC and AR, "C compiler and archiver required")
     def test_shared_library_contains_snapshot_accessible_without_loading(self):

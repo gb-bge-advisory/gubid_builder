@@ -8,19 +8,16 @@ status changes, and keep history elsewhere.
 - Development follows [EnhancementPlan.md](EnhancementPlan.md): phases A to D
   are done. A GUBID database directory works with the helper and compiler
   (`store-create`, `gubid/store.py`), and library 35 is authored in it.
-- Next, accepted by the user: a native format with trees of any depth, commits
-  that validate only what they change, a full check on request, and no
-  `rooted-*` family. An AI must be able to understand existing code from the
-  database and helpers alone. The database directory now has the first three:
-  its own layout on deep B+trees (library 81), trusted commits and
-  `store-check`. Next there: faster import and snapshot export, then removing
-  the old catalog and `rooted-*` code.
+- Done: one database format (deep B+trees of library 81, several bitmaps,
+  trusted commits, `store-check`); the `native-*` and `rooted-*` families and
+  their libraries are removed. Next there: faster creation and snapshot, then
+  reading without the SQLite snapshot.
+- An AI must be able to understand existing code from the database and helpers
+  alone.
 - SQLite stays authoritative until the gates in
   [AutopilotRoadmap.md](AutopilotRoadmap.md) pass and the user approves.
 - Windows journal publication and recovery are unsupported.
-- Size limits: a database directory has no practical limit (284,000 nodes
-  tested). The `native-*` commands keep the two-level catalog, about 4,500 small
-  nodes.
+- Size: 284,000 nodes tested.
 - Native Windows results and checkpoints: [Progress.md](Progress.md).
 
 ## Where things are
@@ -46,7 +43,7 @@ status changes, and keep history elsewhere.
 python3 scripts/run_tests.py --affected            # during a step
 python3 scripts/run_tests.py                       # full suite, before a Windows batch
 python3 scripts/benchmark.py --nodes 100 1000      # Linux, native database timings
-python3 -m scripts.generate_multi_tree             # print one library; save it over its JSON
+python3 -m scripts.generate_deep_tree              # print one library; save it over its JSON
 python3 scripts/generate_library_reference.py      # after changing a library
 python3 -m gubid --help                            # command-line interface
 ```

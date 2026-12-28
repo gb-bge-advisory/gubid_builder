@@ -8,44 +8,28 @@ the gates of [AutopilotRoadmap.md](AutopilotRoadmap.md) pass.
 
 Everything the helper and compiler do with SQLite today, and nothing more.
 
-| Need | Used by | Native today |
-|------|---------|--------------|
-| Create an empty database | `init` | `native-migrate` from an empty snapshot |
-| Node by ID with kind, activation, intention | all | `native-get`, `native-node-inspect` |
-| Ordered outgoing edges; incoming edges | compiler, inspection | `native-edges`, `native-node-inspect` |
-| Constants, exports, library imports, metadata | compiler | `native-get`, `native-scan` |
-| Ordered node scan and filtered search | helper search, ID allocation | `native-nodes-search` |
-| Atomic graph batch with preview | authoring | `native-graph-apply`, `native-graph-preview` |
-| Draft and executable validation | authoring, compiler | `native-validate` |
-| Compile, function inspection, intention graph | build | native commands, through an in-memory SQLite copy |
-| Export to and compare with SQLite | qualification | `native-export`, `native-compare` |
+| Need | Used by | Database directory today |
+|------|---------|--------------------------|
+| Create a database | authoring | `store-create` from SQLite |
+| Node, edges, constants, exports, imports, search | all | helper commands, on the cached snapshot |
+| Atomic graph batch with preview | authoring | `graph-apply` |
+| Draft and executable validation, compile, inspection | build | `validate`, `compile-c`, `build`, on the snapshot |
+| Verify the stored database | qualification | `store-check` |
 
-Schema migration of old SQLite files, raw SQL, and every `rooted-*` command and
-older catalog format are outside the scope.
-
-## One format, one code path
-
-The scope is the signed-graph catalog used by the `native-*` commands. The
-`rooted-*` bitmap-directory family is a second implementation of the same need:
-it is frozen (no new features or optimizations) and is a candidate for removal
-once the `native-*` path meets the gates.
+Schema migration of old SQLite files and raw SQL are outside the scope. There is
+one format; the earlier `native-*` and `rooted-*` families were removed.
 
 ## Gap
 
 | Requirement | Today |
 |-------------|-------|
-| Hold the project's own libraries: about 920,000 nodes, the largest 284,000 | A database directory holds them; the 284,000-node library was tested. The `native-*` catalog stays at about 4,500 small nodes |
-| Read and change cost that does not grow with database size | A directory change takes 0.3 s at 12,000 nodes and 1.4 s at 284,000. The first snapshot after creation reads every record (170 s at 284,000) |
-| Compile without copying the database | The catalog is copied into in-memory SQLite |
+| Hold the project's own libraries, the largest about 284,000 nodes | Held and tested |
+| Read and change cost that does not grow with database size | A change takes 0.3 s at 12,000 nodes and 1.4 s at 284,000. The first snapshot after creation reads every record (170 s at 284,000) |
+| Compile without copying the database | Reads and builds use a SQLite snapshot |
 | Windows publication and recovery | Unsupported |
 
 ## Order
 
-1. With libraries small enough for the current format, make the helper and
-   compiler work through the GUBID database and compare with SQLite (P6.3).
-2. Author one such library incrementally and stop regenerating it (P6.4).
-3. Format change for size and cost (accepted): trees of any depth, and
-   validation of what a transaction changes instead of the whole graph. Done for
-   the database directory (its own layout on library 81; `store-check` verifies
-   the whole database).
-4. Windows publication and recovery.
+1. Faster creation and snapshot.
+2. Read and validate without the SQLite snapshot.
+3. Windows publication and recovery.

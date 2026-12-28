@@ -27,22 +27,8 @@ SOURCE_LIBRARIES = {7: "int64-vector.json", 9: "page-io.json", 10: "journal.json
                     35: "constant-validation.json", 36: "metadata-records.json", 37: "metadata-store.json",
                     38: "metadata-validation.json", 39: "binding-records.json",
                     40: "export-store.json", 41: "import-store.json", 42: "binding-validation.json",
-                    43: "multi-tree.json", 44: "root-directory.json", 45: "directory-tree.json",
-                    46: "graph-catalog.json", 47: "catalog-validation.json", 48: "signed-edges.json",
-                    49: "signed-graph-validation.json", 50: "shared-splits.json", 51: "growing-catalog.json",
-                    52: "shared-growth.json", 53: "validated-growth.json", 54: "shared-overflow.json",
-                    55: "bytes-constant-store.json", 56: "byte-catalog-validation.json",
-                    57: "byte-graph-validation.json", 58: "byte-validated-growth.json",
-                    59: "text.json", 60: "bitmap-range-descriptor.json",
-                    61: "bitmap-range-sequence.json", 62: "bitmap-range-verifier.json",
-                    63: "int64-bits.json", 64: "multi-bitmap-staging.json", 65: "int64-math.json",
-                    66: "bitmap-ownership.json", 67: "tree-inventory.json",
-                    68: "multi-bitmap-transaction.json", 69: "bitmap-directory-page.json",
-                    70: "bitmap-root-directory.json", 71: "adjacency-keys.json", 72: "adjacency-leaf.json",
-                    73: "adjacency-root.json", 74: "adjacency-tree.json", 75: "adjacency-manifest.json",
-                    76: "indexed-root-directory.json", 77: "discovered-index-metadata.json",
-                    78: "graph-phase-inputs.json", 79: "graph-phase-coordinator.json",
-                    80: "indexed-graph-coordinator.json", 81: "deep-tree.json"}
+                    55: "bytes-constant-store.json", 59: "text.json", 63: "int64-bits.json",
+                    65: "int64-math.json", 81: "deep-tree.json"}
 
 
 def import_source(library_id, path):

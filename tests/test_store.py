@@ -76,6 +76,21 @@ class StoreTests(unittest.TestCase):
             self.assertEqual(run("store-create", source, store)[0], 2)
             self.assertEqual((store / "code.gubid").read_bytes(), stored)
 
+    def test_one_process_can_use_several_databases(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            source = root / "source.sqlite"
+            create_example(source)
+            script = """
+import sys
+from gubid.store import Store
+for name in ("first", "second"):
+    Store.create(sys.argv[1], name := sys.argv[2] + "/" + name)
+    assert Store(name).check()["keys"] > 0
+"""
+            subprocess.run([sys.executable, "-c", script, str(source), str(root)],
+                           cwd=ROOT, check=True, capture_output=True, text=True)
+
     def test_database_larger_than_one_page_of_every_structure(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)

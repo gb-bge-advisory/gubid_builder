@@ -1,4 +1,4 @@
-"""Build the experimental native catalog's bundled GUBID libraries."""
+"""Build the bundled GUBID libraries a database directory uses."""
 
 import json
 from pathlib import Path
@@ -8,13 +8,10 @@ from .build import _deploy_shared, _shared_name, _target, build_library
 from .stdlib import ROOT, SOURCE_LIBRARIES, import_source
 
 
-NATIVE_CATALOG_LIBRARIES = (9, 10, 11, 18, 25, 44, 45, 48, 49, 51, 52, 53, 57, 58)
 STORE_LIBRARIES = (9, 10, 11, 18, 25, 81)
-ROOTED_CATALOG_LIBRARIES = (7, 9, 10, 11, 13, 14, 18, 20, 21, 23, 25, 60, 61, 62, 64, 66, 67, 68,
-                            69, 70, 75, 76, 77, 78, 79, 80)
 
 
-def _source_order(libraries=NATIVE_CATALOG_LIBRARIES):
+def _source_order(libraries=STORE_LIBRARIES):
     order, visited, visiting = [], set(), set()
 
     def visit(library):
@@ -39,24 +36,14 @@ def _source_order(libraries=NATIVE_CATALOG_LIBRARIES):
     return order
 
 
-def build_native_catalog_libraries(output_root, name, *, cc="cc", ar="ar"):
-    """Build matching shared libraries under a fresh caller-chosen build name.
+def build_store_libraries(output_root, name, *, cc="cc", ar="ar"):
+    """Build the libraries a GUBID database directory uses.
 
     Return library IDs mapped to deployed shared-library paths, including the
     bundled runtimes. Inputs and output directories must be trusted. Failed
     builds can leave partial files; no existing build is overwritten.
     """
-    return _build_catalog_libraries(output_root, name, NATIVE_CATALOG_LIBRARIES, cc=cc, ar=ar)
-
-
-def build_store_libraries(output_root, name, *, cc="cc", ar="ar"):
-    """Build the libraries a GUBID database directory uses."""
     return _build_catalog_libraries(output_root, name, STORE_LIBRARIES, cc=cc, ar=ar)
-
-
-def build_rooted_catalog_libraries(output_root, name, *, cc="cc", ar="ar"):
-    """Build matching shared libraries for the experimental multi-bitmap catalog."""
-    return _build_catalog_libraries(output_root, name, ROOTED_CATALOG_LIBRARIES, cc=cc, ar=ar)
 
 
 def _build_catalog_libraries(output_root, name, libraries, *, cc, ar):

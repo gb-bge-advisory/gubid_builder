@@ -34,9 +34,8 @@ automatically, and user-library-to-library dependencies are not yet supported
 by the compiler.
 
 `--max-nodes` limits distinct reachable local nodes and `--max-edges` limits
-their outgoing edges; exceeding either fails without partial output. These
-limits also apply to `native-intention-graph`, but do not bound supplied
-library metadata, output bytes, SQLite sorting or native full-catalog staging.
+their outgoing edges; exceeding either fails without partial output. They do
+not bound supplied library metadata, output bytes or SQLite sorting.
 
 ## Library publication
 

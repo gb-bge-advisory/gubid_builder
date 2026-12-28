@@ -13,8 +13,6 @@ LEAF_HEADER = 32
 LEAF_ITEM_OVERHEAD = 16 + 8 + 32
 MAX_INLINE = PAGE_SIZE - LEAF_HEADER - LEAF_ITEM_OVERHEAD
 OVERFLOW_CAPACITY = PAGE_SIZE - 32 - 4
-BITMAP_CAPACITY = (PAGE_SIZE - 32 - 4) * 8
-ROUTING_CAPACITY = (PAGE_SIZE - 32) // 16
 MIN_EDGE_ID = -(2**63)
 
 TABLE_NAMES = {
@@ -36,11 +34,8 @@ def migration_preflight(path, *, table_count=9):
         return _preflight(connection, table_count=table_count)
 
 
-def _preflight(connection, *, table_count=9, multi_bitmap=False, limits=True):
-    """limits=False skips the size limits of the two-level catalog."""
+def _preflight(connection, *, table_count=9):
     _check_table_count(table_count)
-    if type(multi_bitmap) is not bool:
-        raise ValueError("Multi-bitmap mode must be a boolean")
     _check_version(connection)
     issues = _validate_connection(connection, "draft")
     tables = {
@@ -104,10 +99,6 @@ def _preflight(connection, *, table_count=9, multi_bitmap=False, limits=True):
                      (PAGE_SIZE - LEAF_HEADER))
         entry["minimum_leaves"] = leaves
         pages += leaves + entry["overflow_pages"]
-        if limits and leaves > ROUTING_CAPACITY:
-            issues.append(f"Table {table} necessarily exceeds the single routing-page capacity")
-    if limits and not multi_bitmap and pages > BITMAP_CAPACITY + 2:
-        issues.append("The catalog necessarily exceeds the single bitmap's page capacity")
     return {
         "format": "gubid-catalog-migration-preflight",
         "version": 1,
@@ -266,20 +257,15 @@ def _compare_catalog_records(expected, records):
 
 
 class CatalogSnapshot:
-    """A pinned SQLite read transaction for repeated migration record scans.
+    """A pinned SQLite read transaction for repeated migration record scans."""
 
-    Set multi_bitmap=True for rooted multi-bitmap staging; the default retains
-    the existing single-bitmap capacity check.
-    """
-
-    def __init__(self, path, *, table_count=9, multi_bitmap=False, limits=True):
+    def __init__(self, path, *, table_count=9):
         _check_table_count(table_count)
         self._table_count = table_count
         self._connection = sqlite3.connect(_uri(path, "ro"), uri=True)
         try:
             self._connection.execute("BEGIN")
-            self.report = _preflight(self._connection, table_count=table_count, multi_bitmap=multi_bitmap,
-                                     limits=limits)
+            self.report = _preflight(self._connection, table_count=table_count)
             if self.report["issues"]:
                 raise ValueError("; ".join(self.report["issues"]))
         except BaseException:

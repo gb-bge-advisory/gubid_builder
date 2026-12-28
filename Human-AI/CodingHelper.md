@@ -68,7 +68,7 @@ arguments and intentions. Containment scope alone does not classify the ghost
 or validate its control-flow use. The Python `GraphReadSnapshot`
 keeps multiple node/edge pages on one SQLite read snapshot. Each independent
 CLI invocation has its own snapshot; cursors are not stable across arbitrary
-concurrent edits. Within `graph-query-batch` and its native/rooted variants,
+concurrent edits. Within `graph-query-batch`,
 `continue_from` can reference the zero-based index of an earlier page with the
 same query filters. A completed chain returns empty pages rather than restarting;
 all requested page sizes count toward the batch result limit.
@@ -76,15 +76,10 @@ all requested page sizes count toward the batch result limit.
 provided library metadata. Limits often bound counts, not all bytes, work or
 memory; inspection is not proof of semantic correctness.
 
-Experimental native and rooted graph commands stage changes through SQLite
-and perform bounded journaled native commits on supported platforms. They
-inherit recovery, locking, resource and platform caveats in
-[DatabaseArchitecture.md](DatabaseArchitecture.md); they do not replace the
-authoritative SQLite helper or provide direct-native compilation.
-`rooted-function-inspect` also uses whole-catalog SQLite staging for inspection.
-`rooted-intention-graph` uses the same bridge and can resolve supplied library
-intention metadata. `rooted-compile-c` uses the bridge to emit executable or
-library C, without changing the authoritative store.
+These commands also accept a GUBID database directory (`store-create`), where
+`graph-apply` commits one database transaction. Platform and recovery limits
+are in [DatabaseArchitecture.md](DatabaseArchitecture.md); SQLite stays
+authoritative.
 
 ## Target
 

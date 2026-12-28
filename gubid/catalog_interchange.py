@@ -112,7 +112,7 @@ def decode_catalog_record(table, key, data, *, table_count=9):
     return name, row
 
 
-def _load_records(connection, records, *, table_count=9, multi_bitmap=False, limits=True):
+def _load_records(connection, records, *, table_count=9):
     _check_table_count(table_count)
     connection.executescript(SCHEMA)
     connection.execute("DELETE FROM metadata")
@@ -127,7 +127,7 @@ def _load_records(connection, records, *, table_count=9, multi_bitmap=False, lim
             columns = TABLES[name]
             placeholders = ", ".join("?" for _ in columns)
             connection.execute(f"INSERT INTO {name} ({', '.join(columns)}) VALUES ({placeholders})", row)
-        report = _preflight(connection, table_count=table_count, multi_bitmap=multi_bitmap, limits=limits)
+        report = _preflight(connection, table_count=table_count)
         if report["issues"]:
             raise ValueError("; ".join(report["issues"]))
         connection.commit()
@@ -153,19 +153,16 @@ def catalog_records_json(records, *, table_count=9):
         return json.dumps(document, indent=2, ensure_ascii=True, sort_keys=True) + "\n"
 
 
-def write_catalog_sqlite(records, path, *, table_count=9, multi_bitmap=False, limits=True):
+def write_catalog_sqlite(records, path, *, table_count=9):
     """Publish a new SQLite database from validated records without replacement.
 
     The parent directory must be trusted and support same-filesystem hard
     links. This does not read a native catalog or promise crash durability.
-    Multi-bitmap mode removes the single-bitmap capacity check, not routing
-    or graph validation.
     """
     _check_table_count(table_count)
     destination = Path(path)
     with tempfile.TemporaryDirectory(prefix=".gubid-catalog-", dir=destination.parent) as temp:
         candidate = Path(temp) / "database.sqlite"
         with closing(sqlite3.connect(candidate)) as connection:
-            _load_records(connection, records, table_count=table_count, multi_bitmap=multi_bitmap,
-                          limits=limits)
+            _load_records(connection, records, table_count=table_count)
         os.link(candidate, destination)

@@ -289,8 +289,8 @@ class ValidationHarnessTests(unittest.TestCase):
 
     def test_affected_selection_follows_libraries_and_imports(self):
         sources = {"test_a": "", "test_b": "from test_a import X\n", "test_c": "", "test_new": ""}
-        libraries = {"test_a": [9], "test_b": [], "test_c": [68]}
-        self.assertEqual(affected_modules(["gubid/data/stdlib/multi-bitmap-transaction.json"],
+        libraries = {"test_a": [9], "test_b": [], "test_c": [63]}
+        self.assertEqual(affected_modules(["gubid/data/stdlib/int64-bits.json"],
                                           libraries, sources), ["test_c", "test_new"])
         self.assertEqual(affected_modules(["tests/test_a.py", "Human-AI/Progress.md"],
                                           libraries, sources), ["test_a", "test_b"])

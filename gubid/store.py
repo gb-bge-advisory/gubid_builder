@@ -28,7 +28,7 @@ from .catalog_interchange import write_catalog_sqlite
 from .helper import _apply_batch_connection, _validate_batch_document
 from .migration import CatalogSnapshot, _preflight
 from .native_build import build_store_libraries
-from .native_catalog import (NativeCatalogError, NativeCatalogJournal, NativeCatalogRuntime,
+from .native_runtime import (NativeCatalogError, NativeCatalogJournal, NativeCatalogRuntime,
                              RecoveredNativeCatalog, _Bytes, _invoke, _require_posix_publication,
                              _texts, _track_native_graph_changes, _tracked_native_graph_edits)
 
@@ -50,7 +50,8 @@ _CACHE_PAGES = 1024
 _MAX_VALUE = 1024
 _INLINE = _MAX_VALUE - 1
 # These take no part in building the database libraries.
-_NOT_BUILD_INPUTS = ("__main__.py", "audit.py", "helper.py", "store.py")
+_NOT_BUILD_INPUTS = ("__main__.py", "audit.py", "helper.py", "native_runtime.py", "store.py")
+_RUNTIMES = {}
 
 
 def is_store(path):
@@ -327,7 +328,7 @@ class Store:
         store = cls(directory, cc=cc, ar=ar)
         store.directory.mkdir()
         try:
-            with CatalogSnapshot(source, table_count=len(TABLES), limits=False) as snapshot:
+            with CatalogSnapshot(source, table_count=len(TABLES)) as snapshot:
                 edits = [{"table": table, "key": key, "data": data}
                          for table, key, data in snapshot.records()]
             identity = secrets.randbelow(2**62) + 1
@@ -349,20 +350,29 @@ class Store:
         return len(edits)
 
     def runtime(self):
-        """Load the database libraries, building them once per toolchain version."""
+        """Load the database libraries, building them once per toolchain version.
+
+        A process loads each version only once: the dynamic loader binds dependencies
+        by name, so a second copy would not share handles with its own runtime.
+        """
         if self._runtime is None:
-            root = self.directory / "runtime" / _runtime_key(self.cc)
-            manifest = root / "libraries.json"
-            if not manifest.is_file():
-                shutil.rmtree(root.parent, ignore_errors=True)
-                artifacts = build_store_libraries(root, "store", cc=self.cc, ar=self.ar)
-                manifest.write_text(json.dumps(
-                    {str(library): path.resolve().relative_to(root).as_posix()
-                     for library, path in artifacts.items()}), encoding="utf-8")
-            paths = json.loads(manifest.read_text(encoding="utf-8"))
-            self._runtime = NativeCatalogRuntime(
-                {int(library): ctypes.CDLL(str(root / path)) for library, path in paths.items()})
+            key = _runtime_key(self.cc)
+            if key not in _RUNTIMES:
+                _RUNTIMES[key] = self._load_runtime(self.directory / "runtime" / key)
+            self._runtime = _RUNTIMES[key]
         return self._runtime
+
+    def _load_runtime(self, root):
+        manifest = root / "libraries.json"
+        if not manifest.is_file():
+            shutil.rmtree(root.parent, ignore_errors=True)
+            artifacts = build_store_libraries(root, "store", cc=self.cc, ar=self.ar)
+            manifest.write_text(json.dumps(
+                {str(library): path.resolve().relative_to(root).as_posix()
+                 for library, path in artifacts.items()}), encoding="utf-8")
+        paths = json.loads(manifest.read_text(encoding="utf-8"))
+        return NativeCatalogRuntime(
+            {int(library): ctypes.CDLL(str(root / path)) for library, path in paths.items()})
 
     def _create_file(self, identity, free_pages):
         runtime = self.runtime()
@@ -441,7 +451,7 @@ class Store:
         shutil.rmtree(directory, ignore_errors=True)
         directory.mkdir()
         partial = directory / "partial.sqlite"
-        write_catalog_sqlite(session.records(), partial, table_count=len(TABLES), limits=False)
+        write_catalog_sqlite(session.records(), partial, table_count=len(TABLES))
         path = self._cached()
         os.replace(partial, path)
         return path
@@ -471,7 +481,7 @@ class Store:
                 with closing(sqlite3.connect(staged)) as connection:
                     _track_native_graph_changes(connection)
                     result = _apply_batch_connection(connection, document)
-                    issues = _preflight(connection, table_count=len(TABLES), limits=False)["issues"]
+                    issues = _preflight(connection, table_count=len(TABLES))["issues"]
                     if issues:
                         raise ValueError("; ".join(issues))
                     edits = _tracked_native_graph_edits(connection, None, table_count=len(TABLES))

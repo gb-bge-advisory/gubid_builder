@@ -79,13 +79,11 @@ coordination and graph operations from Python/SQLite into GUBID-authored
 libraries; [PythonAndGubid.md](PythonAndGubid.md) distinguishes current
 components from the intended runtime.
 
-1. Integrate the selected native format, allocation and rooted trees with the
-   catalog and structured graph operations. Resolve the relationship between
-   the existing single-bitmap catalog and the experimental multi-bitmap format;
-   do not assume that the latter is already integrated.
-2. Complete atomic graph-wide mutations, ownership and reference/semantic
-   validation, persistent adjacency indexes, large values and necessary
-   allocator, routing, balancing and resizing behavior in GUBID. Replace the
+1. Done: one format, the database directory with deep B+trees, several
+   allocation bitmaps and large values
+   ([DatabaseArchitecture.md](DatabaseArchitecture.md)).
+2. Complete atomic graph-wide mutations, reference and semantic validation,
+   adjacency access, page reclamation and merging in GUBID. Replace the
    Python-coordinated, SQLite-backed graph staging path rather than treating it
    as the finished engine.
 3. Complete recovery and journal publication on supported platforms, including

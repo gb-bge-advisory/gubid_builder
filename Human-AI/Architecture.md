@@ -139,24 +139,18 @@ request order and duplicates. `--max-nodes` limits requests, including
 duplicates; `--max-edges` applies per node. Missing nodes or excess edges
 fail the batch. Results are materialized and these limits do not bound total
 bytes. An empty Python batch returns immediately without opening the database.
-The experimental `native-node-inspect` command
-provides the same result from a recovered locked native catalog; see
-`DatabaseArchitecture.md` for its platform and performance limitations.
-`native-nodes-inspect` batches these views under one lock and one edge scan,
-preserving order and duplicates with optional per-node edge and request limits.
+These read commands also accept a GUBID database directory
+([DatabaseArchitecture.md](DatabaseArchitecture.md)).
 
-`edges DB NODE_ID --page --max-edges N` and `native-edges` with the same
-options return ordered pages instead of rejecting excess matches. N must be
-between 1 and 2^63-2. The
+`edges DB NODE_ID --page --max-edges N` returns ordered pages instead of
+rejecting excess matches. N must be between 1 and 2^63-2. The
 `next_cursor` is the first unread key, or null; pass its components as
 `--cursor` to continue. Outgoing cursors are position and signed edge ID;
 incoming cursors are source ID, position and signed edge ID. Positions may
 tie, including at the signed-int64 boundaries. Keep direction, node and kind
-filter unchanged across pages. Each CLI page is a separate snapshot or lock;
-concurrent edits can change results or cause skips or repeats. Native pages
-validate and scan the whole graph on each request; page selection retains up
-to N+1 matches plus the current decoded record. `--max-scanned-edges` limits consumed
-edge records, not validation, prefetch, time or total memory.
+filter unchanged across pages. Each CLI page is a separate snapshot;
+concurrent edits can change results or cause skips or repeats.
+`--max-scanned-edges` limits consumed edge records, not time or total memory.
 
 Python callers needing a consistent SQLite view across node and edge pages
 can use `with GraphReadSnapshot(path) as snapshot`, then call
@@ -166,24 +160,9 @@ continuation filters must still remain unchanged. A long-lived read transaction
 can block writers in rollback-journal mode or delay WAL checkpointing. This
 does not validate graph semantics or bound query work, bytes or snapshot lifetime.
 
-For repeated native edge pages, `NativeGraphReadSnapshot` validates the
-caller-locked native view once and builds bounded in-memory outgoing and
-incoming indexes. It requires `max_nodes` and `max_edges`; callers must keep
-the catalog locked and unchanged while relying on the view. This is not a
-persistent adjacency index or a direct-native compiler; see
-`DatabaseArchitecture.md` for memory, validation and platform limits.
-Pass `include_nodes=True` to retain node summaries and use `nodes_page` in
-the same snapshot; this increases memory use. With `include_edges=False`,
-node-only snapshots do not retain adjacency indexes; `edges_page` is unavailable.
-The edge scan and its `max_edges` limit still apply. `max_node_intention_bytes`
-optionally limits the total UTF-8 length of retained intentions, not memory
-or decoding. Its `max_scanned_nodes` limits
-node summaries consumed during the in-memory search, including nonmatches.
-
 `edges-batch DB REQUESTS --max-requests N --max-total-results M` executes
-multiple pages in one SQLite snapshot. `native-edges-batch` uses one locked
-native adjacency snapshot and additionally requires `--max-nodes` and
-`--max-edges`. The request file, or `-` for stdin, has this shape:
+multiple pages in one SQLite snapshot. The request file, or `-` for stdin, has
+this shape:
 
 ```json
 {"format":"gubid-edge-page-requests","version":1,"requests":[
@@ -200,12 +179,11 @@ The SQLite `edges --page` command accepts the corresponding
 `--max-scanned-edges` option; it is rejected without `--page`.
 Results preserve request order and include the request, edges and next cursor.
 Limits apply to request count and the sum of requested page sizes. Errors
-produce no partial JSON. These limits do not bound input/output bytes, SQLite
-query work or native graph validation and workspace memory.
+produce no partial JSON. These limits do not bound input/output bytes or SQLite
+query work.
 
-`graph-query-batch` and `native-graph-query-batch` similarly combine node
-search and edge pages in one snapshot. They use the same required limits and
-native options as the edge-only commands. For example:
+`graph-query-batch` similarly combines node search and edge pages in one
+snapshot, with the same required limits. For example:
 
 ```json
 {"format":"gubid-graph-query-requests","version":1,"requests":[
@@ -217,13 +195,8 @@ native options as the edge-only commands. For example:
 Node requests accept `lower`, `upper`, `kind`, `activated`, `intention`,
 `max_results` and optional `max_scanned_nodes` as in `nodes-search`; edge requests use the edge-page fields
 above. Results preserve request order and include the normalized request and
-its page, with `next_lower` or `next_cursor`. Native batches retain node
-summaries and, when an edge page is requested, adjacency indexes; node-only
-batches still scan and limit edges. `--max-node-intention-bytes`
-optionally bounds their aggregate UTF-8 intention lengths. Counts do not bound input,
-output, per-record bytes, validation, total memory or execution time.
-The edge scan budget bounds records consumed from a snapshot page, not SQLite
-query work or native snapshot construction.
+its page, with `next_lower` or `next_cursor`. Counts do not bound input,
+output, per-record bytes, total memory or execution time.
 
 `nodes-search DB --max-results N` searches SQLite node summaries by optional
 signed `--kind`, `--activated 0|1`, case-sensitive Unicode `--intention`
@@ -233,35 +206,16 @@ Pass it as `--lower` to continue. The limit must be positive, bounds results
 rather than scan work or bytes, and never silently truncates. Each page uses
 one SQLite snapshot, but separate pages are not a pinned snapshot and may
 change under concurrent edits. Matching is literal, without normalization.
-Both `nodes-search` and `native-nodes-search` accept `--max-scanned-nodes` to
-limit consumed in-range matches and nonmatches, rejecting the first excess
-record. SQLite applies kind and activation filtering after consumption when
-this limit is set. The budget does not bound SQLite query work or prefetch,
-native validation, total memory or time; see `DatabaseArchitecture.md` for
-native recovery and performance limits.
+`nodes-search` accepts `--max-scanned-nodes` to limit consumed in-range matches
+and nonmatches, rejecting the first excess record. Kind and activation
+filtering then apply after consumption. The budget does not bound SQLite query
+work, total memory or time.
 
-The experimental `native-graph-apply` command accepts the same graph batch
-format as `graph-apply`, staging it through an in-memory SQLite copy and
-committing the changed records in one bounded native journal transaction.
-Its full-catalog memory use, exact-journal recovery requirements and platform
-limits are described in `DatabaseArchitecture.md`; it is not a backend switch.
-`native-compile-c` similarly generates executable or library C through an
-in-memory SQLite staging copy; it does not link the generated source.
-`native-validate` exposes the same compiler-subset check as JSON without
-emitting C, subject to the same recovery, platform and memory limits.
-`native-function-inspect` provides the SQLite function-inspection view from
-the same full-catalog staging bridge; it does not switch the compiler backend.
-Both function-inspection commands accept `--max-nodes` to fail when the number
-of distinct nodes looked up exceeds the limit, and `--max-edges` limits
-distinct edge IDs read, even when an edge is revisited. Neither limit bounds
-output bytes or the native staging copy.
-`native-intention-graph` exposes the existing intention and dependency view
-through full-catalog staging, with the same trusted-library and recovery limits.
-Intention traversal queries only reachable SQLite nodes and outgoing edges;
-native staging still copies the complete catalog first. Both
-`intention-graph` and `native-intention-graph` accept `--max-nodes` and
-`--max-edges` limits on the local reachable graph. These do not bound supplied
-library metadata, output bytes, SQLite sorting or native staging memory.
+`function-inspect` accepts `--max-nodes` to fail when the number of distinct
+nodes looked up exceeds the limit, and `--max-edges` limits distinct edge IDs
+read, even when an edge is revisited. `intention-graph` accepts the same two
+limits on the local reachable graph. Neither bounds output bytes, supplied
+library metadata or memory.
 
 `python -m gubid function-inspect DB FUNCTION_ID` returns JSON with the
 function's ID-based signature, contained calls, intentions, activation and
@@ -306,11 +260,11 @@ execute the same structural and optional semantic checks, then roll back and
 return a result marked `"preview": true`. The SQLite database must still be
 writable and the preview holds a write reservation while it runs. Returned
 IDs are provisional, not reserved; later edits or concurrent writers can
-change them or make a later application fail. This option applies to SQLite,
-not `native-graph-apply`. `--max-operations N` rejects batches with more than
-N top-level operations before opening the database. It does not bound input
-bytes, nested arguments, generated records or memory; JSON is parsed first.
-The native graph apply and preview commands support the same limit. Example:
+change them or make a later application fail. `--max-operations N` rejects
+batches with more than N top-level operations before opening the database. It
+does not bound input bytes, nested arguments, generated records or memory; JSON
+is parsed first. On a GUBID database directory, a batch is one database
+transaction. Example:
 
 ```json
 {
