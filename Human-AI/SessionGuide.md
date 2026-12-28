@@ -12,7 +12,9 @@ status changes, and keep history elsewhere.
   that validate only what they change, a full check on request, and no
   `rooted-*` family. An AI must be able to understand existing code from the
   database and helpers alone. The database directory already trusts committed
-  pages and commits without whole-graph validation; trees of any depth remain.
+  pages and commits without whole-graph validation. Trees of any depth:
+  library 81 (deep B+tree) is built and tested on its own; next are multiple
+  allocation bitmaps and moving the catalog libraries (43 to 58) onto it.
 - SQLite stays authoritative until the gates in
   [AutopilotRoadmap.md](AutopilotRoadmap.md) pass and the user approves.
 - Windows journal publication and recovery are unsupported.

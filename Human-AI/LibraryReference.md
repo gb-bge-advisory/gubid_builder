@@ -1511,3 +1511,14 @@ Call an operation as `library:operation` (for example 6:28).
 | 41 | `(int64, int64, int64, int64, int64, int64, int64, int64, int64, int64, int64, int64, int64, int64, int64, int64, int64, int64, int64, int64, int64, int64, int64, int64, int64, int64, int64, int64, int64, int64, int64, int64, int64, int64) -> int64` | Stage creations, split node updates and indexes from prior pairs with directory workspaces. |
 | 42 | `(int64, int64, int64, int64, int64, int64, int64, int64, int64, int64, int64, int64, int64, int64, int64, int64, int64, int64, int64, int64, int64, int64, int64, int64, int64, int64, int64, int64, int64, int64, int64, int64, int64, int64, int64, int64) -> int64` | Stage creations, joint split updates and indexes from prior pairs. |
 | 43 | `(int64, int64, int64, int64, int64, int64, int64, int64, int64, int64, int64, int64, int64, int64, int64, int64, int64, int64, int64, int64, int64, int64, int64, int64, int64, int64, int64, int64, int64, int64, int64, int64, int64, int64, int64, int64) -> int64` | Stage creations, joint split updates and indexes from prior pairs with directory workspaces. |
+
+## Library 81 (`deep-tree.json`)
+
+| Operation | Signature | Intention |
+|---|---|---|
+| 1 | `(int64, int64, int64) -> int64` | Stage an empty tree at a caller-owned root page. |
+| 2 | `(int64, int64, int64, int64, int64, int64, int64) -> int64` | Copy a key's value out of the tree. |
+| 3 | `(int64, int64, int64, int64, int64, int64, int64, int64, int64, int64, int64, int64, int64, int64, int64) -> int64` | Stage an insert or replacement, splitting full nodes; on error the write set must be discarded. |
+| 4 | `(int64, int64, int64, int64, int64) -> int64` | Stage removal of a key; emptied leaves stay in the tree. |
+| 5 | `(int64, int64, int64, int64, int64) -> int64` | Return the smallest key above a bound; the leaf holding it stays in the page buffer. |
+| 6 | `(int64, int64, int64, int64) -> int64` | Check every leaf against its key range and count the keys. |

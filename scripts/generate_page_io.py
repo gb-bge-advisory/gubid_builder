@@ -10,6 +10,8 @@ MAX_PAGES = (2**63 - 1) // PAGE_SIZE
 
 
 class Graph:
+    standard_imports = True  # Declare the common standard functions, used or not.
+
     def __init__(self):
         self.next_id = RESERVED_NODE_ID_MAX + 1
         self.nodes, self.edges, self.constants, self.exports, self.imports = [], [], [], [], []
@@ -31,6 +33,8 @@ class Graph:
                      "while_break_argument", "while_continue_argument"):
             self.node(K.ARGUMENT_DEFINITION, node_id=BUILTINS[name])
         self.native = {}
+        if not self.standard_imports:
+            return
         for library, external, parameters, result in (
             (3, 3, ("bytes",), "int64"),
             (6, 3, ("int64", "int64", "int64"), "bytes"),

@@ -42,7 +42,7 @@ SOURCE_LIBRARIES = {7: "int64-vector.json", 9: "page-io.json", 10: "journal.json
                     73: "adjacency-root.json", 74: "adjacency-tree.json", 75: "adjacency-manifest.json",
                     76: "indexed-root-directory.json", 77: "discovered-index-metadata.json",
                     78: "graph-phase-inputs.json", 79: "graph-phase-coordinator.json",
-                    80: "indexed-graph-coordinator.json"}
+                    80: "indexed-graph-coordinator.json", 81: "deep-tree.json"}
 
 
 def import_source(library_id, path):

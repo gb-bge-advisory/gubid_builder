@@ -927,7 +927,8 @@ capacity is four times the page lower bound (at least 16); a too small explicit
 with at most 254 leaf entries. In the benchmark (integer constants with a short
 intention) `raw_nodes` used 222 entries at 4,000 nodes, so migration fails
 with a bounds error (16) between 4,000 and 5,000 nodes, whatever the capacity.
-Larger databases need a deeper tree, which is a format change.
+Larger databases need a deeper tree, which is a format change
+(see [Experimental deep B+tree](#experimental-deep-btree)).
 It does not reserve a database identity or transaction IDs; the
 caller must do so and choose a trusted directory and unused names.
 `python -m gubid migration-plan DB --directory DIR --name NAME --identity ID
@@ -1904,6 +1905,26 @@ are modified, including on failure; neither write set is changed. The
 algorithm repeatedly scans both trees and linearly searches workspace, so it
 is a correctness prototype rather than a scalable graph validator. It still
 does not validate metadata, constants, semantic node kinds or transactions.
+
+## Experimental deep B+tree
+
+Library 81 (`scripts/generate_deep_tree.py`) is a positive-int64-keyed tree of
+any depth, the first step towards removing the two-level catalog limit. The
+catalog libraries do not use it yet.
+
+- The root page number never changes. Routing pages are library 14 pages (at
+  most 254 entries, byte 5 `I`); leaves are library 13 page maps (byte 5 `S`)
+  with values of at most 1,024 bytes.
+- `put` splits full pages on the way down and restarts from the root. A full
+  root is copied to a new child, so the tree grows without moving the root.
+  New pages are claimed from one allocation bitmap through 26:1.
+- Operations: 1 `init`, 2 `get`, 3 `put`, 4 `delete`, 5 `next` (smallest key
+  above a bound), 6 `verify` (full check, returns the key count). Parameter and
+  return meanings are stored as intentions in the library.
+- `put` stages several pages; on an error, discard the whole write set.
+
+Limits: emptied or sparse leaves are not merged or returned to the allocator;
+one bitmap covers about 32,000 pages; bitmap page numbers start at 2.
 
 ## Design and alternatives
 
