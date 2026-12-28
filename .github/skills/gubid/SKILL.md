@@ -212,7 +212,6 @@ autopilot inbox and question/answer file protocol.
   The version-two draft wrapper `plan_rooted_bitmap_node_ids_gubid` sorts its
   requests and uses 259 after ownership and draft catalog validation. The plan
   reserves and stages nothing and requires the same stable exclusive view.
-  Combined graph planner 68:258 still uses 68:255.
   Library 68:256 finds the first physical key in a previously validated staged
   tree. Library 68:257 plans signed edge IDs above the existing signed maximum
   (or from 1 when empty), skipping supplied explicit IDs. It fails on int64
@@ -221,9 +220,10 @@ autopilot inbox and question/answer file protocol.
   `plan_rooted_bitmap_edge_ids_gubid` validates a version-two draft before
   exposing the edge plan without SQLite.
   Library 68:258 composes node and signed-edge plans under one combined
-  operation limit; callers must discard both outputs on failure.
-  `plan_rooted_bitmap_graph_ids_gubid` exposes it after version-two draft
-  validation without SQLite.
+  operation limit; 68:260 uses 68:259 and requires sorted explicit node IDs.
+  Callers must discard both outputs on failure.
+  `plan_rooted_bitmap_graph_ids_gubid` sorts node requests and uses 260 after
+  version-two draft validation without SQLite.
   `stage_rooted_bitmap_auto_node_batch_gubid_draft` uses this plan for an
   unindexed version-two creation draft, resolving node alias tokens with 78:3.
   `stage_rooted_bitmap_indexed_auto_node_batch_gubid_draft` also maintains
@@ -233,7 +233,7 @@ autopilot inbox and question/answer file protocol.
   These auto-node wrappers still require explicit edge IDs.
   `stage_rooted_bitmap_auto_identity_batch_gubid_draft` also plans edge IDs
   for unindexed version-two creation drafts; indexed and discoverable
-  auto-identity wrappers maintain both adjacency indexes. These use 68:258
+  auto-identity wrappers maintain both adjacency indexes. These use 68:260
   for combined identity planning. Publication and SQLite authority are unchanged.
   `stage_rooted_bitmap_auto_identity_phases_gubid_draft` additionally stages
   unindexed updates and removals, resolving node aliases in those phases;

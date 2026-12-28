@@ -7904,7 +7904,7 @@ def build():
                           "Planning does not reserve IDs, stage graph records or publish."),
         return_argument_intention="Number of planned automatic edge IDs.")
 
-    def plan_graph_ids(block, args):
+    def plan_graph_ids(block, args, node_function=plan_node_ids_fn, node_arguments=plan_node_ids_args):
         s = Steps(block)
         state = s.declare(c(0), "Check limits and isolate all caller-owned buffers.")
         cache = s.declare(call(18, 9, a(args, 0)), "Borrow the active write set's cache.")
@@ -7924,7 +7924,7 @@ def build():
         for count in (v(explicit_nodes), v(explicit_edges), a(args, 7), a(args, 8)):
             s.require(le(count, v(remaining)), state, "bounds_exception")
             s.edge(g.assign(remaining, op("subtract", v(remaining), count)))
-        nodes = s.declare(g.call(plan_node_ids_fn, plan_node_ids_args,
+        nodes = s.declare(g.call(node_function, node_arguments,
                                  (a(args, 0), a(args, 1), a(args, 5), a(args, 7), a(args, 9), a(args, 10))),
                           "Plan automatic node IDs.")
         edges = s.declare(g.call(plan_edge_ids_fn, plan_edge_ids_args,
@@ -8010,7 +8010,7 @@ def build():
         plan.edge(g.assign(count, op("add", v(count), c(1))))
         return v(count), s.position
 
-    g.function(
+    sorted_node_ids_fn, sorted_node_ids_args = g.function(
         259, ("int64",) * 6, "int64", "Plan node IDs against sorted explicit IDs.",
         plan_sorted_node_ids,
         parameter_intentions=("Active write set bound to a stable exclusively locked cache.",
@@ -8023,6 +8023,27 @@ def build():
                           "ownership and requested IDs, holds the exclusive view stable through staging and "
                           "discards output on failure. Planning does not reserve, stage or publish."),
         return_argument_intention="Number of planned automatic node IDs.")
+
+    g.function(
+        260, ("int64",) * 12, "int64", "Plan graph IDs against sorted explicit node IDs.",
+        lambda block, args: plan_graph_ids(block, args, sorted_node_ids_fn, sorted_node_ids_args),
+        parameter_intentions=("Active write set bound to a stable exclusively locked cache.",
+                              "Root page ID of the previously validated node tree.",
+                              "Root page ID of the previously validated positive edge tree.",
+                              "Root page ID of the previously validated negative edge tree.",
+                              "Root page ID of the previously validated special edge tree.",
+                              "Distinct complete set of explicit positive node IDs in strictly increasing order.",
+                              "Distinct packed complete set of explicit signed edge IDs as sign and magnitude pairs.",
+                              "Nonnegative number of automatic node IDs to plan.",
+                              "Nonnegative number of automatic edge IDs to plan.",
+                              "Nonnegative combined limit on explicit and automatic node and edge IDs.",
+                              "Distinct output sized to exactly eight bytes per automatic node ID.",
+                              "Distinct output sized to exactly sixteen bytes per automatic edge ID."),
+        result_intention=("Total planned node and edge IDs. Caller supplies complete explicit ID sets, validates "
+                          "trees, ownership and requested IDs, holds the exclusive view stable through staging and "
+                          "discards both outputs on failure. Edge exhaustion fails rather than using SQLite random "
+                          "IDs. Planning does not reserve IDs, stage graph records or publish."),
+        return_argument_intention="Total number of planned automatic node and edge IDs.")
 
     document = g.document()
     document["metadata"][0]["library_id"] = 68

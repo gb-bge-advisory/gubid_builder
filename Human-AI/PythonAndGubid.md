@@ -79,17 +79,18 @@ a previously validated staged tree. Library 68:255 plans automatic node IDs,
 skipping all supplied explicit requests. Library 68:259 accepts strictly
 increasing explicit IDs and scans them linearly. A Python test-facing wrapper
 sorts the requests, validates version-two drafts and calls 259; planning does
-not reserve or stage IDs. Combined graph planning still uses 68:255.
+not reserve or stage IDs.
 Library 68:256 finds the first physical key of a validated staged tree;
 68:257 uses the signed-edge partitions to plan automatic edge IDs. Its
 bounded plan fails on int64 exhaustion rather than using SQLite's random
 rowid fallback. `plan_rooted_bitmap_edge_ids_gubid` exposes it after
 version-two draft validation; the plan does not reserve or stage IDs.
-Library 68:258 composes both plans under a combined operation limit; it does
-not itself validate the catalog or reserve identities.
-`plan_rooted_bitmap_graph_ids_gubid` exposes it after version-two draft validation.
+Library 68:258 composes both plans under a combined operation limit; 68:260
+uses the sorted node planner. Neither validates the catalog or reserves identities.
+`plan_rooted_bitmap_graph_ids_gubid` sorts node requests and uses 260 after
+version-two draft validation.
 An unindexed automatic-identity creation draft combines node and edge plans,
-using 68:258 and returning edge IDs in input order without publication;
+using 68:260 and returning edge IDs in input order without publication;
 explicit-index and discoverable-index variants also maintain adjacency indexes.
 Three-phase drafts, including explicit-index and discoverable-index variants,
 resolve creation-node aliases in later updates and removals; edge update and

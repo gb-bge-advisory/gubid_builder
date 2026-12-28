@@ -2428,7 +2428,7 @@ Library 68:259 has the same planning and failure contract but requires strictly
 increasing positive explicit IDs and scans them linearly. The version-two
 `plan_rooted_bitmap_node_ids_gubid` sorts its input and uses 259 after GUBID
 ownership and catalog validation. It does not check whether explicitly
-requested IDs already exist. Combined graph planner 68:258 still uses 68:255.
+requested IDs already exist.
 `stage_rooted_bitmap_auto_node_batch_gubid_draft` plans missing node IDs,
 maps names to tokens in Python, resolves them with 78:3 and stages the resulting
 unindexed creation batch through the existing private GUBID draft path. Edge IDs must be explicit;
@@ -2448,15 +2448,16 @@ not a reservation and does not stage or publish.
 Library 68:258 composes the node and signed-edge planners with a combined
 limit on all explicit and automatic IDs and distinct input/output workspaces.
 It inherits both planners' validated-tree and stable-view requirements; either
-output may be changed on failure and both must be discarded.
-`plan_rooted_bitmap_graph_ids_gubid` exposes the combined planner after
+output may be changed on failure and both must be discarded. Library 68:260
+instead uses 68:259 and requires strictly increasing explicit node IDs.
+`plan_rooted_bitmap_graph_ids_gubid` sorts node requests and uses 260 after
 version-two GUBID draft validation. It does not check whether explicit IDs
 already exist or reserve the planned IDs.
 `plan_rooted_bitmap_edge_ids_gubid` validates a version-two draft without
 SQLite, packs explicit signed IDs and exposes this edge plan. It does not
 check whether explicitly requested IDs already exist.
 `stage_rooted_bitmap_auto_identity_batch_gubid_draft` combines both planners
-through 68:258 with the unindexed version-two creation path. It returns edge IDs in input
+through 68:260 with the unindexed version-two creation path. It returns edge IDs in input
 order, skips all explicit edge IDs and resolves node alias tokens with 78:3.
 Plans and staging require the same stable exclusive view and do not publish.
 `stage_rooted_bitmap_auto_identity_phases_gubid_draft` extends unindexed
@@ -2514,7 +2515,7 @@ version-three indexed draft privately, reserves the discovered manifest,
 stages the same indexed creation path and validates the restored draft before
 copying it back. It has the same stable-view and final-copy requirements.
 The indexed and discoverable `auto_identity` draft wrappers also plan edge IDs,
-using 68:258 and including index pages and the discovered manifest in planner reservations.
+using 68:260 and including index pages and the discovered manifest in planner reservations.
 They retain the same publication, stable-view and final-copy limitations and
 currently repeat validation across the composed planner and staging calls.
 Callers must supply complete roots and external reservations, separately

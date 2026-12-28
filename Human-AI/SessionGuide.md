@@ -66,13 +66,14 @@ them linearly; `plan_rooted_bitmap_node_ids_gubid` sorts its input and uses
 259 on validated version-two drafts. Library 68:256 finds the first key in a validated tree;
 68:257 plans signed edge IDs across all three partitions, failing closed at
 int64 exhaustion rather than using SQLite's random-rowid fallback.
-68:258 composes node and edge plans with a combined operation limit; callers
-discard both outputs on failure. `plan_rooted_bitmap_graph_ids_gubid` exposes
-it on validated version-two drafts.
+68:258 composes node and edge plans with a combined operation limit; 68:260
+uses the sorted node planner instead. Callers discard both outputs on failure.
+`plan_rooted_bitmap_graph_ids_gubid` sorts node requests and uses 260 on
+validated version-two drafts.
 `plan_rooted_bitmap_edge_ids_gubid` exposes this on validated version-two
 drafts; requested IDs still require separate existence checks.
 `stage_rooted_bitmap_auto_identity_batch_gubid_draft` plans both node and edge
-IDs with 68:258 for an unindexed creation draft and returns edge IDs in input order;
+IDs with 68:260 for an unindexed creation draft and returns edge IDs in input order;
 indexed and discoverable counterparts also maintain adjacency indexes.
 Automatic-identity phases wrappers resolve creation-node aliases in later
 updates and removals, including for indexed and discoverable drafts; edge

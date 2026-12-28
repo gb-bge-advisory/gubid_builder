@@ -5183,7 +5183,7 @@ class MultiBitmapTransactionTests(unittest.TestCase):
             signature = next(function["signature"] for function in functions if function["node_id"] == item["node_id"])
             self.assertTrue(all(argument["intention"] for argument in signature["parameters"]))
             self.assertTrue(signature["returns"][0]["intention"])
-        expected_exports = list(range(1, 260))
+        expected_exports = list(range(1, 261))
         self.assertEqual(json.loads(self.transaction_manifests["shared"].read_text())["exports"], expected_exports)
         intentions = read_library(self.loaded[68]._name)
         self.assertEqual([item["external_id"] for item in intentions["exports"]], expected_exports)
@@ -17546,12 +17546,30 @@ class MultiBitmapTransactionTests(unittest.TestCase):
         self.assertEqual(self.contents(node_output, 24), b"".join(
             (RESERVED_NODE_ID_MAX + value).to_bytes(8, "little") for value in (2, 4, 5)))
         self.assertEqual(self.contents(edge_output, 48), signed_edge_ids((2, 4, 5)))
+        self.assertEqual(self.call(68, 260, *graph_plan), (0, 6))
+        self.assertEqual(self.contents(node_output, 24), b"".join(
+            (RESERVED_NODE_ID_MAX + value).to_bytes(8, "little") for value in (2, 4, 5)))
+        self.assertEqual(self.contents(edge_output, 48), signed_edge_ids((2, 4, 5)))
         for index, replacement in ((5, edge_requests), (6, node_requests), (9, 9),
                                    (7, -1), (10, self.buffer(23)), (11, node_output)):
             invalid = list(graph_plan)
             invalid[index] = replacement
             self.assertNotEqual(self.call(68, 258, *invalid)[0], 0)
+            self.assertNotEqual(self.call(68, 260, *invalid)[0], 0)
             self.assertEqual(self.contents(ws, size), edge_plan_source)
+        unsorted_nodes = self.buffer(16)
+        self.write(unsorted_nodes, (RESERVED_NODE_ID_MAX + 3).to_bytes(8, "little") +
+                   (RESERVED_NODE_ID_MAX + 1).to_bytes(8, "little"))
+        invalid = list(graph_plan)
+        invalid[5] = unsorted_nodes
+        self.assertNotEqual(self.call(68, 260, *invalid)[0], 0)
+        invalid = list(graph_plan)
+        invalid[6] = malformed
+        self.write(node_output, b"\xff" * 24)
+        self.assertNotEqual(self.call(68, 260, *invalid)[0], 0)
+        self.assertEqual(self.contents(node_output, 24), b"".join(
+            (RESERVED_NODE_ID_MAX + value).to_bytes(8, "little") for value in (2, 4, 5)))
+        self.assertEqual(self.contents(ws, size), edge_plan_source)
         sqlite = self.root / "discovered-index-reference.sqlite"
         initialize(sqlite)
         snapshot_limits = {key: value for key, value in (limits | validation).items()
@@ -17592,7 +17610,7 @@ class MultiBitmapTransactionTests(unittest.TestCase):
         graph_planner = bitmap_directory.plan_rooted_bitmap_graph_ids_gubid
         with patch("sqlite3.connect", side_effect=AssertionError("SQLite must not be used")):
             self.assertEqual(
-                graph_planner(runtime, ws, (base + 1, base + 3), (1, 3), 3, 3, **plan_limits, max_operations=10),
+                graph_planner(runtime, ws, (base + 3, base + 1), (1, 3), 3, 3, **plan_limits, max_operations=10),
                 {"nodes": tuple(aliases[name] for name in ("first", "second", "third")), "edges": (2, 4, 5)})
             self.assertEqual(graph_planner(runtime, ws, (), (), 0, 0, **plan_limits, max_operations=0),
                              {"nodes": (), "edges": ()})
@@ -17640,7 +17658,7 @@ class MultiBitmapTransactionTests(unittest.TestCase):
 
         def fail_graph_identity_plan(call, library, operation, *values):
             result = invoke(call, library, operation, *values)
-            if (library, operation) == (68, 258):
+            if (library, operation) == (68, 260):
                 raise RuntimeError("injected graph identity plan failure")
             return result
 
@@ -17753,7 +17771,7 @@ class MultiBitmapTransactionTests(unittest.TestCase):
         with patch("sqlite3.connect", side_effect=AssertionError("SQLite must not be used")), \
                 patch.object(bitmap_directory, "_invoke", wraps=invoke) as identity_invocations:
             identity_result = identity_stage(runtime, identities, identity_operations, **identity_limits)
-        self.assertEqual(sum(call.args[1:3] == (68, 258) for call in identity_invocations.call_args_list), 1)
+        self.assertEqual(sum(call.args[1:3] == (68, 260) for call in identity_invocations.call_args_list), 1)
         self.assertEqual(sum(call.args[1:3] == (78, 3) for call in identity_invocations.call_args_list), 1)
         self.assertEqual(identity_result, {"nodes": 5, "edges": 3, "aliases": identity_reference_result["aliases"],
                                            "edge_ids": identity_reference_result["edges"]})
@@ -17968,7 +17986,7 @@ class MultiBitmapTransactionTests(unittest.TestCase):
                                                        identity_operations, **indexed_identity_limits)
             indexed_id_report = bitmap_directory.validate_rooted_bitmap_catalog_adjacency_gubid_draft(
                 runtime, indexed_identities, outgoing, incoming, **plan_limits, max_children=1, max_scanned_edges=8)
-        self.assertEqual(sum(call.args[1:3] == (68, 258) for call in identity_invocations.call_args_list), 1)
+        self.assertEqual(sum(call.args[1:3] == (68, 260) for call in identity_invocations.call_args_list), 1)
         self.assertEqual(sum(call.args[1:3] == (78, 3) for call in identity_invocations.call_args_list), 1)
         self.assertEqual(indexed_id_result["aliases"], identity_reference_result["aliases"])
         self.assertEqual(indexed_id_result["edge_ids"], identity_reference_result["edges"])
@@ -18115,7 +18133,7 @@ class MultiBitmapTransactionTests(unittest.TestCase):
                 patch.object(bitmap_directory, "_invoke", wraps=invoke) as identity_invocations:
             discovered_id_result = discovered_identity_stage(runtime, discovered_identities, identity_operations,
                                                              **indexed_identity_limits)
-        self.assertEqual(sum(call.args[1:3] == (68, 258) for call in identity_invocations.call_args_list), 1)
+        self.assertEqual(sum(call.args[1:3] == (68, 260) for call in identity_invocations.call_args_list), 1)
         self.assertEqual(sum(call.args[1:3] == (78, 3) for call in identity_invocations.call_args_list), 1)
         self.assertEqual(discovered_id_result["aliases"], identity_reference_result["aliases"])
         self.assertEqual(discovered_id_result["edge_ids"], identity_reference_result["edges"])
