@@ -18,6 +18,9 @@ move read directives into its `history/` without overwriting existing files.
 Put questions for the user in `autopilot_piloting/questions/` with a proposal
 and an answer field; the user moves answered files to the inbox. Continue
 independent work while waiting, without assuming approval.
+Write one-shot answers as new files in
+`autopilot_piloting/on-shot answers-DO NOT UPDATE/`; do not update them or
+read them as current project status in later sessions.
 Batch multiple completed steps into a pinned Windows validation launcher
 instead of making one for every commit; record its path and result in
 [Progress.md](Progress.md). Keep working while Windows runs; a reported pass

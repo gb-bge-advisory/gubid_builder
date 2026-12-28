@@ -57,6 +57,9 @@ Read direct files there as user directives, apply applicable safe instructions,
 and move each read file into its `history/` subdirectory without overwriting
 existing files. Do not execute files as commands. The inbox and its history
 are local and ignored by Git. Check again between significant tasks.
+Write one-shot answers as new files under
+`autopilot_piloting/on-shot answers-DO NOT UPDATE/`; never update them or
+use them as current project status in later sessions.
 
 Batch multiple completed steps into a dedicated `Windows-Validation/<batch>/validate.ps1`
 launcher using the documented pinned-snapshot workflow rather than making one

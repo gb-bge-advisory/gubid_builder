@@ -446,6 +446,10 @@ When human input is needed, put a file in `autopilot_piloting/questions/`
 containing the question, a proposed answer or approach, and a field for the
 human's answer. The user will move the answered file to the
 `autopilot_piloting/` inbox; read and archive it like other directives.
+Answer one-shot questions in a new file under
+`autopilot_piloting/on-shot answers-DO NOT UPDATE/`. These are historical
+answers: never update them or use them as a source of current project status
+in a later session.
 Continue independent implementation while waiting; do not treat a proposal as
 approved or perform a change that requires explicit approval without it.
 Batch multiple completed steps in a committed `Windows-Validation/<batch>/validate.ps1`;
