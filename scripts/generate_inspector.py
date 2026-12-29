@@ -238,13 +238,6 @@ def shared_functions(p):
     large.assign(size, call("read_record", arg("context"), arg("table"), arg("key"), arg("record")))
     b.give(size)
 
-
-def _functions(p):
-    """Author the functions of the inspector; `main` is the entry."""
-    shared_functions(p)
-    context = ("context", INT, "Context buffer of the record session.")
-    record = ("record", INT, "Buffer receiving records; it grows when needed.")
-
     b = p.function("signed", "Decode a signed field stored as a sign byte and a magnitude.",
                    (record, ("sign", INT, "Offset of the sign byte."), ("at", INT, "Offset of the magnitude.")),
                    result_intention="The signed value.")
@@ -252,6 +245,29 @@ def _functions(p):
     negative, _ = b.when(call("byte", arg("record"), arg("sign")))
     negative.give(sub(i(-1), value))
     b.give(value)
+
+    b = p.function("first_key_after", "Return the first key of a table above a bound.",
+                   (context, ("table", INT, "Record table."), ("bound", INT, "Exclusive lower bound.")),
+                   result_intention="The key, or 0 when there is none.")
+    page = b.local("leaf_page", call("allocate", i(4096)), "Tree page buffer.")
+    scratch = b.local("leaf_scratch", call("allocate", i(16)), "Leaf upper key.")
+    entries = b.local("entries", call("allocate", i(4096)), "Entries of one leaf.")
+    write_set = b.local("leaf_set", call("word", arg("context"), i(0)), "Write set of the session.")
+    found = b.local("found", call("next_leaf", write_set, add(arg("table"), i(FIRST_ROOT - 1)), arg("bound"),
+                                  page, scratch, entries), "Entries copied.")
+    key = b.local("first", i(0), "First key above the bound.")
+    some, _ = b.when(less(i(0), found))
+    some.assign(key, call("word", entries, i(0)))
+    for name in (page, scratch, entries):
+        b.do("free", name)
+    b.give(key)
+
+
+def _functions(p):
+    """Author the functions of the inspector; `main` is the entry."""
+    shared_functions(p)
+    context = ("context", INT, "Context buffer of the record session.")
+    record = ("record", INT, "Buffer receiving records; it grows when needed.")
 
     b = p.function("print_text", "Write UTF-8 bytes of a buffer to standard output.",
                    (record, ("start", INT, "Offset of the first byte."), ("count", INT, "Number of bytes.")))
@@ -282,23 +298,6 @@ def _functions(p):
     present.do("print_text", arg("record"), i(32), call("word", arg("record"), i(24)))
     b.give(i(0))
 
-    p_table = ("table", INT, "Record table.")
-    b = p.function("first_key_after", "Return the first key of a table above a bound.",
-                   (context, p_table, ("bound", INT, "Exclusive lower bound.")),
-                   result_intention="The key, or 0 when there is none.")
-    page = b.local("leaf_page", call("allocate", i(4096)), "Tree page buffer.")
-    scratch = b.local("leaf_scratch", call("allocate", i(16)), "Leaf upper key.")
-    entries = b.local("entries", call("allocate", i(4096)), "Entries of one leaf.")
-    write_set = b.local("leaf_set", call("word", arg("context"), i(0)), "Write set of the session.")
-    found = b.local("found", call("next_leaf", write_set, add(arg("table"), i(FIRST_ROOT - 1)), arg("bound"),
-                                  page, scratch, entries), "Entries copied.")
-    key = b.local("first", i(0), "First key above the bound.")
-    some, _ = b.when(less(i(0), found))
-    some.assign(key, call("word", entries, i(0)))
-    for name in (page, scratch, entries):
-        b.do("free", name)
-    b.give(key)
-
     b = p.function("list_program", "Write the library ID, entry and public functions.", (context, record))
     size = b.local("metadata", call("load", arg("context"), arg("record"), i(1), i(1)), "Metadata length.")
     library, _ = b.when(call("byte", arg("record"), i(10)))
@@ -327,7 +326,7 @@ def _functions(p):
     b.give(i(0))
 
     b = p.function("print_edges", "Write the edges of one edge table that leave a node.",
-                   (context, record, ("source", INT, "Node ID."), p_table))
+                   (context, record, ("source", INT, "Node ID."), ("table", INT, "Edge table.")))
     key = b.local("edge_key", call("first_key_after", arg("context"), arg("table"), i(0)), "Edge record.")
     loop = b.loop(key)
     loop.do("load", arg("context"), arg("record"), arg("table"), key)

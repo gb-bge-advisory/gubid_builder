@@ -54,7 +54,7 @@ def build_inspector(output_root, name="gubid-inspect", *, cc="cc", ar="ar"):
 
 def build_editor(output_root, name="gubid-edit", *, cc="cc", ar="ar"):
     """Build the database editor written in GUBID and return its executable path."""
-    return _build_tool("editor", (9, 10, 11, 18, 25, 81, 82), output_root, name, cc=cc, ar=ar)
+    return _build_tool("editor", (9, 10, 11, 18, 25, 81, 82, 83), output_root, name, cc=cc, ar=ar)
 
 
 def _build_tool(tool, libraries, output_root, name, *, cc, ar):

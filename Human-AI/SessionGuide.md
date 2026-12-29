@@ -21,10 +21,11 @@ status changes, and keep history elsewhere.
 - Now: priority A (self-hosting), in the stages approved by the user: (1)
   command-line programs through the `process` library (84), done; (2) a
   read-only inspector written in GUBID (`inspector-build`), done; (3) applying
-  graph changes in GUBID, started: the editor (`editor-build`,
-  `scripts/generate_editor.py`) changes intentions and constant values and
-  grows the file; next adding and removing graph parts with checks; (4) the
-  compiler.
+  graph changes in GUBID, done for single changes: the editor (`editor-build`,
+  `scripts/generate_editor.py`) changes intentions and constant values, adds
+  and removes nodes and edges with the library 83 check, and grows the file;
+  exports, imports and batches still go through Python; (4) the compiler,
+  next.
   Priority B is in good shape:
   three evaluation rounds, the last passed by all three models
   ([results](../evaluation/results.md)); programs are written using

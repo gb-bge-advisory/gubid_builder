@@ -120,6 +120,82 @@ class EditorTests(unittest.TestCase):
                 self.assertNotEqual(edit(main, "Refused while locked.")[0], 0)
             self.assertEqual(files(), before)
 
+    def test_adds_and_removes_nodes_and_edges_only_when_the_graph_stays_sound(self):
+        with tempfile.TemporaryDirectory() as directory:
+            def gubid(*arguments):
+                return subprocess.run([sys.executable, "-m", "gubid", *arguments], cwd=directory, check=True,
+                                      capture_output=True, env={**os.environ, "PYTHONPATH": str(ROOT)})
+
+            editor = build_editor(Path(directory, "editor"), cc=CC, ar=AR)
+            gubid("store-init", "program")
+
+            def edit(*arguments):
+                done = subprocess.run([editor, "program", *map(str, arguments)], cwd=directory,
+                                      capture_output=True)
+                return done.returncode, done.stdout.decode(), done.stderr.decode()
+
+            def added(kind, *arguments):
+                status, output, error = edit(*arguments)
+                self.assertEqual((status, error), (0, ""))
+                self.assertTrue(output.startswith(f"Added {kind} "), output)
+                return int(output.split()[-1])
+
+            def graph():
+                gubid("store-check", "program")
+                destination = Path(directory, "export.sqlite")
+                destination.unlink(missing_ok=True)
+                gubid("store-export", "program", "export.sqlite")
+                connection = sqlite3.connect(destination)
+                try:
+                    return ({row[0]: row[1:] for row in connection.execute("SELECT * FROM raw_nodes")},
+                            {row[0]: row[1:] for row in connection.execute("SELECT * FROM edges")},
+                            dict(connection.execute("SELECT node_id, value FROM integer_constants")))
+                finally:
+                    connection.close()
+
+            block = added("node", "add-node", int(NodeKind.BLOCK), "Outer block é.")
+            inner = added("node", "add-node", int(NodeKind.BLOCK), "Inner block.")
+            number = added("node", "add-node", int(NodeKind.INTEGER_CONSTANT), "A number.")
+            self.assertEqual((inner, number), (block + 1, block + 2))
+            self.assertEqual(edit("value", number, -7)[0], 0)
+            outer = added("edge", "add-edge", 0, block, 1, 0)
+            contains = added("edge", "add-edge", block, inner, 1, 0)
+            refers = added("edge", "add-edge", inner, number, 2, -5)
+            nodes, edges, numbers = graph()
+            self.assertEqual(nodes[block], (int(NodeKind.BLOCK), "Outer block é.", 1))
+            self.assertEqual({edges[outer], edges[contains], edges[refers]},
+                             {(0, block, 1, 0), (block, inner, 1, 0), (inner, number, 2, -5)})
+            self.assertEqual(numbers, {number: -7})
+
+            def files():
+                return {path.name: path.read_bytes() for path in Path(directory, "program").iterdir()
+                        if path.is_file()}
+
+            before = files()
+            for arguments, message in (
+                    (("add-edge", inner, block, 1, 9), "containment cycle"),
+                    (("add-edge", inner, inner + 1000, 2, 9), "missing target"),
+                    (("add-edge", inner + 1000, inner, 2, 9), "missing source"),
+                    (("add-edge", block, number, 2, 0), "already has an edge at position 0"),
+                    (("add-edge", 0, number, 2, 9), "Invalid edge kind"),
+                    (("add-edge", block, number, 3, 9), "Invalid edge kind"),
+                    (("remove-node", number), "missing target"),
+                    (("remove-node", 5), "Reserved"),
+                    (("remove-node", inner + 1000), "No such node"),
+                    (("remove-edge", refers + 1000), "No such edge"),
+                    (("add-node", 99, "x"), "Unknown node kind")):
+                status, output, error = edit(*arguments)
+                self.assertEqual((status, output), (1, ""), arguments)
+                self.assertIn(message, error)
+                self.assertEqual(files(), before, arguments)
+
+            self.assertEqual(edit("remove-edge", refers), (0, f"Removed edge {refers}\n", ""))
+            self.assertEqual(edit("remove-node", number), (0, f"Removed node {number}\n", ""))
+            nodes, edges, numbers = graph()
+            self.assertNotIn(number, nodes)
+            self.assertNotIn(refers, edges)
+            self.assertEqual(numbers, {})
+
 
 if __name__ == "__main__":
     unittest.main()

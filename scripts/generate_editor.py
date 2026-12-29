@@ -2,30 +2,35 @@
 
 The program changes a GUBID database directory without Python or SQLite: it takes
 the directory lock, recovers an interrupted change, grows the file when needed,
-stages the new record, saves the journal name in the state file and commits
-through library 18. It sets the intention of a node or the value of an integer
-or text constant. It is authored with graph-apply operations and written to
-gubid/data/tools/editor.json.
+stages the new records, saves the journal name in the state file and commits
+through library 18. A change of nodes or edges is committed only after the graph
+check of library 83 passes. It is authored with graph-apply operations and
+written to gubid/data/tools/editor.json.
 
     editor DIRECTORY intention NODE TEXT
     editor DIRECTORY value NODE VALUE
+    editor DIRECTORY add-node KIND INTENTION
+    editor DIRECTORY add-edge SOURCE TARGET KIND POSITION
+    editor DIRECTORY remove-edge EDGE
+    editor DIRECTORY remove-node NODE
 """
 
-from gubid.spec import NodeKind
+from gubid.migration import MIN_EDGE_ID
+from gubid.spec import NodeKind, RESERVED_NODE_ID_MAX
 from gubid.store import DATABASE, STATE, VERSION, _BITMAP, _FIRST_MANAGED, _RESERVE, _SEGMENT
 from scripts.generate_inspector import (BYTES, INT, ROOT, TEXT, add, arg, call, equal, i, less, mul,
                                         shared_functions, sub, t, write)
 
 BITMAP, FIRST_MANAGED, RESERVE, SEGMENT = _BITMAP, _FIRST_MANAGED, _RESERVE, _SEGMENT
 OUTPUT = ROOT / "gubid" / "data" / "tools" / "editor.json"
-LIBRARIES = (10, 11, 18, 25, 81, 82)
+LIBRARIES = (10, 11, 18, 25, 81, 82, 83)
 STANDARD = {  # name: library, operation, parameters
     "count": (84, 1, 0), "argument": (84, 2, 1), "output": (84, 3, 1), "error": (84, 4, 1),
     "format": (84, 6, 1), "parse": (84, 7, 1), "read_file": (4, 1, 1), "replace_file": (4, 3, 2),
     "length": (3, 3, 1), "get": (3, 4, 2), "slice": (3, 5, 3), "concat": (3, 6, 2), "equals": (3, 8, 2),
     "bytes_of": (3, 10, 1), "text_of": (3, 11, 1),
     "open_file": (6, 1, 2), "close_file": (6, 2, 1), "lock_file": (6, 8, 2), "allocate": (6, 10, 1),
-    "resize": (6, 16, 2), "copy_bytes": (6, 20, 3), "fill": (6, 14, 4), "copy": (6, 15, 5),
+    "byte": (6, 12, 2), "resize": (6, 16, 2), "copy_bytes": (6, 20, 3), "fill": (6, 14, 4), "copy": (6, 15, 5),
     "word": (6, 28, 2),
 }
 IMPORTED = {  # name: library, operation
@@ -34,9 +39,18 @@ IMPORTED = {  # name: library, operation
     "write_set_create": (18, 1), "release_write_set": (18, 2), "staged_pages": (18, 3),
     "read_page": (18, 4), "write_page": (18, 5), "commit_pages": (18, 7), "commit_growth": (18, 10),
     "bitmap_new": (25, 1), "bitmap_free": (25, 2), "bitmap_release": (25, 4), "bitmap_grow": (25, 9),
-    "next_leaf": (81, 7), "put_record": (82, 2), "read_record": (82, 4), "flush": (82, 5),
+    "next_leaf": (81, 7), "put_record": (82, 2), "delete_record": (82, 3), "read_record": (82, 4),
+    "flush": (82, 5), "graph_work_size": (83, 1), "graph_problem": (83, 2),
     "store_word": (9, 15),
 }
+# The commands, numbered from 1, with their argument counts. The first three take a text.
+COMMANDS = (("intention", 4), ("value", 4), ("add-node", 4), ("add-edge", 6), ("remove-edge", 3),
+            ("remove-node", 3))
+TEXT_COMMANDS = 3
+USAGE = "".join(f"{'usage: ' if not index else '       '}editor DIRECTORY {line}\n" for index, line in enumerate((
+    "intention NODE TEXT", "value NODE VALUE", "add-node KIND INTENTION",
+    "add-edge SOURCE TARGET KIND POSITION", "remove-edge EDGE", "remove-node NODE")))
+EDGE_TABLES = (3, 8, 9)
 
 
 def _text_bytes(value):
@@ -56,6 +70,195 @@ def _decimal(value):
     return call("bytes_of", call("format", value))
 
 
+def _refuse(block, *parts):
+    """Write an error and return the empty message from a change function."""
+    block.do("error", call("text_of", _join(*parts, "\n")))
+    block.give(_text_bytes(""))
+
+
+def _done(block, verb, value):
+    """Return the success message of a change function."""
+    block.give(_join(verb + " ", _decimal(value), "\n"))
+
+
+def _argument_bytes(index):
+    return call("bytes_of", call("argument", i(index)))
+
+
+def _changes(p):
+    """Author one function per command; each stages records and returns its success message, empty when refused."""
+    context = ("context", INT, "Context buffer of the record session.")
+    record = ("record", INT, "Buffer receiving records.")
+    session = (context, record)
+    changed = {"result": BYTES, "result_intention": "Message of the change, or empty when refused."}
+
+    b = p.function("set_intention", "Set the intention of a node.", session, **changed)
+    node = b.local("node", call("parse", call("argument", i(2))), "Node to change.")
+    absent, _ = b.when(less(call("load", arg("context"), arg("record"), i(2), node), i(0)))
+    _refuse(absent, "No such node")
+    intention = b.local("intention", _argument_bytes(3), "New intention as UTF-8.", BYTES)
+    length = b.local("text_length", call("length", intention), "Bytes of the new intention.")
+    new_size = b.local("new_size", add(length, i(32)), "Length of the new record.")
+    b.do("resize", arg("record"), new_size)
+    b.do("store_word", arg("record"), i(24), length)
+    b.do("copy_bytes", arg("record"), i(32), intention)
+    b.do("put_record", arg("context"), i(2), node, arg("record"), new_size, i(0))
+    _done(b, "Updated node", node)
+
+    b = p.function("set_value", "Set the value of an integer or text constant.", session, **changed)
+    node = b.local("node", call("parse", call("argument", i(2))), "Node to change.")
+    absent, _ = b.when(less(call("load", arg("context"), arg("record"), i(2), node), i(0)))
+    _refuse(absent, "No such node")
+    kind = b.local("kind", call("word", arg("record"), i(16)), "Kind of the node.")
+    integer, other = b.when(equal(kind, i(int(NodeKind.INTEGER_CONSTANT))))
+    number = integer.local("number", call("parse", call("argument", i(3))), "New integer value.")
+    sign = integer.local("sign", i(0), "1 for a negative value.")
+    magnitude = integer.local("magnitude", number, "Stored magnitude.")
+    negative, _ = integer.when(less(number, i(0)))
+    negative.assign(sign, i(1))
+    negative.assign(magnitude, sub(i(-1), number))
+    integer.do("copy_bytes", arg("record"), i(0), _text_bytes("GUBIDI01"))
+    integer.do("store_word", arg("record"), i(8), sign)
+    integer.do("store_word", arg("record"), i(16), magnitude)
+    integer.do("put_record", arg("context"), i(4), node, arg("record"), i(24), i(0))
+    _done(integer, "Updated node", node)
+    unsupported, _ = other.when({"not": equal(kind, i(int(NodeKind.TEXT_CONSTANT)))})
+    _refuse(unsupported, "The node is not an integer or text constant")
+    value = b.local("value", _argument_bytes(3), "New text as UTF-8.", BYTES)
+    length = b.local("text_length", call("length", value), "Bytes of the new text.")
+    size = b.local("size", add(length, i(16)), "Length of the record.")
+    b.do("resize", arg("record"), size)
+    b.do("copy_bytes", arg("record"), i(0), _text_bytes("GUBIDT01"))
+    b.do("store_word", arg("record"), i(8), length)
+    b.do("copy_bytes", arg("record"), i(16), value)
+    b.do("put_record", arg("context"), i(5), node, arg("record"), size, i(0))
+    _done(b, "Updated node", node)
+
+    b = p.function("last_key", "Return the largest key of a table.",
+                   (context, ("table", INT, "Record table.")), result_intention="The key, or 0 when empty.")
+    last = b.local("last", i(0), "Largest key seen.")
+    key = b.local("key", call("first_key_after", arg("context"), arg("table"), i(0)), "Next key.")
+    more = b.loop(key)
+    more.assign(last, key)
+    more.assign(key, call("first_key_after", arg("context"), arg("table"), key))
+    b.give(last)
+
+    b = p.function("add_node", "Add a node with a kind and an intention.", session, **changed)
+    kind = b.local("kind", call("parse", call("argument", i(2))), "Kind of the new node.")
+    unknown, _ = b.when({"or": [less(kind, i(1)), less(i(int(max(NodeKind))), kind)]})
+    _refuse(unknown, "Unknown node kind")
+    node = b.local("node", call("last_key", arg("context"), i(2)), "Largest node ID.")
+    reserved, _ = b.when(less(node, i(RESERVED_NODE_ID_MAX)))
+    reserved.assign(node, i(RESERVED_NODE_ID_MAX))
+    b.assign(node, add(node, i(1)))
+    intention = b.local("intention", _argument_bytes(3), "Intention as UTF-8.", BYTES)
+    length = b.local("text_length", call("length", intention), "Bytes of the intention.")
+    size = b.local("size", add(length, i(32)), "Length of the record.")
+    b.do("resize", arg("record"), size)
+    b.do("fill", arg("record"), i(0), i(32), i(0))
+    b.do("copy_bytes", arg("record"), i(0), _text_bytes("GUBIDN01"))
+    # A positive kind has sign byte 0; the byte after it says the node is activated.
+    b.do("store_word", arg("record"), i(8), i(256))
+    b.do("store_word", arg("record"), i(16), kind)
+    b.do("store_word", arg("record"), i(24), length)
+    b.do("copy_bytes", arg("record"), i(32), intention)
+    b.do("put_record", arg("context"), i(2), node, arg("record"), size, i(1))
+    _done(b, "Added node", node)
+
+    b = p.function("position_used", "Say whether a source already has an edge at a position.",
+                   session + (("source", INT, "Source node."), ("position", INT, "Edge position.")),
+                   result_intention="1 when the position is taken, else 0.")
+    for table in EDGE_TABLES:
+        key = b.local(f"key{table}", call("first_key_after", arg("context"), i(table), i(0)), "Edge record.")
+        more = b.loop(key)
+        more.do("load", arg("context"), arg("record"), i(table), key)
+        same, _ = more.when({"and": [equal(call("word", arg("record"), i(24)), arg("source")),
+                                     equal(call("signed", arg("record"), i(9), i(48)), arg("position"))]})
+        same.give(i(1))
+        more.assign(key, call("first_key_after", arg("context"), i(table), key))
+    b.give(i(0))
+
+    b = p.function("add_edge", "Add an edge from a source node to a target node.", session, **changed)
+    source = b.local("source", call("parse", call("argument", i(2))), "Source node, or 0 for the root.")
+    target = b.local("target", call("parse", call("argument", i(3))), "Target node.")
+    kind = b.local("kind", call("parse", call("argument", i(4))), "1 for containment, 2 for reference.")
+    position = b.local("position", call("parse", call("argument", i(5))), "Position among the source's edges.")
+    invalid, _ = b.when({"or": [less(source, i(0)), less(target, i(1))]})
+    _refuse(invalid, "Invalid source or target node")
+    wrong, _ = b.when({"or": [{"or": [less(kind, i(1)), less(i(2), kind)]},
+                              {"and": [equal(source, i(0)), {"not": equal(kind, i(1))}]}]})
+    _refuse(wrong, "Invalid edge kind for source")
+    taken, _ = b.when(call("position_used", arg("context"), arg("record"), source, position))
+    _refuse(taken, "Node ", _decimal(source), " already has an edge at position ", _decimal(position))
+    edge = b.local("edge", add(call("last_key", arg("context"), i(3)), i(1)), "ID of the new edge.")
+    sign = b.local("sign", i(0), "Sign byte of the position, in the second byte of its word.")
+    magnitude = b.local("magnitude", position, "Stored position.")
+    negative, _ = b.when(less(position, i(0)))
+    negative.assign(sign, i(256))
+    negative.assign(magnitude, sub(i(-1), position))
+    b.do("resize", arg("record"), i(56))
+    b.do("fill", arg("record"), i(0), i(56), i(0))
+    b.do("copy_bytes", arg("record"), i(0), _text_bytes("GUBIDE01"))
+    b.do("store_word", arg("record"), i(8), sign)
+    b.do("store_word", arg("record"), i(16), edge)
+    b.do("store_word", arg("record"), i(24), source)
+    b.do("store_word", arg("record"), i(32), target)
+    b.do("store_word", arg("record"), i(40), kind)
+    b.do("store_word", arg("record"), i(48), magnitude)
+    b.do("put_record", arg("context"), i(3), edge, arg("record"), i(56), i(1))
+    _done(b, "Added edge", edge)
+
+    b = p.function("remove_edge", "Remove an edge.", session, **changed)
+    edge = b.local("edge", call("parse", call("argument", i(2))), "Edge to remove.")
+    table = b.local("table", i(3), "Table holding the edge.")
+    key = b.local("key", edge, "Record key.")
+    negative, _ = b.when(less(edge, i(0)))
+    negative.assign(table, i(8))
+    negative.assign(key, sub(i(0), edge))
+    zero, _ = b.when(equal(edge, i(0)))
+    zero.assign(table, i(9))
+    zero.assign(key, i(2))
+    minimum, _ = b.when(equal(edge, i(MIN_EDGE_ID)))
+    minimum.assign(table, i(9))
+    minimum.assign(key, i(1))
+    absent, _ = b.when(less(call("load", arg("context"), arg("record"), table, key), i(0)))
+    _refuse(absent, "No such edge")
+    b.do("delete_record", arg("context"), table, key)
+    _done(b, "Removed edge", edge)
+
+    b = p.function("remove_node", "Remove a node and its constant value.", session, **changed)
+    node = b.local("node", call("parse", call("argument", i(2))), "Node to remove.")
+    reserved, _ = b.when(less(node, i(RESERVED_NODE_ID_MAX + 1)))
+    _refuse(reserved, "Reserved nodes cannot be removed")
+    absent, _ = b.when(less(call("load", arg("context"), arg("record"), i(2), node), i(0)))
+    _refuse(absent, "No such node")
+    b.do("delete_record", arg("context"), i(2), node)
+    for table in (4, 5, 10):
+        present, _ = b.when(less(i(-1), call("load", arg("context"), arg("record"), i(table), node)))
+        present.do("delete_record", arg("context"), i(table), node)
+    _done(b, "Removed node", node)
+
+    b = p.function("check_graph", "Verify references and containment of the staged graph.", (context,),
+                   result_intention="0 when sound, else 1 after describing the problem.")
+    work = b.local("work", call("allocate", call("graph_work_size", arg("context"))), "Work of the check.")
+    entries = b.local("entries", call("allocate", i(4096)), "Entries of one leaf.")
+    result = b.local("result", call("allocate", i(24)), "First problem found.")
+    code = b.local("code", call("graph_problem", arg("context"), entries, work, result), "0 when sound.")
+    sound, _ = b.when(equal(code, i(0)))
+    sound.give(i(0))
+    key = b.local("key", call("word", result, i(16)), "Record of the problem.")
+    for number, parts in ((2, ("the entry function would not exist",)),
+                          (3, ("a record would refer to missing node ", _decimal(key))),
+                          (4, ("an edge would have a missing source",)),
+                          (5, ("an edge would have a missing target",)),
+                          (6, ("containment cycle at node ", _decimal(key)))):
+        found, _ = b.when(equal(code, i(number)))
+        found.do("error", call("text_of", _join("Refused: ", *parts, "\n")))
+    other, _ = b.when({"or": [less(code, i(2)), less(i(6), code)]})
+    other.do("error", t("Refused: invalid graph\n"))
+    b.give(i(1))
+
+
 def _functions(p):
     """Author the functions of the editor; `main` is the entry."""
     shared_functions(p)
@@ -64,44 +267,7 @@ def _functions(p):
                    result=TEXT, result_intention="The path.")
     b.give(call("text_of", _join(arg("directory"), "/", call("bytes_of", arg("name")))))
 
-    b = p.function("set_intention", "Stage a node record that carries a new intention.",
-                   (("context", INT, "Context buffer of the record session."),
-                    ("record", INT, "Buffer receiving records."), ("node", INT, "Node ID."),
-                    ("intention", BYTES, "New intention as UTF-8.")))
-    b.do("load", arg("context"), arg("record"), i(2), arg("node"))
-    length = b.local("text_length", call("length", arg("intention")), "Bytes of the new intention.")
-    new_size = b.local("new_size", add(length, i(32)), "Length of the new record.")
-    b.do("resize", arg("record"), new_size)
-    b.do("store_word", arg("record"), i(24), length)
-    b.do("copy_bytes", arg("record"), i(32), arg("intention"))
-    b.do("put_record", arg("context"), i(2), arg("node"), arg("record"), new_size, i(0))
-    b.give(i(0))
-
-    constant = (("context", INT, "Context buffer of the record session."),
-                ("record", INT, "Buffer receiving records."), ("node", INT, "Constant node."))
-    b = p.function("set_integer", "Stage the record of an integer constant.",
-                   constant + (("number", INT, "New value."),))
-    sign = b.local("sign", i(0), "1 for a negative value.")
-    magnitude = b.local("magnitude", arg("number"), "Stored magnitude.")
-    negative, _ = b.when(less(arg("number"), i(0)))
-    negative.assign(sign, i(1))
-    negative.assign(magnitude, sub(i(-1), arg("number")))
-    b.do("copy_bytes", arg("record"), i(0), _text_bytes("GUBIDI01"))
-    b.do("store_word", arg("record"), i(8), sign)
-    b.do("store_word", arg("record"), i(16), magnitude)
-    b.do("put_record", arg("context"), i(4), arg("node"), arg("record"), i(24), i(0))
-    b.give(i(0))
-
-    b = p.function("set_text", "Stage the record of a text constant.",
-                   constant + (("value", BYTES, "New text as UTF-8."),))
-    length = b.local("text_length", call("length", arg("value")), "Bytes of the new text.")
-    size = b.local("size", add(length, i(16)), "Length of the record.")
-    b.do("resize", arg("record"), size)
-    b.do("copy_bytes", arg("record"), i(0), _text_bytes("GUBIDT01"))
-    b.do("store_word", arg("record"), i(8), length)
-    b.do("copy_bytes", arg("record"), i(16), arg("value"))
-    b.do("put_record", arg("context"), i(5), arg("node"), arg("record"), size, i(0))
-    b.give(i(0))
+    _changes(p)
 
     b = p.function("journal_name", "Return the journal file name of a transaction.",
                    (("number", INT, "Number of the transaction."), ("suffix", TEXT, "File name suffix.")),
@@ -222,17 +388,17 @@ def _functions(p):
 
     b = p.function("main", "Change a GUBID database directory as the command line says.",
                    result_intention="Exit status.")
-    wrong, _ = b.when({"not": equal(call("count"), i(4))})
-    usage = t("usage: editor DIRECTORY intention NODE TEXT\n       editor DIRECTORY value NODE VALUE\n")
-    wrong.do("error", usage)
+    arguments = b.local("arguments", call("count"), "Number of arguments.")
+    code = b.local("code", i(0), "Number of the command, or 0 when unknown.")
+    enough, _ = b.when(less(i(2), arguments))
+    command = enough.local("command", _argument_bytes(1), "Requested change.", BYTES)
+    for number_of_command, (name, total) in enumerate(COMMANDS, 1):
+        match, _ = enough.when({"and": [call("equals", command, _text_bytes(name)), equal(arguments, i(total))]})
+        match.assign(code, i(number_of_command))
+    wrong, _ = b.when(equal(code, i(0)))
+    wrong.do("error", t(USAGE))
     wrong.give(i(2))
-    command = b.local("command", call("bytes_of", call("argument", i(1))), "Requested change.", BYTES)
-    valued = b.local("valued", call("equals", command, _text_bytes("value")), "Whether a constant changes.")
-    other, _ = b.when({"not": {"or": [valued, call("equals", command, _text_bytes("intention"))]}})
-    other.do("error", usage)
-    other.give(i(2))
-    node = b.local("node", call("parse", call("argument", i(2))), "Node to change.")
-    directory = b.local("directory", call("bytes_of", call("argument", i(0))), "Database directory.", BYTES)
+    directory = b.local("directory", _argument_bytes(0), "Database directory.", BYTES)
     # The directory lock serializes writers, including the Python tools.
     guard = b.local("guard", call("open_file", call("path_in", directory, t("lock")), i(1)), "Lock file.")
     b.do("lock_file", guard, i(2))
@@ -251,10 +417,11 @@ def _functions(p):
     file = b.local("file", {"call": "open_recovered", "args": opened["args"] + [last]},
                    "Recovered and locked database file.")
     cache = b.local("cache", call("cache_create", file, i(1024), identity, scratch), "Page cache.")
-    intention = b.local("intention", call("bytes_of", call("argument", i(3))), "New intention or value.",
-                        BYTES)
+    text = b.local("text", _text_bytes(""), "Text given to the command, if any.", BYTES)
+    textual, _ = b.when(less(code, i(TEXT_COMMANDS + 1)))
+    textual.assign(text, _argument_bytes(3))
     # One staged page per KiB of text is ample, plus room for the tree path and bitmaps.
-    capacity = b.local("capacity", add(i(64), {"divide": [add(call("length", intention), i(1023)), i(1024)]}),
+    capacity = b.local("capacity", add(i(64), {"divide": [add(call("length", text), i(1023)), i(1024)]}),
                        "Write set capacity in pages.")
     large, _ = b.when(less(i(4096), capacity))
     large.do("error", t("The new text is too long\n"))
@@ -263,19 +430,6 @@ def _functions(p):
     session = b.local("session", call("context_new", write_set, call("page_count", cache)),
                       "Record session.")
     record = b.local("record", call("allocate", i(4096)), "Record buffer.")
-    absent, _ = b.when(less(call("load", session, record, i(2), node), i(0)))
-    absent.do("error", t("No such node\n"))
-    absent.give(i(1))
-    # A value is checked before anything is written.
-    kind = b.local("kind", call("word", record, i(16)), "Kind of the node.")
-    integral = b.local("integral", equal(kind, i(int(NodeKind.INTEGER_CONSTANT))), "Whether it is an integer.")
-    number_value = b.local("number_value", i(0), "New integer value.")
-    checked, _ = b.when(valued)
-    typed, textual = checked.when(integral)
-    typed.assign(number_value, call("parse", call("argument", i(3))))
-    unsupported, _ = textual.when({"not": equal(kind, i(int(NodeKind.TEXT_CONSTANT)))})
-    unsupported.do("error", t("The node is not an integer or text constant\n"))
-    unsupported.give(i(1))
     number = b.local("transaction", call("number_after", state, _text_bytes('"transaction": ')),
                      "Number of the next transaction.")
     # Page operations need a buffer of exactly one page; the record buffer grows.
@@ -296,14 +450,20 @@ def _functions(p):
     crowded.assign(write_set, call("write_set_create", cache, capacity))
     crowded.assign(session, call("context_new", write_set, call("page_count", cache)))
     crowded.assign(number, add(number, i(1)))
-    constant_change, intention_change = b.when(valued)
-    integer_change, text_change = constant_change.when(integral)
-    integer_change.do("set_integer", session, record, node, number_value)
-    text_change.do("set_text", session, record, node, intention)
-    intention_change.do("set_intention", session, record, node, intention)
+    message = b.local("message", _text_bytes(""), "Message of the change.", BYTES)
+    for number_of_command, (name, _) in enumerate(COMMANDS, 1):
+        chosen, _ = b.when(equal(code, i(number_of_command)))
+        function = {"value": "set_value", "intention": "set_intention"}.get(name, name.replace("-", "_"))
+        chosen.assign(message, call(function, session, record))
+    refused, _ = b.when(call("equals", message, _text_bytes("")))
+    refused.give(i(1))
     b.do("flush", session)
+    # A change of nodes or edges is committed only when the graph stays sound.
+    structural, _ = b.when(less(i(2), code))
+    broken, _ = structural.when(call("check_graph", session))
+    broken.give(i(1))
     b.do("commit", directory, identity, number, write_set)
-    b.do("output", call("text_of", _join("Updated node ", _decimal(node), "\n")))
+    b.do("output", call("text_of", message))
     b.give(i(0))
 
 

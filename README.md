@@ -67,15 +67,21 @@ It never writes. It fails if another process holds the database, and it refuses
 a database left by an interrupted change until `store-check` has recovered it.
 
 The database editor, also written in GUBID, changes the stored database itself.
-It sets the intention of a node or the value of an integer or text constant:
+It sets intentions and the values of integer or text constants, and adds or
+removes nodes and edges:
 
 ```sh
 python3 -m gubid editor-build --output build/editor
 build/editor/test-versions/gubid-edit program intention 1000027 "What this node is for."
 build/editor/test-versions/gubid-edit program value 1000031 -42
+build/editor/test-versions/gubid-edit program add-node 15 "A constant."   # KIND INTENTION
+build/editor/test-versions/gubid-edit program add-edge 1000027 1000040 2 0  # SOURCE TARGET KIND POSITION
+build/editor/test-versions/gubid-edit program remove-edge 1000050
+build/editor/test-versions/gubid-edit program remove-node 1000040
 ```
 
-It takes the same lock as the Python tools, recovers an interrupted change and
+A change that would leave a missing reference or a containment cycle is refused
+and nothing is written. It takes the same lock as the Python tools, recovers an interrupted change and
 commits one transaction, first growing the database file in its own transaction
 when there are too few free pages.
 
