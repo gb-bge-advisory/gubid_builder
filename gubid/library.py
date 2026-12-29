@@ -5,7 +5,7 @@ import json
 from pathlib import Path
 import sqlite3
 
-from .database import _check_version, _uri, _writing
+from .database import CONTAINMENT, _check_version, _uri, _writing
 from .spec import BUILTINS, NodeKind, REGISTRY, RESERVED_NODE_ID_MAX
 
 
@@ -46,6 +46,108 @@ def export_function(path, node_id, external_id):
         )
 
 
+def _read_manifest(manifest):
+    from .build import ABI, TYPED_ABI, AGGREGATE_ABI, NESTED_AGGREGATE_ABI, HANDLE_ABI
+    try:
+        document = json.loads(Path(manifest).read_text(encoding="utf-8"))
+    except OSError as error:
+        raise ValueError(f"Cannot read library manifest {manifest}: {error.strerror}") from error
+    if (not isinstance(document, dict)
+            or document.get("format") not in ("gubid-static-library", "gubid-shared-library")
+            or type(document.get("format_version")) is not int or document["format_version"] != 1
+            or type(document.get("library_id")) is not int or not 0 < document["library_id"] < 2**63
+            or not isinstance(document.get("exports"), list)
+            or any(type(item) is not int or not 0 < item < 2**63 for item in document["exports"])
+            or len(set(document["exports"])) != len(document["exports"])
+            or document.get("abi") not in (ABI, TYPED_ABI, AGGREGATE_ABI, NESTED_AGGREGATE_ABI, HANDLE_ABI)):
+        raise ValueError(f"Not a user-library manifest: {manifest}")
+    return document
+
+
+def _manifest_signature(document, external_id):
+    """Return the int64, text and bytes signature a manifest publishes for one export."""
+    from .build import ABI, NESTED_AGGREGATE_ABI, HANDLE_ABI, _signature_valid
+    if external_id not in document["exports"]:
+        raise ValueError("Manifest does not describe the requested user-library function: "
+                         f"library {document['library_id']} does not export {external_id}")
+    if document["abi"] == ABI:
+        return {"parameters": [], "result": "int64"}
+    signatures = document.get("signatures")
+    signature = signatures.get(str(external_id)) if isinstance(signatures, dict) else None
+    if (_signature_valid(signature, aggregates=True,
+                         nested=document["abi"] in (NESTED_AGGREGATE_ABI, HANDLE_ABI),
+                         handles=document["abi"] == HANDLE_ABI)
+            and any(isinstance(item, dict) or item not in ("int64", "text", "bytes")
+                    for item in (*signature["parameters"], signature["result"]))):
+        raise ValueError("Aggregate or handle signatures require an explicitly authored local prototype")
+    if (not isinstance(signature, dict)
+            or set(signature) != {"parameters", "result"}
+            or not isinstance(signature["parameters"], list)
+            or any(item not in ("int64", "text", "bytes") for item in signature["parameters"])
+            or signature["result"] not in ("int64", "text", "bytes")):
+        raise ValueError("Invalid user-library function signature in manifest")
+    return signature
+
+
+def _published_intentions(manifest, document):
+    """Map each external ID to the intentions its publisher compiled into the library."""
+    from .intention import read_library
+
+    archive = document.get("archive")
+    if not isinstance(archive, str):
+        raise ValueError(f"Not a user-library manifest: {manifest}")
+    try:
+        published = read_library(Path(manifest).parent / archive)
+    except OSError as error:
+        raise ValueError(f"Cannot read the library of {manifest}: {error.strerror}") from error
+    nodes = {node["id"]: node for node in published["nodes"]}
+    children = {}
+    for edge in sorted(published["edges"], key=lambda item: item["position"]):
+        if edge["kind"] == CONTAINMENT:
+            children.setdefault(edge["source_id"], []).append(edge["target_id"])
+
+    def contained(owners, kind):
+        return [child for owner in owners for child in children.get(owner, ())
+                if nodes[child]["kind"] == kind]
+
+    result = {}
+    for export in published["exports"]:
+        function = export["local_node_id"]
+        prototypes = contained([function], NodeKind.FUNCTION_PROTOTYPE)
+        result[export["external_id"]] = {
+            "intention": nodes[function]["intention"],
+            **{field: [nodes[node]["intention"]
+                       for node in contained(contained(prototypes, listing), definition)]
+               for field, listing, definition in (
+                   ("parameters", NodeKind.ARGUMENT_DEFINITIONS_LIST, NodeKind.ARGUMENT_DEFINITION),
+                   ("results", NodeKind.RETURN_DEFINITIONS_LIST, NodeKind.RETURN_DEFINITION))},
+        }
+    return result
+
+
+def manifest_info(manifest):
+    """Describe what a compiled user library offers: signatures and intentions."""
+    document = _read_manifest(manifest)
+    published = _published_intentions(manifest, document)
+    signatures = document.get("signatures", {})
+    exports = []
+    for external_id in document["exports"]:
+        texts = published.get(external_id, {"intention": "", "parameters": [], "results": []})
+        signature = signatures.get(str(external_id), {"parameters": [], "result": "int64"})
+        exports.append({
+            "external_id": external_id,
+            "intention": texts["intention"],
+            "parameters": [
+                {"type": kind, "intention": texts["parameters"][index]
+                 if index < len(texts["parameters"]) else ""}
+                for index, kind in enumerate(signature["parameters"])
+            ],
+            "result": {"type": signature["result"], "intention": " ".join(texts["results"])},
+        })
+    return {"library_id": document["library_id"], "target": document.get("target"),
+            "format": document["format"], "exports": exports}
+
+
 def bind_function(path, local_node_id, library_id, external_id, standard=False, manifest=None):
     """Bind a new or existing external-function node to a library's public ID."""
     for value, label in ((local_node_id, "Local node ID"), (library_id, "Library ID"),
@@ -68,36 +170,10 @@ def bind_function(path, local_node_id, library_id, external_id, standard=False, 
             raise ValueError(f"Unknown standard library function {library_id}:{external_id}")
         bundle_version = data["bundle_version"]
     elif manifest is not None:
-        from .build import ABI, TYPED_ABI, AGGREGATE_ABI, NESTED_AGGREGATE_ABI, HANDLE_ABI, _signature_valid
-        document = json.loads(Path(manifest).read_text(encoding="utf-8"))
-        if (not isinstance(document, dict)
-                or document.get("format") not in ("gubid-static-library", "gubid-shared-library")
-                or type(document.get("format_version")) is not int or document["format_version"] != 1
-                or type(document.get("library_id")) is not int or document["library_id"] != library_id
-                or not isinstance(document.get("exports"), list)
-                or any(type(item) is not int or not 0 < item < 2**63 for item in document["exports"])
-                or len(set(document["exports"])) != len(document["exports"])
-                or external_id not in document["exports"]
-                or document.get("abi") not in (ABI, TYPED_ABI, AGGREGATE_ABI, NESTED_AGGREGATE_ABI, HANDLE_ABI)):
+        document = _read_manifest(manifest)
+        if document["library_id"] != library_id:
             raise ValueError("Manifest does not describe the requested user-library function")
-        if document["abi"] == ABI:
-            standard_function = {"parameters": [], "result": "int64"}
-        else:
-            signatures = document.get("signatures")
-            standard_function = signatures.get(str(external_id)) if isinstance(signatures, dict) else None
-            if (_signature_valid(standard_function, aggregates=True,
-                                 nested=document["abi"] in (NESTED_AGGREGATE_ABI, HANDLE_ABI),
-                                 handles=document["abi"] == HANDLE_ABI)
-                    and any(isinstance(item, dict) or item not in ("int64", "text", "bytes")
-                            for item in (*standard_function["parameters"], standard_function["result"]))):
-                raise ValueError("Aggregate or handle signatures require an explicitly authored local prototype")
-            if (not isinstance(standard_function, dict)
-                    or set(standard_function) != {"parameters", "result"}
-                    or not isinstance(standard_function["parameters"], list)
-                    or any(item not in ("int64", "text", "bytes")
-                           for item in standard_function["parameters"])
-                    or standard_function["result"] not in ("int64", "text", "bytes")):
-                raise ValueError("Invalid user-library function signature in manifest")
+        standard_function = _manifest_signature(document, external_id)
     with _writing(path) as connection:
         _check_version(connection)
         _bind_connection(connection, local_node_id, library_id, external_id, standard_function,

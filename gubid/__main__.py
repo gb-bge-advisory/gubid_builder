@@ -17,7 +17,7 @@ from .example import (create_binary_example, create_consumer_example, create_con
 from .interchange import export_json, import_json
 from .intention import describe_node, read_library, set_intention
 from .helper import apply_batch, inspect_function, inspect_node, inspect_nodes, search_nodes
-from .library import bind_function, export_function, library_info, set_library_id
+from .library import bind_function, export_function, library_info, manifest_info, set_library_id
 from .migration import migration_preflight
 from .show import show_functions
 from .stdlib import catalog, import_source
@@ -202,6 +202,7 @@ def main(argv=None):
         command = commands.add_parser(name)
         command.add_argument("path", help=(
             "Path to the compiled library" if name == "library-intentions" else
+            "Code database, or the .library.json manifest of a compiled library" if name == "library-info" else
             "Code database: SQLite file or GUBID directory"
             if name in _STORE_READS | _STORE_WRITES | {"graph-apply"} else "Path to the SQLite code database"))
         if name == "migration-preflight":
@@ -523,7 +524,8 @@ def _dispatch(args):
             print(f"Bound local node {args.local_node_id} to {args.library_id}:{args.external_id}")
             return 0
         if args.command == "library-info":
-            print(json.dumps(library_info(args.path), indent=2))
+            describe = manifest_info if args.path.endswith(".json") else library_info
+            print(json.dumps(describe(args.path), indent=2))
             return 0
         if args.command == "intention-set":
             set_intention(args.path, args.node_id, args.intention)

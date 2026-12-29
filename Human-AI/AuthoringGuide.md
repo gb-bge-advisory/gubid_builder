@@ -60,7 +60,7 @@ ID, a name, or write the expression in place:
 | `{"add": [a, b]}` | also `subtract`, `multiply`, `divide`, `remainder`, `less`, `less_equal`, `equal`, `not_equal`, `greater`, `greater_equal`, `and`, `or`, `bit_and`, `bit_or`, `bit_xor`, `bit_shift_left`, `bit_shift_right` |
 | `{"not": a}` | also `negate`, `absolute`, `bit_not` |
 | `{"call": F, "args": [...]}` | call a function of the program or an ordinary import |
-| `{"checked_call": F, "args": [...]}` | call an imported buffer operation (library 5 operations 1-8, library 6 operations 10-17) |
+| `{"checked_call": F, "args": [...]}` | like `call`, for a buffer or file operation (library 5 operations 1-8, library 6 operations 10-17) whose handle is kept in a typed handle variable, as `buffer_scope` does. A program that keeps handles as `int64` uses `call` |
 
 ### Statements
 
@@ -105,6 +105,29 @@ already exists, `16` bounds, `18` numeric range. Inline operators add their own.
   imports it shows the node ID in `function-show`; reuse that ID.
 - `intention`: `node`, `value`. `signature_intentions`: `function`,
   `parameters`, `result`.
+
+## Use a library someone else built
+
+A compiled GUBID library is its `.library.json` manifest, the library file it
+names and the intentions compiled into it; keep the publisher's build folder
+together. No source database is needed.
+
+```text
+python3 -m gubid library-info PATH/NAME.library.json
+python3 -m gubid library-build PROGRAM --name NEW-NAME --library PATH/NAME.library.json
+```
+
+`library-info` lists each export with its intention, parameter and result types.
+In a batch, `{"op": "library_function", "as": "name", "manifest":
+"PATH/NAME.library.json", "external_id": 1}` imports one export with the
+publisher's intentions; call it like any function (`{"call": "name", "args":
+[...]}`). The path is relative to the current folder. Give `--library` to
+`library-build` for each library the program imports; its link kind (`--link
+static` or `shared`) must match the published one. Only use libraries you
+trust: their code runs inside your program.
+
+Limits: `int64`, `text` and `bytes` signatures; exception types defined by a
+library cannot be caught by name in another one.
 
 ## A complete example
 

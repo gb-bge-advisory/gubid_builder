@@ -857,6 +857,10 @@ class _Compiler:
             raise CompileError(f"Checked call {node_id} has an incompatible prototype")
         for type_id in (*expected, result_type):
             if type_id in HANDLE_TYPES:
+                if type_id not in self.nodes:
+                    raise CompileError(f"Checked call {node_id} takes typed handles (built-in type {type_id}), "
+                                       "which this program does not have; for handles kept as int64, "
+                                       "use an ordinary call")
                 self.value_type(type_id)
         values = self.arguments(argument_list, definitions, depth, expected)
         self.imports_used.add((library_id, external_id, source, bundle_version))

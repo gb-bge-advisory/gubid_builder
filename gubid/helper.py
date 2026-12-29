@@ -302,8 +302,9 @@ def _validate_batch_document(document, *, max_operations=None, position=None):
     flattened = (item for operation in position.expand(operations, expanded)
                  for item in _inline_operands(operation, internal_alias))
     for operation in flattened:
-        if isinstance(operation, dict) and operation.get("op") == "standard_function":
-            _fields(operation, ("op", "as", "library_id", "external_id"),
+        if isinstance(operation, dict) and operation.get("op") in ("standard_function", "library_function"):
+            origin = ("manifest",) if operation["op"] == "library_function" else ("library_id",)
+            _fields(operation, ("op", "as", "external_id", *origin),
                     ("intention", "parameters", "result"))
             signature = {key: operation[key] for key in ("parameters", "result") if key in operation}
             expanded.append({key: value for key, value in operation.items() if key not in signature})
@@ -522,13 +523,33 @@ def _apply_positioned(document, connect, owned, position, *, preview, max_operat
                 next_id += 1
                 return node_id
 
-            def _bind_standard(operation):
+            def _bind(node, library_id, external_id, signature, bundle_version, intention):
                 from .library import _bind_connection
-                from .stdlib import ROOT, catalog
 
+                new = [node]
+
+                def allocate_part():
+                    new.append(allocate())
+                    return new[-1]
+
+                _bind_connection(connection, node, library_id, external_id, signature, bundle_version,
+                                 from_manifest=bundle_version is None, allocate=allocate_part)
+                connection.execute("UPDATE raw_nodes SET intention = ? WHERE id = ?", (intention, node))
+                created.extend(new)
+                ensured_edges.extend(row[0] for part in new for row in connection.execute(
+                    "SELECT id FROM edges WHERE source_id = ? ORDER BY position", (part,)))
+                return new
+
+            def _new_alias(operation):
                 alias = operation["as"]
                 if not isinstance(alias, str) or not alias or alias in aliases:
                     raise ValueError("Node aliases must be unique nonempty strings")
+                return alias
+
+            def _bind_standard(operation):
+                from .stdlib import ROOT, catalog
+
+                alias = _new_alias(operation)
                 library_id = _integer(operation["library_id"], "Library ID", 1)
                 external_id = _integer(operation["external_id"], "External function ID", 1)
                 texts = json.loads((ROOT / "native-intentions.json").read_text(encoding="utf-8"))
@@ -543,19 +564,33 @@ def _apply_positioned(document, connect, owned, position, *, preview, max_operat
                 if function is None:
                     raise ValueError(f"Unknown standard library function {library_id}:{external_id}")
                 node = allocate()
-                new = [node]
-
-                def allocate_part():
-                    new.append(allocate())
-                    return new[-1]
-
-                _bind_connection(connection, node, library_id, external_id, function,
-                                 data["bundle_version"], allocate=allocate_part)
-                connection.execute("UPDATE raw_nodes SET intention = ? WHERE id = ?", (intention, node))
+                _bind(node, library_id, external_id, function, data["bundle_version"], intention)
                 aliases[alias] = node
-                created.extend(new)
-                ensured_edges.extend(row[0] for part in new for row in connection.execute(
-                    "SELECT id FROM edges WHERE source_id = ? ORDER BY position", (part,)))
+
+            def _bind_library(operation):
+                from .library import _manifest_signature, _published_intentions, _read_manifest
+
+                alias = _new_alias(operation)
+                external_id = _integer(operation["external_id"], "External function ID", 1)
+                manifest = operation["manifest"]
+                if not isinstance(manifest, str) or not manifest:
+                    raise ValueError("Library manifest must be a path")
+                document = _read_manifest(manifest)
+                signature = _manifest_signature(document, external_id)
+                published = _published_intentions(manifest, document).get(external_id, {})
+                intention = operation.get("intention", published.get("intention", ""))
+                if not isinstance(intention, str):
+                    raise ValueError("Invalid node intention")
+                node = allocate()
+                parts = _bind(node, document["library_id"], external_id, signature, None, intention)
+                # The publisher's parameter and result meanings travel with the prototype.
+                for kind, texts in ((K.ARGUMENT_DEFINITION, published.get("parameters", [])),
+                                    (K.RETURN_DEFINITION, published.get("results", []))):
+                    definitions = [part for part in parts if connection.execute(
+                        "SELECT kind FROM raw_nodes WHERE id = ?", (part,)).fetchone()[0] == kind]
+                    connection.executemany("UPDATE raw_nodes SET intention = ? WHERE id = ?",
+                                           zip(texts, definitions))
+                aliases[alias] = node
 
             for operation in position.track(operations):
                 if operation["op"] == "ensure_builtins":
@@ -565,6 +600,10 @@ def _apply_positioned(document, connect, owned, position, *, preview, max_operat
                 if operation["op"] == "standard_function":
                     _fields(operation, ("op", "as", "library_id", "external_id"), ("intention",))
                     _bind_standard(operation)
+                    continue
+                if operation["op"] == "library_function":
+                    _fields(operation, ("op", "as", "manifest", "external_id"), ("intention",))
+                    _bind_library(operation)
                     continue
                 if operation["op"] == "exception_type":
                     alias = operation["as"]
@@ -926,7 +965,7 @@ def _apply_positioned(document, connect, owned, position, *, preview, max_operat
 
             for operation in position.track(operations):
                 name = operation["op"]
-                if name in ("node", "ensure_builtins", "standard_function"):
+                if name in ("node", "ensure_builtins", "standard_function", "library_function"):
                     continue
                 if name == "exception_type":
                     if "parent" in operation:

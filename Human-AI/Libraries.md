@@ -92,7 +92,10 @@ limitations.
 setting `library_id`, creating or updating an `export`, and explicitly
 adding or removing import and export bindings in an atomic graph batch.
 Graph-batch `import` pins standard bundles but does not generate prototypes
-or check user-library manifests. Removal does not cascade to nodes or calls.
+or check user-library manifests; its `library_function` operation does both for
+a published GUBID library, and `library-info NAME.library.json` shows what one
+offers ([AuthoringGuide.md](AuthoringGuide.md#use-a-library-someone-else-built)).
+Removal does not cascade to nodes or calls.
 See `Architecture.md`.
 
 ## End-to-end example

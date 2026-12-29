@@ -30,10 +30,14 @@ status changes, and keep history elsewhere.
   (`gh run list -w Tests`); all three pass. Durability on Windows and macOS is
   not crash-tested.
 - Priority after the database (user, 2026-12-29): B measure and improve AI
-  authoring and understanding (evaluations may spend a few agents per round),
-  then A self-hosting, then C performance. Python stays the CLI host for the
-  first release. License: all rights reserved for now; ask again when others
-  could start coding in GUBID.
+  authoring and understanding (evaluations may spend a few agents per round,
+  with different models, one of them small), then A self-hosting, then C
+  performance. Python stays the CLI host for the first release. License: all
+  rights reserved for now; ask again when others could start coding in GUBID.
+- Target (user, 2026-12-29): programmers can use third-party GUBID libraries.
+  Any compiled library is discovered with `library-info` and imported with the
+  `library_function` builder. Library 82 is not published: it is internal
+  storage machinery, not a usable record API.
 - Size: 284,000 nodes tested.
 - Native Windows results and checkpoints: [Progress.md](Progress.md).
 

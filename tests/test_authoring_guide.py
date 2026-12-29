@@ -85,6 +85,54 @@ class AuthoringGuideTests(unittest.TestCase):
                     "kind": 1, "position": 1})
             self.assertEqual(built("replaced", 3), (0, 12))
 
+    def test_a_third_party_library_is_discovered_imported_and_called(self):
+        guide = (ROOT / "Human-AI" / "AuthoringGuide.md").read_text(encoding="utf-8")
+        publisher = json.loads(re.search(r"```json\n(.*?)```", guide, re.DOTALL)[1])
+        with tempfile.TemporaryDirectory() as directory:
+            def gubid(*arguments):
+                return run(directory, "-m", "gubid", *map(str, arguments))
+
+            def apply(program, operations):
+                Path(directory, "batch.json").write_text(json.dumps(
+                    {"format": "gubid-graph-batch", "version": 1, "profile": "library", "semantic": True,
+                     "operations": operations}), encoding="utf-8")
+                return json.loads(gubid("graph-apply", program, "batch.json"))["aliases"]
+
+            gubid("store-init", "publisher")
+            apply("publisher", publisher["operations"])
+            gubid("library-build", "publisher", "--name", "squares", "--link", "shared", "--output", "out")
+            manifest = os.path.join("out", "compiled-data", "squares.library.json")
+
+            offered = json.loads(gubid("library-info", manifest))["exports"][0]
+            self.assertEqual(offered["parameters"],
+                             [{"type": "int64", "intention": "Number of squares, not negative."}])
+            self.assertEqual((offered["external_id"], offered["result"]["intention"]), (1, "The sum."))
+
+            gubid("store-init", "consumer")
+            names = apply("consumer", [
+                {"op": "library_id", "value": 7002},
+                {"op": "ensure_builtins", "ids": [1]},
+                {"op": "library_function", "as": "squares", "manifest": manifest, "external_id": 1},
+                {"op": "function", "as": "twice", "body_as": "body", "return_as": "return",
+                 "return_argument_as": "returned", "result_type": 1,
+                 "arguments": [{"as": "count", "type": 1, "intention": "Number of squares."}],
+                 "intention": "Double the published sum of squares.",
+                 "result_intention": "Twice the sum.", "return_argument_intention": "Twice the sum."},
+                {"op": "export", "node": "twice", "external_id": 1},
+                {"op": "return", "as": "done", "ghost": "return", "definition": "returned",
+                 "value": {"multiply": [{"call": "squares", "args": [{"arg": "count"}]}, {"int": 2}]},
+                 "block": "body", "position": 0},
+            ])
+            shown = gubid("function-show", "consumer", names["twice"])
+            self.assertIn("Sum the squares of 1 to count", gubid("node-inspect", "consumer", names["squares"]))
+            self.assertIn("twice", shown.lower())
+
+            gubid("library-build", "consumer", "--name", "consumer", "--link", "shared",
+                  "--library", manifest, "--output", "out")
+            library = next(Path(directory, "out", "test-versions").glob("gubid-lib-7002-consumer.*"))
+            self.assertEqual(run(directory, "-c", CALL.replace("7001", "7002"), str(library), "3").split(),
+                             ["0", "28"])
+
     def test_inline_expression_errors_name_the_operation_and_change_nothing(self):
         with tempfile.TemporaryDirectory() as directory:
             run(directory, "-m", "gubid", "store-init", "program")
