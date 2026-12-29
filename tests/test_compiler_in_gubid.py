@@ -208,6 +208,101 @@ PROGRAMS["command"] = [
     {"op": "entry", "node": "main"},
 ]
 
+# Exceptions: a user hierarchy, checks, throws, both try forms and cleanups crossed by every transfer.
+PROBLEM, DETAIL, OVERFLOW = "problem", "detail", BUILTINS["overflow_exception"]
+
+
+def throw(alias, exception, result=INT):
+    return {"op": "throw", "as": alias, "exception": exception, "result_type": result}
+
+
+def require(alias, condition, exception, block=None, position=0):
+    operation = {"op": "require", "as": alias, "condition": condition, "exception": exception,
+                 "intention": f"Check {alias}."}
+    if block:
+        operation.update(block=block, position=position)
+    return operation
+
+
+def guard(alias, body, catches, final, block, position):
+    return {"op": "try_statement", "as": alias, "body": body,
+            "catches": [{"type": kind, "block": handler} for kind, handler in catches],
+            "finally": final, "block": block, "position": position, "intention": f"Statement {alias}."}
+
+
+def recover(alias, body, catches, final):
+    return {"op": "try", "as": alias, "body": body,
+            "catches": [{"type": kind, "value": value} for kind, value in catches], "finally": final}
+
+
+def add_to(alias, variable_name, amount, block, position):
+    return assign(alias, variable_name, {"add": [{"var": variable_name}, {"int": amount}]}, block, position)
+
+
+PROGRAMS["exceptions"] = [
+    {"op": "ensure_builtins",
+     "ids": [BUILTINS[name] for name in ("exception", "overflow_exception", "bounds_exception",
+                                         "if_then_else", "while_loop", "try_statement", "scoped_cleanup",
+                                         "text_type")]},
+    {"op": "exception_type", "as": PROBLEM, "parent": OVERFLOW, "intention": "A user problem."},
+    {"op": "exception_type", "as": DETAIL, "parent": PROBLEM, "intention": "A detail of the problem."},
+    function("main"), function("checked", ("x",)), function("named", result=TEXT), function("walk"),
+    *blocks("loop", "body", "handler", "other", "final", "scoped", "release", "leave", "stay", "back",
+            "none", "inner", "deep", "deeper", "last"),
+    require("positive", {"less": [{"int": 0}, {"arg": "x"}]}, DETAIL, "checked_body", 0),
+    give("checked", {"add": [{"arg": "x"}, "also"]}, position=1),
+    require("also", {"less": [{"arg": "x"}, {"int": 100}]}, BUILTINS["bounds_exception"]),
+    give("named", "unnamed"),
+    throw("unnamed", PROBLEM, TEXT),
+    constant("zero", 0), constant("five", 5), constant("seven", 7),
+    throw("boom", OVERFLOW),
+    call("bad", "checked", "zero"),
+    call("good", "checked", "five"),
+    recover("rescued", "bad", [(BUILTINS["bounds_exception"], "seven"), (PROBLEM, "five")], "zero"),
+    recover("untouched", "good", [(BUILTINS["exception"], "seven")], "zero"),
+    recover("nested", "boom", [(DETAIL, "zero")], "seven"),
+    recover("outer", "nested", [(OVERFLOW, "rescued")], "untouched"),
+    variable("total", {"int": 0}, "main_body", 0),
+    call("walked", "walk", block="main_body", position=1),
+    call("text", "named", block="deeper", position=0),
+    add_to("never", "total", 99, "deeper", 1),
+    guard("catching", "deeper", [(OVERFLOW, "deep")], "last", "main_body", 2),
+    add_to("caught_problem", "total", 3, "deep", 0),
+    add_to("always", "total", 4, "last", 0),
+    give("main", total({"var": "total"}, "rescued", "untouched", "outer"), position=3),
+
+    variable("n", {"int": 0}, "walk_body", 0),
+    statement("while", "counting", "walk_body", 1, condition={"less": [{"var": "n"}, {"int": 10}]},
+              body="loop", break_as="stop", continue_as="again"),
+    add_to("step", "n", 1, "loop", 0),
+    statement("cleanup", "scope", "loop", 1, body="scoped", **{"finally": "release"}),
+    guard("attempt", "body", [(PROBLEM, "handler"), (BUILTINS["exception"], "other")], "final",
+          "scoped", 0),
+    add_to("released", "n", 0, "release", 0),
+    statement("if", "skip", "body", 0, condition={"equal": [{"var": "n"}, {"int": 1}]},
+              then="leave", **{"else": "none"}),
+    jump("next", "again", "leave"),
+    statement("if", "done", "body", 1, condition={"equal": [{"var": "n"}, {"int": 5}]},
+              then="stay", **{"else": "back"}),
+    jump("finish", "stop", "stay"),
+    require("small", {"less": [{"var": "n"}, {"int": 3}]}, DETAIL, "body", 2),
+    statement("if", "early", "handler", 0, condition={"equal": [{"var": "n"}, {"int": 4}]},
+              then="inner", **{"else": "other"}),
+    give("walk", {"var": "n"}, position=0) | {"as": "walk_early", "block": "inner"},
+    add_to("noted", "n", 0, "final", 0),
+    give("walk", {"var": "n"}, position=2),
+    {"op": "entry", "node": "main"},
+]
+
+# A program that imports the process library, so its failures become the exit status.
+PROGRAMS["failing"] = [
+    standard("count", 84, 1),
+    {"op": "ensure_builtins", "ids": [BUILTINS["io_exception"]]},
+    function("main"),
+    require("never", {"equal": [of("count"), {"int": 0}]}, BUILTINS["io_exception"], "main_body", 0),
+    give("main", {"int": 0}, position=1), {"op": "entry", "node": "main"},
+]
+
 
 @unittest.skipUnless(CC and AR, "C toolchain required")
 class CompilerInGubidTests(unittest.TestCase):
@@ -245,11 +340,12 @@ class CompilerInGubidTests(unittest.TestCase):
                                      compile_c(Path(directory, f"{name}.sqlite")))
 
             author("guarded", [
-                {"op": "ensure_builtins", "ids": [INT, BUILTINS["overflow_exception"]]},
-                function("main"),
-                {"op": "require", "as": "guard", "condition": {"int": 1}, "block": "main_body", "position": 0,
-                 "exception": BUILTINS["overflow_exception"], "intention": "A check."},
-                give("main", {"int": 0}, position=1), {"op": "entry", "node": "main"},
+                {"op": "ensure_builtins", "ids": [INT, BUILTINS["aggregate_get"]]},
+                {"op": "aggregate_type", "as": "pair", "fields": [INT, INT]},
+                function("main"), constant("one", 1),
+                {"op": "aggregate_value", "as": "both", "type": "pair", "values": ["one", "one"]},
+                {"op": "aggregate_get", "as": "first", "value": "both", "index": "one"},
+                give("main", "first"), {"op": "entry", "node": "main"},
             ])
             done, output = compile_both("guarded")
             self.assertEqual(done.returncode, 1)

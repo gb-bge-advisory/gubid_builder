@@ -14,7 +14,7 @@ import sys
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from gubid.compiler import ARITHMETIC, ARITHMETIC_HELPERS, BITWISE, BOOLEAN, COMPARISONS, BIT_SHIFTS
-from gubid.spec import BUILTINS, RESERVED_NODE_ID_MAX, NodeKind as K
+from gubid.spec import BUILTINS, REGISTRY, RESERVED_NODE_ID_MAX, NodeKind as K
 from gubid.stdlib import catalog
 from scripts.generate_inspector import (
     BYTES, IMPORTED, INT, STANDARD, TEXT, add, arg, call, equal, i, less, mul, open_session,
@@ -53,10 +53,25 @@ SHIFT_EXPRESSIONS = {
 
 # Slots of the state buffer shared by all functions of the compiler.
 (SESSION, RECORD, SOURCES, TARGETS, KINDS, POSITIONS, FUNCTIONS, BODIES, TEMPORARIES, NESTING,
- LOCALS, DECLARED, BREAK_GHOST, CONTINUE_GHOST, LOOP_NUMBER, TYPE, EXTERNS, EXTERN_LINES, USES) = range(19)
+ LOCALS, DECLARED, BREAK_GHOST, CONTINUE_GHOST, LOOP_NUMBER, LOOP_DEPTH, LABEL_KIND, LABEL_NUMBER,
+ FRAMES, FRAME_DEPTH, FRAME_KIND, FRAME_NUMBER, IN_CLEANUP, TYPE, EXTERNS, EXTERN_LINES, USES_CATCH,
+ PARENTS, PARENT_VALUES, USES) = range(30)
 SLOTS = USES + len(HELPERS)
 # Values that belong to the function being compiled.
-OWN_SLOTS = (LOCALS, DECLARED, BREAK_GHOST, CONTINUE_GHOST, LOOP_NUMBER)
+OWN_SLOTS = (LOCALS, DECLARED, BREAK_GHOST, CONTINUE_GHOST, LOOP_NUMBER, LOOP_DEPTH, LABEL_KIND,
+             LABEL_NUMBER, FRAMES, FRAME_DEPTH, FRAME_KIND, FRAME_NUMBER, IN_CLEANUP)
+# The innermost cleanup frame: its actions, the number of frames, its kind and its number.
+FRAME_SLOTS = (FRAMES, FRAME_DEPTH, FRAME_KIND, FRAME_NUMBER)
+
+# Labels that receive an error, by label kind; each is followed by a number.
+LABELS = ("function_error_", "catch_", "finally_", "after_finally_", "scope_body_error_",
+          "scope_cleanup_error_", "statement_catch_", "statement_catch_error_", "statement_finally_error_")
+(FUNCTION_ERROR, CATCH, FINALLY, AFTER_FINALLY, BODY_ERROR, CLEANUP_ERROR, STATEMENT_CATCH,
+ STATEMENT_CATCH_ERROR, STATEMENT_FINALLY_ERROR) = range(len(LABELS))
+# Names of the two kinds of cleanup frames.
+FRAME_NAMES = ("scope_", "statement_")
+EXCEPTION_PARENTS = sorted((BUILTINS[child], BUILTINS[parent] if parent else 0)
+                           for child, parent in REGISTRY["exception_parents"].items())
 
 CONTAINMENT, REFERENCE = 1, 2
 INT64_TYPE = BUILTINS["int64_type"]
@@ -377,14 +392,27 @@ def operator_functions(p):
     b.do("named", out, arg("prefix"), arg("count"))
     b.give(out)
 
-    b = p.function("jump_to_error", "Write a jump to the error exit of the current function.",
-                   (OUT, FUNCTION))
-    puts(b, arg("out"), "goto function_error_")
-    number(b, arg("out"), arg("function"))
+    b = p.function("label", "Write the name of a label that receives an error.",
+                   (OUT, ("kind", INT, "Label kind."), ("number", INT, "Number of the label.")))
+    for position, name in enumerate(LABELS):
+        chosen, _ = b.when(equal(arg("kind"), i(position)))
+        puts(chosen, arg("out"), name)
+    number(b, arg("out"), arg("number"))
+    b.give(i(0))
+
+    b = p.function("jump_to_error", "Write a jump to where errors currently go.", (STATE, OUT))
+    puts(b, arg("out"), "goto ")
+    b.do("label", arg("out"), slot(LABEL_KIND), slot(LABEL_NUMBER))
+    b.give(i(0))
+
+    b = p.function("send_errors", "Set where errors go from here on.",
+                   (STATE, ("kind", INT, "Label kind."), ("number", INT, "Number of the label.")))
+    set_slot(b, LABEL_KIND, arg("kind"))
+    set_slot(b, LABEL_NUMBER, arg("number"))
     b.give(i(0))
 
     b = p.function("checked_call", "Write a call that may fail and return the temporary holding its result.",
-                   (STATE, ("callee", INT, "Text of the call up to the result pointer; released."), OUT, FUNCTION,
+                   (STATE, ("callee", INT, "Text of the call up to the result pointer; released."), OUT,
                     ("type", INT, "Type of the result.")), result_intention="Text buffer.")
     temporary = b.local("result_number", call("new_temporary", arg("s")), "Temporary.")
     puts(b, arg("out"), "    ")
@@ -396,7 +424,7 @@ def operator_functions(p):
     puts(b, arg("out"), "&v")
     number(b, arg("out"), temporary)
     puts(b, arg("out"), "))) ")
-    b.do("jump_to_error", arg("out"), arg("function"))
+    b.do("jump_to_error", arg("s"), arg("out"))
     puts(b, arg("out"), ";\n")
     b.give(call("name_text", t("v"), temporary))
 
@@ -445,7 +473,7 @@ def operator_functions(p):
     binary.do("append", text, second_operand(binary))
     puts(binary, text, ", ")
     b.do("store_word", arg("s"), mul(arg("used"), i(8)), i(1))
-    b.give(call("checked_call", arg("s"), text, arg("out"), arg("function"), i(INT64_TYPE)))
+    b.give(call("checked_call", arg("s"), text, arg("out"), i(INT64_TYPE)))
 
     b = p.function("comparison", "Compile a comparison.",
                    (*operation, ("operator", TEXT, "C operator."), *PLACE), result_intention="Text buffer.")
@@ -535,7 +563,7 @@ def operator_functions(p):
              value=lambda block, out: block.do("append", out, left),
              count=lambda block, out: block.do("append", out, count),
              error=lambda block, out: number(block, out, i(BUILTINS["numeric_range_exception"])),
-             jump=lambda block, out: block.do("jump_to_error", out, arg("function")))
+             jump=lambda block, out: block.do("jump_to_error", arg("s"), out))
     for position, name in enumerate(BIT_SHIFTS):
         chosen, _ = b.when(equal(arg("variant"), i(position)))
         template(chosen, arg("out"), SHIFT_EXPRESSIONS[name], bits=bits, shift=shift)
@@ -704,7 +732,7 @@ def expression_functions(p):
     puts(loop, name, ", ")
     loop.assign(at, add(at, i(1)))
     value = b.local("external_value", call(
-        "checked_call", arg("s"), name, arg("out"), arg("function"), result), "Result temporary.")
+        "checked_call", arg("s"), name, arg("out"), result), "Result temporary.")
     set_slot(b, TYPE, result)
     b.give(value)
 
@@ -773,7 +801,7 @@ def expression_functions(p):
     result = b.local("call_type", call("result_type", arg("s"), call("child", arg("s"), target, i(0))),
                      "Result type of the callee.")
     value = b.local("call_result", call(
-        "checked_call", arg("s"), text, arg("out"), arg("function"), result), "Result temporary.")
+        "checked_call", arg("s"), text, arg("out"), result), "Result temporary.")
     set_slot(b, TYPE, result)
     b.give(value)
 
@@ -791,9 +819,250 @@ def expression_functions(p):
     value.give(call("parameter", arg("s"), arg("node"), arg("parameters")))
     variable, _ = b.when(equal(kind, i(int(K.VARIABLE_VALUE))))
     variable.give(call("variable_value", arg("s"), arg("node")))
+    for node_kind, function in ((K.REQUIRE, "require_value"), (K.THROW, "throw_value"),
+                                (K.TRY_CATCH_FINALLY, "try_value")):
+        chosen, _ = b.when(equal(kind, i(int(node_kind))))
+        chosen.give(call(function, arg("s"), arg("node"), arg("parameters"), arg("out"), arg("function"),
+                         add(arg("depth"), i(1))))
     require(b, equal(kind, i(int(K.FUNCTION_CALL))), arg("node"), "this expression is not supported yet")
     b.give(call("call_value", arg("s"), arg("node"), arg("parameters"), arg("out"), arg("function"),
                 add(arg("depth"), i(1))))
+
+
+def exception_functions(p):
+    b = p.function("exception_type", "Check an exception type and record its parent for the matcher.",
+                   (STATE, NODE, ("steps", INT, "Parents already followed.")))
+    require(b, less(arg("steps"), i(101)), arg("node"), "cyclic or too deep exception type hierarchy")
+    b.do("check_node", arg("s"), arg("node"), i(int(K.EXCEPTION_TYPE)))
+    known = b.local("parents", slot(PARENTS), "Exception types with a known parent, sorted.")
+    count = b.local("parent_edges", call("edge_count", arg("s"), arg("node")), "Edges of the type.")
+    reserved, _ = b.when(less(arg("node"), i(RESERVED_NODE_ID_MAX + 1)))
+    require(reserved, call("holds", known, arg("node")), arg("node"), "a reserved ID is used incorrectly")
+    require(reserved, equal(count, i(0)), arg("node"), "unsupported edge shape")
+    reserved.give(i(0))
+    require(b, less(count, i(2)), arg("node"), "exception types support at most one parent")
+    parent = b.local("parent", i(BUILTINS["exception"]), "Parent exception type.")
+    own, _ = b.when(count)
+    own.do("check_edge", arg("s"), arg("node"), i(0), i(REFERENCE))
+    own.assign(parent, call("child", arg("s"), arg("node"), i(0)))
+    builtin, user = b.when(both(less(parent, i(RESERVED_NODE_ID_MAX + 1)), call("holds", known, parent)))
+    present, _ = builtin.when(less(i(0), call("load", slot(SESSION), slot(RECORD), i(2), parent)))
+    present.do("exception_type", arg("s"), parent, add(arg("steps"), i(1)))
+    user.do("exception_type", arg("s"), parent, add(arg("steps"), i(1)))
+    at = b.local("parent_at", call("lower_bound", known, arg("node")), "Index of the type.")
+    recorded = b.local("recorded", i(0), "Whether the parent is already recorded.")
+    inside, _ = b.when(less(at, call("size", known)))
+    inside.assign(recorded, equal(call("item", known, at), arg("node")))
+    add_it, _ = b.when(not_(recorded))
+    add_it.do("insert", known, at, arg("node"))
+    add_it.do("insert", slot(PARENT_VALUES), at, parent)
+    b.give(i(0))
+
+    arguments = (STATE, NODE, PARAMETERS, OUT, FUNCTION, DEPTH)
+
+    def evaluate(b, node, out=None):
+        return call("expression", arg("s"), node, arg("parameters"), arg("out") if out is None else out,
+                    arg("function"), arg("depth"))
+
+    def child(position):
+        return call("child", arg("s"), arg("node"), i(position))
+
+    def constant_text(b, name, text):
+        out = b.local(name, call("text_buffer"), "C text.")
+        puts(b, out, text)
+        return out
+
+    b = p.function("require_value", "Compile a requirement: raise the exception when the condition is 0.",
+                   arguments, result_intention="Text buffer.")
+    b.do("shape", arg("s"), arg("node"), i(int(K.REQUIRE)), i(CONTAINMENT), i(REFERENCE), i(0))
+    condition = b.local("condition", child(0), "Condition.")
+    raised = b.local("raised", child(1), "Exception type.")
+    b.do("exception_type", arg("s"), raised, i(0))
+    value = b.local("required_value", evaluate(b, condition), "Value of the condition.")
+    require(b, equal(slot(TYPE), i(INT64_TYPE)), condition, "the condition must be int64")
+    puts(b, arg("out"), "    if (!(")
+    b.do("append", arg("out"), value)
+    puts(b, arg("out"), ")) { gubid_error = INT64_C(")
+    number(b, arg("out"), raised)
+    puts(b, arg("out"), "); ")
+    b.do("jump_to_error", arg("s"), arg("out"))
+    puts(b, arg("out"), "; }\n")
+    set_slot(b, TYPE, i(INT64_TYPE))
+    b.give(constant_text(b, "required", "INT64_C(0)"))
+
+    b = p.function("throw_value", "Compile a throw expression.", arguments, result_intention="Text buffer.")
+    b.do("shape", arg("s"), arg("node"), i(int(K.THROW)), i(REFERENCE), i(REFERENCE), i(0))
+    raised = b.local("thrown", child(0), "Exception type.")
+    result = b.local("thrown_type", child(1), "Type of the expression.")
+    b.do("exception_type", arg("s"), raised, i(0))
+    require(b, call("type_code", result), arg("node"), "this type is not supported yet")
+    b.do("shape", arg("s"), result, i(int(K.BUILTIN_TYPE)), i(0), i(0), i(0))
+    puts(b, arg("out"), "    gubid_error = INT64_C(")
+    number(b, arg("out"), raised)
+    puts(b, arg("out"), "); ")
+    b.do("jump_to_error", arg("s"), arg("out"))
+    puts(b, arg("out"), ";\n")
+    set_slot(b, TYPE, result)
+    integer, _ = b.when(equal(result, i(INT64_TYPE)))
+    integer.give(constant_text(integer, "no_number", "INT64_C(0)"))
+    out = b.local("no_value", call("text_buffer"), "C text.")
+    puts(b, out, "((")
+    b.do("type_name", out, result)
+    puts(b, out, "){NULL, 0})")
+    b.give(out)
+
+    b = p.function("try_value", "Compile a try expression with its handlers and final expression.", arguments,
+                   result_intention="Text buffer.")
+    b.do("shape", arg("s"), arg("node"), i(int(K.TRY_CATCH_FINALLY)), i(CONTAINMENT), i(CONTAINMENT),
+         i(CONTAINMENT))
+    tried = b.local("tried", child(0), "Tried expression.")
+    catches = b.local("catches", child(1), "Catch list.")
+    final = b.local("final", child(2), "Final expression.")
+    count = b.local("catch_count", call("list_shape", arg("s"), catches, i(int(K.CATCH_LIST))), "Clauses.")
+    require(b, count, arg("node"), "try requires at least one catch clause")
+    n = b.local("try_number", call("new_temporary", arg("s")), "Number of the try.")
+    outer_kind = b.local("outer_kind", slot(LABEL_KIND), "Error label kind around the try.")
+    outer_number = b.local("outer_number", slot(LABEL_NUMBER), "Error label number around the try.")
+    b.do("send_errors", arg("s"), i(CATCH), n)
+    inner = b.local("tried_lines", call("text_buffer"), "Lines of the tried expression.")
+    value = b.local("tried_value", evaluate(b, tried, inner), "Tried value.")
+    result = b.local("try_type", slot(TYPE), "Type of the result.")
+    require(b, call("type_code", result), arg("node"), "this type is not supported yet")
+
+    def with_number(b, out, text):
+        template(b, out, text, n=lambda block, target: number(block, target, n))
+
+    puts(b, arg("out"), "    ")
+    b.do("type_name", arg("out"), result)
+    with_number(b, arg("out"), " v{n}")
+    integer, other = b.when(equal(result, i(INT64_TYPE)))
+    puts(integer, arg("out"), " = 0")
+    puts(other, arg("out"), " = {NULL, 0}")
+    with_number(b, arg("out"), "; if (0) goto catch_{n}; if (0) goto after_finally_{n};\n")
+    b.do("append", arg("out"), inner)
+    with_number(b, arg("out"), "    v{n} = ")
+    b.do("append", arg("out"), value)
+    with_number(b, arg("out"), ";\n    goto finally_{n};\n    catch_{n}: ;\n")
+    set_slot(b, USES_CATCH, i(1))
+    at = b.local("catch_at", i(0), "Clause being compiled.")
+    loop = b.loop(less(at, count))
+    clause = loop.local("clause", call("child", arg("s"), catches, at), "Catch clause.")
+    loop.do("shape", arg("s"), clause, i(int(K.CATCH)), i(REFERENCE), i(CONTAINMENT), i(0))
+    caught = loop.local("caught", call("child", arg("s"), clause, i(0)), "Caught exception type.")
+    handler = loop.local("handler", call("child", arg("s"), clause, i(1)), "Handler expression.")
+    loop.do("exception_type", arg("s"), caught, i(0))
+    puts(loop, arg("out"), "    if (gubid_is_a(gubid_error, INT64_C(")
+    number(loop, arg("out"), caught)
+    puts(loop, arg("out"), "))) {\n    gubid_error = 0;\n")
+    loop.do("send_errors", arg("s"), i(FINALLY), n)
+    handled = loop.local("handled", evaluate(loop, handler), "Handler value.")
+    require(loop, equal(slot(TYPE), result), handler, "the catch result type does not match")
+    with_number(loop, arg("out"), "    v{n} = ")
+    loop.do("append", arg("out"), handled)
+    with_number(loop, arg("out"), ";\n    goto finally_{n};\n    }\n")
+    loop.assign(at, add(at, i(1)))
+    with_number(b, arg("out"), "    finally_{n}: ;\n    int64_t previous_{n} = gubid_error;\n"
+                               "    gubid_error = 0;\n")
+    b.do("send_errors", arg("s"), i(AFTER_FINALLY), n)
+    finished = b.local("finished", evaluate(b, final), "Final value.")
+    puts(b, arg("out"), "    (void)(")
+    b.do("append", arg("out"), finished)
+    with_number(b, arg("out"), ");\n    after_finally_{n}: ;\n    if (!gubid_error) gubid_error = previous_{n};\n"
+                               "    if (gubid_error) goto ")
+    b.do("label", arg("out"), outer_kind, outer_number)
+    puts(b, arg("out"), ";\n")
+    b.do("send_errors", arg("s"), outer_kind, outer_number)
+    set_slot(b, TYPE, result)
+    b.give(call("name_text", t("v"), n))
+
+
+def cleanup_functions(p):
+    CODE = ("code", INT, "Transfer: 0 returns, 2n+1 leaves loop n, 2n+2 continues it.")
+
+    b = p.function("frame_name", "Write the name of a variable or label of a cleanup frame.",
+                   (OUT, ("kind", INT, "Kind of the frame."), ("part", TEXT, "What is named."),
+                    ("number", INT, "Number of the frame.")))
+    for position, name in enumerate(FRAME_NAMES):
+        chosen, _ = b.when(equal(arg("kind"), i(position)))
+        puts(chosen, arg("out"), name)
+    b.do("put", arg("out"), call("bytes_of", arg("part")))
+    number(b, arg("out"), arg("number"))
+    b.give(i(0))
+
+    b = p.function("transfer_statement", "Write the C statement of a transfer of control.", (OUT, CODE))
+    leaves, _ = b.when(not_(arg("code")))
+    puts(leaves, arg("out"), "return 0;")
+    leaves.give(i(0))
+    breaks, continues = b.when({"remainder": [arg("code"), i(2)]})
+    puts(breaks, arg("out"), "goto loop_break_")
+    puts(continues, arg("out"), "goto loop_continue_")
+    number(b, arg("out"), {"divide": [sub(arg("code"), i(1)), i(2)]})
+    puts(b, arg("out"), ";")
+    b.give(i(0))
+
+    b = p.function("transfer", "Transfer control, first through the cleanups that are being left.",
+                   (STATE, OUT, CODE, ("target", INT, "Number of cleanup frames around the destination.")))
+    puts(b, arg("out"), "    ")
+    crossing, direct = b.when(less(arg("target"), slot(FRAME_DEPTH)))
+    direct.do("transfer_statement", arg("out"), arg("code"))
+    puts(direct, arg("out"), "\n")
+    actions = crossing.local("actions", slot(FRAMES), "Transfers of the innermost frame, in order.")
+    key = crossing.local("action_key", add(mul(arg("code"), i(1000)), arg("target")), "Transfer and target.")
+    found = crossing.local("action", call("size", actions), "Index of the transfer.")
+    at = crossing.local("action_at", i(0), "Transfer being compared.")
+    loop = crossing.loop(less(at, call("size", actions)))
+    same, _ = loop.when(equal(call("item", actions, at), key))
+    same.assign(found, at)
+    loop.assign(at, add(at, i(1)))
+    new, _ = crossing.when(equal(found, call("size", actions)))
+    new.do("push", actions, key)
+    crossing.do("frame_name", arg("out"), slot(FRAME_KIND), t("flow_"), slot(FRAME_NUMBER))
+    puts(crossing, arg("out"), " = ")
+    number(crossing, arg("out"), add(found, i(1)))
+    puts(crossing, arg("out"), "; goto ")
+    crossing.do("frame_name", arg("out"), slot(FRAME_KIND), t("finish_"), slot(FRAME_NUMBER))
+    puts(crossing, arg("out"), ";\n")
+    b.give(i(0))
+
+    b = p.function("frame_end", "Write what follows the final block of a cleanup frame.",
+                   (STATE, OUT, ("kind", INT, "Kind of the frame."), ("number", INT, "Number of the frame."),
+                    ("actions", INT, "Transfers that went through the frame; released."),
+                    ("failed", INT, "Label kind for errors of the final block.")))
+
+    def outer_jump(b):
+        puts(b, arg("out"), "goto ")
+        b.do("label", arg("out"), slot(LABEL_KIND), slot(LABEL_NUMBER))
+
+    def previous(b):
+        b.do("frame_name", arg("out"), arg("kind"), t("previous_error_"), arg("number"))
+
+    puts(b, arg("out"), "    }\n    ")
+    b.do("label", arg("out"), arg("failed"), arg("number"))
+    puts(b, arg("out"), ": ;\n    if (gubid_error) ")
+    outer_jump(b)
+    puts(b, arg("out"), ";\n    if (")
+    previous(b)
+    puts(b, arg("out"), ") { gubid_error = ")
+    previous(b)
+    puts(b, arg("out"), "; ")
+    outer_jump(b)
+    puts(b, arg("out"), "; }\n    (void)")
+    b.do("frame_name", arg("out"), arg("kind"), t("flow_"), arg("number"))
+    puts(b, arg("out"), ";\n")
+    at = b.local("end_at", i(0), "Transfer being resumed.")
+    loop = b.loop(less(at, call("size", arg("actions"))))
+    key = loop.local("resumed", call("item", arg("actions"), at), "Transfer and target.")
+    puts(loop, arg("out"), "    if (")
+    loop.do("frame_name", arg("out"), arg("kind"), t("flow_"), arg("number"))
+    puts(loop, arg("out"), " == ")
+    number(loop, arg("out"), add(at, i(1)))
+    puts(loop, arg("out"), ") {\n")
+    loop.do("transfer", arg("s"), arg("out"), {"divide": [key, i(1000)]}, {"remainder": [key, i(1000)]})
+    puts(loop, arg("out"), "    }\n")
+    loop.assign(at, add(at, i(1)))
+    puts(b, arg("out"), "    }\n")
+    b.do("release", arg("actions"))
+    b.give(i(0))
 
 
 CONTEXT = (PARAMETERS, OUT, FUNCTION, GHOST, RETURNED, DEPTH)
@@ -954,14 +1223,14 @@ def statement_functions(p):
         template(b, arg("out"), text, n=lambda block, out: number(block, out, loop_number))
 
     def enter_loop(b, broken, continued, loop_number):
-        saved = [b.local(f"saved_{index}", slot(index), "Value for the enclosing loop.")
-                 for index in (BREAK_GHOST, CONTINUE_GHOST, LOOP_NUMBER)]
-        for index, value in ((BREAK_GHOST, broken), (CONTINUE_GHOST, continued), (LOOP_NUMBER, loop_number)):
+        changed = (BREAK_GHOST, CONTINUE_GHOST, LOOP_NUMBER, LOOP_DEPTH)
+        saved = [b.local(f"saved_{index}", slot(index), "Value for the enclosing loop.") for index in changed]
+        for index, value in zip(changed, (broken, continued, loop_number, slot(FRAME_DEPTH))):
             set_slot(b, index, value)
         return saved
 
     def leave_loop(b, saved):
-        for index, value in zip((BREAK_GHOST, CONTINUE_GHOST, LOOP_NUMBER), saved):
+        for index, value in zip((BREAK_GHOST, CONTINUE_GHOST, LOOP_NUMBER, LOOP_DEPTH), saved):
             set_slot(b, index, value)
 
     head = "    if (0) goto loop_continue_{n};\n    if (0) goto loop_break_{n};\n    for (;;) {\n"
@@ -1004,18 +1273,110 @@ def statement_functions(p):
     b.do("truncate", slot(LOCALS), kept)
     b.give(i(0))
 
+    def enter_frame(b, kind, number_):
+        saved = [b.local(f"outer_{index}", slot(index), "Value for the enclosing cleanup.")
+                 for index in FRAME_SLOTS]
+        actions = b.local("frame_actions", call("vector", i(0)), "Transfers that go through the frame.")
+        for index, value in zip(FRAME_SLOTS, (actions, add(slot(FRAME_DEPTH), i(1)), i(kind), number_)):
+            set_slot(b, index, value)
+        return saved, actions
+
+    def leave_frame(b, saved):
+        for index, value in zip(FRAME_SLOTS, saved):
+            set_slot(b, index, value)
+
+    def outer_label(b):
+        return (b.local("around_kind", slot(LABEL_KIND), "Error label kind around the statement."),
+                b.local("around_number", slot(LABEL_NUMBER), "Error label number around the statement."))
+
+    def numbered(b, text, frame_number):
+        template(b, arg("out"), text, n=lambda block, out: number(block, out, frame_number))
+
+    def final_block(b, node, failed, frame_number):
+        b.do("send_errors", arg("s"), i(failed), frame_number)
+        cleaning = b.local("was_cleaning", slot(IN_CLEANUP), "Whether already in a final block.")
+        set_slot(b, IN_CLEANUP, i(1))
+        nested(b, node)
+        set_slot(b, IN_CLEANUP, cleaning)
+
+    b = p.function("control_scope", "Compile a block with a cleanup that always runs.", control)
+    body, final = arguments(b, "scope", ("scoped_body_argument", "scoped_finally_argument"))
+    n = b.local("scope_number", call("new_temporary", arg("s")), "Number of the scope.")
+    around_kind, around_number = outer_label(b)
+    saved, actions = enter_frame(b, 0, n)
+    numbered(b, "    {\n    int64_t scope_previous_error_{n} = 0; int scope_flow_{n} = 0;\n"
+                "    if (0) goto scope_body_error_{n};\n    if (0) goto scope_finish_{n};\n"
+                "    if (0) goto scope_cleanup_error_{n};\n    {\n", n)
+    b.do("send_errors", arg("s"), i(BODY_ERROR), n)
+    nested(b, body)
+    leave_frame(b, saved)
+    numbered(b, "    }\n    goto scope_finish_{n};\n    scope_body_error_{n}: ;\n"
+                "    scope_previous_error_{n} = gubid_error; gubid_error = 0;\n"
+                "    scope_finish_{n}: ;\n    {\n", n)
+    final_block(b, final, CLEANUP_ERROR, n)
+    b.do("send_errors", arg("s"), around_kind, around_number)
+    b.do("frame_end", arg("s"), arg("out"), i(0), n, actions, i(CLEANUP_ERROR))
+    b.give(i(0))
+
+    b = p.function("control_try", "Compile a try statement with its handlers and final block.", control)
+    body, catches, final = arguments(b, "try", (
+        "try_body_argument", "try_catches_argument", "try_finally_argument"))
+    count = b.local("clause_count", call("list_shape", arg("s"), catches, i(int(K.CATCH_LIST))), "Clauses.")
+    require(b, count, catches, "try requires at least one catch clause")
+    n = b.local("statement_number", call("new_temporary", arg("s")), "Number of the try.")
+    around_kind, around_number = outer_label(b)
+    saved, actions = enter_frame(b, 1, n)
+    numbered(b, "    {\n    int64_t statement_previous_error_{n} = 0; int statement_flow_{n} = 0;\n"
+                "    if (0) goto statement_catch_{n};\n    if (0) goto statement_catch_error_{n};\n"
+                "    if (0) goto statement_finish_{n};\n    if (0) goto statement_finally_error_{n};\n"
+                "    {\n", n)
+    b.do("send_errors", arg("s"), i(STATEMENT_CATCH), n)
+    nested(b, body)
+    numbered(b, "    }\n    goto statement_finish_{n};\n    statement_catch_{n}: ;\n", n)
+    set_slot(b, USES_CATCH, i(1))
+    at = b.local("handler_at", i(0), "Clause being compiled.")
+    loop = b.loop(less(at, count))
+    clause = loop.local("statement_clause", call("child", arg("s"), catches, at), "Catch clause.")
+    loop.do("shape", arg("s"), clause, i(int(K.CATCH)), i(REFERENCE), i(CONTAINMENT), i(0))
+    caught = loop.local("caught_type", call("child", arg("s"), clause, i(0)), "Caught exception type.")
+    handler = loop.local("handler_block", call("child", arg("s"), clause, i(1)), "Handler block.")
+    loop.do("exception_type", arg("s"), caught, i(0))
+    puts(loop, arg("out"), "    if (gubid_is_a(gubid_error, INT64_C(")
+    number(loop, arg("out"), caught)
+    puts(loop, arg("out"), "))) {\n    gubid_error = 0;\n    {\n")
+    loop.do("send_errors", arg("s"), i(STATEMENT_CATCH_ERROR), n)
+    nested(loop, handler)
+    numbered(loop, "    }\n    goto statement_finish_{n};\n    }\n", n)
+    loop.assign(at, add(at, i(1)))
+    numbered(b, "    statement_catch_error_{n}: ;\n"
+                "    statement_previous_error_{n} = gubid_error; gubid_error = 0;\n"
+                "    statement_finish_{n}: ;\n    {\n", n)
+    leave_frame(b, saved)
+    final_block(b, final, STATEMENT_FINALLY_ERROR, n)
+    b.do("send_errors", arg("s"), around_kind, around_number)
+    b.do("frame_end", arg("s"), arg("out"), i(1), n, actions, i(STATEMENT_FINALLY_ERROR))
+    b.give(i(0))
+
     b = p.function("statement", "Compile one statement.", (STATE, NODE, *CONTEXT))
     kind = b.local("statement_kind", call("kind_of", arg("s"), arg("node")), "Node kind.")
     for name, node_kind in (("declare", K.VARIABLE_DEFINITION), ("assign", K.VARIABLE_ASSIGNMENT)):
         chosen, _ = b.when(equal(kind, i(int(node_kind))))
         chosen.do(name, arg("s"), arg("node"), arg("parameters"), arg("out"), arg("function"))
         chosen.give(i(0))
+    needs, _ = b.when(equal(kind, i(int(K.REQUIRE))))
+    checked = needs.local("checked", call(
+        "expression", arg("s"), arg("node"), arg("parameters"), arg("out"), arg("function"), i(0)), "Value.")
+    puts(needs, arg("out"), "    (void)(")
+    needs.do("append", arg("out"), checked)
+    puts(needs, arg("out"), ");\n")
+    needs.give(i(0))
     require(b, equal(kind, i(int(K.FUNCTION_CALL))), arg("node"), "this statement is not supported yet")
     b.do("shape", arg("s"), arg("node"), i(int(K.FUNCTION_CALL)), i(REFERENCE), i(CONTAINMENT), i(0))
     target = b.local("target", call("child", arg("s"), arg("node"), i(0)), "Called function.")
     given = b.local("statement_arguments", call("child", arg("s"), arg("node"), i(1)), "Argument list.")
 
     gives, _ = b.when(equal(target, arg("ghost")))
+    require(gives, not_(slot(IN_CLEANUP)), arg("node"), "a final block cannot return or leave a loop")
     amount = gives.local("result_amount", call("list_shape", arg("s"), given, i(int(K.ARGUMENT_LIST))), "Count.")
     require(gives, equal(amount, i(1)), given, "incorrect argument count")
     value = gives.local("result", call(
@@ -1023,23 +1384,24 @@ def statement_functions(p):
         arg("parameters"), arg("out"), arg("function"), i(0)), "Returned value.")
     puts(gives, arg("out"), "    *result = ")
     gives.do("append", arg("out"), value)
-    puts(gives, arg("out"), ";\n    return 0;\n")
+    puts(gives, arg("out"), ";\n")
+    gives.do("transfer", arg("s"), arg("out"), i(0), i(0))
     gives.give(i(0))
 
     jumps, _ = b.when(either(equal(target, slot(BREAK_GHOST)), equal(target, slot(CONTINUE_GHOST))))
+    require(jumps, not_(slot(IN_CLEANUP)), arg("node"), "a final block cannot return or leave a loop")
     amount = jumps.local("jump_amount", call("list_shape", arg("s"), given, i(int(K.ARGUMENT_LIST))), "Count.")
     require(jumps, equal(amount, i(0)), given, "incorrect argument count")
-    breaks, continues = jumps.when(equal(target, slot(BREAK_GHOST)))
-    puts(breaks, arg("out"), "    goto loop_break_")
-    puts(continues, arg("out"), "    goto loop_continue_")
-    number(jumps, arg("out"), slot(LOOP_NUMBER))
-    puts(jumps, arg("out"), ";\n")
+    continuing = jumps.local("continuing", not_(equal(target, slot(BREAK_GHOST))), "Whether it continues.")
+    jumps.do("transfer", arg("s"), arg("out"), add(add(mul(slot(LOOP_NUMBER), i(2)), i(1)), continuing),
+             slot(LOOP_DEPTH))
     jumps.give(i(0))
 
     require(b, not_(equal(call("kind_of", arg("s"), target), i(int(K.GHOST_FUNCTION)))), target,
             "the control function is out of scope")
     for name, function in (("if_then_else", "control_if"), ("while_loop", "control_while"),
-                           ("for_loop", "control_for")):
+                           ("for_loop", "control_for"), ("scoped_cleanup", "control_scope"),
+                           ("try_statement", "control_try")):
         chosen, _ = b.when(equal(target, i(BUILTINS[name])))
         chosen.do(function, arg("s"), target, given, *context())
         chosen.give(i(0))
@@ -1107,6 +1469,7 @@ def function_functions(p):
              for index in OWN_SLOTS]
     for index in OWN_SLOTS:
         set_slot(b, index, call("vector", i(0)) if index in (LOCALS, DECLARED) else i(0))
+    b.do("send_errors", arg("s"), i(FUNCTION_ERROR), arg("node"))
     b.do("signature", arg("s"), out, arg("node"))
     puts(b, out, " {\n    int64_t gubid_error = 0; if (0) goto function_error_")
     number(b, out, arg("node"))
@@ -1157,6 +1520,21 @@ def program_functions(p):
     for position, name in enumerate(HELPERS):
         helper, _ = b.when(slot(USES + position))
         puts(helper, out, HELPER_SOURCES[name])
+    catching, _ = b.when(slot(USES_CATCH))
+    puts(catching, out, "static int gubid_is_a(int64_t value, int64_t expected) {\n    if (value == 1) value = "
+                        f"INT64_C({BUILTINS['overflow_exception']});\n"
+                        "    while (value) {\n        if (value == expected) return 1;\n"
+                        "        switch (value) {\n")
+    children = catching.local("matched", slot(PARENTS), "Exception types, sorted.")
+    child = catching.local("case_at", i(0), "Case being written.")
+    loop = catching.loop(less(child, call("size", children)))
+    puts(loop, out, "        case INT64_C(")
+    number(loop, out, call("item", children, child))
+    puts(loop, out, "): value = INT64_C(")
+    number(loop, out, call("item", slot(PARENT_VALUES), child))
+    puts(loop, out, "); break;\n")
+    loop.assign(child, add(child, i(1)))
+    puts(catching, out, "        default: return 0;\n        }\n    }\n    return 0;\n}\n")
     puts(b, out, "\n")
     lines = b.local("extern_lines", slot(EXTERN_LINES), "Declarations of the external functions.")
     declared = b.local("extern_at", i(0), "Declaration being written.")
@@ -1212,6 +1590,8 @@ def _functions(p):
     declaration_functions(p)
     operator_functions(p)
     expression_functions(p)
+    exception_functions(p)
+    cleanup_functions(p)
     statement_functions(p)
     function_functions(p)
     program_functions(p)
@@ -1225,8 +1605,12 @@ def _functions(p):
     s = b.local("state_buffer", call("allocate", i(8 * SLOTS)), "State of the compiler.")
     b.do("store_word", s, i(8 * SESSION), session)
     b.do("store_word", s, i(8 * RECORD), record)
-    for index in (SOURCES, TARGETS, KINDS, POSITIONS, FUNCTIONS, BODIES, EXTERNS, EXTERN_LINES):
+    for index in (SOURCES, TARGETS, KINDS, POSITIONS, FUNCTIONS, BODIES, EXTERNS, EXTERN_LINES, PARENTS,
+                  PARENT_VALUES):
         b.do("store_word", s, i(8 * index), call("vector", i(0)))
+    for child, parent in EXCEPTION_PARENTS:
+        b.do("push", call("word", s, i(8 * PARENTS)), i(child))
+        b.do("push", call("word", s, i(8 * PARENT_VALUES)), i(parent))
 
     size = b.local("metadata_length", call("load", session, record, i(1), i(1)), "Metadata length.")
     require(b, less(i(0), size), i(0), "the database has no metadata")
