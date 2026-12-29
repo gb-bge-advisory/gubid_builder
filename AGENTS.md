@@ -76,7 +76,13 @@ Write one-shot answers as new files under
 `autopilot_piloting/on-shot answers-DO NOT UPDATE/`; never update them or
 use them as current project status in later sessions.
 
-Batch multiple completed steps into a dedicated `Windows-Validation/<batch>/validate.ps1`
+The GitHub Actions workflow `.github/workflows/tests.yml` runs the full suite
+on Linux, Windows and macOS for every code push; its results count as native
+validation (approved 2026-12-29). Check the run after each push
+(`gh run list -w Tests`). Ask the user for a manual Windows run only for a
+milestone or a Windows-specific doubt.
+
+For a manual run, batch multiple completed steps into a dedicated `Windows-Validation/<batch>/validate.ps1`
 launcher using the documented pinned-snapshot workflow rather than making one
 for every commit. Record its path and validation status in
 `Human-AI/Progress.md`, and keep developing while the user runs it. Process

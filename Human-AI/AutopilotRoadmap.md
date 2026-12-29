@@ -75,7 +75,8 @@ remaining language features not needed by the database stay in phase 3.
 
 The switch is done: the user approved it on 2026-12-29 after a passing native
 Windows batch. Items below that are still open (GUBID-side graph operations,
-macOS, power-loss testing) continue as improvements and do not block phase 3.
+power-loss testing) continue as improvements and do not block phase 3. macOS
+is tested by CI since 2026-12-29.
 
 The user confirmed this is a first build: compatibility with experimental
 formats is optional, not a goal in itself. Prioritize moving database

@@ -22,8 +22,14 @@ status changes, and keep history elsewhere.
 - Questions waiting for the user: `autopilot_piloting/questions/`.
 - An AI must be able to understand existing code from the database and helpers
   alone.
-- Windows publication and recovery passed native validation; durability there
-  is not crash-tested.
+- Every code push runs the full suite on native Linux, Windows and macOS
+  (`gh run list -w Tests`); all three pass. Durability on Windows and macOS is
+  not crash-tested.
+- Priority after the database (user, 2026-12-29): B measure and improve AI
+  authoring and understanding (evaluations may spend a few agents per round),
+  then A self-hosting, then C performance. Python stays the CLI host for the
+  first release. License: all rights reserved for now; ask again when others
+  could start coding in GUBID.
 - Size: 284,000 nodes tested.
 - Native Windows results and checkpoints: [Progress.md](Progress.md).
 
@@ -67,8 +73,9 @@ python3 -m gubid --help                            # command-line interface
 - One-shot answers go in a new file under
   `autopilot_piloting/on-shot answers-DO NOT UPDATE/`. Never update them or
   use them as current status.
-- Windows batches are `Windows-Validation/<batch>/validate.ps1`, one for several
-  steps. Copy the newest launcher (it uses `--autopilot-message` and reports a
+- CI results count as native validation. A manual Windows batch is only for a
+  milestone or a Windows-specific doubt:
+  `Windows-Validation/<batch>/validate.ps1`, one for several steps. Copy the newest launcher (it uses `--autopilot-message` and reports a
   missing Python), record its path and result in `Progress.md`. The user runs
   it and the result arrives in the inbox.
 

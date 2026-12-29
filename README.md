@@ -39,7 +39,7 @@ test executables in `build/test-versions/`. Each build name must be new; build
 outputs are not tracked by Git. A failed build may leave its generated C for
 inspection.
 
-New code is kept in a GUBID database directory (Linux and Windows; a C
+New code is kept in a GUBID database directory (Linux, Windows and macOS; a C
 compiler and `ar` are required). `validate`, `compile-c`, `build`, inspection,
 search and the authoring commands accept the directory:
 
