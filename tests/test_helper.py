@@ -3487,6 +3487,13 @@ class HelperTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "incompatible"):
             apply_batch(self.path, self.batch(invalid, profile="executable", semantic=True))
         self.assertEqual(export_json(self.path), before)
+        unused_value = [dict(operation) for operation in operations]
+        del unused_value[6]["value_as"]
+        unused_value[2:2] = [{"op": "local_ref", "as": "initial_value", "variable": "local"}]
+        preview = apply_batch(self.path, self.batch(unused_value, profile="executable", semantic=True),
+                              preview=True)
+        self.assertIn(preview["aliases"]["local"], preview["nodes"])
+        self.assertEqual(export_json(self.path), before)
         result = apply_batch(self.path, self.batch(operations, profile="executable", semantic=True))
         self.assertIn(result["aliases"]["answer"], result["nodes"])
         self.assertIn(result["aliases"]["update"], result["nodes"])

@@ -50,3 +50,4 @@ Earlier checkpoints are in
 | Shared libraries usable from C | Passed on Linux; CI pending | A shared `library-build` copies its dependencies beside the library, and every library build writes a C header with intentions and error codes. 507 tests pass on Linux. |
 | Clearer authoring errors | Passed on Linux; CI pending | `graph-apply` errors name the failing operation and list missing or unknown fields; the file open modes are in the library reference. 508 tests pass on Linux. |
 | Reproducible archives on macOS | Passed on Linux; CI pending | CI failed once on macOS because Apple's `ar` records timestamps, so identical native libraries built in different seconds were rejected as duplicates. The tools now run with `ZERO_AR_DATE` there. |
+| Optional local value reference | Passed on Linux; CI pending | The `graph-apply` `local` builder no longer requires `value_as`, so a variable can be declared without an unused value node. 508 tests pass on Linux. |

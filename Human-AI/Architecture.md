@@ -562,8 +562,9 @@ and a variable-value reference, and attaches the declaration to a block:
  "initial":"allocated_buffer", "block":"body", "position":0}
 ```
 
-`as` identifies the variable; `value_as` identifies its value reference.
-Optional `definition_as` identifies its declaration. All are unique,
+`as` identifies the variable. Optional `value_as` also creates and names one
+value reference to it (use `local_ref` for further reads), and optional
+`definition_as` identifies its declaration. All are unique,
 batch-local aliases and may be referenced earlier in the batch. `type`, `initial` and `block` accept numeric
 IDs or aliases. The block position must be free; `shift_edges` can make room.
 This only builds graph structure; request semantic validation to check the

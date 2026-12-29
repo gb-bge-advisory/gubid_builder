@@ -652,26 +652,27 @@ def _apply_positioned(document, connect, owned, position, *, preview, max_operat
                     created.append(node_id)
                     continue
                 if operation["op"] == "local":
-                    _fields(operation, ("op", "as", "value_as", "type", "initial", "block", "position"),
-                            ("intention", "definition_as"))
-                    names = [operation["as"], operation["value_as"]]
-                    if "definition_as" in operation:
-                        names.append(operation["definition_as"])
+                    _fields(operation, ("op", "as", "type", "initial", "block", "position"),
+                            ("intention", "value_as", "definition_as"))
+                    names = [operation["as"], *(operation[field] for field in ("value_as", "definition_as")
+                                                if field in operation)]
                     if (any(not isinstance(alias, str) or not alias or alias in aliases for alias in names)
                             or len(set(names)) != len(names)):
                         raise ValueError("Node aliases must be unique nonempty strings")
                     intention = operation.get("intention", "")
                     if not isinstance(intention, str):
                         raise ValueError("Invalid node intention")
-                    variable, declaration, value_node = allocate(), allocate(), allocate()
-                    connection.executemany(
-                        "INSERT INTO raw_nodes (id, kind, intention) VALUES (?, ?, ?)",
-                        [(variable, K.VARIABLE, intention), (declaration, K.VARIABLE_DEFINITION, ""),
-                         (value_node, K.VARIABLE_VALUE, "")])
-                    aliases[names[0]], aliases[names[1]] = variable, value_node
-                    if len(names) == 3:
-                        aliases[names[2]] = declaration
-                    created.extend([variable, declaration, value_node])
+                    variable, declaration = allocate(), allocate()
+                    value_node = allocate() if "value_as" in operation else None
+                    nodes = [(variable, K.VARIABLE, intention), (declaration, K.VARIABLE_DEFINITION, "")]
+                    if value_node is not None:
+                        nodes.append((value_node, K.VARIABLE_VALUE, ""))
+                        aliases[operation["value_as"]] = value_node
+                    connection.executemany("INSERT INTO raw_nodes (id, kind, intention) VALUES (?, ?, ?)", nodes)
+                    aliases[operation["as"]] = variable
+                    if "definition_as" in operation:
+                        aliases[operation["definition_as"]] = declaration
+                    created.extend(node[0] for node in nodes)
                     locals_[variable] = (declaration, value_node)
                     continue
                 if operation["op"] in ("call", "return", "call_inferred", "checked_call"):
@@ -937,7 +938,8 @@ def _apply_positioned(document, connect, owned, position, *, preview, max_operat
                     add_edge(variable, reference(operation["type"]), REFERENCE, 0)
                     add_edge(declaration, variable, CONTAINMENT, 0)
                     add_edge(declaration, reference(operation["initial"]), CONTAINMENT, 1)
-                    add_edge(value_node, variable, REFERENCE, 0)
+                    if value_node is not None:
+                        add_edge(value_node, variable, REFERENCE, 0)
                     add_edge(reference(operation["block"]), declaration, CONTAINMENT, position)
                 elif name in ("call", "return", "call_inferred", "checked_call"):
                     call = aliases[operation["as"]]
