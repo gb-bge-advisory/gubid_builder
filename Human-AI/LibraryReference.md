@@ -84,7 +84,7 @@ Call an operation as `library:operation` (for example 6:28).
 
 | Operation | Signature | Intention |
 |---|---|---|
-| 1 | `(text, int64) -> int64` | Open or exclusively create a file and return its checked handle. |
+| 1 | `(text, int64) -> int64` | Open a file and return its checked handle. Modes: 0 existing read-only, 1 existing read/write, 2 create a new read/write file (fails if it exists). |
 | 2 | `(int64) -> int64` | Close a file handle and invalidate it. |
 | 3 | `(int64, int64, int64) -> bytes` | Read an exact byte range at a file offset. |
 | 4 | `(int64, int64, bytes) -> int64` | Write bytes at a file offset, reporting I/O errors. |

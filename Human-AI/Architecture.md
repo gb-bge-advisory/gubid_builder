@@ -293,6 +293,10 @@ operation. Aliases are temporary batch references, not program identifiers.
 Nodes from `node`, `ensure_builtins`, `function`, `call`, `if`, `while`, `for`, `cleanup`, `try_statement`, `local`, `local_ref`,
 `argument_ref`, `assign`, `binary`, `unary`, `return`, `exception_type`, `throw`, `require` and `try` are created before other operations, which then
 execute in order.
+Operations that create a node from a builder (all of those but
+`ensure_builtins`) need an `as` alias. A failed batch changes nothing; its error
+starts with `Operation N (op, 'alias')`, counting from 0, and field errors list
+the missing, unknown, required and optional fields.
 The response contains the allocated node and edge IDs.
 `{"op":"ensure_builtins","ids":[83,109]}` creates the requested known
 built-in nodes if absent. For numeric and control functions it also creates

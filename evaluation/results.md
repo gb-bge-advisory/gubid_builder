@@ -25,9 +25,9 @@ model, one round.
 | A shared library cannot be loaded as built: dependencies are in nested folders. | 3 | fixed: copied beside the library |
 | `library-info` rejects a database directory. | 3 | fixed |
 | Caller-visible error codes undocumented; overflow returns 1, its exception ID is 7. | 3 | fixed: documented |
-| `graph-apply` says `Invalid graph batch fields` without naming the operation or field; `as` requirement undocumented. | 2 | open |
+| `graph-apply` says `Invalid graph batch fields` without naming the operation or field; `as` requirement undocumented. | 2 | fixed: errors name the operation and fields |
 | No C header or calling guide; generated C was read instead. | 3 | fixed: generated header, `Libraries.md` |
-| File open modes undocumented. | 2 | open |
+| File open modes undocumented. | 2 | fixed: in the operation's intention |
 | `--help` says "SQLite code database" where directories work. | 2 | fixed |
 | The skill is about developing GUBID and links to documents a user does not have. | 3 | open |
 | Builders: no return intention for `function`; `break`/`continue` intentions not set or flagged; `local` requires `value_as`. | 2 | open |

@@ -45,6 +45,17 @@ class HelperTests(unittest.TestCase):
                 "SELECT id FROM edges WHERE source_id = ? AND kind = 1", (self.base + 17,)
             ).fetchone()[0]
 
+    def test_graph_batch_errors_name_the_authored_operation(self):
+        document = self.batch([
+            {"op": "node", "as": "a", "kind": int(K.INTEGER_CONSTANT), "value": 1},
+            {"op": "binary", "operator": "add", "left": "a", "right": "a"},
+        ])
+        with self.assertRaisesRegex(ValueError, r"^Operation 1 \(binary\): .*missing 'as' \(required: op, as"):
+            apply_batch(self.path, document)
+        document["operations"][1].update({"as": "sum", "left": "missing"})
+        with self.assertRaisesRegex(ValueError, r"^Operation 1 \(binary, 'sum'\): Unknown node alias 'missing'"):
+            apply_batch(self.path, document)
+
     def test_graph_batch_preview_validates_and_rolls_back(self):
         before = export_json(self.path)
         document = self.batch([

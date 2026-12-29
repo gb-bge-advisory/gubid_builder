@@ -15,8 +15,16 @@ def _integer(value, label, low=0):
 
 
 def _fields(item, required, optional=()):
-    if not isinstance(item, dict) or not set(required) <= set(item) or set(item) - set(required) - set(optional):
-        raise ValueError("Invalid graph batch fields")
+    if not isinstance(item, dict):
+        raise ValueError("Invalid graph batch fields: expected an object")
+    missing = [name for name in required if name not in item]
+    unknown = sorted(set(item) - set(required) - set(optional))
+    if missing or unknown:
+        problems = [f"{label} {', '.join(map(repr, names))}"
+                    for label, names in (("missing", missing), ("unknown", unknown)) if names]
+        allowed = f"; optional: {', '.join(optional)}" if optional else ""
+        raise ValueError(f"Invalid graph batch fields: {'; '.join(problems)} "
+                         f"(required: {', '.join(required)}{allowed})")
 
 
 def _builtin_kind(node_id):
@@ -144,7 +152,40 @@ def _apply_batch_connection(connection, document):
     return _apply_batch(document, lambda: connection, False)
 
 
-def _validate_batch_document(document, *, max_operations=None):
+class _Position:
+    """Tracks which authored operation is being processed, to name it in errors."""
+
+    def __init__(self, document):
+        self.operations = document.get("operations") if isinstance(document, dict) else None
+        self.origin, self.index = {}, None
+
+    def expand(self, operations, expanded):
+        for index, operation in enumerate(operations):
+            self.index, start = index, len(expanded)
+            yield operation
+            for item in expanded[start:]:
+                self.origin[id(item)] = index
+        self.index = None
+
+    def track(self, operations):
+        for operation in operations:
+            self.index = self.origin.get(id(operation))
+            yield operation
+        self.index = None
+
+    def describe(self, error):
+        if self.index is None:
+            return None
+        operation = self.operations[self.index]
+        name = ""
+        if isinstance(operation, dict):
+            name = str(operation.get("op"))
+            if isinstance(operation.get("as"), str):
+                name += f", {operation['as']!r}"
+        return f"Operation {self.index} ({name}): {error}"
+
+
+def _validate_batch_document(document, *, max_operations=None, position=None):
     _fields(document, ("format", "version", "operations"), ("profile", "semantic", "allow_unimplemented"))
     if document["format"] != "gubid-graph-batch" or type(document["version"]) is not int or document["version"] != 1:
         raise ValueError("Unsupported graph batch format")
@@ -182,7 +223,8 @@ def _validate_batch_document(document, *, max_operations=None):
         return alias
 
     expanded = []
-    for operation in operations:
+    position = position or _Position(document)
+    for operation in position.expand(operations, expanded):
         if isinstance(operation, dict) and operation.get("op") in ("buffer_scope", "file_scope"):
             scope = operation["op"]
             is_file = scope == "file_scope"
@@ -333,14 +375,27 @@ def _validate_batch_document(document, *, max_operations=None):
 
 
 def _apply_batch(document, connect, owned, *, preview=False, max_operations=None):
-    operations, profile, semantic = _validate_batch_document(document, max_operations=max_operations)
+    position = _Position(document)
+    try:
+        return _apply_positioned(document, connect, owned, position, preview=preview,
+                                 max_operations=max_operations)
+    except ValueError as error:
+        message = position.describe(error)
+        if message is None:
+            raise
+        raise ValueError(message) from error
+
+
+def _apply_positioned(document, connect, owned, position, *, preview, max_operations):
+    operations, profile, semantic = _validate_batch_document(
+        document, max_operations=max_operations, position=position)
 
     with (closing(connect()) if owned else nullcontext(connect())) as connection:
         connection.execute("BEGIN IMMEDIATE")
         try:
             _check_version(connection)
             explicit = set()
-            for operation in operations:
+            for operation in position.track(operations):
                 if not isinstance(operation, dict) or not isinstance(operation.get("op"), str):
                     raise ValueError("Invalid graph operation")
                 if operation["op"] == "node" and "id" in operation:
@@ -362,7 +417,7 @@ def _apply_batch(document, connect, owned, *, preview=False, max_operations=None
                 next_id += 1
                 return node_id
 
-            for operation in operations:
+            for operation in position.track(operations):
                 if operation["op"] == "ensure_builtins":
                     _fields(operation, ("op", "ids"))
                     _ensure_builtins(connection, operation["ids"], created, ensured_edges)
@@ -725,7 +780,7 @@ def _apply_batch(document, connect, owned, *, preview=False, max_operations=None
                     (source, target, kind, position))
                 edges.append(cursor.lastrowid)
 
-            for operation in operations:
+            for operation in position.track(operations):
                 name = operation["op"]
                 if name in ("node", "ensure_builtins"):
                     continue
