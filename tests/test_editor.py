@@ -103,7 +103,7 @@ class EditorTests(unittest.TestCase):
             refused = subprocess.run([program, "edit", "program", "value", str(main), "1"], cwd=directory,
                                      capture_output=True)
             self.assertEqual((refused.returncode, refused.stderr),
-                             (1, b"The node is not an integer or text constant\n"))
+                             (1, b"The node is not an integer, float64 or text constant\n"))
             for value in ("12a", str(2**63), ""):
                 self.assertNotEqual(subprocess.run(
                     [program, "edit", "program", "value", str(aliases["number"]), value],

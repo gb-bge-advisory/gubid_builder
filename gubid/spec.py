@@ -4,6 +4,7 @@ from enum import IntEnum
 import json
 import math
 from pathlib import Path
+import re
 import struct
 
 
@@ -35,13 +36,19 @@ def _float64_operations():
 FLOAT64_OPERATIONS = _float64_operations()
 
 
+_DECIMAL = re.compile(r"[+-]?([0-9]+(\.[0-9]*)?|\.[0-9]+)([eE][+-]?[0-9]+)?")
+
+
 def float64_bits(value):
     """Return the signed integer holding the IEEE 754 bits of a finite number or decimal text."""
-    if type(value) not in (int, float, str):
-        raise ValueError("float64 constant must be a number or decimal text")
-    number = float(value)
+    number = math.nan
+    if type(value) in (int, float) or (type(value) is str and _DECIMAL.fullmatch(value)):
+        try:
+            number = float(value)
+        except OverflowError:
+            pass
     if not math.isfinite(number):
-        raise ValueError("float64 constant must be finite")
+        raise ValueError("float64 constant must be a finite number or decimal text")
     return struct.unpack("<q", struct.pack("<d", number))[0]
 
 

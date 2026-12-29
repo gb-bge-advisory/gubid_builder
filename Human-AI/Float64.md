@@ -1,7 +1,7 @@
 # float64: design and slices
 
-Decisions of the user: [Questions.md](Questions.md) 25 and 26. Slice 1 and the
-libraries of slice 2 are done; the rest is not implemented yet.
+Decisions of the user: [Questions.md](Questions.md) 25 and 26. Slices 1 and 2
+are done; the rest is not implemented yet.
 
 ## Design
 
@@ -32,11 +32,9 @@ Each slice passes the full suite before the next.
    `function-show`. `gubid graph-apply` declares the float built-ins too.
 2. Done: the `float64` native library (85) and the text conversions (process
    functions 13 and 14), added to standard-library bundle 7 because no release
-   uses it yet. Both builders link `-lm` on Linux and macOS.
-   Remaining: text parsing in `gubid` itself, for constants given to `gubid
-   graph-apply` and `gubid edit`, and the float constants shown by `gubid
-   function-show` and `gubid inspect`. Until then, create float constants with
-   `python3 -m gubid graph-apply`.
+   uses it yet. Both builders link `-lm` on Linux and macOS. `gubid
+   graph-apply` and `gubid edit` accept float constants, and `gubid
+   function-show` and `gubid inspect` show them, as the Python tools do.
 3. Floating-point numbers in the JSON library.
 4. Review what adding the type taught (Questions.md 25).
 

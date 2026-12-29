@@ -136,8 +136,7 @@ declared before the statement carries the result out of the blocks.
 (comparisons give `int64`). A constant is a node of kind 33 whose `value` is a
 finite number or decimal text. A zero divisor raises `division_by_zero`; an
 infinite result, or a conversion that does not fit `int64`, raises
-`numeric_range`. `gubid graph-apply` cannot create float constants yet; use
-`python3 -m gubid graph-apply` for them ([Float64.md](Float64.md)).
+`numeric_range` ([Float64.md](Float64.md)).
 
 Other operations are standard functions, declared like any other
 ([LibraryReference.md](LibraryReference.md)). Library 85 has square root,

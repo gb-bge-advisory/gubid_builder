@@ -77,7 +77,7 @@ another process holds the database, and refuse a database left by an interrupted
 change until `store-check` has recovered it.
 
 `edit` changes the stored database itself. It sets intentions and the values of
-integer or text constants, and adds or removes nodes and edges:
+integer, float64 or text constants, and adds or removes nodes and edges:
 
 ```sh
 build/tool/test-versions/gubid edit program intention 1000027 "What this node is for."

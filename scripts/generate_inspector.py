@@ -10,6 +10,7 @@ assembles the program.
     gubid inspect DIRECTORY NODE     one node, its value and its outgoing edges
 """
 
+from gubid.spec import NodeKind
 from scripts.generate_record_store import CONTEXT, FIRST_ROOT
 
 INT, TEXT, BYTES = 1, 5, 15
@@ -366,7 +367,8 @@ def inspector_functions(p):
     b.write("node ")
     b.number(arg("node"))
     b.write(" kind ")
-    b.number(call("signed", arg("record"), i(8), i(16)))
+    kind = b.local("node_kind", call("signed", arg("record"), i(8), i(16)), "Kind of the node.")
+    b.number(kind)
     inactive, _ = b.when(equal(call("byte", arg("record"), i(9)), i(0)))
     inactive.write(" (inactive)")
     b.write("\nintention: ")
@@ -380,7 +382,9 @@ def inspector_functions(p):
     imported.write("\n")
     integer, _ = b.when(less(i(-1), call("load", arg("context"), arg("record"), i(4), arg("node"))))
     integer.write("value: ")
-    integer.number(call("signed", arg("record"), i(8), i(16)))
+    floating, whole = integer.when(equal(kind, i(int(NodeKind.FLOAT64_CONSTANT))))
+    floating.write(call("format_float64", call("float_from_bits", call("signed", arg("record"), i(8), i(16)))))
+    whole.number(call("signed", arg("record"), i(8), i(16)))
     integer.write("\n")
     text, _ = b.when(less(i(-1), call("load", arg("context"), arg("record"), i(5), arg("node"))))
     text.write("value: \"")

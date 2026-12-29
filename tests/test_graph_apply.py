@@ -14,6 +14,7 @@ import unittest
 
 from gubid.native_build import build_gubid
 from gubid.spec import BUILTINS, NodeKind
+from test_compiler_in_gubid import PROGRAMS
 from test_process import OPERATIONS
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -119,6 +120,35 @@ class GraphApplyTests(unittest.TestCase):
         self.stores("program")
         operations = OPERATIONS[:1] + [{"op": "ensure_builtins", "ids": [5]}] + OPERATIONS[1:]
         self.same("program", batch(operations, profile="executable", semantic=True), "--brief", stdin=True)
+
+    def test_applies_shows_and_edits_float_constants_like_the_python_tool(self):
+        self.stores("floats")
+        names = self.same("floats", batch(PROGRAMS["floats"], semantic=True, profile="executable"))["aliases"]
+        for value in (7, -0.0, "2.5e300", "-.5", 0.1, 12345678901234567890):
+            with self.subTest(value=value):
+                self.same("floats", batch([{"op": "constant", "node": names["two"], "value": value}]))
+                shown = [self.python("function-show", "floats-python", str(names["main"])),
+                         subprocess.run([self.program, "function-show", "floats-gubid", str(names["main"])],
+                                        cwd=self.root, capture_output=True)]
+                self.assertEqual([done.returncode for done in shown], [0, 0], shown[1].stderr)
+                self.assertEqual(shown[1].stdout.decode(), shown[0].stdout.decode())
+        for value in ("inf", "1e999", " 1", "1_000", True):
+            with self.subTest(refused=value):
+                document = batch([{"op": "constant", "node": names["two"], "value": value}])
+                python, _ = self.apply("floats", document, "--preview")
+                _, gubid = self.apply("floats", document)
+                self.assertEqual((python.returncode, gubid.returncode), (2, 2), gubid.stderr)
+                self.assertEqual(gubid.stderr.decode().strip(), python.stderr.decode().strip().splitlines()[-1])
+
+        def gubid(*arguments):
+            return subprocess.run([self.program, *arguments], cwd=self.root, capture_output=True)
+
+        node = str(names["two"])
+        edited = gubid("edit", "floats-gubid", "value", node, "-1.25e-3")
+        self.assertEqual(edited.returncode, 0, edited.stderr)
+        self.assertIn(b"value: -0.00125\n", gubid("inspect", "floats-gubid", node).stdout)
+        self.assertEqual(gubid("edit", "floats-gubid", "value", node, "nan").stderr,
+                         b"float64 constant must be a finite number or decimal text\n")
 
     def test_expands_high_level_operations_and_previews_without_writing(self):
         self.stores("draft")

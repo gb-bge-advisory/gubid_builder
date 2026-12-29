@@ -15,7 +15,7 @@ check of library 83 passes. `generate_gubid.py` assembles the program.
 """
 
 from gubid.migration import MIN_EDGE_ID
-from gubid.spec import NodeKind, RESERVED_NODE_ID_MAX
+from gubid.spec import BUILTINS, NodeKind, RESERVED_NODE_ID_MAX
 from gubid.store import DATABASE, STATE, VERSION, _BITMAP, _FIRST_MANAGED, _RESERVE, _SEGMENT
 from scripts.generate_inspector import BYTES, INT, TEXT, add, arg, call, equal, i, less, mul, sub, t
 
@@ -106,25 +106,32 @@ def _changes(p):
     b.do("put_record", arg("context"), i(2), node, arg("record"), new_size, i(0))
     _done(b, "Updated node", node)
 
-    b = p.function("set_value", "Set the value of an integer or text constant.", session, **changed)
+    b = p.function("set_value", "Set the value of an integer, float64 or text constant.", session, **changed)
     node = b.local("node", call("parse", _argument(2)), "Node to change.")
     absent, _ = b.when(less(call("load", arg("context"), arg("record"), i(2), node), i(0)))
     _refuse(absent, "No such node")
     kind = b.local("kind", call("word", arg("record"), i(16)), "Kind of the node.")
-    integer, other = b.when(equal(kind, i(int(NodeKind.INTEGER_CONSTANT))))
-    number = integer.local("number", call("parse", _argument(3)), "New integer value.")
-    sign = integer.local("sign", i(0), "1 for a negative value.")
-    magnitude = integer.local("magnitude", number, "Stored magnitude.")
-    negative, _ = integer.when(less(number, i(0)))
+    whole = equal(kind, i(int(NodeKind.INTEGER_CONSTANT)))
+    fractional = equal(kind, i(int(NodeKind.FLOAT64_CONSTANT)))
+    numeric, other = b.when({"or": [whole, fractional]})
+    number = numeric.local("number", i(0), "Value, or the IEEE 754 bits of a float64.")
+    integer, floating = numeric.when(whole)
+    integer.assign(number, call("parse", _argument(3)))
+    parsed, refused = floating.attempt(BUILTINS["numeric_range_exception"])
+    parsed.assign(number, call("float_bits", call("parse_float64", _argument(3))))
+    _refuse(refused, "float64 constant must be a finite number or decimal text")
+    sign = numeric.local("sign", i(0), "1 for a negative value.")
+    magnitude = numeric.local("magnitude", number, "Stored magnitude.")
+    negative, _ = numeric.when(less(number, i(0)))
     negative.assign(sign, i(1))
     negative.assign(magnitude, sub(i(-1), number))
-    integer.do("copy_bytes", arg("record"), i(0), _text_bytes("GUBIDI01"))
-    integer.do("store_word", arg("record"), i(8), sign)
-    integer.do("store_word", arg("record"), i(16), magnitude)
-    integer.do("put_record", arg("context"), i(4), node, arg("record"), i(24), i(0))
-    _done(integer, "Updated node", node)
+    numeric.do("copy_bytes", arg("record"), i(0), _text_bytes("GUBIDI01"))
+    numeric.do("store_word", arg("record"), i(8), sign)
+    numeric.do("store_word", arg("record"), i(16), magnitude)
+    numeric.do("put_record", arg("context"), i(4), node, arg("record"), i(24), i(0))
+    _done(numeric, "Updated node", node)
     unsupported, _ = other.when({"not": equal(kind, i(int(NodeKind.TEXT_CONSTANT)))})
-    _refuse(unsupported, "The node is not an integer or text constant")
+    _refuse(unsupported, "The node is not an integer, float64 or text constant")
     value = b.local("value", _argument_bytes(3), "New text as UTF-8.", BYTES)
     length = b.local("text_length", call("length", value), "Bytes of the new text.")
     size = b.local("size", add(length, i(16)), "Length of the record.")

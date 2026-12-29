@@ -19,6 +19,7 @@ INT64_MAX = 2**63 - 1
 
 STANDARD = {  # name: library, operation, parameters
     "read_input": (84, 5, 0), "from_hex": (3, 1, 1),
+    "parse_float64": (84, 14, 1), "float_bits": (85, 18, 1),
 }
 IMPORTED = {  # name: library, operation
     "vector_set": (7, 4), "vector_remove": (7, 13),

@@ -26,6 +26,11 @@ extern char **environ;
 #endif
 #endif
 
+#ifdef __MINGW32__
+/* MinGW's own strtod can round wrongly; the C runtime's does not (UCRT). */
+#define strtod(text, end) _strtod_l(text, end, NULL)
+#endif
+
 typedef struct { const unsigned char *data; size_t length; } gubid_text;
 typedef struct { const unsigned char *data; size_t length; } gubid_bytes;
 enum { INVALID_UTF8 = 9, IO_ERROR = 12, ALLOCATION = 13, BOUNDS = 16, NUMERIC_RANGE = 18 };

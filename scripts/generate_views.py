@@ -20,6 +20,7 @@ from scripts.generate_inspector import (
 
 VIEW_STANDARD = {
     "random": (84, 10, 0), "truncate_file": (6, 6, 2), "sync": (6, 7, 1), "create_directory": (8, 6, 1),
+    "format_float64": (84, 13, 1), "float_from_bits": (85, 19, 1),
 }
 VIEW_IMPORTED = {
     "init_roots": (82, 1), "check_records": (82, 6), "bitmap_free": (25, 2),
@@ -563,6 +564,12 @@ def expression_functions(p):
     found.do("show_number", arg("out"), call("signed", record, i(8), i(16)))
     puts(absent, arg("out"), "?")
     integer.give(i(1))
+    floating, _ = b.when(equal(arg("kind"), i(int(K.FLOAT64_CONSTANT))))
+    found, absent = floating.when(call("show_has", arg("s"), i(4), arg("node")))
+    text_value = call("format_float64", call("float_from_bits", call("signed", record, i(8), i(16))))
+    found.do("put", arg("out"), call("bytes_of", text_value))
+    puts(absent, arg("out"), "?")
+    floating.give(i(1))
     text, _ = b.when(equal(arg("kind"), i(int(K.TEXT_CONSTANT))))
     found, absent = text.when(call("show_has", arg("s"), i(5), arg("node")))
     found.do("put_quoted", arg("out"), record, call("word", record, i(8)))

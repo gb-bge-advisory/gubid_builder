@@ -17,7 +17,7 @@ sys.path.insert(0, str(ROOT))
 from gubid.native_build import build_gubid  # noqa: E402
 
 SEED = ROOT / "bootstrap"
-STDLIB = ("binary-file", "bytes", "numeric-buffer", "positioned-file", "process",
+STDLIB = ("binary-file", "bytes", "float64", "numeric-buffer", "positioned-file", "process",
           "storage-path", "text-file")
 
 
