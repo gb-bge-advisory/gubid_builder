@@ -416,7 +416,8 @@ def _functions(p):
     opened = call("open_recovered", database, scratch, identity, call("text_of", directory), t(DATABASE))
     file = b.local("file", {"call": "open_recovered", "args": opened["args"] + [last]},
                    "Recovered and locked database file.")
-    cache = b.local("cache", call("cache_create", file, i(1024), identity, scratch), "Page cache.")
+    # Every lookup scans all slots, so a small cache is faster than a large one.
+    cache = b.local("cache", call("cache_create", file, i(16), identity, scratch), "Page cache.")
     text = b.local("text", _text_bytes(""), "Text given to the command, if any.", BYTES)
     textual, _ = b.when(less(code, i(TEXT_COMMANDS + 1)))
     textual.assign(text, _argument_bytes(3))
@@ -446,7 +447,7 @@ def _functions(p):
     published = crowded.local("published", call("journal_name", number, t(".journal")), "Growth journal.",
                               TEXT)
     crowded.assign(file, {"call": "open_recovered", "args": opened["args"] + [published]})
-    crowded.assign(cache, call("cache_create", file, i(1024), identity, scratch))
+    crowded.assign(cache, call("cache_create", file, i(16), identity, scratch))
     crowded.assign(write_set, call("write_set_create", cache, capacity))
     crowded.assign(session, call("context_new", write_set, call("page_count", cache)))
     crowded.assign(number, add(number, i(1)))

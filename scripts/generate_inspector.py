@@ -437,7 +437,8 @@ def open_session(b, tool):
                               "(python3 -m gubid store-check)\n"))
     interrupted.give(i(1))
     scratch = b.local("scratch", call("allocate", i(4096)), "Buffer for the header page.")
-    cache = b.local("cache", call("cache_create", file, i(1024), identity, scratch), "Page cache.")
+    # Every lookup scans all slots, so a small cache is faster than a large one.
+    cache = b.local("cache", call("cache_create", file, i(16), identity, scratch), "Page cache.")
     write_set = b.local("write_set", call("write_set_create", cache, i(64)), "Empty write set.")
     # The header page declares the page count; reading records never allocates.
     session = b.local("session", call("context_new", write_set, i(0)), "Record session.")

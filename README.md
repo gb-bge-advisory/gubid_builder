@@ -85,8 +85,8 @@ and nothing is written. It takes the same lock as the Python tools, recovers an 
 commits one transaction, first growing the database file in its own transaction
 when there are too few free pages.
 
-The compiler is being written in GUBID too
-([plan](Human-AI/CompilerInGubid.md)). It so far compiles programs and
+The compiler is written in GUBID too
+([plan](Human-AI/CompilerInGubid.md)). It compiles programs and
 libraries of int64 and text/bytes values, calls, arguments, constants,
 variables, `if`, loops, the integer operators, typed exceptions (`throw`,
 `require`, both `try` forms and scoped cleanup), aggregates, resource handles,
@@ -98,6 +98,13 @@ library and its C header:
 python3 -m gubid compiler-build --output build/compiler
 build/compiler/test-versions/gubid-compile program program.c
 build/compiler/test-versions/gubid-compile library library.c library.h
+```
+
+It compiles itself, and its generated C is committed, so a C compiler alone
+builds it:
+
+```sh
+cc -std=c99 -O2 -o gubid-compile @bootstrap/sources.txt -lm
 ```
 
 For initialized locals and a while loop, run `python3 -m gubid example-control

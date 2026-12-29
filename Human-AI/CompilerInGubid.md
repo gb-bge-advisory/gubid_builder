@@ -47,7 +47,21 @@ error that an AI can act on.
 
 ## Status
 
-Slices 1 to 9 are done (`tests/test_compiler_in_gubid.py`). Next: slice 10.
+Slices 1 to 10 are done (`tests/test_compiler_in_gubid.py`,
+`tests/test_bootstrap.py`). The compiler compiles its own database to the same C
+as the Python compiler. That C and the C of its libraries are committed in
+`bootstrap/`, so the compiler builds without Python, from the repository root:
+
+```sh
+cc -std=c99 -O2 -o gubid-compile @bootstrap/sources.txt -lm
+```
+
+After a change to the compiler, a library it uses or the C generation, run
+`python3 scripts/make_bootstrap.py` (a test fails while the seed is stale).
+Compiling its own 27 MB database takes about 1.5 s (Python: 0.2 s).
+
+Next: the process function, then the build orchestration.
+
 Slice 9 makes the same accept or refuse decision as the Python compiler for the
 language version, standard-library versions, database structure, types,
 signatures and nesting limits. It was compared on random mutations of the test
@@ -59,9 +73,6 @@ GUBID compiler does not compress it.
 
 Decided for slice 9 (user, 2026-12-29): the GUBID compiler makes the same
 accept or refuse decision as the Python compiler and reports the node ID with a
-short reason of its own; the message texts need not be identical. After slice
-10, one process function (a program and its argument list, no shell, returns the
+short reason of its own; the message texts need not be identical. After slice 10,
+one process function (a program and its argument list, no shell, returns the
 exit status) is added so that the build can run the C compiler and archiver.
-
-To do during the next slices: repeated numbers (offsets, table and node IDs)
-become one constant node with an intention, shared by all uses.

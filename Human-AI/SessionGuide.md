@@ -27,8 +27,9 @@ status changes, and keep history elsewhere.
   exports, imports and batches still go through Python; (4) the compiler in
   GUBID: required for the first release (user, 2026-12-29,
   [Questions.md](Questions.md) 19), in slices of
-  [CompilerInGubid.md](CompilerInGubid.md); slices 1 to 9 done
-  (`compiler-build`), slice 10 (compile itself) next.
+  [CompilerInGubid.md](CompilerInGubid.md); all 10 slices done: it compiles
+  itself and `bootstrap/` builds it without Python (`compiler-build` still uses
+  Python). Next: the process function and build orchestration in GUBID.
   Priority B is in good shape:
   three evaluation rounds, the last passed by all three models, and a fourth on
   using a library without its source, also passed by all three

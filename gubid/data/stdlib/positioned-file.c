@@ -131,11 +131,19 @@ typedef struct noted_page {
 static noted_page *noted_pages[NOTED_PAGES];
 
 static size_t noted_slot(const unsigned char *data) {
+    /* Four independent lanes let the processor hash them side by side. */
+    uint64_t lanes[4] = {0, 1, 2, 3};
+    for (size_t at = 0; at < NOTED_PAGE; at += sizeof(lanes)) {
+        uint64_t words[4];
+        memcpy(words, data + at, sizeof(words));
+        for (int lane = 0; lane < 4; lane++) {
+            lanes[lane] = (lanes[lane] ^ words[lane]) * UINT64_C(0x9E3779B97F4A7C15);
+            lanes[lane] ^= lanes[lane] >> 29;
+        }
+    }
     uint64_t hash = 0;
-    for (size_t at = 0; at < NOTED_PAGE; at += sizeof(uint64_t)) {
-        uint64_t word;
-        memcpy(&word, data + at, sizeof(word));
-        hash = (hash ^ word) * UINT64_C(0x9E3779B97F4A7C15);
+    for (int lane = 0; lane < 4; lane++) {
+        hash = (hash ^ lanes[lane]) * UINT64_C(0x9E3779B97F4A7C15);
         hash ^= hash >> 29;
     }
     return (size_t)(hash % NOTED_PAGES);

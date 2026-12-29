@@ -237,16 +237,11 @@ def build():
             6, value(args, 0), value(args, 1), value(args, 0), value(args, 1), graph.constant(0)), 1, 1)
         graph.edge(block, graph.buffer_call(
             8, value(args, 0), graph.add(graph.local_value(length), graph.constant(1))), 1, 2)
-        cursor = graph.declare(block, 3, graph.local_value(length),
-                               "Walk backwards so each move preserves the remaining elements.")
-        loop_body = graph.node(K.BLOCK, "Shift each existing element right by one.")
-        previous = graph.declare(loop_body, 0, graph.add(graph.local_value(cursor), graph.constant(-1)),
-                                 "Identify the element before the current position.")
-        item = graph.buffer_call(3, value(args, 0), graph.local_value(previous))
-        graph.edge(loop_body, graph.buffer_call(4, value(args, 0), graph.local_value(cursor), item), 1, 1)
-        graph.edge(loop_body, graph.assign(cursor, graph.local_value(previous)), 1, 2)
-        graph.edge(block, graph.loop(graph.less(value(args, 1), graph.local_value(cursor)), loop_body), 1, 4)
-        return graph.buffer_call(4, value(args, 0), value(args, 1), value(args, 2)), 5
+        following = graph.add(value(args, 1), graph.constant(1))
+        tail = graph.binary("subtract", graph.local_value(length), value(args, 1))
+        graph.edge(block, graph.buffer_call(6, value(args, 0), value(args, 1),
+                                            value(args, 0), following, tail), 1, 3)
+        return graph.buffer_call(4, value(args, 0), value(args, 1), value(args, 2)), 4
 
     def remove(block, args):
         length = graph.declare(block, 0, graph.buffer_call(2, value(args, 0)),
@@ -255,17 +250,12 @@ def build():
                                "Validate the index and retain the removed value.")
         last = graph.declare(block, 2, graph.add(graph.local_value(length), graph.constant(-1)),
                              "Identify the final original element.")
-        cursor = graph.declare(block, 3, value(args, 1),
-                               "Walk forwards so each shift preserves unread elements.")
-        loop_body = graph.node(K.BLOCK, "Shift subsequent elements left by one.")
-        next_index = graph.declare(loop_body, 0, graph.add(graph.local_value(cursor), graph.constant(1)),
-                                   "Identify the next element to retain.")
-        item = graph.buffer_call(3, value(args, 0), graph.local_value(next_index))
-        graph.edge(loop_body, graph.buffer_call(4, value(args, 0), graph.local_value(cursor), item), 1, 1)
-        graph.edge(loop_body, graph.assign(cursor, graph.local_value(next_index)), 1, 2)
-        graph.edge(block, graph.loop(graph.less(graph.local_value(cursor), graph.local_value(last)), loop_body), 1, 4)
-        graph.edge(block, graph.buffer_call(8, value(args, 0), graph.local_value(last)), 1, 5)
-        return graph.local_value(result), 6
+        following = graph.add(value(args, 1), graph.constant(1))
+        tail = graph.binary("subtract", graph.local_value(last), value(args, 1))
+        graph.edge(block, graph.buffer_call(6, value(args, 0), following,
+                                            value(args, 0), value(args, 1), tail), 1, 3)
+        graph.edge(block, graph.buffer_call(8, value(args, 0), graph.local_value(last)), 1, 4)
+        return graph.local_value(result), 5
 
     graph.function(12, 3, "Insert a value at a checked position, shifting later values.", insert)
     graph.function(13, 2, "Remove and return a checked element, shifting later values.", remove)

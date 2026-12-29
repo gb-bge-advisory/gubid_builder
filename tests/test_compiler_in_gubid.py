@@ -576,8 +576,8 @@ class CompilerInGubidTests(unittest.TestCase):
                     connection.execute(statement)
                 connection.commit()
                 connection.close()
-                store = Path(directory, "changed")
-                shutil.rmtree(store, ignore_errors=True)
+                # A fresh directory each time: Windows cannot always remove the previous one.
+                store = Path(tempfile.mkdtemp(dir=directory), "database")
                 Store.create(changed, store, cc=CC, ar=AR)
                 library = name == "library"
                 outputs = [Path(directory, "changed.c")] + ([Path(directory, "changed.h")] if library else [])
