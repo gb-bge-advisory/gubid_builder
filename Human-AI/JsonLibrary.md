@@ -2,8 +2,8 @@
 
 A JSON reader and writer written in GUBID, authored by
 `scripts/generate_json.py` and committed as `gubid/data/tools/json.json`
-(library ID 1000, 27 exports). It needs only native standard libraries and will
-also be used by the `gubid` program for graph batches.
+(library ID 1000, 29 exports). It needs only native standard libraries, and
+`gubid` uses its integer part for graph batches.
 
 ```sh
 python3 -m gubid import json.sqlite gubid/data/tools/json.json
@@ -28,8 +28,8 @@ Values are node numbers; 0 means none. `json_kind`: 0 null, 1 false, 2 true,
 | Task | Functions |
 |---|---|
 | Navigate | `json_size`, `json_first`, `json_next`, `json_element`, `json_member`, `json_key` |
-| Read | `json_text`, `json_is_int`, `json_int` |
-| Create | `json_new`, `json_set_string`, `json_set_int`, `json_set_kind` |
+| Read | `json_text`, `json_is_int`, `json_int`, `json_float` |
+| Create | `json_new`, `json_set_string`, `json_set_int`, `json_set_float`, `json_set_kind` |
 | Change | `json_append`, `json_put`, `json_remove`, `json_set_root` |
 | Write | `json_write(document, node, indent)`; indent -1 is compact |
 
@@ -40,7 +40,9 @@ Values are node numbers; 0 means none. `json_kind`: 0 null, 1 false, 2 true,
 - A repeated member name keeps the last value at the first position, like Python.
 - Numbers keep their text, so any number is written back unchanged.
   `json_int` raises numeric range (18) unless the text is an integer that fits
-  int64. There is no floating point in GUBID yet.
+  int64. `json_float` returns the nearest `float64` and raises 18 for another
+  kind of value or a number too large. `json_set_float` writes the shortest text
+  that reads back as the same value.
 - A wrong node, a wrong kind of parent, a child that is already attached or a
   cycle raises bounds (16).
 - Columns are counted in bytes.

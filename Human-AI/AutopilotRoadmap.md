@@ -38,16 +38,17 @@ The first release compiles and edits GUBID without Python
 2. Done: `store-init`, `function-show`, the function list and `check`
    (`gubid store-init`, `function-show`, `functions`, `check`).
 3. Done: user libraries (`gubid library-build`, `gubid build --library`).
-4. A floating-point type `float64` with explicit conversions and typed errors
-   ([Questions.md](Questions.md) 24, 25), in both compilers, then JSON number
-   values as floating point. Design and slices: [Float64.md](Float64.md). Then
-   review what this taught and add worthwhile helpers or language changes to
-   this plan.
-5. Core language for the first release ([Questions.md](Questions.md) 29):
-   records made easy (field nodes with intentions, records across libraries,
-   optional values and variants), with the small tool fixes found by the
-   evaluations; function values without captured variables; a collections
-   library (growable list and map, text split, find, join and format,
+4. Done: a floating-point type `float64` with explicit conversions and typed
+   errors ([Questions.md](Questions.md) 24, 25), in both compilers, and JSON
+   number values as floating point. Design, slices and what it taught:
+   [Float64.md](Float64.md).
+5. Core language for the first release ([Questions.md](Questions.md) 29, 30):
+   first one table of builtins and one registry of native libraries
+   ([Float64.md](Float64.md)); then records made easy (field nodes with
+   intentions, records across libraries, variants with exhaustive handling,
+   optional values), with the small tool fixes found by the evaluations;
+   function values without captured variables; a collections library (typed
+   list and map handles with copy functions, text split, find, join and format,
    directories, time).
 6. Release artifacts for Linux, macOS and Windows. Ask the user before
    releasing. Each archive must be enough

@@ -17,8 +17,7 @@ sys.path.insert(0, str(ROOT))
 from gubid.native_build import build_gubid  # noqa: E402
 
 SEED = ROOT / "bootstrap"
-STDLIB = ("binary-file", "bytes", "float64", "numeric-buffer", "positioned-file", "process",
-          "storage-path", "text-file")
+STDLIB = sorted(path.stem for path in (ROOT / "gubid/data/stdlib").glob("*.c"))
 
 
 def seed_files(output_root, *, cc="cc", ar="ar"):

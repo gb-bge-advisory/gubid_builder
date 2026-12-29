@@ -1,7 +1,7 @@
 # float64: design and slices
 
-Decisions of the user: [Questions.md](Questions.md) 25 and 26. Slices 1 and 2
-are done; the rest is not implemented yet.
+Decisions of the user: [Questions.md](Questions.md) 25 and 26. All slices are
+done.
 
 ## Design
 
@@ -35,8 +35,24 @@ Each slice passes the full suite before the next.
    uses it yet. Both builders link `-lm` on Linux and macOS. `gubid
    graph-apply` and `gubid edit` accept float constants, and `gubid
    function-show` and `gubid inspect` show them, as the Python tools do.
-3. Floating-point numbers in the JSON library.
-4. Review what adding the type taught (Questions.md 25).
+3. Done: `json_float` and `json_set_float` in the [JSON library](JsonLibrary.md).
+4. Done: the review below (Questions.md 25).
 
 In a graph batch, a float constant is a `node` of kind 33 whose `value` is a
 finite number or decimal text.
+
+## What adding the type taught
+
+- A new builtin operation is listed separately in the Python compiler, the
+  GUBID compiler generator, both `graph-apply`, and the editor and viewers.
+  Change: one table of builtin types and operations that the generators and the
+  Python tools read. Do it first when function values or records add builtins.
+- Native libraries are listed separately in the standard-library registry, the
+  builders, the compiler and the bootstrap script, which missed `float64.c`.
+  Fixed for the bootstrap, which now takes every `.c` file of the standard
+  library; one registry for the others goes into the same change.
+- C runtimes differ: MinGW's `strtod` rounded wrongly. Keep comparing native
+  results with Python on large random samples, on all three systems.
+- Regenerating `gubid` and its bootstrap seed takes about five minutes and is
+  the slowest step of a language change. Write all operations of a feature
+  before regenerating once.

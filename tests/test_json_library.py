@@ -23,12 +23,14 @@ keep = []
 
 def call(name, *arguments, result=int):
     function = getattr(library, f"gubid_lib_1000_fn_{EXPORTS.index('json_' + name) + 1}")
-    out = Bytes() if result is bytes else ctypes.c_int64()
+    out = {bytes: Bytes, float: ctypes.c_double}.get(result, ctypes.c_int64)()
     values = []
     for value in arguments:
         if isinstance(value, bytes):
             keep.append(ctypes.create_string_buffer(value, len(value)))
             value = Bytes(ctypes.cast(keep[-1], ctypes.c_void_p), len(value))
+        elif isinstance(value, float):
+            value = ctypes.c_double(value)
         else:
             value = ctypes.c_int64(value)
         values.append(value)
@@ -96,6 +98,18 @@ def edit():
     call("set_root", other, call("new", other, 6))
     result.append(call("write", other, call("root", other), 2, result=bytes).decode())
     call("free", other)
+    reals = []
+    for text in (b"1.5", b"-0", b"1E3", b"7", b"1e-999", b"1e999", b'"2"'):
+        parsed_one = call("parse", text)
+        try:
+            value = call("float", parsed_one, call("root", parsed_one), result=float)
+            call("set_float", parsed_one, call("root", parsed_one), value)
+            reals.append([repr(value), call("write", parsed_one, call("root", parsed_one), -1,
+                                            result=bytes).decode()])
+        except ValueError as error:
+            reals.append(error.args[0])
+        call("free", parsed_one)
+    result.append(reals)
     call("free", d)
     return result
 
@@ -169,7 +183,8 @@ class JsonLibraryTests(unittest.TestCase):
             3, 2, 5, 2**63 - 1, -2**63, 0, 0, 18, 0, 0,
             '{"a":[1,3,"é\\n\\u0001"],"n":{"x":-5},"big":[],"small":-9223372036854775808,'
             '"over":9223372036854775808,"real":1.0,"added":true}',
-            ["a", "n"], "é\n\u0001", [16, 16, 16, 16, 9], "null", "{}"])
+            ["a", "n"], "é\n\u0001", [16, 16, 16, 16, 9], "null", "{}",
+            [["1.5", "1.5"], ["-0.0", "-0.0"], ["1000.0", "1000.0"], ["7.0", "7.0"], ["0.0", "0.0"], 18, 18]])
 
 
 if __name__ == "__main__":

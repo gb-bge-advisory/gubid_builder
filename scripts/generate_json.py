@@ -20,6 +20,7 @@ import tempfile
 from gubid.database import initialize
 from gubid.helper import apply_batch
 from gubid.interchange import export_json
+from gubid.spec import BUILTINS
 from gubid.stdlib import ROOT
 from scripts.generate_inspector import BYTES, INT, TEXT, Program, add, arg, call, equal, i, less, mul, sub, t
 
@@ -47,6 +48,7 @@ DOCUMENT = 10
 KIND, FIRST, LAST, NEXT, PARENT, KEY, KEY_SIZE, VALUE, VALUE_SIZE = range(9)
 NODE = 9
 MAX_DEPTH = 500
+FLOAT = BUILTINS["float64_type"]
 # Exceptions.
 BOUNDS, SYNTAX, RANGE = 16, 17, 18
 ERRORS = ("no error", "unexpected character", "unexpected end of input", "invalid number",
@@ -63,7 +65,7 @@ EXPORTS = (
     "json_root", "json_set_root", "json_kind", "json_size", "json_first", "json_next", "json_element",
     "json_member", "json_key", "json_text", "json_is_int", "json_int", "json_new", "json_set_string",
     "json_set_int", "json_set_kind", "json_append", "json_put", "json_remove", "json_write",
-    "json_error_message",
+    "json_error_message", "json_float", "json_set_float",
 )
 
 
@@ -111,9 +113,9 @@ def fail(b, code):
     b.do("json_fail", arg("d"), i(code))
 
 
-def throw(p, b, exception):
+def throw(p, b, exception, result_type=INT):
     alias = p.name("thrown")
-    p.op("throw", **{"as": alias}, exception=exception, result_type=INT)
+    p.op("throw", **{"as": alias}, exception=exception, result_type=result_type)
     b.give(alias)
 
 
@@ -957,12 +959,33 @@ def json_functions(p, *, byte_words=False):
     writer(p)
 
 
+def floats(p):
+    """Float access, kept out of `json_functions` because `gubid` does not need it."""
+    for name, operation, parameter in (("format_float64", 13, "Value."), ("parse_float64", 14, "Text.")):
+        p.op("standard_function", **{"as": name}, library_id=84, external_id=operation,
+             parameters=[parameter], result="Result.")
+
+    b = p.function("json_float", "Return a number as the nearest float64; raises numeric range for another "
+                   "kind of node or a number too large.", (D, N), FLOAT, result_intention="The number.")
+    b.do("json_check", arg("d"), arg("node"))
+    other, _ = b.when(ne(field(arg("node"), KIND), i(3)))
+    throw(p, other, RANGE, FLOAT)
+    b.give(call("parse_float64", call("utf8_text", call("json_text", arg("d"), arg("node")))))
+
+    b = p.function("json_set_float", "Make a node a number with the shortest text that reads back as the "
+                   "value.", (D, N, ("value", FLOAT, "A finite number.")))
+    b.do("json_set_bytes", arg("d"), arg("node"), i(3),
+         call("utf8_bytes", call("format_float64", arg("value"))))
+    b.give(i(0))
+
+
 def operations():
     """Return the batch operations that author the library."""
     p = Program()
     p.op("library_id", value=LIBRARY_ID)
-    p.op("ensure_builtins", ids=[INT, BOUNDS, SYNTAX, RANGE, 19, 23])
+    p.op("ensure_builtins", ids=[INT, BOUNDS, SYNTAX, RANGE, 19, 23, FLOAT])
     json_functions(p)
+    floats(p)
     for external_id, name in enumerate(EXPORTS, 1):
         p.op("export", node=name, external_id=external_id)
     return p.operations
