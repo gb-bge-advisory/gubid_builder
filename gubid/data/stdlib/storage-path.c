@@ -68,6 +68,14 @@ static int publish(const path_char *source, const path_char *destination) {
 static int remove_file(const path_char *path) {
     return DeleteFileW(path) ? 0 : win_error(GetLastError());
 }
+
+static int make_directory(const path_char *path) {
+    if (CreateDirectoryW(path, NULL)) return 0;
+    DWORD error = GetLastError();
+    DWORD attributes = GetFileAttributesW(path);
+    if (attributes != INVALID_FILE_ATTRIBUTES && (attributes & FILE_ATTRIBUTE_DIRECTORY)) return 0;
+    return win_error(error);
+}
 #else
 typedef char path_char;
 
@@ -120,6 +128,15 @@ static int publish(const path_char *source, const path_char *destination) {
 static int remove_file(const path_char *path) {
     return unlink(path) ? posix_error() : 0;
 }
+
+static int make_directory(const path_char *path) {
+    if (!mkdir(path, 0777)) return 0;
+    int error = errno;
+    struct stat status;
+    if (error == EEXIST && !stat(path, &status) && S_ISDIR(status.st_mode)) return 0;
+    errno = error;
+    return posix_error();
+}
 #endif
 
 int64_t gubid_lib_8_fn_1(gubid_text directory, int64_t *result) {
@@ -146,6 +163,15 @@ int64_t gubid_lib_8_fn_3(gubid_text file, int64_t *result) {
     path_char *path = NULL;
     int error = convert_path(file, &path);
     if (!error) error = remove_file(path);
+    free(path);
+    if (!error) *result = 0;
+    return error;
+}
+
+int64_t gubid_lib_8_fn_5(gubid_text directory, int64_t *result) {
+    path_char *path = NULL;
+    int error = convert_path(directory, &path);
+    if (!error) error = make_directory(path);
     free(path);
     if (!error) *result = 0;
     return error;

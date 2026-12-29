@@ -19,12 +19,22 @@ for line in sys.stdin:
 
 
 class StoreCreator:
-    """One process that loads the storage libraries once for many databases."""
+    """One process that loads the storage libraries once for many databases.
+
+    Use it as a context inside the temporary directory: it holds the libraries in
+    that directory until it exits.
+    """
 
     def __init__(self):
         self.process = subprocess.Popen(
             [sys.executable, "-c", _SERVER], cwd=Path(__file__).resolve().parents[1],
             stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *error):
+        self.close()
 
     def create(self, database, directory):
         print(json.dumps([str(database), str(directory)]), file=self.process.stdin, flush=True)

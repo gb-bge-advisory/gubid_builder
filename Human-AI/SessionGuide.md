@@ -29,8 +29,10 @@ status changes, and keep history elsewhere.
   [Questions.md](Questions.md) 19), in slices of
   [CompilerInGubid.md](CompilerInGubid.md); all 10 slices done: it compiles
   itself and `bootstrap/` builds it without Python (`compiler-build` still uses
-  Python). The process library runs other programs. Next: build orchestration
-  in GUBID.
+  Python). The process library runs other programs, and `gubid-compile build`
+  writes and compiles an executable without Python (user libraries not yet).
+  Next: user libraries, then graph batches, views and database creation in
+  GUBID.
   Priority B is in good shape:
   three evaluation rounds, the last passed by all three models, and a fourth on
   using a library without its source, also passed by all three

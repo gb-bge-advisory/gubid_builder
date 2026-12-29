@@ -161,6 +161,15 @@ class Block:
                        break_as=self.program.name("stop"), continue_as=self.program.name("next"))
         return body
 
+    def attempt(self, *exceptions):
+        """Return the protected block followed by one handler block per exception type."""
+        body = self.new_block()
+        handlers = [self.new_block() for _ in exceptions]
+        self.statement("try_statement", **{"as": self.program.name("try")}, body=body.name,
+                       catches=[{"type": kind, "block": handler.name}
+                                for kind, handler in zip(exceptions, handlers)])
+        return (body, *handlers)
+
     def give(self, value):
         ghost, returned = self.result
         self.statement("return", **{"as": self.program.name("return")}, ghost=ghost, definition=returned,
@@ -412,12 +421,12 @@ def _functions(p):
     b.give(status)
 
 
-def open_session(b, tool):
-    """Author statements that open the database named by the first argument for reading.
+def open_session(b, tool, path_argument=None):
+    """Author statements that open a database for reading; the first argument names it by default.
 
     Returns the record session and a record buffer.
     """
-    directory = b.local("directory", call("argument", i(0)), "Database directory.", TEXT)
+    directory = b.local("directory", path_argument or call("argument", i(0)), "Database directory.", TEXT)
     path = call("bytes_of", directory)
     state = b.local("state", call("read_file", call("text_of", call(
         "concat", path, call("bytes_of", t("/gubid-store.json"))))), "Contents of the state file.", BYTES)

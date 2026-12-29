@@ -10,14 +10,16 @@ graph-apply operations and written to gubid/data/tools/compiler.json.
 from pathlib import Path
 import re
 import sys
+import tempfile
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from gubid.compiler import (ARITHMETIC, ARITHMETIC_HELPERS, BITWISE, BOOLEAN, COMPARISONS, BIT_SHIFTS,
                             CHECKED_BUFFER_OPERATIONS, CHECKED_FILE_OPERATIONS, HANDLE_TYPES,
-                            VERSION_REQUIREMENTS)
+                            VERSION_REQUIREMENTS, compile_library)
+from gubid.interchange import import_json
 from gubid.spec import BUILTINS, REGISTRY, RESERVED_NODE_ID_MAX, NodeKind as K
-from gubid.stdlib import catalog
+from gubid.stdlib import ROOT as STDLIB, catalog
 from scripts.generate_inspector import (
     BYTES, IMPORTED, INT, STANDARD, TEXT, add, arg, call, equal, i, less, mul, open_session,
     shared_functions, sub, t, write)
@@ -28,7 +30,7 @@ LIBRARIES = (7, 11, 18, 81, 82)
 COMPILER_STANDARD = {
     **STANDARD,
     "close": (6, 2, 1), "copy_range": (6, 15, 5), "write_range": (6, 19, 5), "copy_bytes": (6, 20, 3),
-    "set_byte": (6, 13, 3),
+    "set_byte": (6, 13, 3), "make_directory": (8, 5, 1), "run": (84, 8, 1), "environment": (84, 9, 1),
 }
 COMPILER_IMPORTED = {
     **IMPORTED,
@@ -60,7 +62,7 @@ SHIFT_EXPRESSIONS = {
  FRAMES, FRAME_DEPTH, FRAME_KIND, FRAME_NUMBER, IN_CLEANUP, TYPE, EXTERNS, EXTERN_LINES, USES_CATCH,
  PARENTS, PARENT_VALUES, AGGREGATES, KNOWN_AGGREGATES, KNOWN_SIZES, EDGE_IDS, EXTERN_LIBRARIES,
  STANDARD_USED, EXPORT_NODES, EXPORT_IDS, EXPORT_TARGETS, VERSION, LIBRARY_OUTPUT, USER_SIGNATURES,
- USES) = range(42)
+ UNIT, DECLARATIONS, USES) = range(44)
 SLOTS = USES + len(HELPERS)
 # Values that belong to the function being compiled.
 OWN_SLOTS = (LOCALS, DECLARED, BREAK_GHOST, CONTINUE_GHOST, LOOP_NUMBER, LOOP_DEPTH, LABEL_KIND,
@@ -2566,6 +2568,216 @@ def library_functions(p):
     b.give(i(0))
 
 
+USAGE = ("usage: compiler DIRECTORY OUTPUT.c [HEADER.h]\n"
+         "       compiler build DIRECTORY --name NAME [--output ROOT] [--cc CC]\n")
+BUILD_FLAGS = ("-std=c99", "-O2", "-Wall", "-Wextra", "-Werror")
+C_COMPILERS = ("cc", "gcc", "clang")
+SOURCE_CHUNK = 1000
+
+
+def standard_sources():
+    """Return the C source of each standard library, embedded to link programs without Python."""
+    sources = {}
+    listing = catalog()
+    for entry in listing["libraries"]:
+        path = STDLIB / entry["source"]
+        if "abi" in entry:
+            sources[entry["library_id"]] = path.read_text(encoding="utf-8")
+            continue
+        with tempfile.TemporaryDirectory() as directory:
+            database = Path(directory, "library.sqlite")
+            import_json(database, path.read_text(encoding="utf-8"))
+            sources[entry["library_id"]] = compile_library(
+                database, bundle_version=listing["bundle_version"])[0]
+    return sources
+
+
+def build_functions(p):
+    """Author the build command: compile, write the C files and run the C compiler."""
+    sources = standard_sources()
+    for library, source in sources.items():
+        b = p.function(f"source_{library}", f"Write the C source of standard library {library}.",
+                       (("out", INT, "Text buffer."),))
+        for start in range(0, len(source), SOURCE_CHUNK):
+            puts(b, arg("out"), source[start:start + SOURCE_CHUNK])
+        b.give(i(0))
+
+    b = p.function("standard_source", "Return the C source of a standard library.",
+                   (("library", INT, "Library ID."),), result_intention="Text buffer.")
+    out = b.local("library_text", call("text_buffer"), "C source.")
+    for library in sources:
+        chosen, _ = b.when(equal(arg("library"), i(library)))
+        chosen.do(f"source_{library}", out)
+    b.give(out)
+
+    b = p.function("between", "Return whether a value is within two bounds.",
+                   (("value", INT, "Value."), ("low", INT, "Lowest accepted."),
+                    ("high", INT, "Highest accepted.")), result_intention="1 when within the bounds.")
+    b.give(both(less(sub(arg("low"), i(1)), arg("value")), less(arg("value"), add(arg("high"), i(1)))))
+
+    b = p.function("check_name", "Return whether a build name has only letters, digits, _ and -.",
+                   (("name", BYTES, "Build name."),), result_intention="1 when the name is valid.")
+    size = b.local("name_length", call("length", arg("name")), "Length of the name.")
+    valid = b.local("name_valid", less(i(0), size), "Whether the name is valid so far.")
+    at = b.local("name_at", i(0), "Byte being checked.")
+    loop = b.loop(less(at, size))
+    byte = loop.local("name_byte", call("get", arg("name"), at), "Byte of the name.")
+    word = loop.local("name_word", either(call("between", byte, i(48), i(57)),
+                                          either(call("between", byte, i(65), i(90)),
+                                                 call("between", byte, i(97), i(122)))),
+                      "Whether it is a letter or a digit.")
+    later, _ = loop.when(at)
+    later.assign(word, either(word, either(equal(byte, i(95)), equal(byte, i(45)))))
+    loop.assign(valid, both(valid, word))
+    loop.assign(at, add(at, i(1)))
+    b.give(valid)
+
+    b = p.function("file_exists", "Return whether a file exists.", (("path", TEXT, "File."),),
+                   result_intention="1 when it exists.")
+    found = b.local("exists", i(1), "Whether it exists.")
+    body, absent = b.attempt(BUILTINS["not_found_exception"])
+    existing = body.local("existing", call("open_file", arg("path"), i(0)), "Open file.")
+    body.do("close", existing)
+    absent.assign(found, i(0))
+    b.give(found)
+
+    b = p.function("make_parents", "Create the missing directories that hold a file.",
+                   (("path", BYTES, "Path of the file."),))
+    at = b.local("separator_at", i(1), "Byte being checked.")
+    loop = b.loop(less(at, call("length", arg("path"))))
+    byte = loop.local("path_byte", call("get", arg("path"), at), "Byte of the path.")
+    separator, _ = loop.when(either(equal(byte, i(47)), equal(byte, i(92))))
+    separator.do("make_directory", call("text_of", call("slice", arg("path"), i(0), at)))
+    loop.assign(at, add(at, i(1)))
+    b.give(i(0))
+
+    b = p.function("argument_of", "Append one argument to a command, each ended by a zero byte.",
+                   (("command", BYTES, "Command so far."), ("value", TEXT, "Argument.")),
+                   result_intention="Longer command.", result=BYTES)
+    b.give(call("concat", arg("command"), call(
+        "concat", call("bytes_of", arg("value")), call("u8", i(0)))))
+
+    b = p.function("run_compiler", "Run the C compiler; return -1 when it cannot be started.",
+                   (("command", BYTES, "Command."),), result_intention="Exit status or -1.")
+    status = b.local("compiler_status", i(-1), "Exit status.")
+    body, _ = b.attempt(BUILTINS["other_io_exception"])
+    body.assign(status, call("run", arg("command")))
+    b.give(status)
+
+    b = p.function("build_command", "Run build DIRECTORY --name NAME [--output ROOT] [--cc CC].",
+                   result_intention="Exit status.")
+    count = b.local("count", call("count"), "Number of arguments.")
+    name = b.local("build_name", t(""), "Build name.", TEXT)
+    root = b.local("build_root", t("build"), "Output folder.", TEXT)
+    compiler = b.local("chosen_compiler", t(""), "C compiler asked for.", TEXT)
+    valid = b.local("options_valid", less(i(1), count), "Whether the options are understood.")
+    at = b.local("option_at", i(2), "Option being read.")
+    loop = b.loop(less(at, count))
+    option = loop.local("option", call("bytes_of", call("argument", at)), "Option name.", BYTES)
+    known = loop.local("option_known", i(0), "Whether the option is complete.")
+    complete, _ = loop.when(less(add(at, i(1)), count))
+    for flag, variable in (("--name", name), ("--output", root), ("--cc", compiler)):
+        matching, _ = complete.when(call("equals", option, call("bytes_of", t(flag))))
+        matching.assign(variable, call("argument", add(at, i(1))))
+        matching.assign(known, i(1))
+    loop.assign(valid, both(valid, known))
+    loop.assign(at, add(at, i(2)))
+    wrong, _ = b.when(not_(both(valid, call("length", call("bytes_of", name)))))
+    wrong.do("error", t(USAGE))
+    wrong.give(i(2))
+    unnamed, _ = b.when(not_(call("check_name", call("bytes_of", name))))
+    unnamed.do("error", t("gubid: Build name must use only letters, digits, underscores or hyphens\n"))
+    unnamed.give(i(1))
+
+    base = b.local("base", call("concat", call("bytes_of", root), call("bytes_of", t("/compiled-data/"))),
+                   "Folder of the generated C.", BYTES)
+    base_name = b.local("base_name", call("concat", base, call("bytes_of", name)),
+                        "Start of the generated file names.", BYTES)
+    source = b.local("source_path", call("text_of", call(
+        "concat", base_name, call("bytes_of", t(".c")))), "Generated C file.", TEXT)
+    program = b.local("program_bytes", call("concat", call("bytes_of", root), call(
+        "concat", call("bytes_of", t("/test-versions/")), call("bytes_of", name))),
+        "Executable path.", BYTES)
+    windows, _ = b.when(call("equals", call("bytes_of", call("environment", t("OS"))),
+                             call("bytes_of", t("Windows_NT"))))
+    windows.assign(program, call("concat", program, call("bytes_of", t(".exe"))))
+    executable = b.local("executable_path", call("text_of", program), "Executable.", TEXT)
+    taken = b.local("taken", either(call("file_exists", source), call("file_exists", executable)),
+                    "Whether the version exists.")
+    existing, _ = b.when(taken)
+    existing.do("error", t("gubid: Build version '"))
+    existing.do("error", name)
+    existing.do("error", t("' already exists; choose another --name\n"))
+    existing.give(i(1))
+
+    s = b.local("compiled", call("compile_database", call("argument", i(1)), i(0)), "State.")
+    linked, _ = b.when(call("size", call("word", s, i(8 * USER_SIGNATURES))))
+    linked.do("error", t("gubid: build does not link user libraries yet; use "
+                         "python3 -m gubid build DATABASE --name NAME --library MANIFEST\n"))
+    linked.give(i(1))
+    b.do("make_parents", call("bytes_of", source))
+    b.do("make_parents", program)
+    b.do("write_file", source, call("word", s, i(8 * UNIT)))
+
+    flags = b.local("command_tail", call("bytes_of", t("")), "Arguments after the compiler.", BYTES)
+    for flag in BUILD_FLAGS:
+        b.assign(flags, call("argument_of", flags, t(flag)))
+    b.assign(flags, call("argument_of", flags, source))
+    used = b.local("linked_libraries", call("word", s, i(8 * STANDARD_USED)), "Standard libraries used.")
+    at = b.local("linked_at", i(0), "Library being written.")
+    loop = b.loop(less(at, call("size", used)))
+    library = loop.local("linked_library", call("item", used, at), "Library ID.")
+    path = loop.local("linked_path", call("text_of", call("concat", base_name, call(
+        "concat", call("bytes_of", t(".lib-")), call(
+            "concat", call("bytes_of", call("format", library)), call("bytes_of", t(".c")))))),
+        "C file of the library.", TEXT)
+    loop.do("write_file", path, call("standard_source", library))
+    loop.assign(flags, call("argument_of", flags, path))
+    loop.assign(at, add(at, i(1)))
+    b.assign(flags, call("argument_of", flags, t("-o")))
+    b.assign(flags, call("argument_of", flags, executable))
+    b.assign(flags, call("argument_of", flags, t("-lm")))
+
+    asked = b.local("asked", compiler, "C compiler from --cc or GUBID_CC.", TEXT)
+    silent, _ = b.when(not_(call("length", call("bytes_of", asked))))
+    silent.assign(asked, call("environment", t("GUBID_CC")))
+    fixed = b.local("fixed", less(i(0), call("length", call("bytes_of", asked))),
+                    "Whether a compiler was asked for.")
+    status = b.local("status", i(-1), "Exit status of the compiler.")
+    candidate = b.local("candidate", asked, "Compiler being tried.", TEXT)
+    at = b.local("candidate_at", i(0), "Candidate number.")
+    total = b.local("candidates", i(len(C_COMPILERS)), "Number of candidates.")
+    only, _ = b.when(fixed)
+    only.assign(total, i(1))
+    loop = b.loop(less(at, total))
+    unset, _ = loop.when(not_(fixed))
+    for index, value in enumerate(C_COMPILERS):
+        matching, _ = unset.when(equal(at, i(index)))
+        matching.assign(candidate, t(value))
+    loop.assign(status, call("run_compiler", call(
+        "concat", call("argument_of", call("bytes_of", t("")), candidate), flags)))
+    loop.assign(at, add(at, i(1)))
+    started, _ = loop.when(not_(equal(status, i(-1))))
+    started.assign(at, total)
+
+    missing, _ = b.when(equal(status, i(-1)))
+    missing.do("error", t("gubid: no C compiler could be started (tried "))
+    asked_for, defaults = missing.when(fixed)
+    asked_for.do("error", asked)
+    defaults.do("error", t(", ".join(C_COMPILERS)))
+    missing.do("error", t(
+        "). The generated C is in the compiled-data folder. Install a compiler (Debian/Ubuntu: "
+        "sudo apt install build-essential; macOS: xcode-select --install; Windows: MinGW-w64 with its "
+        "bin folder on PATH), or name one with --cc or the GUBID_CC variable, then build with another "
+        "--name.\n"))
+    missing.give(i(1))
+    failed, _ = b.when(status)
+    failed.do("error", t("gubid: C compiler failed\n"))
+    failed.give(i(1))
+    b.write("Generated data: ", source, "\nTest executable: ", executable, "\n")
+    b.give(i(0))
+
+
 def database_functions(p):
     b = p.function("check_containment", "Refuse a graph whose containment edges form a cycle.", (STATE,))
     sources = b.local("all_sources", slot(SOURCES), "Edge sources, sorted.")
@@ -2649,13 +2861,12 @@ def _functions(p):
     program_functions(p)
     library_functions(p)
 
-    b = p.function("main", "Compile a GUBID database directory to C; with a header path, as a library.",
-                   result_intention="Exit status.")
-    header = b.local("as_library", equal(call("count"), i(3)), "Whether a library is compiled.")
-    wrong, _ = b.when(not_(either(header, equal(call("count"), i(2)))))
-    wrong.do("error", t("usage: compiler DIRECTORY OUTPUT.c [HEADER.h]\n"))
-    wrong.give(i(2))
-    session, record = open_session(b, "the compiler")
+    b = p.function("compile_database", "Compile a database directory into C text kept in the state.",
+                   (("directory", TEXT, "Database directory."),
+                    ("as_library", INT, "Whether a library is compiled.")),
+                   result_intention="State buffer holding the C text.")
+    header = arg("as_library")
+    session, record = open_session(b, "the compiler", arg("directory"))
     s = b.local("state_buffer", call("allocate", i(8 * SLOTS)), "State of the compiler.")
     b.do("store_word", s, i(8 * SESSION), session)
     b.do("store_word", s, i(8 * RECORD), record)
@@ -2714,7 +2925,7 @@ def _functions(p):
             "the entry function must return int64")
     unit = executable.local("program", call("translation_unit", s), "C text.")
     executable.do("program_main", s, unit, entry)
-    executable.do("write_file", call("argument", i(1)), unit)
+    executable.do("store_word", s, i(8 * UNIT), unit)
 
     require(as_library, has_library, i(0), "the library has no library ID")
     require(as_library, count, i(0), "the library has no public function")
@@ -2730,9 +2941,31 @@ def _functions(p):
     loop.assign(at, add(at, i(1)))
     declarations = as_library.local("header_text", call("library_header", s, library), "C header.")
     as_library.do("metadata_source", s, source, library, language)
-    as_library.do("write_file", call("argument", i(1)), source)
-    as_library.do("write_file", call("argument", i(2)), declarations)
-    b.give(i(0))
+    as_library.do("store_word", s, i(8 * UNIT), source)
+    as_library.do("store_word", s, i(8 * DECLARATIONS), declarations)
+    b.give(s)
+
+    build_functions(p)
+
+    b = p.function("main", "Compile a GUBID database directory to C, or build its executable.",
+                   result_intention="Exit status.")
+    count = b.local("count", call("count"), "Number of arguments.")
+    building = b.local("building", i(0), "Whether the build command was given.")
+    named, _ = b.when(count)
+    named.assign(building, call("equals", call("bytes_of", call("argument", i(0))),
+                                call("bytes_of", t("build"))))
+    status = b.local("status", i(0), "Exit status.")
+    command, plain = b.when(building)
+    command.assign(status, call("build_command"))
+    header = plain.local("as_library", equal(count, i(3)), "Whether a library is compiled.")
+    wrong, right = plain.when(not_(either(header, equal(count, i(2)))))
+    wrong.do("error", t(USAGE))
+    wrong.assign(status, i(2))
+    s = right.local("compiled", call("compile_database", call("argument", i(0)), header), "State.")
+    right.do("write_file", call("argument", i(1)), call("word", s, i(8 * UNIT)))
+    library, _ = right.when(header)
+    library.do("write_file", call("argument", i(2)), call("word", s, i(8 * DECLARATIONS)))
+    b.give(status)
 
 
 PROGRAM = {"libraries": LIBRARIES, "functions": _functions, "standard": COMPILER_STANDARD,

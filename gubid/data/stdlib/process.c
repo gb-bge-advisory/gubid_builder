@@ -312,6 +312,53 @@ static int64_t spawn(char **values, size_t count, size_t length, int64_t *result
 }
 #endif
 
+/* An unset variable reads as empty. */
+int64_t gubid_lib_84_fn_9(gubid_text name, gubid_text *result) {
+    if (!name.length || memchr(name.data, 0, name.length) || memchr(name.data, '=', name.length))
+        return BOUNDS;
+    if (!valid_utf8(name.data, name.length)) return INVALID_UTF8;
+    char *key = malloc(name.length + 1);
+    if (!key) return ALLOCATION;
+    memcpy(key, name.data, name.length);
+    key[name.length] = 0;
+    char *value = NULL;
+    size_t length = 0;
+#ifdef _WIN32
+    int64_t status = 0;
+    int size = MultiByteToWideChar(CP_UTF8, 0, key, -1, NULL, 0);
+    wchar_t *wide = size > 0 ? malloc((size_t)size * sizeof(wchar_t)) : NULL;
+    if (!wide) status = ALLOCATION;
+    else MultiByteToWideChar(CP_UTF8, 0, key, -1, wide, size);
+    DWORD needed = wide ? GetEnvironmentVariableW(wide, NULL, 0) : 0;
+    if (needed) {
+        wchar_t *found = malloc(needed * sizeof(wchar_t));
+        DWORD used = found ? GetEnvironmentVariableW(wide, found, needed) : 0;
+        int bytes = used && used < needed
+            ? WideCharToMultiByte(CP_UTF8, 0, found, (int)used, NULL, 0, NULL, NULL) : 0;
+        value = bytes > 0 ? malloc((size_t)bytes) : NULL;
+        if (value) {
+            WideCharToMultiByte(CP_UTF8, 0, found, (int)used, value, bytes, NULL, NULL);
+            length = (size_t)bytes;
+        } else if (!found || used) status = ALLOCATION;
+        free(found);
+    }
+    free(wide);
+    free(key);
+    if (status) return status;
+#else
+    const char *found = getenv(key);
+    free(key);
+    if (found && *found) {
+        length = strlen(found);
+        value = malloc(length);
+        if (!value) return ALLOCATION;
+        memcpy(value, found, length);
+    }
+#endif
+    if (!value) value = malloc(1);
+    return value ? keep((unsigned char *)value, length, result) : ALLOCATION;
+}
+
 /* Run a program without a shell. `command` is its name and arguments, each ending with NUL. */
 int64_t gubid_lib_84_fn_8(gubid_bytes command, int64_t *result) {
     if (!command.length || !command.data[0] || command.data[command.length - 1]) return BOUNDS;

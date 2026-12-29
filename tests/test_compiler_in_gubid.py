@@ -521,14 +521,12 @@ class CompilerInGubidTests(unittest.TestCase):
             self.assertEqual(OUTPUT.read_text(encoding="utf-8"), generate(directory, cc=CC, ar=AR, **PROGRAM))
 
     def test_writes_the_c_of_the_python_compiler_or_refuses(self):
-        with tempfile.TemporaryDirectory() as directory:
+        with tempfile.TemporaryDirectory() as directory, StoreCreator() as creator:
             def gubid(*arguments):
                 return subprocess.run([sys.executable, "-m", "gubid", *arguments], cwd=directory, check=True,
                                       capture_output=True, env={**os.environ, "PYTHONPATH": str(ROOT)})
 
             compiler = build_compiler(Path(directory, "tool"), cc=CC, ar=AR)
-            creator = StoreCreator()
-            self.addCleanup(creator.close)
 
             def author(name, operations, profile="executable", semantic=True):
                 gubid("store-init", name)

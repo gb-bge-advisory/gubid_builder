@@ -80,6 +80,16 @@ class StoragePathTests(unittest.TestCase):
             self.assertEqual(self.call(2, b"bad\0path", b"x")[0], 14)
             self.assertEqual(self.call(1, b"")[0], 14)
 
+    def test_make_directory_accepts_only_a_missing_or_existing_directory(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            self.assertEqual(self.call(5, root / "créé"), (0, 0))
+            self.assertEqual(self.call(5, root / "créé"), (0, 0))
+            self.assertTrue((root / "créé").is_dir())
+            (root / "file").write_bytes(b"x")
+            self.assertEqual(self.call(5, root / "file")[0], 11)
+            self.assertEqual(self.call(5, root / "absent" / "child")[0], 10)
+
     @unittest.skipIf(os.name == "nt", "Symlink creation can require Windows privileges")
     def test_rejects_directory_and_symlink_sources(self):
         with tempfile.TemporaryDirectory() as directory:

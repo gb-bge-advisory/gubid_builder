@@ -60,8 +60,22 @@ After a change to the compiler, a library it uses or the C generation, run
 `python3 scripts/make_bootstrap.py` (a test fails while the seed is stale).
 Compiling its own 27 MB database takes about 1.5 s (Python: 0.2 s).
 
-The process library now has a `run` function (another program, no shell).
-Next: the build orchestration.
+The process library now has a `run` function (another program, no shell), and
+the compiler builds executables itself:
+
+```sh
+gubid-compile build DATABASE_DIR --name NAME [--output build] [--cc CC]
+```
+
+It writes `compiled-data/NAME.c` and `test-versions/NAME` under the output
+folder, never replacing a version, and links the standard libraries whose C is
+embedded in the compiler. The C compiler is `--cc`, else `GUBID_CC`, else the
+first of `cc`, `gcc`, `clang` that starts; a missing one is reported with the
+ways to install or name one. Programs that import user libraries are refused
+for now (use `python3 -m gubid build`), and linking is static.
+
+Next: user libraries in `build` and library builds, which needs a manifest
+reader; then graph batches, views and database creation.
 
 Slice 9 makes the same accept or refuse decision as the Python compiler for the
 language version, standard-library versions, database structure, types,

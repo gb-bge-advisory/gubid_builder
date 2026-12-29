@@ -101,10 +101,11 @@ build/compiler/test-versions/gubid-compile library library.c library.h
 ```
 
 It compiles itself, and its generated C is committed, so a C compiler alone
-builds it:
+builds it, and it then builds executables from database directories:
 
 ```sh
 cc -std=c99 -O2 -o gubid-compile @bootstrap/sources.txt -lm
+./gubid-compile build program --name demo
 ```
 
 For initialized locals and a while loop, run `python3 -m gubid example-control
