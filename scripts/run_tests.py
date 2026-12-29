@@ -387,7 +387,8 @@ def main(argv=None):
     suite = (unittest.defaultTestLoader.loadTestsFromNames(names) if names else
              unittest.defaultTestLoader.discover(str(ROOT / "tests"), top_level_dir=str(ROOT / "tests")))
     with tempfile.TemporaryDirectory(prefix="gubid-tests-") as work:
-        result = run_suite(suite, args.jobs, sys.stderr, work, paths, timings)
+        # CI temporary folders are reached through links or short names; tests compare real paths.
+        result = run_suite(suite, args.jobs, sys.stderr, os.path.realpath(work), paths, timings)
     return 0 if result["successful"] else 1
 
 

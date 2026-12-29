@@ -1,6 +1,9 @@
 #ifndef _WIN32
 #define _POSIX_C_SOURCE 200809L
 #define _FILE_OFFSET_BITS 64
+#ifdef __APPLE__
+#define _DARWIN_C_SOURCE 1 /* flock and F_FULLFSYNC */
+#endif
 #elif !defined(_WIN32_WINNT)
 #define _WIN32_WINNT 0x0602
 #endif
@@ -289,7 +292,13 @@ static int regular_file(int fd) {
     struct stat info;
     return fstat(fd, &info) == 0 && S_ISREG(info.st_mode);
 }
-static int sync_file(int fd) { return fsync(fd); }
+static int sync_file(int fd) {
+#ifdef __APPLE__
+    /* On macOS only a full sync also empties the drive cache. */
+    if (!fcntl(fd, F_FULLFSYNC)) return 0;
+#endif
+    return fsync(fd);
+}
 static int truncate_file(int fd, int64_t length) {
     off_t value = (off_t)length;
     return (int64_t)value != length || ftruncate(fd, value);
@@ -857,10 +866,10 @@ int64_t gubid_lib_6_fn_22(int64_t database, int64_t journal, gubid_text director
     int fd = -1;
     error = copy_publication_path(published, 1, &dst);
     if (!error) error = checked_journal_names(db, item, directory, database_name, temporary, &fd, &src);
-    if (!error && fsync(item->fd)) error = IO_ERROR;
+    if (!error && sync_file(item->fd)) error = IO_ERROR;
     if (!error && linkat(fd, src, fd, dst, 0)) error = error_code();
     if (!error && unlinkat(fd, src, 0)) error = IO_ERROR;
-    if (!error && fsync(fd)) error = IO_ERROR;
+    if (!error && sync_file(fd)) error = IO_ERROR;
     if (fd >= 0 && close(fd) && !error) error = IO_ERROR;
     free(src);
     free(dst);
@@ -889,7 +898,7 @@ static int64_t checked_journal_operation(int64_t database, int64_t journal, gubi
     int fd = -1;
     error = checked_journal_names(db, item, directory, database_name, journal_name, &fd, &name);
     if (!error && remove && unlinkat(fd, name, 0)) error = error_code();
-    if (!error && remove && fsync(fd)) error = IO_ERROR;
+    if (!error && remove && sync_file(fd)) error = IO_ERROR;
     if (fd >= 0 && close(fd) && !error) error = IO_ERROR;
     free(name);
     if (!error) *result = 0;
