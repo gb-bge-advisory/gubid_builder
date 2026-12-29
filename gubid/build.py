@@ -433,6 +433,42 @@ def build(database, name, cc="cc", windows=False, output_root=None, libraries=()
     return source, executable
 
 
+def package_library(manifest, output):
+    """Copy a built library and its dependencies into a new folder, without their sources.
+
+    Takes the manifests, the binaries they name and the C headers, keeping their
+    relative places so that the manifests stay valid. Returns the copied manifest.
+    """
+    output = Path(output)
+    if output.exists() or output.is_symlink():
+        raise ValueError(f"Package folder already exists: {output}")
+    root_manifest = Path(manifest).resolve()
+    pending, files = [root_manifest], set()
+    while pending:
+        path = pending.pop()
+        if path in files:
+            continue
+        document = json.loads(path.read_text(encoding="utf-8"))
+        names = ([document.get("archive"), *document.get("dependencies", [])]
+                 if isinstance(document, dict)
+                 and str(document.get("format", "")).endswith("-library")
+                 and isinstance(document.get("dependencies", []), list) else [None])
+        if any(not isinstance(item, str) or not item or Path(item).is_absolute() for item in names):
+            raise ValueError(f"Invalid library manifest: {path}")
+        archive = (path.parent / names[0]).resolve()
+        if not archive.is_file():
+            raise ValueError(f"Library archive not found: {archive}")
+        header = archive.parent / f"{path.name[:-len('.library.json')]}.h"
+        files.update((path, archive, *([header] if header.is_file() else [])))
+        pending.extend((path.parent / item).resolve() for item in names[1:])
+    base = Path(os.path.commonpath([item.parent for item in files]))
+    for item in sorted(files):
+        destination = output / item.relative_to(base)
+        destination.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(item, destination)
+    return output / root_manifest.relative_to(base)
+
+
 def build_library(database, name, cc="cc", ar="ar", output_root=None, linkage="static",
                   bundle_version=None, libraries=()):
     """Build a static or shared library and its ABI manifest without overwriting outputs."""

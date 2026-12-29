@@ -116,8 +116,18 @@ on Linux, pass `--cc x86_64-w64-mingw32-gcc --ar x86_64-w64-mingw32-ar` to
 `library-build`, and `--cc x86_64-w64-mingw32-gcc --windows` to `build`.
 Use distinct names for native and Windows versions.
 
-The manifest refers to its library using a relative path, so keep the
-`compiled-data` and `test-versions` layout together when moving artifacts.
+The manifest refers to its library using a relative path. To hand a built
+library to another programmer without its source database or generated C, run:
+
+```sh
+python3 -m gubid library-package build/compiled-data/library-001.library.json --output library-001-package
+```
+
+The folder holds the manifests of the library and of its dependencies, their
+binaries and C headers; the command prints the manifest to pass to
+`--library` or `library_function`. It can be moved as a whole. A package works
+only for the compiler target it was built for, and two packages that each carry
+a standard library built by different toolchains cannot be linked together.
 The consumer build copies a shared library next to the executable if needed;
 include both when distributing the executable. User libraries with typed exports use `gubid-values-v2`, with parameter and
 result types for each external ID in the manifest. No-argument int64-only

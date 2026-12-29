@@ -8,7 +8,7 @@ import sys
 import tempfile
 import unittest
 
-from gubid.build import build, build_library
+from gubid.build import build, build_library, package_library
 from gubid.compiler import CompileError, compile_c
 from gubid.example import create_consumer_example, create_library_example
 from gubid.library import export_function, set_library_id
@@ -119,6 +119,39 @@ class LibraryDependencyTests(unittest.TestCase):
                 run = subprocess.run([str(executable)], capture_output=True, text=True, check=True)
                 self.assertEqual(run.stdout, "1\n")
                 self.assertIn("gubid_numeric_buffer_cleanup();", source.read_text())
+
+    def test_a_packaged_library_works_without_its_sources_or_build_folder(self):
+        dependency, parent, caller = self.library_with_caught_dependency_error()
+        numeric = self.root / "numeric.sqlite"
+        graph = GraphBuilder(numeric)
+        graph.entry(graph.call(1, [graph.new(K.INTEGER_CONSTANT, 3)], library_id=5))
+        set_library_id(numeric, 1234)
+        export_function(numeric, self.base, 77)
+        for name, linkage in (("chain", "shared"), ("chain", "static"), ("native", "shared")):
+            with self.subTest(name=name, linkage=linkage):
+                author = self.root / f"author-{name}-{linkage}"
+                if name == "chain":
+                    _, _, _, child = build_library(dependency, "child", cc=CC, ar=AR,
+                                                   output_root=author, linkage=linkage)
+                    _, _, _, manifest = build_library(parent, "parent", cc=CC, ar=AR, output_root=author,
+                                                      linkage=linkage, libraries=[child])
+                else:
+                    _, _, _, manifest = build_library(numeric, "parent", cc=CC, ar=AR,
+                                                      output_root=author, linkage=linkage)
+                packaged = package_library(manifest, self.root / "package")
+                shutil.rmtree(author)
+                received = self.root / f"received-{name}-{linkage}"
+                (self.root / "package").rename(received)
+                manifest = received / packaged.relative_to(self.root / "package")
+                self.assertEqual([path for path in received.rglob("*")
+                                  if path.suffix in (".sqlite", ".c", ".o")], [])
+                self.assertEqual(len(list(received.rglob("parent.h"))), 1)
+                _, executable = build(caller, "app", cc=CC, ar=AR, libraries=[manifest],
+                                      output_root=self.root / f"consumer-{name}-{linkage}")
+                run = subprocess.run([str(executable)], capture_output=True, text=True, check=True)
+                self.assertEqual(run.stdout, "20\n" if name == "chain" else "1\n")
+                with self.assertRaisesRegex(ValueError, "already exists"):
+                    package_library(manifest, received)
 
     def test_private_exception_identity_is_not_silently_exported(self):
         dependency, _, _ = self.library_with_caught_dependency_error()

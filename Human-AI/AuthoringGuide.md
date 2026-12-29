@@ -136,8 +136,9 @@ Text is UTF-8 and streams are written without newline translation.
 ## Use a library someone else built
 
 A compiled GUBID library is its `.library.json` manifest, the library file it
-names and the intentions compiled into it; keep the publisher's build folder
-together. No source database is needed.
+names and the intentions compiled into it. The publisher hands them over with
+`library-package NAME.library.json --output FOLDER`; keep that folder together.
+No source database is needed.
 
 ```text
 python3 -m gubid library-info PATH/NAME.library.json

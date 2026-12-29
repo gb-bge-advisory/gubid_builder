@@ -10,7 +10,7 @@ import sys
 
 from .database import (GraphReadSnapshot, PROFILES, SCHEMA_VERSION, graph_edges_page, incoming_edges, initialize, migrate,
                        outgoing_edges, validate)
-from .build import build, build_library
+from .build import build, build_library, package_library
 from .compiler import compile_c
 from .example import (create_binary_example, create_consumer_example, create_control_example,
                       create_example, create_io_example, create_library_example)
@@ -232,6 +232,10 @@ def main(argv=None):
     editor.add_argument("--name", default="gubid-edit", help="New executable name")
     editor.add_argument("--cc", help="C compiler executable")
     editor.add_argument("--ar", default="ar", help="Archiver executable")
+    package = commands.add_parser(
+        "library-package", help="Copy a built library and its dependencies into a folder, without sources")
+    package.add_argument("manifest", help="The .library.json manifest written by library-build")
+    package.add_argument("--output", required=True, help="New folder to create")
     gaps = commands.add_parser("intention-gaps",
                                help="List functions, parameters and variables whose intention is missing or unclear")
     gaps.add_argument("path", help="Path to the code database")
@@ -584,6 +588,9 @@ def _dispatch(args):
                 manifest=args.manifest
             )
             print(f"Bound local node {args.local_node_id} to {args.library_id}:{args.external_id}")
+            return 0
+        if args.command == "library-package":
+            print(f"Manifest for consumers: {package_library(args.manifest, args.output)}")
             return 0
         if args.command == "library-info":
             describe = manifest_info if args.path.endswith(".json") else library_info
