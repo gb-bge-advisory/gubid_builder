@@ -53,8 +53,9 @@ page. A put takes its pages from one bitmap that still has at least eight free.
   on the snapshot.
 - The journal name is saved in the state file before the journal exists, so the
   next open recovers an interrupted commit.
-- `store-check` verifies every tree and rebuilds the snapshot, which checks the
-  records and graph storage rules.
+- `store-check` verifies every tree, checks references and containment cycles
+  directly on the trees (library 83), then rebuilds the snapshot, which checks
+  the record encoding.
 
 ## Deep B+tree (library 81)
 
@@ -84,8 +85,9 @@ page. A put takes its pages from one bitmap that still has at least eight free.
 | Allocation bitmap | GUBID | libraries 25, 26 |
 | Record and chunk trees | GUBID | library 81 |
 | Record put, get and delete, chunking, choice of bitmap, release of freed pages | GUBID | library 82 |
+| Reference and containment-cycle check of the stored graph | GUBID | library 83 (`scripts/generate_graph_check.py`) |
 | Row encoding, file growth, open and commit coordination | Python | `store.py`, `native_runtime.py`, `migration.py` |
-| Graph rules, queries, compiler | Python over the SQLite snapshot | `helper.py`, `build.py` |
+| Graph rules of changes, queries, compiler | Python over the SQLite snapshot | `helper.py`, `build.py` |
 
 `STORE_LIBRARIES` in `gubid/native_build.py` lists what is built. The other
 experimental source libraries in [LibraryReference.md](LibraryReference.md) are

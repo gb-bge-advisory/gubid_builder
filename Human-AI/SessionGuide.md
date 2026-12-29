@@ -15,10 +15,11 @@ status changes, and keep history elsewhere.
   a GUBID database directory (`store-init`; `store-export` is the way back).
 - Phase 3 language features done: `require` node (registry 23) and development
   builds with empty function bodies (`--allow-unimplemented`).
-- Now: moving graph operations into GUBID (agreed with the user). Record
-  handling is done (library 82); next are graph reads and checks on the trees
-  ([PythonAndGubid.md](PythonAndGubid.md#direction)). Language items stay
-  need-driven ([plan](CodingInGubid.md#language-evolution-plan)).
+- Graph operations in GUBID: record handling (library 82) and the structural
+  graph check used by `store-check` (library 83) are done. Applying changes and
+  queries is the helper itself, so it moves with self-hosting.
+- Now: the AI authoring and understanding evaluation (priority B below). Language
+  items stay need-driven ([plan](CodingInGubid.md#language-evolution-plan)).
 - Questions waiting for the user: `autopilot_piloting/questions/`.
 - An AI must be able to understand existing code from the database and helpers
   alone.

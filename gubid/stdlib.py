@@ -21,7 +21,7 @@ SOURCE_LIBRARIES = {7: "int64-vector.json", 9: "page-io.json", 10: "journal.json
                     18: "page-write-set.json", 25: "allocation-bitmap.json", 26: "bitmap-staging.json",
                     28: "utf8.json", 59: "text.json", 63: "int64-bits.json",
                     65: "int64-math.json", 81: "deep-tree.json",
-                    82: "record-store.json"}
+                    82: "record-store.json", 83: "graph-check.json"}
 
 
 def import_source(library_id, path):

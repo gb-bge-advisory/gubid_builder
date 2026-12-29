@@ -30,7 +30,7 @@ import time
 from .catalog_interchange import write_catalog_sqlite
 from .database import initialize
 from .helper import _apply_batch_connection, _validate_batch_document
-from .migration import CatalogSnapshot, _record_issues
+from .migration import MIN_EDGE_ID, CatalogSnapshot, _record_issues
 from .native_build import build_store_libraries
 from .native_runtime import (NativeCatalogError, NativeCatalogJournal, NativeCatalogRuntime,
                              RecoveredNativeCatalog, _Bytes, _invoke, _require_publication,
@@ -58,6 +58,8 @@ _IMPORT_WRITE_SET_PAGES = 512
 _WRITE_SET_MARGIN = 64
 _CACHE_PAGES = 1024
 _MAX_VALUE = 1024
+_RECORD_NAMES = {4: "integer constant", 5: "text constant", 6: "public function", 7: "library import",
+                 10: "bytes constant"}
 # These take no part in building the database libraries.
 _NOT_BUILD_INPUTS = ("__main__.py", "audit.py", "helper.py", "native_runtime.py", "store.py")
 _RUNTIMES = {}
@@ -145,6 +147,17 @@ def _usable_size(pages):
     # A bitmap page must cover at least one page after itself.
     last, base = _bitmaps(pages)[-1]
     return pages + 1 if last != _BITMAP and base >= pages else pages
+
+
+def _graph_problem(code, table, key):
+    """Describe the first problem reported by library 83."""
+    edge = key if table == 3 else -key if table == 8 else MIN_EDGE_ID if key == 1 else 0
+    return {1: "Missing metadata row",
+            2: f"Entry function {key} does not exist",
+            3: f"A {_RECORD_NAMES.get(table)} record references missing node {key}",
+            4: f"Edge {edge} has a missing source",
+            5: f"Edge {edge} has a missing target",
+            6: f"Containment cycle: node {key} is on or below a cycle"}.get(code, f"Graph problem {code}")
 
 
 def _new_bitmap(call, buffer, base, count):
@@ -240,6 +253,16 @@ class _Session:
     def check(self):
         """Verify every tree and return the number of stored keys."""
         return self._call(82, 6, self.context)
+
+    def check_graph(self):
+        """Verify references and containment directly on the trees, without SQLite."""
+        with self._temporaries(self._call(83, 1, self.context), 24) as (work, result):
+            code = self._call(83, 2, self.context, self.entries, work, result)
+            if not code:
+                return
+            data = self.runtime.read_buffer(result, 24)
+        table, key = (int.from_bytes(data[at:at + 8], "little") for at in (8, 16))
+        raise ValueError(_graph_problem(code, table, key))
 
     def _bitmap_free(self, page):
         self._call(18, 4, self._write_set, page, self.bitmap)
@@ -563,5 +586,6 @@ class Store:
         with self._locked(), self._session(self._state()) as session:
             result = {"keys": session.check(), "pages": session.pages(),
                       "free_pages": session.free_pages()}
+            session.check_graph()
             self._export(session)
             return result

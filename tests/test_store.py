@@ -207,6 +207,67 @@ with store._locked():
                                     cwd=ROOT, capture_output=True, text=True)
             self.assertEqual(result.returncode, 0, result.stderr)
 
+    def test_graph_check_reports_broken_references_and_cycles(self):
+        # A separate process, so that Windows can delete the loaded libraries afterwards.
+        script = """
+import sys
+from gubid.migration import encode_catalog_row
+from gubid.store import Store
+
+Store.initialize(sys.argv[1])
+store = Store(sys.argv[1])
+
+def put(session, table, **row):
+    physical, key, data = encode_catalog_row(table, row, table_count=10)
+    session.put(physical, key, data)
+
+def node(session, identifier, intention="Node."):
+    put(session, "raw_nodes", id=identifier, kind=1, intention=intention, activated=1)
+
+def edge(session, identifier, source, target, kind=1):
+    put(session, "edges", id=identifier, source_id=source, target_id=target, kind=kind, position=0)
+
+def expect(change, message):
+    with store._locked():
+        state = store._state()
+        with store._session(state) as session:
+            change(session)
+            store._commit(session, state)
+    try:
+        store.check()
+    except ValueError as error:
+        assert str(error) == message, (str(error), message)
+    else:
+        assert not message, "expected " + message
+
+def chain(session):
+    # Enough nodes and edges to span several leaves; one intention is chunked.
+    for identifier in range(1, 301):
+        node(session, identifier, "x" * (5000 if identifier == 150 else 40))
+    edge(session, -1, 0, 1)
+    for identifier in range(1, 300):
+        edge(session, identifier, identifier, identifier + 1)
+    edge(session, 0, 300, 1, kind=2)
+
+expect(chain, "")
+expect(lambda s: edge(s, 500, 300, 200),
+       "Containment cycle: node 200 is on or below a cycle")
+expect(lambda s: s.delete(3, 500), "")
+expect(lambda s: edge(s, -7, 999, 2), "Edge -7 has a missing source")
+expect(lambda s: (s.delete(8, 7), edge(s, -(2 ** 63), 2, 999)),
+       "Edge -9223372036854775808 has a missing target")
+expect(lambda s: (s.delete(9, 1), put(s, "text_constants", node_id=999, value="t")),
+       "A text constant record references missing node 999")
+expect(lambda s: (s.delete(5, 999), put(s, "metadata", singleton=1, entry_function_id=999,
+                                        language_version=7, library_id=None)),
+       "Entry function 999 does not exist")
+expect(lambda s: s.delete(1, 1), "Missing metadata row")
+"""
+        with tempfile.TemporaryDirectory() as directory:
+            result = subprocess.run([sys.executable, "-c", script, str(Path(directory) / "program")],
+                                    cwd=ROOT, capture_output=True, text=True)
+            self.assertEqual(result.returncode, 0, result.stderr)
+
     def test_database_larger_than_one_page_of_every_structure(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)

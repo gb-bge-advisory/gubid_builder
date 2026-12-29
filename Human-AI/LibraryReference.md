@@ -384,3 +384,10 @@ Call an operation as `library:operation` (for example 6:28).
 | 4 | `(int64, int64, int64, int64) -> int64` | Read a record; a too small buffer is left unchanged and only the length returned. |
 | 5 | `(int64) -> int64` | Stage the release of freed pages, just before a commit. |
 | 6 | `(int64) -> int64` | Verify every record tree and count the stored keys. |
+
+## Library 83 (`graph-check.json`)
+
+| Operation | Signature | Intention |
+|---|---|---|
+| 1 | `(int64) -> int64` | Return the work buffer size the graph check needs. |
+| 2 | `(int64, int64, int64, int64) -> int64` | Check the references and containment of the stored graph. |

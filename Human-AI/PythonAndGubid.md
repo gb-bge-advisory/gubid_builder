@@ -8,7 +8,8 @@ today. History of the earlier experiments:
 
 Page I/O, journal and recovery, page cache, write set, record pages, allocation
 bitmaps, the deep B+tree and the record store above it (library 82: chunking of
-large values, choice of allocation segment, release of freed pages). GUBID programs are graphs;
+large values, choice of allocation segment, release of freed pages) and the
+graph check (library 83: references and containment cycles). GUBID programs are graphs;
 `scripts/generate_*.py` only construct them, and the compiler turns them into C.
 See the layer table in [DatabaseArchitecture.md](DatabaseArchitecture.md#layers).
 
@@ -27,7 +28,8 @@ See the layer table in [DatabaseArchitecture.md](DatabaseArchitecture.md#layers)
 1. Move record coordination from `store.py` into GUBID libraries (records done;
    growth and commit order remain).
 2. Read and validate the graph directly from the trees, so that edits and builds
-   no longer need a SQLite snapshot.
+   no longer need a SQLite snapshot (the structural check is done; applying and
+   reading changes is the helper, part of self-hosting).
 3. Make the compiler and helper GUBID programs (self-hosting, a later goal).
 4. Keep SQLite for interchange and as a test oracle (new code is kept in the
    GUBID database since 2026-12-29).
