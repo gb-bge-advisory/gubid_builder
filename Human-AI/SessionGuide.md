@@ -20,19 +20,21 @@ status changes, and keep history elsewhere.
   queries is the helper itself, so it moves with self-hosting.
 - Now: priority A (self-hosting), in the stages approved by the user: (1)
   command-line programs through the `process` library (84), done; (2) a
-  read-only inspector written in GUBID (`inspector-build`), done; (3) applying
-  graph changes in GUBID, done for single changes: the editor (`editor-build`,
-  `scripts/generate_editor.py`) changes intentions and constant values, adds
+  read-only inspector written in GUBID, done; (3) applying
+  graph changes in GUBID, done for single changes: the editor
+  (`scripts/generate_editor.py`) changes intentions and constant values, adds
   and removes nodes and edges with the library 83 check, and grows the file;
   exports, imports and batches still go through Python; (4) the compiler in
   GUBID: required for the first release (user, 2026-12-29,
   [Questions.md](Questions.md) 19), in slices of
   [CompilerInGubid.md](CompilerInGubid.md); all 10 slices done: it compiles
-  itself and `bootstrap/` builds it without Python (`compiler-build` still uses
-  Python). The process library runs other programs, and `gubid-compile build`
-  writes and compiles an executable without Python (user libraries not yet).
-  Next: user libraries, then graph batches, views and database creation in
-  GUBID.
+  itself and `bootstrap/` builds it without Python (`tool-build` still uses
+  Python). The parts form one executable, `gubid`, with the commands `compile`,
+  `build`, `inspect` and `edit`; `gubid build` writes and compiles an executable
+  without Python (user libraries not yet).
+  Next: a JSON reader and writer library written in GUBID
+  ([Questions.md](Questions.md) 23), then user libraries, graph batches, views
+  and database creation in GUBID.
   Priority B is in good shape:
   three evaluation rounds, the last passed by all three models, and a fourth on
   using a library without its source, also passed by all three

@@ -1,28 +1,16 @@
-"""Generate the read-only inspector of a GUBID database directory, written in GUBID.
+"""Author the parts of the `gubid` program shared by its commands, and the inspector.
 
-The program reads the stored trees itself with the database libraries (file,
+The inspector reads the stored trees itself with the database libraries (file,
 page cache, write set, B+tree and record store); no Python or SQLite runs when it
 does. It holds the writer's exclusive lock, never writes, and refuses a database
-with a leftover journal, which the Python tools recover. It is authored with
-graph-apply operations and written to gubid/data/tools/inspector.json.
+with a leftover journal, which the Python tools recover. `generate_gubid.py`
+assembles the program.
 
-    inspector DIRECTORY          the library, entry and public functions
-    inspector DIRECTORY NODE     one node, its value and its outgoing edges
+    gubid inspect DIRECTORY          the library, entry and public functions
+    gubid inspect DIRECTORY NODE     one node, its value and its outgoing edges
 """
 
-import json
-from pathlib import Path
-import tempfile
-
-from gubid.helper import apply_batch
-from gubid.interchange import export_json
-from gubid.database import initialize
-from gubid.native_build import _build_catalog_libraries
 from scripts.generate_record_store import CONTEXT, FIRST_ROOT
-
-ROOT = Path(__file__).resolve().parents[1]
-OUTPUT = ROOT / "gubid" / "data" / "tools" / "inspector.json"
-LIBRARIES = (11, 18, 81, 82)
 
 INT, TEXT, BYTES = 1, 5, 15
 STANDARD = {  # name: library, operation, parameters, intention
@@ -272,9 +260,8 @@ def shared_functions(p):
     b.give(key)
 
 
-def _functions(p):
-    """Author the functions of the inspector; `main` is the entry."""
-    shared_functions(p)
+def inspector_functions(p):
+    """Author the functions of the inspect command."""
     context = ("context", INT, "Context buffer of the record session.")
     record = ("record", INT, "Buffer receiving records; it grows when needed.")
 
@@ -407,26 +394,25 @@ def _functions(p):
         b.do("print_edges", arg("context"), arg("record"), arg("node"), i(table))
     b.give(i(0))
 
-    b = p.function("main", "Inspect a GUBID database directory given on the command line.",
-                   result_intention="Exit status.")
+    b = p.function("inspect_command", "Run inspect DIRECTORY [NODE].", result_intention="Exit status.")
     arguments = b.local("arguments", call("count"), "Number of arguments.")
-    wrong, _ = b.when({"or": [less(arguments, i(1)), less(i(2), arguments)]})
-    wrong.do("error", t("usage: inspector DIRECTORY [NODE]\n"))
+    wrong, _ = b.when({"or": [less(arguments, i(2)), less(i(3), arguments)]})
+    wrong.do("error", t("usage: gubid inspect DIRECTORY [NODE]\n"))
     wrong.give(i(2))
-    session, buffer = open_session(b, "the inspector")
+    session, buffer = open_session(b, "the inspector", call("argument", i(1)))
     status = b.local("status", i(0), "Exit status.")
-    every, one = b.when(equal(arguments, i(1)))
+    every, one = b.when(equal(arguments, i(2)))
     every.do("list_program", session, buffer)
-    one.assign(status, call("show_node", session, buffer, call("parse", call("argument", i(1)))))
+    one.assign(status, call("show_node", session, buffer, call("parse", call("argument", i(2)))))
     b.give(status)
 
 
-def open_session(b, tool, path_argument=None):
-    """Author statements that open a database for reading; the first argument names it by default.
+def open_session(b, tool, path_argument):
+    """Author statements that open the database named by an expression for reading.
 
     Returns the record session and a record buffer.
     """
-    directory = b.local("directory", path_argument or call("argument", i(0)), "Database directory.", TEXT)
+    directory = b.local("directory", path_argument, "Database directory.", TEXT)
     path = call("bytes_of", directory)
     state = b.local("state", call("read_file", call("text_of", call(
         "concat", path, call("bytes_of", t("/gubid-store.json"))))), "Contents of the state file.", BYTES)
@@ -453,50 +439,3 @@ def open_session(b, tool, path_argument=None):
     session = b.local("session", call("context_new", write_set, i(0)), "Record session.")
     buffer = b.local("buffer", call("allocate", i(4096)), "Record buffer.")
     return session, buffer
-
-
-def operations(manifests, functions=None, standard=None, imported=None):
-    """Return the batch operations of a database tool; `manifests` maps library IDs to their manifests."""
-    p = Program()
-    p.op("ensure_builtins", ids=[INT, 10, 19, 23])
-    for name, (library, operation, count) in (standard or STANDARD).items():
-        p.op("standard_function", **{"as": name}, library_id=library, external_id=operation,
-             parameters=["Input."] * count, result="Result.")
-    p.op("standard_function", **{"as": "length_of_buffer"}, library_id=6, external_id=11,
-         parameters=["Buffer handle."], result="Size in bytes.")
-    p.op("standard_function", **{"as": "free"}, library_id=6, external_id=17,
-         parameters=["Buffer handle."], result="Always 0.")
-    for name, (library, operation) in (imported or IMPORTED).items():
-        p.op("library_function", **{"as": name}, manifest=str(manifests[library]), external_id=operation)
-    (functions or _functions)(p)
-    p.op("entry", node="main")
-    return p.operations
-
-
-def build(work, *, cc="cc", ar="ar", libraries=LIBRARIES, **program):
-    """Author a tool in a new database under `work` and return its interchange JSON.
-
-    `program` holds the arguments of `operations`; the default is the inspector.
-    """
-    work = Path(work)
-    _build_catalog_libraries(work, "tool", libraries, cc=cc, ar=ar)
-    manifests = {library: work / "compiled-data" / f"tool-{library}.library.json"
-                 for library in (9, *libraries)}
-    database = work / "tool.sqlite"
-    initialize(database)
-    apply_batch(str(database), {"format": "gubid-graph-batch", "version": 1, "profile": "executable",
-                                "semantic": True, "operations": operations(manifests, **program)})
-    return export_json(str(database))
-
-
-def write(output, **options):
-    """Author a tool and store it as `output`."""
-    with tempfile.TemporaryDirectory() as temporary:
-        document = build(temporary, **options)
-    output.parent.mkdir(parents=True, exist_ok=True)
-    output.write_text(document, encoding="utf-8", newline="\n")
-    print(f"Wrote {output}")
-
-
-if __name__ == "__main__":
-    write(OUTPUT)

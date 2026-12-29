@@ -9,10 +9,9 @@ import tempfile
 import unittest
 
 from gubid.compiler import CompileError, compile_c, compile_library
-from gubid.native_build import build_compiler
+from gubid.native_build import build_gubid
 from gubid.spec import BUILTINS, NodeKind as K
-from scripts.generate_compiler import OUTPUT, PROGRAM
-from scripts.generate_inspector import build as generate
+from scripts.generate_gubid import OUTPUT, build as generate
 from tests.store_process import StoreCreator
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -518,7 +517,7 @@ BROKEN = {
 class CompilerInGubidTests(unittest.TestCase):
     def test_committed_program_is_what_its_generator_authors(self):
         with tempfile.TemporaryDirectory() as directory:
-            self.assertEqual(OUTPUT.read_text(encoding="utf-8"), generate(directory, cc=CC, ar=AR, **PROGRAM))
+            self.assertEqual(OUTPUT.read_text(encoding="utf-8"), generate(directory, cc=CC, ar=AR))
 
     def test_writes_the_c_of_the_python_compiler_or_refuses(self):
         with tempfile.TemporaryDirectory() as directory, StoreCreator() as creator:
@@ -526,7 +525,7 @@ class CompilerInGubidTests(unittest.TestCase):
                 return subprocess.run([sys.executable, "-m", "gubid", *arguments], cwd=directory, check=True,
                                       capture_output=True, env={**os.environ, "PYTHONPATH": str(ROOT)})
 
-            compiler = build_compiler(Path(directory, "tool"), cc=CC, ar=AR)
+            program = build_gubid(Path(directory, "tool"), cc=CC, ar=AR)
 
             def author(name, operations, profile="executable", semantic=True):
                 gubid("store-init", name)
@@ -537,7 +536,8 @@ class CompilerInGubidTests(unittest.TestCase):
 
             def compile_both(name, header=False):
                 output = Path(directory, f"{name}.c")
-                done = subprocess.run([compiler, name, output.name, *([f"{name}.h"] if header else [])],
+                done = subprocess.run([program, "compile", name, output.name,
+                                       *([f"{name}.h"] if header else [])],
                                       cwd=directory, capture_output=True)
                 Path(directory, f"{name}.sqlite").unlink(missing_ok=True)
                 gubid("store-export", name, f"{name}.sqlite")
@@ -565,7 +565,7 @@ class CompilerInGubidTests(unittest.TestCase):
             output.unlink()
             done, output = compile_both("library")
             self.assertEqual(done.returncode, 1)
-            self.assertIn(b"gubid-compile: node ", done.stderr)
+            self.assertIn(b"gubid: node ", done.stderr)
             self.assertFalse(output.exists())
 
             def compare(name, statements, refused):
@@ -583,14 +583,14 @@ class CompilerInGubidTests(unittest.TestCase):
                 outputs = [Path(directory, "changed.c")] + ([Path(directory, "changed.h")] if library else [])
                 for output in outputs:
                     output.unlink(missing_ok=True)
-                done = subprocess.run([compiler, store, *outputs], capture_output=True)
+                done = subprocess.run([program, "compile", store, *outputs], capture_output=True)
                 header = []
                 try:
                     source = compile_library(changed, header=header)[0] if library else compile_c(changed)
                 except CompileError as error:
                     self.assertTrue(refused, error)
                     self.assertEqual(done.returncode, 1)
-                    self.assertIn(b"gubid-compile: node ", done.stderr)
+                    self.assertIn(b"gubid: node ", done.stderr)
                     return
                 self.assertFalse(refused)
                 self.assertEqual((done.returncode, done.stderr), (0, b""))

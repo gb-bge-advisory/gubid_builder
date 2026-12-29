@@ -1,0 +1,92 @@
+"""Generate the `gubid` program written in GUBID and store it as gubid/data/tools/gubid.json.
+
+The program is one executable with sub-commands. It joins the compiler
+(`generate_compiler.py`), the inspector (`generate_inspector.py`) and the editor
+(`generate_editor.py`), and is authored with graph-apply operations.
+"""
+
+from pathlib import Path
+import tempfile
+
+from gubid.database import initialize
+from gubid.helper import apply_batch
+from gubid.interchange import export_json
+from gubid.native_build import TOOL_LIBRARIES, _build_catalog_libraries
+from gubid.stdlib import ROOT
+from scripts.generate_compiler import COMPILER_IMPORTED, COMPILER_STANDARD, compiler_functions
+from scripts.generate_editor import IMPORTED as EDITOR_IMPORTED, STANDARD as EDITOR_STANDARD, editor_functions
+from scripts.generate_inspector import BYTES, INT, Program, call, i, inspector_functions, shared_functions, t
+
+OUTPUT = ROOT.parent / "tools" / "gubid.json"
+STANDARD = {**COMPILER_STANDARD, **EDITOR_STANDARD}
+IMPORTED = {**COMPILER_IMPORTED, **EDITOR_IMPORTED}
+COMMANDS = (("compile", "compile_command"), ("build", "build_command"), ("inspect", "inspect_command"),
+            ("edit", "edit_command"))
+USAGE = ("usage: gubid compile DIRECTORY OUTPUT.c [HEADER.h]\n"
+         "       gubid build DIRECTORY --name NAME [--output ROOT] [--cc CC]\n"
+         "       gubid inspect DIRECTORY [NODE]\n"
+         "       gubid edit DIRECTORY COMMAND ...\n")
+
+
+def functions(p):
+    """Author every function of the program; `main` is the entry."""
+    shared_functions(p)
+    inspector_functions(p)
+    editor_functions(p)
+    compiler_functions(p)
+
+    b = p.function("main", "Run the command named by the first argument.", result_intention="Exit status.")
+    status = b.local("status", i(2), "Exit status.")
+    known = b.local("known", i(0), "Whether the command exists.")
+    given, _ = b.when(call("count"))
+    command = given.local("command", call("bytes_of", call("argument", i(0))), "Command name.", BYTES)
+    for name, function in COMMANDS:
+        chosen, _ = given.when(call("equals", command, call("bytes_of", t(name))))
+        chosen.assign(status, call(function))
+        chosen.assign(known, i(1))
+    wrong, _ = b.when({"not": known})
+    wrong.do("error", t(USAGE))
+    b.give(status)
+
+
+def operations(manifests):
+    """Return the batch operations of the program; `manifests` maps library IDs to their manifests."""
+    p = Program()
+    p.op("ensure_builtins", ids=[INT, 10, 19, 23])
+    for name, (library, operation, count) in STANDARD.items():
+        p.op("standard_function", **{"as": name}, library_id=library, external_id=operation,
+             parameters=["Input."] * count, result="Result.")
+    p.op("standard_function", **{"as": "length_of_buffer"}, library_id=6, external_id=11,
+         parameters=["Buffer handle."], result="Size in bytes.")
+    p.op("standard_function", **{"as": "free"}, library_id=6, external_id=17,
+         parameters=["Buffer handle."], result="Always 0.")
+    for name, (library, operation) in IMPORTED.items():
+        p.op("library_function", **{"as": name}, manifest=str(manifests[library]), external_id=operation)
+    functions(p)
+    p.op("entry", node="main")
+    return p.operations
+
+
+def build(work, *, cc="cc", ar="ar"):
+    """Author the program in a new database under `work` and return its interchange JSON."""
+    work = Path(work)
+    _build_catalog_libraries(work, "tool", TOOL_LIBRARIES, cc=cc, ar=ar)
+    manifests = {library: work / "compiled-data" / f"tool-{library}.library.json"
+                 for library in (9, *TOOL_LIBRARIES)}
+    database = work / "tool.sqlite"
+    initialize(database)
+    apply_batch(str(database), {"format": "gubid-graph-batch", "version": 1, "profile": "executable",
+                                "semantic": True, "operations": operations(manifests)})
+    return export_json(str(database))
+
+
+def main():
+    with tempfile.TemporaryDirectory() as temporary:
+        document = build(temporary)
+    OUTPUT.parent.mkdir(parents=True, exist_ok=True)
+    OUTPUT.write_text(document, encoding="utf-8", newline="\n")
+    print(f"Wrote {OUTPUT}")
+
+
+if __name__ == "__main__":
+    main()

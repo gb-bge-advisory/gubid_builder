@@ -1,9 +1,9 @@
-"""Write the C seed that builds the compiler written in GUBID without Python.
+"""Write the C seed that builds the `gubid` program written in GUBID without Python.
 
-The seed is the C generated for the compiler and the libraries it uses. It is
+The seed is the C generated for the program and the libraries it uses. It is
 committed in bootstrap/ and built with one command from the repository root:
 
-    cc -std=c99 -O2 -o gubid-compile @bootstrap/sources.txt -lm
+    cc -std=c99 -O2 -o gubid @bootstrap/sources.txt -lm
 """
 
 from pathlib import Path
@@ -14,7 +14,7 @@ import tempfile
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-from gubid.native_build import build_compiler  # noqa: E402
+from gubid.native_build import build_gubid  # noqa: E402
 
 SEED = ROOT / "bootstrap"
 STDLIB = ("binary-file", "bytes", "numeric-buffer", "positioned-file", "process",
@@ -22,9 +22,9 @@ STDLIB = ("binary-file", "bytes", "numeric-buffer", "positioned-file", "process"
 
 
 def seed_files(output_root, *, cc="cc", ar="ar"):
-    """Build the compiler and return the seed as a name-to-text mapping."""
-    build_compiler(output_root, cc=cc, ar=ar)
-    generated = sorted(Path(output_root, "compiled-data").glob("gubid-compile*.c"))
+    """Build the program and return the seed as a name-to-text mapping."""
+    build_gubid(output_root, cc=cc, ar=ar)
+    generated = sorted(Path(output_root, "compiled-data").glob("gubid*.c"))
     files = {path.name: path.read_text(encoding="utf-8") for path in generated}
     sources = [f"bootstrap/{name}" for name in files]
     sources += [f"gubid/data/stdlib/{name}.c" for name in STDLIB]

@@ -5,7 +5,7 @@ GUBID programs are compiled and edited without Python.
 
 ## Design
 
-- `gubid-compile DIRECTORY OUTPUT.c` is a GUBID program. It reads the stored
+- `gubid compile DIRECTORY OUTPUT.c` is a GUBID program. It reads the stored
   trees itself, like the inspector (`scripts/generate_inspector.py`), and writes
   C to a new file. The C compiler stays an external tool.
 - Oracle: for every program it accepts, the output is byte for byte the output
@@ -16,9 +16,9 @@ GUBID programs are compiled and edited without Python.
   that the two can be compared while both exist.
 - Text is collected in growable byte buffers (library 6); edges and compiled
   functions are sorted vectors (library 7).
-- Until it can compile itself, it is authored by `scripts/generate_compiler.py`
-  and committed as `gubid/data/tools/compiler.json`, like the other tools.
-  `compiler-build` builds it.
+- It is one executable, `gubid`, with the commands `compile`, `build`, `inspect`
+  and `edit`, assembled by `scripts/generate_gubid.py` and committed as
+  `gubid/data/tools/gubid.json`. `python3 -m gubid tool-build` builds it.
 
 ## Slices
 
@@ -53,18 +53,18 @@ as the Python compiler. That C and the C of its libraries are committed in
 `bootstrap/`, so the compiler builds without Python, from the repository root:
 
 ```sh
-cc -std=c99 -O2 -o gubid-compile @bootstrap/sources.txt -lm
+cc -std=c99 -O2 -o gubid @bootstrap/sources.txt -lm
 ```
 
-After a change to the compiler, a library it uses or the C generation, run
+After a change to the program, a library it uses or the C generation, run
 `python3 scripts/make_bootstrap.py` (a test fails while the seed is stale).
-Compiling its own 27 MB database takes about 1.5 s (Python: 0.2 s).
+Compiling its own database takes about 2 s.
 
 The process library now has a `run` function (another program, no shell), and
-the compiler builds executables itself:
+`gubid` builds executables itself:
 
 ```sh
-gubid-compile build DATABASE_DIR --name NAME [--output build] [--cc CC]
+gubid build DATABASE_DIR --name NAME [--output build] [--cc CC]
 ```
 
 It writes `compiled-data/NAME.c` and `test-versions/NAME` under the output
@@ -74,8 +74,9 @@ first of `cc`, `gcc`, `clang` that starts; a missing one is reported with the
 ways to install or name one. Programs that import user libraries are refused
 for now (use `python3 -m gubid build`), and linking is static.
 
-Next: user libraries in `build` and library builds, which needs a manifest
-reader; then graph batches, views and database creation.
+Next: a JSON reader and writer library written in GUBID
+([Questions.md](Questions.md) 23), then user libraries in `build`, graph batches,
+views and database creation.
 
 Slice 9 makes the same accept or refuse decision as the Python compiler for the
 language version, standard-library versions, database structure, types,

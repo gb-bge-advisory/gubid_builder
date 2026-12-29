@@ -49,8 +49,8 @@ jobs:
           "$compiler" build build/compiled-data/package-smoke.sqlite --name package-smoke --cc "$cc" --ar ar
           test "$("./build/test-versions/package-smoke$exe" | tr -d '\r')" = 305419896
           "$compiler" store-init build/smoke-program
-          "$compiler" editor-build --output build/smoke-editor
-          "build/smoke-editor/test-versions/gubid-edit$exe" build/smoke-program add-node 4 "A block."
+          "$compiler" tool-build --output build/smoke-tool
+          "build/smoke-tool/test-versions/gubid$exe" edit build/smoke-program add-node 4 "A block."
           "$compiler" store-check build/smoke-program
       - uses: actions/upload-artifact@v7
         with:

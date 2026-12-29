@@ -8,11 +8,9 @@ import sys
 import tempfile
 import unittest
 
-from gubid.native_build import build_editor
+from gubid.native_build import build_gubid
 from gubid.spec import NodeKind
 from gubid.store import Store
-from scripts.generate_editor import OUTPUT, authoring
-from scripts.generate_inspector import build
 from test_process import OPERATIONS
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -22,18 +20,13 @@ AR = shutil.which("ar")
 
 @unittest.skipUnless(CC and AR, "C toolchain required")
 class EditorTests(unittest.TestCase):
-    def test_committed_program_is_what_its_generator_authors(self):
-        with tempfile.TemporaryDirectory() as directory:
-            self.assertEqual(OUTPUT.read_text(encoding="utf-8"),
-                             build(directory, cc=CC, ar=AR, **authoring()))
-
     def test_edits_a_database_the_python_tools_keep_using(self):
         with tempfile.TemporaryDirectory() as directory:
             def gubid(*arguments):
                 return subprocess.run([sys.executable, "-m", "gubid", *arguments], cwd=directory, check=True,
                                       capture_output=True, env={**os.environ, "PYTHONPATH": str(ROOT)})
 
-            editor = build_editor(Path(directory, "editor"), cc=CC, ar=AR)
+            program = build_gubid(Path(directory, "tool"), cc=CC, ar=AR)
             gubid("store-init", "program")
             Path(directory, "batch.json").write_text(json.dumps(
                 {"format": "gubid-graph-batch", "version": 1, "profile": "executable", "semantic": True,
@@ -42,7 +35,7 @@ class EditorTests(unittest.TestCase):
             main = json.loads(gubid("graph-apply", "program", "batch.json").stdout)["aliases"]["main"]
 
             def edit(node, text):
-                done = subprocess.run([editor, "program", "intention", str(node), text], cwd=directory,
+                done = subprocess.run([program, "edit", "program", "intention", str(node), text], cwd=directory,
                                       capture_output=True)
                 return done.returncode, done.stdout.decode(), done.stderr.decode()
 
@@ -85,7 +78,7 @@ class EditorTests(unittest.TestCase):
             aliases = json.loads(gubid("graph-apply", "program", "constants.json").stdout)["aliases"]
 
             def change(node, value, table):
-                done = subprocess.run([editor, "program", "value", str(node), value], cwd=directory,
+                done = subprocess.run([program, "edit", "program", "value", str(node), value], cwd=directory,
                                       capture_output=True)
                 self.assertEqual((done.returncode, done.stdout.decode()), (0, f"Updated node {node}\n"))
                 nodes()
@@ -107,15 +100,16 @@ class EditorTests(unittest.TestCase):
 
             expected = nodes()
             before = files()
-            refused = subprocess.run([editor, "program", "value", str(main), "1"], cwd=directory,
+            refused = subprocess.run([program, "edit", "program", "value", str(main), "1"], cwd=directory,
                                      capture_output=True)
             self.assertEqual((refused.returncode, refused.stderr),
                              (1, b"The node is not an integer or text constant\n"))
             for value in ("12a", str(2**63), ""):
-                self.assertNotEqual(subprocess.run([editor, "program", "value", str(aliases["number"]), value],
-                                                   cwd=directory, capture_output=True).returncode, 0)
+                self.assertNotEqual(subprocess.run(
+                    [program, "edit", "program", "value", str(aliases["number"]), value],
+                    cwd=directory, capture_output=True).returncode, 0)
             self.assertEqual(edit(max(expected) + 1, "x"), (1, "", "No such node\n"))
-            self.assertEqual(subprocess.run([editor], capture_output=True).returncode, 2)
+            self.assertEqual(subprocess.run([program, "edit"], capture_output=True).returncode, 2)
             with Store(Path(directory, "program"))._locked():
                 self.assertNotEqual(edit(main, "Refused while locked.")[0], 0)
             self.assertEqual(files(), before)
@@ -126,11 +120,11 @@ class EditorTests(unittest.TestCase):
                 return subprocess.run([sys.executable, "-m", "gubid", *arguments], cwd=directory, check=True,
                                       capture_output=True, env={**os.environ, "PYTHONPATH": str(ROOT)})
 
-            editor = build_editor(Path(directory, "editor"), cc=CC, ar=AR)
+            program = build_gubid(Path(directory, "tool"), cc=CC, ar=AR)
             gubid("store-init", "program")
 
             def edit(*arguments):
-                done = subprocess.run([editor, "program", *map(str, arguments)], cwd=directory,
+                done = subprocess.run([program, "edit", "program", *map(str, arguments)], cwd=directory,
                                       capture_output=True)
                 return done.returncode, done.stdout.decode(), done.stderr.decode()
 

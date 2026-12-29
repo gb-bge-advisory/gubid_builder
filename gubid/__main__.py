@@ -221,23 +221,12 @@ def main(argv=None):
     store_export = commands.add_parser("store-export", help="Write a GUBID database as a new SQLite database")
     store_export.add_argument("path", help="GUBID database directory")
     store_export.add_argument("output", help="New SQLite code database")
-    inspector = commands.add_parser("inspector-build",
-                                    help="Build the read-only database inspector written in GUBID")
-    inspector.add_argument("--output", default="build", help="Build folder (default: ./build)")
-    inspector.add_argument("--name", default="gubid-inspect", help="New executable name")
-    inspector.add_argument("--cc", help="C compiler executable")
-    inspector.add_argument("--ar", default="ar", help="Archiver executable")
-    editor = commands.add_parser("editor-build", help="Build the database editor written in GUBID")
-    editor.add_argument("--output", default="build", help="Build folder (default: ./build)")
-    editor.add_argument("--name", default="gubid-edit", help="New executable name")
-    editor.add_argument("--cc", help="C compiler executable")
-    editor.add_argument("--ar", default="ar", help="Archiver executable")
-    compiler = commands.add_parser("compiler-build",
-                                   help="Build the compiler written in GUBID (in development: a subset only)")
-    compiler.add_argument("--output", default="build", help="Build folder (default: ./build)")
-    compiler.add_argument("--name", default="gubid-compile", help="New executable name")
-    compiler.add_argument("--cc", help="C compiler executable")
-    compiler.add_argument("--ar", default="ar", help="Archiver executable")
+    tool = commands.add_parser(
+        "tool-build", help="Build the gubid program written in GUBID (compile, build, inspect, edit)")
+    tool.add_argument("--output", default="build", help="Build folder (default: ./build)")
+    tool.add_argument("--name", default="gubid", help="New executable name")
+    tool.add_argument("--cc", help="C compiler executable")
+    tool.add_argument("--ar", default="ar", help="Archiver executable")
     package = commands.add_parser(
         "library-package", help="Copy a built library and its dependencies into a folder, without sources")
     package.add_argument("manifest", help="The .library.json manifest written by library-build")
@@ -465,15 +454,12 @@ def _dispatch(args):
             return 0
         if args.command in ("store-check", "store-export"):
             raise ValueError("Not a GUBID database directory")
-        if args.command in ("inspector-build", "editor-build", "compiler-build"):
-            from .native_build import build_compiler, build_editor, build_inspector
+        if args.command == "tool-build":
+            from .native_build import build_gubid
 
-            builder, label = {"inspector-build": (build_inspector, "Inspector"),
-                              "editor-build": (build_editor, "Editor"),
-                              "compiler-build": (build_compiler, "Compiler")}[args.command]
-            executable = builder(args.output, args.name, cc=args.cc or ("gcc" if os.name == "nt" else "cc"),
-                                 ar=args.ar)
-            print(f"{label}: {executable}")
+            executable = build_gubid(args.output, args.name, cc=args.cc or ("gcc" if os.name == "nt" else "cc"),
+                                     ar=args.ar)
+            print(f"GUBID program: {executable}")
             return 0
         if args.command == "stdlib-list":
             print(json.dumps(catalog(), indent=2))

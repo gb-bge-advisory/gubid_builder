@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
-"""Author the compiler written in GUBID.
+"""Author the compile and build commands of the `gubid` program written in GUBID.
 
 The compiler reads the stored trees of a database directory and writes C that is
 byte for byte what gubid/compiler.py writes. What it cannot compile yet is
-refused with the node ID, before the output file is created. It is authored with
-graph-apply operations and written to gubid/data/tools/compiler.json.
+refused with the node ID, before the output file is created.
+`generate_gubid.py` assembles the program.
 """
 
 from pathlib import Path
@@ -21,11 +21,7 @@ from gubid.interchange import import_json
 from gubid.spec import BUILTINS, REGISTRY, RESERVED_NODE_ID_MAX, NodeKind as K
 from gubid.stdlib import ROOT as STDLIB, catalog
 from scripts.generate_inspector import (
-    BYTES, IMPORTED, INT, STANDARD, TEXT, add, arg, call, equal, i, less, mul, open_session,
-    shared_functions, sub, t, write)
-
-OUTPUT = Path(__file__).resolve().parents[1] / "gubid" / "data" / "tools" / "compiler.json"
-LIBRARIES = (7, 11, 18, 81, 82)
+    BYTES, IMPORTED, INT, STANDARD, TEXT, add, arg, call, equal, i, less, mul, open_session, sub, t)
 
 COMPILER_STANDARD = {
     **STANDARD,
@@ -258,7 +254,7 @@ def not_(value):
 def text_functions(p):
     b = p.function("refuse", "Report a node that cannot be compiled and stop.",
                    (NODE, ("reason", TEXT, "Why the node is refused.")))
-    b.do("error", t("gubid-compile: node "))
+    b.do("error", t("gubid: node "))
     b.do("error", call("format", arg("node")))
     b.do("error", t(": "))
     b.do("error", arg("reason"))
@@ -2568,8 +2564,8 @@ def library_functions(p):
     b.give(i(0))
 
 
-USAGE = ("usage: compiler DIRECTORY OUTPUT.c [HEADER.h]\n"
-         "       compiler build DIRECTORY --name NAME [--output ROOT] [--cc CC]\n")
+USAGE = ("usage: gubid compile DIRECTORY OUTPUT.c [HEADER.h]\n"
+         "       gubid build DIRECTORY --name NAME [--output ROOT] [--cc CC]\n")
 BUILD_FLAGS = ("-std=c99", "-O2", "-Wall", "-Wextra", "-Werror")
 C_COMPILERS = ("cc", "gcc", "clang")
 SOURCE_CHUNK = 1000
@@ -2844,9 +2840,8 @@ def database_functions(p):
     b.give(i(0))
 
 
-def _functions(p):
-    """Author the functions of the compiler; `main` is the entry."""
-    shared_functions(p)
+def compiler_functions(p):
+    """Author the functions of the compile and build commands."""
     text_functions(p)
     tree_functions(p)
     database_functions(p)
@@ -2947,29 +2942,16 @@ def _functions(p):
 
     build_functions(p)
 
-    b = p.function("main", "Compile a GUBID database directory to C, or build its executable.",
+    b = p.function("compile_command", "Run compile DIRECTORY OUTPUT.c [HEADER.h].",
                    result_intention="Exit status.")
     count = b.local("count", call("count"), "Number of arguments.")
-    building = b.local("building", i(0), "Whether the build command was given.")
-    named, _ = b.when(count)
-    named.assign(building, call("equals", call("bytes_of", call("argument", i(0))),
-                                call("bytes_of", t("build"))))
     status = b.local("status", i(0), "Exit status.")
-    command, plain = b.when(building)
-    command.assign(status, call("build_command"))
-    header = plain.local("as_library", equal(count, i(3)), "Whether a library is compiled.")
-    wrong, right = plain.when(not_(either(header, equal(count, i(2)))))
+    header = b.local("as_library", equal(count, i(4)), "Whether a library is compiled.")
+    wrong, right = b.when(not_(either(header, equal(count, i(3)))))
     wrong.do("error", t(USAGE))
     wrong.assign(status, i(2))
-    s = right.local("compiled", call("compile_database", call("argument", i(0)), header), "State.")
-    right.do("write_file", call("argument", i(1)), call("word", s, i(8 * UNIT)))
+    s = right.local("compiled", call("compile_database", call("argument", i(1)), header), "State.")
+    right.do("write_file", call("argument", i(2)), call("word", s, i(8 * UNIT)))
     library, _ = right.when(header)
-    library.do("write_file", call("argument", i(2)), call("word", s, i(8 * DECLARATIONS)))
+    library.do("write_file", call("argument", i(3)), call("word", s, i(8 * DECLARATIONS)))
     b.give(status)
-
-
-PROGRAM = {"libraries": LIBRARIES, "functions": _functions, "standard": COMPILER_STANDARD,
-           "imported": COMPILER_IMPORTED}
-
-if __name__ == "__main__":
-    write(OUTPUT, **PROGRAM)

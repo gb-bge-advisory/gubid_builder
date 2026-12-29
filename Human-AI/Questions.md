@@ -244,9 +244,9 @@ The user accepted all four proposals:
   professional as other languages that need one. When it is missing, the error
   must let an AI understand the problem and solve it itself.
 
-## 22. Commands without Python (defaults applied, 2026-12-29)
+## 22. Commands without Python (2026-12-29)
 
-The user returned the advance questions without answers, so the defaults apply:
+These defaults were applied first and then confirmed by the user's answers:
 
 - One `gubid` executable with sub-commands, not one program per task.
 - The same JSON graph batches, command names and printed results as the Python
@@ -256,4 +256,16 @@ The user returned the advance questions without answers, so the defaults apply:
 - C compiler choice: `--cc`, else `GUBID_CC`, else the first of `cc`, `gcc`,
   `clang` on the PATH. If none works, list what was tried and how to install one
   on the current system.
+
+## 23. JSON and graph batches without Python (user, 2026-12-29)
+
+- Write a JSON reader **and writer** library in GUBID, not in C. It covers all
+  the common features of a JSON library, not only what the tools need today.
+- First release `graph-apply` in GUBID: the operations described in
+  `AuthoringGuide.md`, including inline expressions, with the same checks and
+  errors naming the operation. Rarer operations are refused with a clear message
+  until a real program needs them.
+- First release read commands in GUBID: `function-show`, the list of functions
+  with intentions, and `check`. Search, dependency views and intention gaps
+  come afterwards.
 

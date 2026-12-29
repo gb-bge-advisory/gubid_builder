@@ -32,11 +32,11 @@ class BootstrapTests(unittest.TestCase):
             seed = root / ("seed.exe" if os.name == "nt" else "seed")
             subprocess.run([CC, "-std=c99", "-O1", "-o", str(seed), "@bootstrap/sources.txt", "-lm"],
                            cwd=ROOT, check=True)
-            database = root / "tool" / "compiled-data" / "gubid-compile-program.sqlite"
+            database = root / "tool" / "compiled-data" / "gubid-program.sqlite"
             directory = root / "database"
             creator.create(database, directory)
             output = root / "compiler.c"
-            subprocess.run([str(seed), str(directory), str(output)], check=True, timeout=300)
+            subprocess.run([str(seed), "compile", str(directory), str(output)], check=True, timeout=300)
             self.assertTrue(output.read_text(encoding="utf-8") == compile_c(database),
                             "The seed compiler does not reproduce the C of its own database")
             self.assert_builds_without_python(seed, root)

@@ -1,29 +1,25 @@
-"""Generate the database editor written in GUBID (self-hosting stage 3).
+"""Author the edit command of the `gubid` program (self-hosting stage 3).
 
-The program changes a GUBID database directory without Python or SQLite: it takes
+The command changes a GUBID database directory without Python or SQLite: it takes
 the directory lock, recovers an interrupted change, grows the file when needed,
 stages the new records, saves the journal name in the state file and commits
 through library 18. A change of nodes or edges is committed only after the graph
-check of library 83 passes. It is authored with graph-apply operations and
-written to gubid/data/tools/editor.json.
+check of library 83 passes. `generate_gubid.py` assembles the program.
 
-    editor DIRECTORY intention NODE TEXT
-    editor DIRECTORY value NODE VALUE
-    editor DIRECTORY add-node KIND INTENTION
-    editor DIRECTORY add-edge SOURCE TARGET KIND POSITION
-    editor DIRECTORY remove-edge EDGE
-    editor DIRECTORY remove-node NODE
+    gubid edit DIRECTORY intention NODE TEXT
+    gubid edit DIRECTORY value NODE VALUE
+    gubid edit DIRECTORY add-node KIND INTENTION
+    gubid edit DIRECTORY add-edge SOURCE TARGET KIND POSITION
+    gubid edit DIRECTORY remove-edge EDGE
+    gubid edit DIRECTORY remove-node NODE
 """
 
 from gubid.migration import MIN_EDGE_ID
 from gubid.spec import NodeKind, RESERVED_NODE_ID_MAX
 from gubid.store import DATABASE, STATE, VERSION, _BITMAP, _FIRST_MANAGED, _RESERVE, _SEGMENT
-from scripts.generate_inspector import (BYTES, INT, ROOT, TEXT, add, arg, call, equal, i, less, mul,
-                                        shared_functions, sub, t, write)
+from scripts.generate_inspector import BYTES, INT, TEXT, add, arg, call, equal, i, less, mul, sub, t
 
 BITMAP, FIRST_MANAGED, RESERVE, SEGMENT = _BITMAP, _FIRST_MANAGED, _RESERVE, _SEGMENT
-OUTPUT = ROOT / "gubid" / "data" / "tools" / "editor.json"
-LIBRARIES = (10, 11, 18, 25, 81, 82, 83)
 STANDARD = {  # name: library, operation, parameters
     "count": (84, 1, 0), "argument": (84, 2, 1), "output": (84, 3, 1), "error": (84, 4, 1),
     "format": (84, 6, 1), "parse": (84, 7, 1), "read_file": (4, 1, 1), "replace_file": (4, 3, 2),
@@ -47,7 +43,7 @@ IMPORTED = {  # name: library, operation
 COMMANDS = (("intention", 4), ("value", 4), ("add-node", 4), ("add-edge", 6), ("remove-edge", 3),
             ("remove-node", 3))
 TEXT_COMMANDS = 3
-USAGE = "".join(f"{'usage: ' if not index else '       '}editor DIRECTORY {line}\n" for index, line in enumerate((
+USAGE = "".join(f"{'usage: ' if not index else '       '}gubid edit DIRECTORY {line}\n" for index, line in enumerate((
     "intention NODE TEXT", "value NODE VALUE", "add-node KIND INTENTION",
     "add-edge SOURCE TARGET KIND POSITION", "remove-edge EDGE", "remove-node NODE")))
 EDGE_TABLES = (3, 8, 9)
@@ -81,8 +77,13 @@ def _done(block, verb, value):
     block.give(_join(verb + " ", _decimal(value), "\n"))
 
 
+def _argument(index):
+    """Return argument `index` of `gubid edit`, counted after the word edit."""
+    return call("argument", i(index + 1))
+
+
 def _argument_bytes(index):
-    return call("bytes_of", call("argument", i(index)))
+    return call("bytes_of", _argument(index))
 
 
 def _changes(p):
@@ -93,7 +94,7 @@ def _changes(p):
     changed = {"result": BYTES, "result_intention": "Message of the change, or empty when refused."}
 
     b = p.function("set_intention", "Set the intention of a node.", session, **changed)
-    node = b.local("node", call("parse", call("argument", i(2))), "Node to change.")
+    node = b.local("node", call("parse", _argument(2)), "Node to change.")
     absent, _ = b.when(less(call("load", arg("context"), arg("record"), i(2), node), i(0)))
     _refuse(absent, "No such node")
     intention = b.local("intention", _argument_bytes(3), "New intention as UTF-8.", BYTES)
@@ -106,12 +107,12 @@ def _changes(p):
     _done(b, "Updated node", node)
 
     b = p.function("set_value", "Set the value of an integer or text constant.", session, **changed)
-    node = b.local("node", call("parse", call("argument", i(2))), "Node to change.")
+    node = b.local("node", call("parse", _argument(2)), "Node to change.")
     absent, _ = b.when(less(call("load", arg("context"), arg("record"), i(2), node), i(0)))
     _refuse(absent, "No such node")
     kind = b.local("kind", call("word", arg("record"), i(16)), "Kind of the node.")
     integer, other = b.when(equal(kind, i(int(NodeKind.INTEGER_CONSTANT))))
-    number = integer.local("number", call("parse", call("argument", i(3))), "New integer value.")
+    number = integer.local("number", call("parse", _argument(3)), "New integer value.")
     sign = integer.local("sign", i(0), "1 for a negative value.")
     magnitude = integer.local("magnitude", number, "Stored magnitude.")
     negative, _ = integer.when(less(number, i(0)))
@@ -144,7 +145,7 @@ def _changes(p):
     b.give(last)
 
     b = p.function("add_node", "Add a node with a kind and an intention.", session, **changed)
-    kind = b.local("kind", call("parse", call("argument", i(2))), "Kind of the new node.")
+    kind = b.local("kind", call("parse", _argument(2)), "Kind of the new node.")
     unknown, _ = b.when({"or": [less(kind, i(1)), less(i(int(max(NodeKind))), kind)]})
     _refuse(unknown, "Unknown node kind")
     node = b.local("node", call("last_key", arg("context"), i(2)), "Largest node ID.")
@@ -179,10 +180,10 @@ def _changes(p):
     b.give(i(0))
 
     b = p.function("add_edge", "Add an edge from a source node to a target node.", session, **changed)
-    source = b.local("source", call("parse", call("argument", i(2))), "Source node, or 0 for the root.")
-    target = b.local("target", call("parse", call("argument", i(3))), "Target node.")
-    kind = b.local("kind", call("parse", call("argument", i(4))), "1 for containment, 2 for reference.")
-    position = b.local("position", call("parse", call("argument", i(5))), "Position among the source's edges.")
+    source = b.local("source", call("parse", _argument(2)), "Source node, or 0 for the root.")
+    target = b.local("target", call("parse", _argument(3)), "Target node.")
+    kind = b.local("kind", call("parse", _argument(4)), "1 for containment, 2 for reference.")
+    position = b.local("position", call("parse", _argument(5)), "Position among the source's edges.")
     invalid, _ = b.when({"or": [less(source, i(0)), less(target, i(1))]})
     _refuse(invalid, "Invalid source or target node")
     wrong, _ = b.when({"or": [{"or": [less(kind, i(1)), less(i(2), kind)]},
@@ -209,7 +210,7 @@ def _changes(p):
     _done(b, "Added edge", edge)
 
     b = p.function("remove_edge", "Remove an edge.", session, **changed)
-    edge = b.local("edge", call("parse", call("argument", i(2))), "Edge to remove.")
+    edge = b.local("edge", call("parse", _argument(2)), "Edge to remove.")
     table = b.local("table", i(3), "Table holding the edge.")
     key = b.local("key", edge, "Record key.")
     negative, _ = b.when(less(edge, i(0)))
@@ -227,7 +228,7 @@ def _changes(p):
     _done(b, "Removed edge", edge)
 
     b = p.function("remove_node", "Remove a node and its constant value.", session, **changed)
-    node = b.local("node", call("parse", call("argument", i(2))), "Node to remove.")
+    node = b.local("node", call("parse", _argument(2)), "Node to remove.")
     reserved, _ = b.when(less(node, i(RESERVED_NODE_ID_MAX + 1)))
     _refuse(reserved, "Reserved nodes cannot be removed")
     absent, _ = b.when(less(call("load", arg("context"), arg("record"), i(2), node), i(0)))
@@ -259,9 +260,8 @@ def _changes(p):
     b.give(i(1))
 
 
-def _functions(p):
-    """Author the functions of the editor; `main` is the entry."""
-    shared_functions(p)
+def editor_functions(p):
+    """Author the functions of the edit command."""
     b = p.function("path_in", "Return the path of a file of the database directory.",
                    (("directory", BYTES, "Database directory."), ("name", TEXT, "File name.")),
                    result=TEXT, result_intention="The path.")
@@ -386,14 +386,15 @@ def _functions(p):
     b.do("close_file", journal)
     b.give(i(0))
 
-    b = p.function("main", "Change a GUBID database directory as the command line says.",
+    b = p.function("edit_command", "Run edit DIRECTORY COMMAND ...: change the database.",
                    result_intention="Exit status.")
     arguments = b.local("arguments", call("count"), "Number of arguments.")
     code = b.local("code", i(0), "Number of the command, or 0 when unknown.")
-    enough, _ = b.when(less(i(2), arguments))
+    enough, _ = b.when(less(i(3), arguments))
     command = enough.local("command", _argument_bytes(1), "Requested change.", BYTES)
     for number_of_command, (name, total) in enumerate(COMMANDS, 1):
-        match, _ = enough.when({"and": [call("equals", command, _text_bytes(name)), equal(arguments, i(total))]})
+        match, _ = enough.when({"and": [call("equals", command, _text_bytes(name)),
+                                        equal(arguments, i(total + 1))]})
         match.assign(code, i(number_of_command))
     wrong, _ = b.when(equal(code, i(0)))
     wrong.do("error", t(USAGE))
@@ -466,12 +467,3 @@ def _functions(p):
     b.do("commit", directory, identity, number, write_set)
     b.do("output", call("text_of", message))
     b.give(i(0))
-
-
-def authoring():
-    """Return the arguments that make the shared tool builder author the editor."""
-    return {"libraries": LIBRARIES, "functions": _functions, "standard": STANDARD, "imported": IMPORTED}
-
-
-if __name__ == "__main__":
-    write(OUTPUT, **authoring())

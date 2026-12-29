@@ -6,11 +6,11 @@ today. History of the earlier experiments:
 
 ## What runs in GUBID
 
-The read-only database inspector (`inspector-build`) is a whole GUBID program:
-it lists the entry and public functions and shows any node with its intention,
-value and edges, reading the stored trees itself
-(`scripts/generate_inspector.py` authors `gubid/data/tools/inspector.json`).
-The editor (`editor-build`, `scripts/generate_editor.py`) changes intentions
+The `gubid` program (`tool-build`) is a whole GUBID program, authored by
+`scripts/generate_gubid.py` into `gubid/data/tools/gubid.json`. It compiles and
+builds database directories, including its own. Its `inspect` command lists the
+entry and public functions and shows any node with its intention, value and
+edges, reading the stored trees itself. Its `edit` command changes intentions
 and constant values and adds or removes nodes and edges, each in one native
 transaction checked by library 83, under the same directory lock as Python.
 
@@ -23,8 +23,8 @@ See the layer table in [DatabaseArchitecture.md](DatabaseArchitecture.md#layers)
 
 ## What still runs in Python or SQLite
 
-- The compiler, the graph-authoring helper, the build orchestration, library
-  loading, the CLI and the tests.
+- The graph-authoring helper, library builds and loading, database creation,
+  the CLI and the tests.
 - `gubid/store.py`, `gubid/native_runtime.py` and `gubid/migration.py`: row
   encoding, file growth, open, recovery and commit order.
 - Graph batches: applied and checked on a SQLite copy of the stored program;

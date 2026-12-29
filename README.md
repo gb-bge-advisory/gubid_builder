@@ -54,30 +54,29 @@ python3 -m gubid store-export program program.sqlite   # back to SQLite
 A change is one GUBID database transaction. `python3 -m gubid store-check
 program` verifies the whole stored database.
 
-The database inspector is written in GUBID and reads the stored database
-without Python or SQLite:
+The `gubid` program is written in GUBID. One executable has the commands that
+work without Python or SQLite:
 
 ```sh
-python3 -m gubid inspector-build --output build/inspector
-build/inspector/test-versions/gubid-inspect program            # entry and public functions
-build/inspector/test-versions/gubid-inspect program 1000027    # one node, its value and edges
+python3 -m gubid tool-build --output build/tool
+build/tool/test-versions/gubid inspect program            # entry and public functions
+build/tool/test-versions/gubid inspect program 1000027    # one node, its value and edges
 ```
 
-It never writes. It fails if another process holds the database, and it refuses
-a database left by an interrupted change until `store-check` has recovered it.
+`inspect` never writes. It fails if another process holds the database, and it
+refuses a database left by an interrupted change until `store-check` has
+recovered it.
 
-The database editor, also written in GUBID, changes the stored database itself.
-It sets intentions and the values of integer or text constants, and adds or
-removes nodes and edges:
+`edit` changes the stored database itself. It sets intentions and the values of
+integer or text constants, and adds or removes nodes and edges:
 
 ```sh
-python3 -m gubid editor-build --output build/editor
-build/editor/test-versions/gubid-edit program intention 1000027 "What this node is for."
-build/editor/test-versions/gubid-edit program value 1000031 -42
-build/editor/test-versions/gubid-edit program add-node 15 "A constant."   # KIND INTENTION
-build/editor/test-versions/gubid-edit program add-edge 1000027 1000040 2 0  # SOURCE TARGET KIND POSITION
-build/editor/test-versions/gubid-edit program remove-edge 1000050
-build/editor/test-versions/gubid-edit program remove-node 1000040
+build/tool/test-versions/gubid edit program intention 1000027 "What this node is for."
+build/tool/test-versions/gubid edit program value 1000031 -42
+build/tool/test-versions/gubid edit program add-node 15 "A constant."   # KIND INTENTION
+build/tool/test-versions/gubid edit program add-edge 1000027 1000040 2 0  # SOURCE TARGET KIND POSITION
+build/tool/test-versions/gubid edit program remove-edge 1000050
+build/tool/test-versions/gubid edit program remove-node 1000040
 ```
 
 A change that would leave a missing reference or a containment cycle is refused
@@ -85,8 +84,7 @@ and nothing is written. It takes the same lock as the Python tools, recovers an 
 commits one transaction, first growing the database file in its own transaction
 when there are too few free pages.
 
-The compiler is written in GUBID too
-([plan](Human-AI/CompilerInGubid.md)). It compiles programs and
+`compile` writes C ([plan](Human-AI/CompilerInGubid.md)). It compiles programs and
 libraries of int64 and text/bytes values, calls, arguments, constants,
 variables, `if`, loops, the integer operators, typed exceptions (`throw`,
 `require`, both `try` forms and scoped cleanup), aggregates, resource handles,
@@ -95,17 +93,16 @@ programs that the Python compiler refuses. A second output path compiles a
 library and its C header:
 
 ```sh
-python3 -m gubid compiler-build --output build/compiler
-build/compiler/test-versions/gubid-compile program program.c
-build/compiler/test-versions/gubid-compile library library.c library.h
+build/tool/test-versions/gubid compile program program.c
+build/tool/test-versions/gubid compile library library.c library.h
 ```
 
-It compiles itself, and its generated C is committed, so a C compiler alone
-builds it, and it then builds executables from database directories:
+The program compiles itself, and its generated C is committed, so a C compiler
+alone builds it, and it then builds executables from database directories:
 
 ```sh
-cc -std=c99 -O2 -o gubid-compile @bootstrap/sources.txt -lm
-./gubid-compile build program --name demo
+cc -std=c99 -O2 -o gubid @bootstrap/sources.txt -lm
+./gubid build program --name demo
 ```
 
 For initialized locals and a while loop, run `python3 -m gubid example-control

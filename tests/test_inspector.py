@@ -8,8 +8,7 @@ import sys
 import tempfile
 import unittest
 
-from gubid.native_build import build_inspector
-from scripts.generate_inspector import OUTPUT, build as generate_inspector
+from gubid.native_build import build_gubid
 from test_process import OPERATIONS
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -26,17 +25,13 @@ LITERALS = [
 
 @unittest.skipUnless(CC and AR, "C toolchain required")
 class InspectorTests(unittest.TestCase):
-    def test_committed_program_is_what_its_generator_authors(self):
-        with tempfile.TemporaryDirectory() as directory:
-            self.assertEqual(OUTPUT.read_text(encoding="utf-8"), generate_inspector(directory, cc=CC, ar=AR))
-
     def test_reports_every_record_of_a_database_as_its_sqlite_export_holds_it(self):
         with tempfile.TemporaryDirectory() as directory:
             def gubid(*arguments):
                 return subprocess.run([sys.executable, "-m", "gubid", *arguments], cwd=directory, check=True,
                                       capture_output=True, env={**os.environ, "PYTHONPATH": str(ROOT)})
 
-            inspector = build_inspector(Path(directory, "inspector"), cc=CC, ar=AR)
+            program = build_gubid(Path(directory, "tool"), cc=CC, ar=AR)
             gubid("store-init", "first")
             Path(directory, "batch.json").write_text(json.dumps(
                 {"format": "gubid-graph-batch", "version": 1, "profile": "executable", "semantic": True,
@@ -55,7 +50,8 @@ class InspectorTests(unittest.TestCase):
             gubid("store-create", "code.sqlite", "program")
 
             def inspect(*arguments):
-                done = subprocess.run([inspector, "program", *arguments], cwd=directory, capture_output=True)
+                done = subprocess.run([program, "inspect", "program", *arguments], cwd=directory,
+                                      capture_output=True)
                 return done.returncode, done.stdout.decode(), done.stderr.decode()
 
             def files():
@@ -99,7 +95,7 @@ class InspectorTests(unittest.TestCase):
             self.assertEqual(seen, {"import", "integer", "negative", "text", "bytes"})
 
             self.assertEqual(inspect(str(spare + 1)), (1, "", "No such node\n"))
-            self.assertEqual(subprocess.run([inspector], capture_output=True).returncode, 2)
+            self.assertEqual(subprocess.run([program, "inspect"], capture_output=True).returncode, 2)
             self.assertEqual(files(), before)
             # A leftover journal is an interrupted commit, which the inspector must not touch.
             journal = json.loads(before["gubid-store.json"])["journal"]
