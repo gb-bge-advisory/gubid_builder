@@ -83,19 +83,28 @@ def _exclusive(handle):
         yield
         return
     import msvcrt
+    from ctypes import wintypes
 
-    while True:
-        handle.seek(0)
-        try:
-            msvcrt.locking(handle.fileno(), msvcrt.LK_NBLCK, 1)
-            break
-        except OSError:
-            time.sleep(0.05)
+    class Overlapped(ctypes.Structure):
+        _fields_ = [("Internal", ctypes.c_void_p), ("InternalHigh", ctypes.c_void_p),
+                    ("Offset", wintypes.DWORD), ("OffsetHigh", wintypes.DWORD),
+                    ("hEvent", wintypes.HANDLE)]
+
+    # The same byte range as library 6, so that GUBID tools and Python exclude each other.
+    kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+    kernel.LockFileEx.argtypes = [wintypes.HANDLE] + [wintypes.DWORD] * 4 + [ctypes.POINTER(Overlapped)]
+    kernel.UnlockFileEx.argtypes = [wintypes.HANDLE] + [wintypes.DWORD] * 3 + [ctypes.POINTER(Overlapped)]
+    native = msvcrt.get_osfhandle(handle.fileno())
+    region = Overlapped(OffsetHigh=0x40000000)
+    exclusive_now = 0x2 | 0x1  # LOCKFILE_EXCLUSIVE_LOCK | LOCKFILE_FAIL_IMMEDIATELY
+    while not kernel.LockFileEx(native, exclusive_now, 0, 1, 0, ctypes.byref(region)):
+        if ctypes.get_last_error() != 33:  # ERROR_LOCK_VIOLATION
+            raise ctypes.WinError(ctypes.get_last_error())
+        time.sleep(0.05)
     try:
         yield
     finally:
-        handle.seek(0)
-        msvcrt.locking(handle.fileno(), msvcrt.LK_UNLCK, 1)
+        kernel.UnlockFileEx(native, 0, 1, 0, ctypes.byref(region))
 
 
 def _sync_directory(path):
@@ -396,6 +405,7 @@ class Store:
                     session.put(edit["table"], edit["key"], edit["data"], new=True)
                 store._commit(session, state)
             store._save(state)
+            (store.directory / "lock").touch()
         except BaseException:
             shutil.rmtree(store.directory, ignore_errors=True)
             raise

@@ -66,6 +66,19 @@ build/inspector/test-versions/gubid-inspect program 1000027    # one node, its v
 It never writes. It fails if another process holds the database, and it refuses
 a database left by an interrupted change until `store-check` has recovered it.
 
+The database editor, also written in GUBID, changes the stored database itself.
+Its first change is the intention of a node:
+
+```sh
+python3 -m gubid editor-build --output build/editor
+build/editor/test-versions/gubid-edit program intention 1000027 "What this node is for."
+```
+
+It takes the same lock as the Python tools, recovers an interrupted change and
+commits one transaction. It does not grow the database file yet: an intention
+larger than the free pages is refused (`exception 16`) and nothing changes; any
+Python change grows the file again when it needs room.
+
 For initialized locals and a while loop, run `python3 -m gubid example-control
 control.sqlite`, then build that database as above. It prints `4`; see
 [Integer subset](Human-AI/IntegerSubset.md) for graph shapes and limitations.

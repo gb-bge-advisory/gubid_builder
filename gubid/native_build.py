@@ -49,11 +49,19 @@ def build_store_libraries(output_root, name, *, cc="cc", ar="ar"):
 
 def build_inspector(output_root, name="gubid-inspect", *, cc="cc", ar="ar"):
     """Build the database inspector written in GUBID and return its executable path."""
+    return _build_tool("inspector", (9, 11, 18, 81, 82), output_root, name, cc=cc, ar=ar)
+
+
+def build_editor(output_root, name="gubid-edit", *, cc="cc", ar="ar"):
+    """Build the database editor written in GUBID and return its executable path."""
+    return _build_tool("editor", (9, 10, 11, 18, 81, 82), output_root, name, cc=cc, ar=ar)
+
+
+def _build_tool(tool, libraries, output_root, name, *, cc, ar):
     root = Path(output_root)
-    libraries = (9, 11, 18, 81, 82)
     _build_catalog_libraries(root, name, libraries, cc=cc, ar=ar)
     database = root / "compiled-data" / f"{name}-program.sqlite"
-    import_json(database, (ROOT.parent / "tools" / "inspector.json").read_text(encoding="utf-8"))
+    import_json(database, (ROOT.parent / "tools" / f"{tool}.json").read_text(encoding="utf-8"))
     _, executable = build(database, name, cc=cc, ar=ar, output_root=root, linkage="shared",
                           libraries=[root / "compiled-data" / f"{name}-{library}.library.json"
                                      for library in libraries])

@@ -174,8 +174,8 @@ class Block:
         self.write(call("format", value))
 
 
-def _functions(p):
-    """Author the functions of the inspector; `main` is the entry."""
+def shared_functions(p):
+    """Author the functions that find, read and open records, used by every database tool."""
     data = ("data", BYTES, "Bytes to search.")
     b = p.function("find", "Return the position just after the first occurrence of a key in bytes.",
                    (data, ("key", BYTES, "Bytes searched for.")),
@@ -220,7 +220,9 @@ def _functions(p):
     sizes = {"images": 8192, "header": 16, "scratch": 16}
     for index, name in enumerate(CONTEXT):
         value = {"write_set": arg("write_set"), "pages": arg("pages"), "segment": i((4096 - 36) * 8),
-                 "current": i(0), "headroom": i(0), "freed_count": i(0)}.get(name)
+                 "current": i(0), "headroom": i(0), "freed_count": i(0),
+                 # A transaction frees a page at most once, so one word per page is enough.
+                 "freed": call("allocate", add(mul(arg("pages"), i(8)), i(8)))}.get(name)
         b.do("store_word", context, i(8 * index), value or call("allocate", i(sizes.get(name, 4096))))
     b.give(context)
 
@@ -235,6 +237,13 @@ def _functions(p):
     large.do("resize", arg("record"), size)
     large.assign(size, call("read_record", arg("context"), arg("table"), arg("key"), arg("record")))
     b.give(size)
+
+
+def _functions(p):
+    """Author the functions of the inspector; `main` is the entry."""
+    shared_functions(p)
+    context = ("context", INT, "Context buffer of the record session.")
+    record = ("record", INT, "Buffer receiving records; it grows when needed.")
 
     b = p.function("signed", "Decode a signed field stored as a sign byte and a magnitude.",
                    (record, ("sign", INT, "Offset of the sign byte."), ("at", INT, "Offset of the magnitude.")),
@@ -428,40 +437,48 @@ def _functions(p):
     b.give(status)
 
 
-def operations(manifests):
-    """Return the batch operations; `manifests` maps library IDs to their manifest paths."""
+def operations(manifests, functions=None, standard=None, imported=None):
+    """Return the batch operations of a database tool; `manifests` maps library IDs to their manifests."""
     p = Program()
     p.op("ensure_builtins", ids=[INT, 10, 19, 23])
-    for name, (library, operation, count) in STANDARD.items():
+    for name, (library, operation, count) in (standard or STANDARD).items():
         p.op("standard_function", **{"as": name}, library_id=library, external_id=operation,
              parameters=["Input."] * count, result="Result.")
     p.op("standard_function", **{"as": "length_of_buffer"}, library_id=6, external_id=11,
          parameters=["Buffer handle."], result="Size in bytes.")
     p.op("standard_function", **{"as": "free"}, library_id=6, external_id=17,
          parameters=["Buffer handle."], result="Always 0.")
-    for name, (library, operation) in IMPORTED.items():
+    for name, (library, operation) in (imported or IMPORTED).items():
         p.op("library_function", **{"as": name}, manifest=str(manifests[library]), external_id=operation)
-    _functions(p)
+    (functions or _functions)(p)
     p.op("entry", node="main")
     return p.operations
 
 
-def build(work, *, cc="cc", ar="ar"):
-    """Author the inspector in a new database under `work` and return its interchange JSON."""
+def build(work, *, cc="cc", ar="ar", libraries=LIBRARIES, **program):
+    """Author a tool in a new database under `work` and return its interchange JSON.
+
+    `program` holds the arguments of `operations`; the default is the inspector.
+    """
     work = Path(work)
-    _build_catalog_libraries(work, "tool", LIBRARIES, cc=cc, ar=ar)
+    _build_catalog_libraries(work, "tool", libraries, cc=cc, ar=ar)
     manifests = {library: work / "compiled-data" / f"tool-{library}.library.json"
-                 for library in (9, *LIBRARIES)}
-    database = work / "inspector.sqlite"
+                 for library in (9, *libraries)}
+    database = work / "tool.sqlite"
     initialize(database)
     apply_batch(str(database), {"format": "gubid-graph-batch", "version": 1, "profile": "executable",
-                                "semantic": True, "operations": operations(manifests)})
+                                "semantic": True, "operations": operations(manifests, **program)})
     return export_json(str(database))
 
 
-if __name__ == "__main__":
+def write(output, **options):
+    """Author a tool and store it as `output`."""
     with tempfile.TemporaryDirectory() as temporary:
-        document = build(temporary)
-    OUTPUT.parent.mkdir(parents=True, exist_ok=True)
-    OUTPUT.write_text(document, encoding="utf-8", newline="\n")
-    print(f"Wrote {OUTPUT}")
+        document = build(temporary, **options)
+    output.parent.mkdir(parents=True, exist_ok=True)
+    output.write_text(document, encoding="utf-8", newline="\n")
+    print(f"Wrote {output}")
+
+
+if __name__ == "__main__":
+    write(OUTPUT)

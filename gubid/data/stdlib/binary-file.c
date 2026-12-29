@@ -83,6 +83,8 @@ static int open_create(const path_char *path) {
 }
 static FILE *open_fd(int fd) { return _fdopen(fd, "wb"); }
 static void close_fd(int fd) { _close(fd); }
+static int sync_file(FILE *file) { return _commit(_fileno(file)); }
+static void keep_permissions(int fd, const path_char *path) { (void)fd; (void)path; }
 static void remove_path(const path_char *path) { _wremove(path); }
 static int replace_path(const path_char *from, const path_char *to) {
     return MoveFileExW(from, to, MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH) ? 0 : IO_ERROR;
@@ -124,6 +126,12 @@ static int open_create(const path_char *path) {
 }
 static FILE *open_fd(int fd) { return fdopen(fd, "wb"); }
 static void close_fd(int fd) { close(fd); }
+static int sync_file(FILE *file) { return fsync(fileno(file)); }
+/* mkstemp creates owner-only files; a replacement keeps the permissions of the old file. */
+static void keep_permissions(int fd, const path_char *path) {
+    struct stat status;
+    if (stat(path, &status) == 0) (void)fchmod(fd, status.st_mode & 0777);
+}
 static void remove_path(const path_char *path) { unlink(path); }
 static int replace_path(const path_char *from, const path_char *to) {
     return rename(from, to) == 0 ? 0 : io_error();
@@ -194,6 +202,7 @@ static int64_t write_bytes(gubid_text path_text, gubid_bytes bytes, int replace,
     if (error) return error;
     int fd = replace ? open_temporary(path, &temporary) : open_create(path);
     if (fd < 0) { error = io_error(); free(path); return error; }
+    if (replace) keep_permissions(fd, path);
     FILE *file = open_fd(fd);
     if (!file) {
         error = io_error();
@@ -209,6 +218,8 @@ static int64_t write_bytes(gubid_text path_text, gubid_bytes bytes, int replace,
         if (!count) { error = IO_ERROR; break; }
         offset += count;
     }
+    /* A replacement must reach the disk before it takes the place of the old file. */
+    if (!error && replace && (fflush(file) != 0 || sync_file(file) != 0)) error = IO_ERROR;
     if (fclose(file) != 0 && !error) error = IO_ERROR;
     if (!error && replace) error = replace_path(temporary, path);
     if (temporary && error) remove_path(temporary);

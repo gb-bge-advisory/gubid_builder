@@ -227,6 +227,11 @@ def main(argv=None):
     inspector.add_argument("--name", default="gubid-inspect", help="New executable name")
     inspector.add_argument("--cc", help="C compiler executable")
     inspector.add_argument("--ar", default="ar", help="Archiver executable")
+    editor = commands.add_parser("editor-build", help="Build the database editor written in GUBID")
+    editor.add_argument("--output", default="build", help="Build folder (default: ./build)")
+    editor.add_argument("--name", default="gubid-edit", help="New executable name")
+    editor.add_argument("--cc", help="C compiler executable")
+    editor.add_argument("--ar", default="ar", help="Archiver executable")
     gaps = commands.add_parser("intention-gaps",
                                help="List functions, parameters and variables whose intention is missing or unclear")
     gaps.add_argument("path", help="Path to the code database")
@@ -449,12 +454,14 @@ def _dispatch(args):
             return 0
         if args.command in ("store-check", "store-export"):
             raise ValueError("Not a GUBID database directory")
-        if args.command == "inspector-build":
-            from .native_build import build_inspector
+        if args.command in ("inspector-build", "editor-build"):
+            from .native_build import build_editor, build_inspector
 
-            executable = build_inspector(args.output, args.name, cc=args.cc or ("gcc" if os.name == "nt" else "cc"),
-                                         ar=args.ar)
-            print(f"Inspector: {executable}")
+            builder, label = ((build_inspector, "Inspector") if args.command == "inspector-build"
+                              else (build_editor, "Editor"))
+            executable = builder(args.output, args.name, cc=args.cc or ("gcc" if os.name == "nt" else "cc"),
+                                 ar=args.ar)
+            print(f"{label}: {executable}")
             return 0
         if args.command == "stdlib-list":
             print(json.dumps(catalog(), indent=2))
