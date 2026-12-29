@@ -19,6 +19,7 @@ from .intention import describe_node, read_library, set_intention
 from .helper import apply_batch, inspect_function, inspect_node, inspect_nodes, search_nodes
 from .library import bind_function, export_function, library_info, set_library_id
 from .migration import migration_preflight
+from .show import show_functions
 from .stdlib import catalog, import_source
 from .store import is_store
 
@@ -26,6 +27,7 @@ from .store import is_store
 _STORE_READS = frozenset((
     "compile-c", "function-inspect", "node-inspect", "nodes-inspect", "nodes-search", "validate", "export",
     "edges", "edges-batch", "graph-query-batch", "intention-graph", "intention-gaps", "build", "library-build",
+    "function-show", "library-info",
 ))
 _STORE_WRITES = frozenset(("intention-set", "library-id", "library-export", "library-bind"))
 _UNIMPLEMENTED_HELP = "Development build: empty function bodies warn and fail only when called"
@@ -184,6 +186,13 @@ def main(argv=None):
     gaps.add_argument("path", help="Path to the code database")
     gaps.add_argument("--lower", type=int, help="Inclusive minimum node ID")
     gaps.add_argument("--max-results", type=int, default=100)
+    show = commands.add_parser("function-show",
+                               help="Show functions and their callees as readable pseudocode with node IDs")
+    show.add_argument("path", help="Code database: SQLite file or GUBID directory")
+    show.add_argument("node_ids", type=int, nargs="*",
+                      help="Function node IDs (default: every exported function and the entry)")
+    show.add_argument("--export", type=int, action="append", default=[], help="Exported function by external ID")
+    show.add_argument("--ids", action="store_true", help="Append @node_id to every expression, for editing")
     for name in ("init", "migrate", "validate", "edges", "edges-batch", "graph-query-batch", "export", "import", "example",
                  "compile-c", "build", "library-id", "library-export", "library-bind",
                  "library-info", "library-build", "example-library", "example-consumer",
@@ -191,8 +200,10 @@ def main(argv=None):
                  "library-intentions", "stdlib-source", "graph-apply", "function-inspect", "node-inspect", "nodes-inspect", "nodes-search",
                  "migration-preflight"):
         command = commands.add_parser(name)
-        command.add_argument("path", help=("Path to the compiled library" if name == "library-intentions"
-                                           else "Path to the SQLite code database"))
+        command.add_argument("path", help=(
+            "Path to the compiled library" if name == "library-intentions" else
+            "Code database: SQLite file or GUBID directory"
+            if name in _STORE_READS | _STORE_WRITES | {"graph-apply"} else "Path to the SQLite code database"))
         if name == "migration-preflight":
             command.add_argument("--table-count", type=int, choices=(9, 10), default=9,
                                  help="Database directory layout (default: 9; use 10 for byte constants)")
@@ -395,6 +406,9 @@ def _dispatch(args):
                     document = json.load(source)
             print(json.dumps(apply_batch(args.path, document, preview=args.preview,
                                          max_operations=args.max_operations), indent=2))
+            return 0
+        if args.command == "function-show":
+            sys.stdout.write(show_functions(args.path, args.node_ids, export_ids=args.export, show_ids=args.ids))
             return 0
         if args.command == "function-inspect":
             print(json.dumps(inspect_function(args.path, args.node_id, max_nodes=args.max_nodes,

@@ -12,10 +12,11 @@ from unittest.mock import patch
 
 from gubid.build import build, build_library
 from gubid.database import initialize
-from gubid.example import create_consumer_example, create_example
+from gubid.example import create_consumer_example, create_control_example, create_example
 from gubid.helper import (_apply_batch_connection, _recursive_groups, apply_batch, inspect_function,
                           inspect_node, inspect_nodes, search_nodes)
 from gubid.interchange import export_json
+from gubid.show import show_functions
 from gubid.spec import BUILTINS, NodeKind as K, RESERVED_NODE_ID_MAX
 from gubid.stdlib import catalog
 
@@ -3793,6 +3794,29 @@ class HelperTests(unittest.TestCase):
                               str(self.path), str(self.base)], capture_output=True, text=True,
                              cwd=ROOT, check=True)
         self.assertEqual(json.loads(run.stdout)["functions"][0]["activated"], 0)
+
+
+class FunctionShowTests(unittest.TestCase):
+    def test_shows_functions_and_imports_as_readable_code_with_node_ids(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            loop, consumer = root / "loop.sqlite", root / "consumer.sqlite"
+            create_control_example(loop)
+            create_consumer_example(consumer)
+
+            text = show_functions(loop)
+            self.assertRegex(text, r"let v\d+: int64 = 0 ")
+            self.assertRegex(text, r"\n    while less\(v\d+, 4\):  \[\d+\]\n        v\d+ = add\(v\d+, 1\)")
+            self.assertRegex(show_functions(loop, show_ids=True), r"add\(v\d+@\d+, 1@\d+\)@\d+")
+            self.assertRegex(show_functions(consumer), r"L\d+:\d+ \(import, node \d+\)")
+
+            result = subprocess.run(
+                [sys.executable, "-m", "gubid", "function-show", str(loop), str(RESERVED_NODE_ID_MAX + 1)],
+                cwd=ROOT, capture_output=True, text=True, check=False)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertEqual(result.stdout, text)
+            with self.assertRaisesRegex(ValueError, "export"):
+                show_functions(loop, export_ids=[99])
 
 
 if __name__ == "__main__":

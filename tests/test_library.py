@@ -330,6 +330,13 @@ class LibraryTests(unittest.TestCase):
         self.assertEqual(info["exports"][0]["external_id"], 8)
         self.assertEqual(info["imports"][0]["local_node_id"], local_id)
 
+        store = self.root / "cli-store"
+        for args in (["store-create", str(path), str(store)], ["library-info", str(store)]):
+            result = subprocess.run([sys.executable, "-m", "gubid", *args],
+                                    capture_output=True, text=True, check=False)
+            self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(json.loads(result.stdout), info)
+
     def test_library_requires_identity_and_public_external_id(self):
         draft = self.root / "draft.sqlite"
         create_example(draft)

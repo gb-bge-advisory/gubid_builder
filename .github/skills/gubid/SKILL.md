@@ -94,7 +94,10 @@ shared or static GUBID libraries. Registry versions and exact grammar:
 
 ## Using the helper
 
-- `python -m gubid --help` lists commands. Inspect with `node-inspect`,
+- `python -m gubid --help` lists commands. Read code with
+  `function-show DATABASE [FUNCTION_ID ...]` (readable pseudocode with intentions
+  and statement node IDs; `--export N`, `--ids` for every expression ID).
+  Inspect with `node-inspect`,
   `nodes-inspect`, `nodes-search`, `edges`, `graph-query-batch`,
   `function-inspect` and `intention-graph`; edit with `graph-apply` (atomic,
   `--preview` to roll back). Operations and fields: `Human-AI/Architecture.md`.
@@ -105,7 +108,7 @@ shared or static GUBID libraries. Registry versions and exact grammar:
   empty one, `store-create SOURCE DIRECTORY` imports SQLite and
   `store-export DIRECTORY NEW.sqlite` writes it back. Read, build and authoring
   commands (`graph-apply`, `intention-set`, `library-id`, `library-export`,
-  `library-bind`) accept it; `store-check DIRECTORY` verifies it.
+  `library-bind`, `library-info`, `function-show`) accept it; `store-check DIRECTORY` verifies it.
 - To build a program that is still being written, leave missing function bodies
   empty and use `build --allow-unimplemented` (graph batches:
   `"allow_unimplemented":true` with semantic executable validation).

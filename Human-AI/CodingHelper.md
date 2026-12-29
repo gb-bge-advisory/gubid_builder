@@ -60,6 +60,12 @@ The function builder accepts `intention`, `result_intention`,
 `return_argument_intention` and an `intention` on each argument entry, so
 an agent can describe the interface when creating it.
 
+`function-show DATABASE [FUNCTION_ID ...]` renders functions, everything they
+call and the imported signatures as pseudocode, with intentions and the node ID
+of each statement. Without IDs it shows all exports and the entry; `--export N`
+selects by external ID and `--ids` adds `@ID` to every expression. The output is
+a reading view, not an input language.
+
 For reading, `node-inspect`/`nodes-inspect`, `nodes-search`, `edges`,
 `graph-query-batch` and `function-inspect` expose IDs, intentions, references,
 ordered edges and static function structure. Function inspection includes
