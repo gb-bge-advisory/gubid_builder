@@ -48,9 +48,9 @@ Windows, or an explicitly selected `--cc`/`--ar`); it is not yet a
 self-hosted compiler or a complete bundled toolchain. Generated applications
 need no Python. A Windows package must be built on Windows; cross-compiling a
 GUBID application from Linux does not cross-build the Python compiler.
-`.github/workflows/compiler-package.yml` describes a Windows build and smoke
-test. A packaged Linux compiler has been smoke-tested; packaging and actual
-execution on Windows/macOS remain to be verified. Linux packages depend on a
+`.github/workflows/compiler-package.yml` packages the compiler on Linux, Windows
+and macOS, runs a program it builds, builds the GUBID editor with it and keeps
+each package as a workflow artifact. Linux packages depend on a
 compatible OS and glibc. Review third-party dependency licenses and toolchain
 redistribution terms before publishing a release.
 

@@ -24,8 +24,9 @@ status changes, and keep history elsewhere.
   graph changes in GUBID, done for single changes: the editor (`editor-build`,
   `scripts/generate_editor.py`) changes intentions and constant values, adds
   and removes nodes and edges with the library 83 check, and grows the file;
-  exports, imports and batches still go through Python; (4) the compiler,
-  next.
+  exports, imports and batches still go through Python; (4) the compiler, not
+  started: question 2 of `self-hosting-stages-3-4.md` is unanswered and its
+  default puts performance and library use first.
   Priority B is in good shape:
   three evaluation rounds, the last passed by all three models
   ([results](../evaluation/results.md)); programs are written using
