@@ -1,0 +1,16 @@
+{
+  "library_id": 84,
+  "label": "process",
+  "version": 1,
+  "source": "process.c",
+  "abi": "gubid-process-v1",
+  "functions": [
+    {"external_id": 1, "label": "argument_count", "parameters": [], "result": "int64", "throws": [12, 13]},
+    {"external_id": 2, "label": "argument", "parameters": ["int64"], "result": "text", "throws": [9, 12, 13, 16]},
+    {"external_id": 3, "label": "write_output", "parameters": ["text"], "result": "int64", "throws": [12]},
+    {"external_id": 4, "label": "write_error", "parameters": ["text"], "result": "int64", "throws": [12]},
+    {"external_id": 5, "label": "read_input", "parameters": [], "result": "text", "throws": [9, 12, 13]},
+    {"external_id": 6, "label": "format_int64", "parameters": ["int64"], "result": "text", "throws": [13]},
+    {"external_id": 7, "label": "parse_int64", "parameters": ["text"], "result": "int64", "throws": [18]}
+  ]
+}

@@ -251,6 +251,7 @@ class _Compiler:
         self.uses_binary_file = False
         self.uses_numeric_buffer = False
         self.uses_positioned_file = False
+        self.uses_process = False
         self.lines = []
         self.next_temp = 0
         self.uses_add = False
@@ -704,7 +705,8 @@ class _Compiler:
                     raise CompileError(f"Unknown standard library {library_id}")
             if entry is not None and entry.get("abi") in (
                 "gubid-text-io-v1", "gubid-bytes-v1", "gubid-binary-file-v1",
-                "gubid-numeric-buffer-v1", "gubid-positioned-file-v1", "gubid-storage-path-v1"
+                "gubid-numeric-buffer-v1", "gubid-positioned-file-v1", "gubid-storage-path-v1",
+                "gubid-process-v1"
             ):
                 function = next((item for item in entry["functions"]
                                  if item["external_id"] == external_id), None)
@@ -730,6 +732,7 @@ class _Compiler:
                 self.uses_binary_file |= entry["abi"] == "gubid-binary-file-v1"
                 self.uses_numeric_buffer |= entry["abi"] == "gubid-numeric-buffer-v1"
                 self.uses_positioned_file |= entry["abi"] == "gubid-positioned-file-v1"
+                self.uses_process |= entry["abi"] == "gubid-process-v1"
             else:
                 self.node(function_id, K.EXTERNAL_FUNCTION)
                 children = self.children(function_id)
@@ -1367,6 +1370,8 @@ static int gubid_add(int64_t a, int64_t b, int64_t *result) {
             external_prototypes += "extern void gubid_numeric_buffer_cleanup(void);\n"
         if self.uses_positioned_file:
             external_prototypes += "extern void gubid_positioned_file_cleanup(void);\n"
+        if self.uses_process:
+            external_prototypes += "extern void gubid_process_cleanup(void);\n"
         functions = "\n".join(self.functions[node_id] for node_id in sorted(self.functions))
         matcher = ""
         if self.uses_catch:
@@ -1401,6 +1406,8 @@ static int gubid_add(int64_t a, int64_t b, int64_t *result) {
         self.function(self.entry)
         if self.signatures[self.entry] or self.return_types[self.entry] != BUILTINS["int64_type"]:
             raise CompileError("Entry must take no arguments and return int64")
+        command = any(library_id == 84 and source == 1
+                      for library_id, _, source, _ in self.imports_used)
         return (
             self.render() + "\nint main(void) {\n"
             + "    int64_t result;\n"
@@ -1414,17 +1421,24 @@ static int gubid_add(int64_t a, int64_t b, int64_t *result) {
             + ("        gubid_binary_file_cleanup();\n" if self.uses_binary_file else "")
             + ("        gubid_numeric_buffer_cleanup();\n" if self.uses_numeric_buffer else "")
             + ("        gubid_positioned_file_cleanup();\n" if self.uses_positioned_file else "")
+            + ("        gubid_process_cleanup();\n" if self.uses_process else "")
             + "        /* gubid dependency cleanup */\n"
             + "        return 1;\n"
             + "    }\n"
-            + '    printf("%" PRId64 "\\n", result);\n'
+            # A program that imports the process library writes its own output;
+            # its result is the exit status instead of being printed.
+            + ('    if (result < 0 || result > 255) {\n'
+               '        fprintf(stderr, "GUBID error: exit status %" PRId64 " is outside 0..255\\n", result);\n'
+               '        result = 1;\n'
+               '    }\n' if command else '    printf("%" PRId64 "\\n", result);\n')
             + ("    gubid_io_cleanup();\n" if self.uses_io else "")
             + ("    gubid_bytes_cleanup();\n" if self.uses_bytes else "")
             + ("    gubid_binary_file_cleanup();\n" if self.uses_binary_file else "")
             + ("    gubid_numeric_buffer_cleanup();\n" if self.uses_numeric_buffer else "")
             + ("    gubid_positioned_file_cleanup();\n" if self.uses_positioned_file else "")
+            + ("    gubid_process_cleanup();\n" if self.uses_process else "")
             + "    /* gubid dependency cleanup */\n"
-            + "    return 0;\n}\n"
+            + ("    return (int)result;\n}\n" if command else "    return 0;\n}\n")
         )
 
     def compile_library(self):

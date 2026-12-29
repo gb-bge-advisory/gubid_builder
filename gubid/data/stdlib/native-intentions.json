@@ -1,4 +1,13 @@
 {
+  "84": {
+    "1": "Return the number of command-line arguments after the program name.",
+    "2": "Return the command-line argument at a zero-based index after the program name.",
+    "3": "Write text to standard output and return the number of bytes written.",
+    "4": "Write text to standard error and return the number of bytes written.",
+    "5": "Read all of standard input as UTF-8 text.",
+    "6": "Format an integer as decimal text.",
+    "7": "Read a decimal integer with an optional minus sign; reject anything else or an out-of-range value."
+  },
   "2": {
     "1": "Read an entire UTF-8 text file and reject invalid UTF-8.",
     "2": "Create a new UTF-8 text file without overwriting an existing file.",

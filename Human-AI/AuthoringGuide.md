@@ -109,6 +109,30 @@ already exists, `16` bounds, `18` numeric range. Inline operators add their own.
 - `intention`: `node`, `value`. `signature_intentions`: `function`,
   `parameters`, `result`.
 
+## Write a command-line program
+
+An executable program starts at its entry function, which takes no arguments and
+returns `int64`: `{"op": "entry", "node": "main"}`. Check such a batch with
+`"profile": "executable", "semantic": true` and build it with
+`python3 -m gubid build PROGRAM --name NEW-NAME`.
+
+Arguments, standard streams and decimal numbers are the `process` library (84),
+imported with `standard_function`:
+
+| Operation | Function |
+|---|---|
+| 1 | `() -> int64` number of arguments after the program name |
+| 2 | `(int64) -> text` argument at a zero-based index |
+| 3, 4 | `(text) -> int64` write to standard output / standard error |
+| 5 | `() -> text` all of standard input |
+| 6 | `(int64) -> text` decimal form of a number |
+| 7 | `(text) -> int64` number read from decimal text |
+
+Without this library the program prints the value its entry returns. A program
+that imports it writes its own output, and the value returned is its exit
+status (0 to 255). An uncaught exception still prints an error and exits 1.
+Text is UTF-8 and streams are written without newline translation.
+
 ## Use a library someone else built
 
 A compiled GUBID library is its `.library.json` manifest, the library file it

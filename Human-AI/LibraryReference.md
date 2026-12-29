@@ -391,3 +391,15 @@ Call an operation as `library:operation` (for example 6:28).
 |---|---|---|
 | 1 | `(int64) -> int64` | Return the work buffer size the graph check needs. |
 | 2 | `(int64, int64, int64, int64) -> int64` | Check the references and containment of the stored graph. |
+
+## Library 84 (`process.c`)
+
+| Operation | Signature | Intention |
+|---|---|---|
+| 1 | `() -> int64` | Return the number of command-line arguments after the program name. |
+| 2 | `(int64) -> text` | Return the command-line argument at a zero-based index after the program name. |
+| 3 | `(text) -> int64` | Write text to standard output and return the number of bytes written. |
+| 4 | `(text) -> int64` | Write text to standard error and return the number of bytes written. |
+| 5 | `() -> text` | Read all of standard input as UTF-8 text. |
+| 6 | `(int64) -> text` | Format an integer as decimal text. |
+| 7 | `(text) -> int64` | Read a decimal integer with an optional minus sign; reject anything else or an out-of-range value. |

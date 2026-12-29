@@ -59,6 +59,7 @@ def catalog(version=None):
         if version != 5:
             data["libraries"].append(json.loads((ROOT / "storage-path.json").read_text(encoding="utf-8")))
         if version in (None, 7):
+            data["libraries"].append(json.loads((ROOT / "process.json").read_text(encoding="utf-8")))
             positioned = next(item for item in data["libraries"] if item["library_id"] == 6)
             positioned["functions"].extend(json.loads(
                 (ROOT / "positioned-buffer-functions.json").read_text(encoding="utf-8")))
@@ -177,6 +178,7 @@ def resolve(required, root, cc, ar, linkage="static"):
                     (5, "gubid-numeric-buffer-v1"),
                     (6, "gubid-positioned-file-v1"),
                     (8, "gubid-storage-path-v1"),
+                    (84, "gubid-process-v1"),
                 ):
                     source = ROOT / source_name
                     obj = stage / f"stdlib-{library_id}.o"
@@ -234,6 +236,7 @@ def _resolve_shared(needed, root, cc, target):
             (5, "gubid-numeric-buffer-v1"),
             (6, "gubid-positioned-file-v1"),
             (8, "gubid-storage-path-v1"),
+            (84, "gubid-process-v1"),
         ):
             raise ValueError(f"Unsupported standard-library ABI: {abi}")
         name = _shared_name(f"gubid-stdlib-t9-b{version}-l{library_id}", target)

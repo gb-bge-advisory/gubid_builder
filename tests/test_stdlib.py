@@ -154,7 +154,7 @@ class StandardLibraryTests(unittest.TestCase):
         document["bundle_version"] = 4
         document["libraries"].append(document["libraries"][0])
         (self.root / "catalog.json").write_text(json.dumps(document))
-        for library_id in (5, 6, 8):
+        for library_id in (5, 6, 8, 84):
             entry = entries[library_id]
             (self.root / entry["source"].replace(".c", ".json")).write_text(json.dumps(entry))
         (self.root / "positioned-buffer-functions.json").write_text("[]")

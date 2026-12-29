@@ -1,0 +1,236 @@
+/* Command-line arguments, standard streams and decimal integers (library 84). */
+#include <stdint.h>
+#include <stddef.h>
+#include <inttypes.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#ifdef _WIN32
+#include <windows.h>
+#include <shellapi.h>
+#include <fcntl.h>
+#include <io.h>
+#elif defined(__APPLE__)
+#include <crt_externs.h>
+#endif
+
+typedef struct { const unsigned char *data; size_t length; } gubid_text;
+enum { INVALID_UTF8 = 9, IO_ERROR = 12, ALLOCATION = 13, BOUNDS = 16, NUMERIC_RANGE = 18 };
+
+typedef struct allocation {
+    void *data;
+    struct allocation *next;
+} allocation;
+static allocation *allocations;
+
+void gubid_process_cleanup(void) {
+    while (allocations) {
+        allocation *next = allocations->next;
+        free(allocations->data);
+        free(allocations);
+        allocations = next;
+    }
+}
+
+static int valid_utf8(const unsigned char *s, size_t n) {
+    size_t i = 0;
+    while (i < n) {
+        unsigned char c = s[i++];
+        size_t extra;
+        unsigned char low = 0x80, high = 0xbf;
+        if (c < 0x80) continue;
+        if (c >= 0xc2 && c <= 0xdf) extra = 1;
+        else if (c >= 0xe0 && c <= 0xef) {
+            extra = 2;
+            if (c == 0xe0) low = 0xa0;
+            if (c == 0xed) high = 0x9f;
+        } else if (c >= 0xf0 && c <= 0xf4) {
+            extra = 3;
+            if (c == 0xf0) low = 0x90;
+            if (c == 0xf4) high = 0x8f;
+        } else return 0;
+        if (n - i < extra || s[i] < low || s[i] > high) return 0;
+        for (i++; --extra; i++)
+            if (s[i] < 0x80 || s[i] > 0xbf) return 0;
+    }
+    return 1;
+}
+
+/* Keep a heap block as a text result until cleanup; frees it on failure. */
+static int64_t keep(unsigned char *data, size_t length, gubid_text *result) {
+    if (!valid_utf8(data, length)) {
+        free(data);
+        return INVALID_UTF8;
+    }
+    allocation *item = malloc(sizeof(*item));
+    if (!item) {
+        free(data);
+        return ALLOCATION;
+    }
+    item->data = data;
+    item->next = allocations;
+    allocations = item;
+    result->data = data;
+    result->length = length;
+    return 0;
+}
+
+/* Read a stream to its end into a new block. */
+static int64_t read_all(FILE *file, unsigned char **out, size_t *length) {
+    size_t used = 0, capacity = 4096;
+    unsigned char *data = malloc(capacity);
+    if (!data) return ALLOCATION;
+    for (;;) {
+        used += fread(data + used, 1, capacity - used, file);
+        if (used < capacity) break;
+        unsigned char *larger = capacity > SIZE_MAX / 2 ? NULL : realloc(data, capacity * 2);
+        if (!larger) {
+            free(data);
+            return ALLOCATION;
+        }
+        data = larger;
+        capacity *= 2;
+    }
+    if (ferror(file)) {
+        free(data);
+        return IO_ERROR;
+    }
+    *out = data;
+    *length = used;
+    return 0;
+}
+
+/* Count the arguments after the program name; copy the one at `index` when `out` is set. */
+static int64_t arguments(int64_t index, int64_t *count, unsigned char **out, size_t *length) {
+#ifdef _WIN32
+    int total = 0;
+    wchar_t **values = CommandLineToArgvW(GetCommandLineW(), &total);
+    if (!values) return ALLOCATION;
+    int64_t status = 0;
+    *count = total > 0 ? total - 1 : 0;
+    if (out) {
+        if (index < 0 || index >= *count) status = BOUNDS;
+        else {
+            int size = WideCharToMultiByte(CP_UTF8, WC_ERR_INVALID_CHARS, values[index + 1], -1,
+                                           NULL, 0, NULL, NULL);
+            if (!size) status = INVALID_UTF8;
+            else if (!(*out = malloc((size_t)size))) status = ALLOCATION;
+            else if (!WideCharToMultiByte(CP_UTF8, WC_ERR_INVALID_CHARS, values[index + 1], -1,
+                                          (char *)*out, size, NULL, NULL)) {
+                free(*out);
+                status = INVALID_UTF8;
+            } else *length = (size_t)size - 1;
+        }
+    }
+    LocalFree(values);
+    return status;
+#else
+    const char *value = NULL;
+#ifdef __APPLE__
+    int total = *_NSGetArgc();
+    char **values = *_NSGetArgv();
+    *count = total > 0 ? total - 1 : 0;
+    if (out && index >= 0 && index < *count) value = values[index + 1];
+#else
+    unsigned char *line;
+    size_t size;
+    FILE *file = fopen("/proc/self/cmdline", "rb");
+    if (!file) return IO_ERROR;
+    int64_t status = read_all(file, &line, &size);
+    fclose(file);
+    if (status) return status;
+    int64_t seen = -1;
+    for (size_t start = 0; start < size;) {
+        const unsigned char *end = memchr(line + start, 0, size - start);
+        if (!end) break;
+        if (seen == index && index >= 0) value = (const char *)line + start;
+        seen++;
+        start = (size_t)(end - line) + 1;
+    }
+    *count = seen > 0 ? seen : 0;
+#endif
+    int64_t result = 0;
+    if (out) {
+        if (!value) result = BOUNDS;
+        else {
+            *length = strlen(value);
+            if (!(*out = malloc(*length + 1))) result = ALLOCATION;
+            else memcpy(*out, value, *length + 1);
+        }
+    }
+#ifndef __APPLE__
+    free(line);
+#endif
+    return result;
+#endif
+}
+
+static void binary_mode(FILE *file) {
+#ifdef _WIN32
+    _setmode(_fileno(file), _O_BINARY);
+#else
+    (void)file;
+#endif
+}
+
+static int64_t write_stream(FILE *file, gubid_text text, int64_t *result) {
+    binary_mode(file);
+    if (text.length && fwrite(text.data, 1, text.length, file) != text.length) return IO_ERROR;
+    if (fflush(file)) return IO_ERROR;
+    *result = (int64_t)text.length;
+    return 0;
+}
+
+int64_t gubid_lib_84_fn_1(int64_t *result) {
+    return arguments(0, result, NULL, NULL);
+}
+
+int64_t gubid_lib_84_fn_2(int64_t index, gubid_text *result) {
+    unsigned char *data = NULL;
+    size_t length = 0;
+    int64_t count;
+    int64_t status = arguments(index, &count, &data, &length);
+    return status ? status : keep(data, length, result);
+}
+
+int64_t gubid_lib_84_fn_3(gubid_text text, int64_t *result) {
+    return write_stream(stdout, text, result);
+}
+
+int64_t gubid_lib_84_fn_4(gubid_text text, int64_t *result) {
+    return write_stream(stderr, text, result);
+}
+
+int64_t gubid_lib_84_fn_5(gubid_text *result) {
+    unsigned char *data;
+    size_t length;
+    binary_mode(stdin);
+    int64_t status = read_all(stdin, &data, &length);
+    return status ? status : keep(data, length, result);
+}
+
+int64_t gubid_lib_84_fn_6(int64_t value, gubid_text *result) {
+    char digits[24];
+    int length = snprintf(digits, sizeof(digits), "%" PRId64, value);
+    unsigned char *data = length > 0 ? malloc((size_t)length) : NULL;
+    if (!data) return ALLOCATION;
+    memcpy(data, digits, (size_t)length);
+    return keep(data, (size_t)length, result);
+}
+
+int64_t gubid_lib_84_fn_7(gubid_text text, int64_t *result) {
+    size_t i = text.length && text.data[0] == '-';
+    int negative = (int)i;
+    int64_t value = 0;
+    if (i == text.length) return NUMERIC_RANGE;
+    /* Accumulate downwards: the negative range is the larger one. */
+    for (; i < text.length; i++) {
+        if (text.data[i] < '0' || text.data[i] > '9') return NUMERIC_RANGE;
+        int digit = text.data[i] - '0';
+        if (value < (INT64_MIN + digit) / 10) return NUMERIC_RANGE;
+        value = value * 10 - digit;
+    }
+    if (!negative && value == INT64_MIN) return NUMERIC_RANGE;
+    *result = negative ? value : -value;
+    return 0;
+}

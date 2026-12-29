@@ -200,7 +200,8 @@ def _libraries(manifests, required, cc, expected_abis=None, expected_signatures=
             or document["abi"] not in (ABI, TYPED_ABI, AGGREGATE_ABI, NESTED_AGGREGATE_ABI, HANDLE_ABI,
                                         "gubid-text-io-v1", "gubid-bytes-v1",
                                         "gubid-binary-file-v1", "gubid-numeric-buffer-v1",
-                                        "gubid-positioned-file-v1", "gubid-storage-path-v1")
+                                        "gubid-positioned-file-v1", "gubid-storage-path-v1",
+                                        "gubid-process-v1")
             or document["target"] != target
             or not isinstance(document["exports"], list)
             or any(type(item) is not int or not 0 < item < 2**63
@@ -250,7 +251,8 @@ def _libraries(manifests, required, cc, expected_abis=None, expected_signatures=
         if library_id in available:
             previous, previous_archive = available[library_id]
             native = {"gubid-text-io-v1", "gubid-bytes-v1", "gubid-binary-file-v1",
-                      "gubid-numeric-buffer-v1", "gubid-positioned-file-v1", "gubid-storage-path-v1"}
+                      "gubid-numeric-buffer-v1", "gubid-positioned-file-v1", "gubid-storage-path-v1",
+                      "gubid-process-v1"}
             current_metadata = {key: value for key, value in document.items() if key != "archive"}
             previous_metadata = {key: value for key, value in previous.items() if key != "archive"}
             if (document["abi"] in native and document.get("bundle_version") is not None
@@ -390,7 +392,7 @@ def build(database, name, cc="cc", windows=False, output_root=None, libraries=()
     )
     cleanup_names = {2: "gubid_io_cleanup", 3: "gubid_bytes_cleanup",
                      4: "gubid_binary_file_cleanup", 5: "gubid_numeric_buffer_cleanup",
-                     6: "gubid_positioned_file_cleanup"}
+                     6: "gubid_positioned_file_cleanup", 84: "gubid_process_cleanup"}
     direct = {library_id for library_id, _, source_kind, _ in imports if source_kind == 1}
     transitive = {item["library_id"] for item in requirements if item["source"] == 1}
     extra_cleanup = [cleanup_names[item] for item in sorted(transitive - direct)
