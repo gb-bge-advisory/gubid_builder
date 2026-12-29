@@ -177,6 +177,19 @@ int64_t gubid_lib_8_fn_5(gubid_text directory, int64_t *result) {
     return error;
 }
 
+int64_t gubid_lib_8_fn_6(gubid_text directory, int64_t *result) {
+    path_char *path = NULL;
+    int error = convert_path(directory, &path);
+#ifdef _WIN32
+    if (!error && !CreateDirectoryW(path, NULL)) error = win_error(GetLastError());
+#else
+    if (!error && mkdir(path, 0777)) error = posix_error();
+#endif
+    free(path);
+    if (!error) *result = 0;
+    return error;
+}
+
 int64_t gubid_lib_8_fn_4(int64_t *result) {
 #ifdef _WIN32
     *result = 0;

@@ -52,6 +52,10 @@ jobs:
           "$compiler" tool-build --output build/smoke-tool
           "build/smoke-tool/test-versions/gubid$exe" edit build/smoke-program add-node 4 "A block."
           "$compiler" store-check build/smoke-program
+          "build/smoke-tool/test-versions/gubid$exe" store-init build/smoke-native
+          "build/smoke-tool/test-versions/gubid$exe" check build/smoke-native
+          "build/smoke-tool/test-versions/gubid$exe" function-show build/smoke-program
+          "$compiler" store-check build/smoke-native
       - uses: actions/upload-artifact@v7
         with:
           name: gubid-compiler-${{ runner.os }}-${{ runner.arch }}

@@ -294,3 +294,14 @@ These defaults were applied first and then confirmed by the user's answers:
 - Afterwards, review what adding the type taught: helpers or language changes
   that would have made it better or faster go into the plan.
 
+## 26. Float details, license and unimplemented functions (user, 2026-12-29)
+
+Answers given in advance, for the tasks they concern.
+
+- The first `float64` release also has trigonometry, exponential, logarithm and
+  power, besides arithmetic, comparisons, conversions, square root and rounding.
+- `float64` as text is the shortest text that reads back as the same value, the
+  same on every platform.
+- The license is Apache-2.0; add it before publishing release artifacts.
+- `allow_unimplemented` comes to `gubid graph-apply` after the first release.
+

@@ -61,13 +61,20 @@ work without Python or SQLite:
 
 ```sh
 python3 -m gubid tool-build --output build/tool
+build/tool/test-versions/gubid store-init program         # new empty database
+build/tool/test-versions/gubid check program              # verify the whole database
+build/tool/test-versions/gubid functions program          # one line per function
+build/tool/test-versions/gubid function-show program      # exports and entry as pseudocode
+build/tool/test-versions/gubid function-show program 1000000 --ids
 build/tool/test-versions/gubid inspect program            # entry and public functions
 build/tool/test-versions/gubid inspect program 1000027    # one node, its value and edges
 ```
 
-`inspect` never writes. It fails if another process holds the database, and it
-refuses a database left by an interrupted change until `store-check` has
-recovered it.
+`store-init`, `check` and `function-show` give the same database, result and
+text as `python3 -m gubid store-init`, `store-check` and `function-show`.
+`check`, `functions`, `function-show` and `inspect` never write. They fail if
+another process holds the database, and refuse a database left by an interrupted
+change until `store-check` has recovered it.
 
 `edit` changes the stored database itself. It sets intentions and the values of
 integer or text constants, and adds or removes nodes and edges:

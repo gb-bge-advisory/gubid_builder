@@ -9,6 +9,7 @@
     {"external_id": 2, "label": "publish_no_replace", "parameters": ["text", "text"], "result": "int64", "throws": [9, 10, 11, 12, 13, 14]},
     {"external_id": 3, "label": "remove_file", "parameters": ["text"], "result": "int64", "throws": [9, 10, 12, 13, 14]},
     {"external_id": 4, "label": "directory_sync_supported", "parameters": [], "result": "int64", "throws": []},
-    {"external_id": 5, "label": "make_directory", "parameters": ["text"], "result": "int64", "throws": [9, 10, 11, 12, 13, 14]}
+    {"external_id": 5, "label": "make_directory", "parameters": ["text"], "result": "int64", "throws": [9, 10, 11, 12, 13, 14]},
+    {"external_id": 6, "label": "create_directory", "parameters": ["text"], "result": "int64", "throws": [9, 10, 11, 12, 13, 14]}
   ]
 }

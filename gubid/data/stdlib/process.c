@@ -1,6 +1,7 @@
 /* Command-line arguments, standard streams, decimal integers and child processes (library 84). */
 #define _POSIX_C_SOURCE 200809L
 #define _DARWIN_C_SOURCE 1 /* _NSGetArgc and _NSGetEnviron */
+#define _CRT_RAND_S /* rand_s */
 #include <stdint.h>
 #include <stddef.h>
 #include <inttypes.h>
@@ -311,6 +312,24 @@ static int64_t spawn(char **values, size_t count, size_t length, int64_t *result
     return 0;
 }
 #endif
+
+/* A positive number below 2^62 from the system's random source, to tell apart new things. */
+int64_t gubid_lib_84_fn_10(int64_t *result) {
+    uint64_t value = 0;
+#ifdef _WIN32
+    unsigned int low, high;
+    if (rand_s(&low) || rand_s(&high)) return IO_ERROR;
+    value = (uint64_t)high << 32 | low;
+#else
+    FILE *source = fopen("/dev/urandom", "rb");
+    if (!source) return IO_ERROR;
+    size_t read = fread(&value, sizeof(value), 1, source);
+    fclose(source);
+    if (read != 1) return IO_ERROR;
+#endif
+    *result = (int64_t)(value % (UINT64_C(1) << 62)) + 1;
+    return 0;
+}
 
 /* An unset variable reads as empty. */
 int64_t gubid_lib_84_fn_9(gubid_text name, gubid_text *result) {

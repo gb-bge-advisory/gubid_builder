@@ -35,7 +35,8 @@ The first release compiles and edits GUBID without Python
 
 1. Done: `graph-apply` in GUBID, using the JSON library
    (`gubid graph-apply`). Left: `allow_unimplemented`.
-2. `store-init`, `function-show`, the function list and `check`.
+2. Done: `store-init`, `function-show`, the function list and `check`
+   (`gubid store-init`, `function-show`, `functions`, `check`).
 3. User libraries in `gubid build` and `library-build`.
 4. A floating-point type `float64` with explicit conversions and typed errors
    ([Questions.md](Questions.md) 24, 25), in both compilers, then JSON number

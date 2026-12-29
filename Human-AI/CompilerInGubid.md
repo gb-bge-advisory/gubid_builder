@@ -74,6 +74,12 @@ first of `cc`, `gcc`, `clang` that starts; a missing one is reported with the
 ways to install or name one. Programs that import user libraries are refused
 for now (use `python3 -m gubid build`), and linking is static.
 
+## Database creation and views
+
+`gubid store-init`, `check`, `functions` and `function-show` are authored by
+`scripts/generate_views.py`. `tests/test_views.py` compares them with the Python
+commands.
+
 ## Graph batches
 
 `gubid graph-apply DIRECTORY BATCH.json|- [--preview] [--brief]
@@ -86,7 +92,7 @@ result and exported tables with the Python tool. Differences: semantic refusals
 use the wording of the GUBID compiler, the failing operation is always named,
 and `allow_unimplemented` is not supported yet.
 
-Next: database creation, views (`function-show`) and user libraries in `build`.
+Next: user libraries in `build`.
 
 Slice 9 makes the same accept or refuse decision as the Python compiler for the
 language version, standard-library versions, database structure, types,

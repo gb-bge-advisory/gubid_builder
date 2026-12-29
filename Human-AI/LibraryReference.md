@@ -160,6 +160,7 @@ Call an operation as `library:operation` (for example 6:28).
 | 3 | `(text) -> int64` | Remove a file name; callers must separately synchronize its directory when required. |
 | 4 | `() -> int64` | Report whether this platform provides a directory synchronization implementation. |
 | 5 | `(text) -> int64` | Create one directory; an existing directory is accepted, its parent must exist. |
+| 6 | `(text) -> int64` | Create one new directory; fail when the name already exists, its parent must exist. |
 
 ## Library 9 (`page-io.json`)
 
@@ -406,3 +407,4 @@ Call an operation as `library:operation` (for example 6:28).
 | 7 | `(text) -> int64` | Read a decimal integer with an optional minus sign; reject anything else or an out-of-range value. |
 | 8 | `(bytes) -> int64` | Run a program without a shell, given its name and arguments each ending with NUL; return its exit status. |
 | 9 | `(text) -> text` | Return the value of an environment variable, or empty text when it is not set. |
+| 10 | `() -> int64` | Return a random positive number below 2 to the power 62. |

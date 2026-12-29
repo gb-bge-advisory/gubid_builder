@@ -407,10 +407,11 @@ def inspector_functions(p):
     b.give(status)
 
 
-def open_session(b, tool, path_argument):
+def open_session(b, tool, path_argument, *, counted=False):
     """Author statements that open the database named by an expression for reading.
 
-    Returns the record session and a record buffer.
+    Returns the record session and a record buffer. `counted` gives the session the page
+    count, which checking the whole database needs.
     """
     directory = b.local("directory", path_argument, "Database directory.", TEXT)
     path = call("bytes_of", directory)
@@ -436,6 +437,7 @@ def open_session(b, tool, path_argument):
     cache = b.local("cache", call("cache_create", file, i(16), identity, scratch), "Page cache.")
     write_set = b.local("write_set", call("write_set_create", cache, i(64)), "Empty write set.")
     # The header page declares the page count; reading records never allocates.
-    session = b.local("session", call("context_new", write_set, i(0)), "Record session.")
+    session = b.local("session", call("context_new", write_set,
+                                      call("page_count", cache) if counted else i(0)), "Record session.")
     buffer = b.local("buffer", call("allocate", i(4096)), "Record buffer.")
     return session, buffer
