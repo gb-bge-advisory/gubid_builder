@@ -346,3 +346,15 @@ code in GUBID without anything else.
   cross-joins data (no full SQL). Intermediate applications on the way are
   welcome.
 
+## 30. Records, function values and collections (user, 2026-12-29)
+
+- Existing databases keep working: records and function values are new node
+  kinds only, and `aggregate_get`/`aggregate_set` by index stay.
+- Lists and maps are handles, like buffers and files: copies of the value share
+  the content, `release` frees it and use after release raises an error. Also
+  provide two functions, one for lists and one for maps, that return a copy.
+- Lists and maps are typed and checked at compile time. Their element types
+  must later accept a `UnionedType` ([MainRequirement.md](../Requirements/MainRequirement.md)).
+- Variants have named cases, and the compiler requires every case to be
+  handled; optional values are one use of them.
+
