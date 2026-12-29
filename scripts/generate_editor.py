@@ -130,7 +130,8 @@ def _changes(p):
     numeric.do("store_word", arg("record"), i(16), magnitude)
     numeric.do("put_record", arg("context"), i(4), node, arg("record"), i(24), i(0))
     _done(numeric, "Updated node", node)
-    unsupported, _ = other.when({"not": equal(kind, i(int(NodeKind.TEXT_CONSTANT)))})
+    textual = {"or": [equal(kind, i(int(NodeKind.TEXT_CONSTANT))), equal(kind, i(int(NodeKind.RECORD_FIELD)))]}
+    unsupported, _ = other.when({"not": textual})
     _refuse(unsupported, "The node is not an integer, float64 or text constant")
     value = b.local("value", _argument_bytes(3), "New text as UTF-8.", BYTES)
     length = b.local("text_length", call("length", value), "Bytes of the new text.")

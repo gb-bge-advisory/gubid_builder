@@ -137,7 +137,7 @@ KIND_VERSIONS = {
     K.ARGUMENT_VALUE: 3, K.THROW: 3, K.TRY_CATCH_FINALLY: 3, K.TEXT_CONSTANT: 3, K.VARIABLE: 5,
     K.VARIABLE_DEFINITION: 5, K.VARIABLE_ASSIGNMENT: 5, K.VARIABLE_VALUE: 5, K.BYTES_CONSTANT: 8,
     K.AGGREGATE_TYPE: 14, K.AGGREGATE_VALUE: 14, K.CHECKED_FUNCTION_CALL: 16, K.REQUIRE: 23,
-    K.FLOAT64_CONSTANT: 24,
+    K.FLOAT64_CONSTANT: 24, K.RECORD_FIELD: 25,
 }
 CHECKED_EXTERNAL_VERSIONS = {
     **{6000 + external: 20 if external in (22, 23, 24) else 21 if external == 25 else 19
@@ -455,6 +455,41 @@ def declaration_functions(p):
     number(aggregate, arg("out"), arg("type"))
     b.give(i(0))
 
+    b = p.function("same_text", "Return whether two text buffers hold the same bytes.",
+                   (("left", INT, "Text buffer."), ("right", INT, "Text buffer.")))
+    count = b.local("text_size", call("word", arg("left"), i(0)), "Bytes of the first text.")
+    other, _ = b.when(not_(equal(count, call("word", arg("right"), i(0)))))
+    other.give(i(0))
+    at = b.local("text_at", i(0), "Byte being compared.")
+    loop = b.loop(less(at, count))
+    differs, _ = loop.when(not_(equal(call("byte", arg("left"), add(i(8), at)),
+                                      call("byte", arg("right"), add(i(8), at)))))
+    differs.give(i(0))
+    loop.assign(at, add(at, i(1)))
+    b.give(i(1))
+
+    b = p.function("field_name", "Check a named field and return its name as a new text buffer.", (STATE, NODE),
+                   result_intention="Text buffer.")
+    b.do("shape", arg("s"), arg("node"), i(int(K.RECORD_FIELD)), i(REFERENCE), i(0), i(0))
+    record = b.local("name_record", slot(RECORD), "Record buffer.")
+    size = b.local("name_record_size", call("load", slot(SESSION), record, i(5), arg("node")), "Record length.")
+    require(b, less(i(0), size), arg("node"), "the field has no name")
+    length = b.local("name_length", call("word", record, i(8)), "Bytes of the name.")
+    require(b, length, arg("node"), "the field has no name")
+    name = b.local("copied_name", call("text_buffer"), "Name.")
+    at = b.local("name_at", i(0), "Byte being copied.")
+    loop = b.loop(less(at, length))
+    loop.do("put_byte", name, call("byte", record, add(i(16), at)))
+    loop.assign(at, add(at, i(1)))
+    b.give(name)
+
+    b = p.function("field_type", "Return the type of a member of an aggregate type, a type or a named field.",
+                   (STATE, TYPED, ("index", INT, "Position of the member.")), result_intention="Type node.")
+    member = b.local("member", call("child", arg("s"), arg("type"), arg("index")), "Member node.")
+    named, _ = b.when(equal(call("kind_of", arg("s"), member), i(int(K.RECORD_FIELD))))
+    named.give(call("child", arg("s"), member, i(0)))
+    b.give(member)
+
     b = p.function("check_type", "Check a type and record the aggregate types it needs, fields first.",
                    (STATE, TYPED, DEPTH), result_intention="Number of fields it holds, nested ones included.")
     handle_field, _ = b.when(both(arg("depth"), call("is_handle", arg("type"))))
@@ -481,9 +516,19 @@ def declaration_functions(p):
     expanded = b.local("expanded", count, "Fields, nested ones included.")
     deepest = b.local("deepest", i(0), "Depth of the deepest aggregate field.")
     at = b.local("field_at", i(0), "Field being checked.")
+    names = b.local("field_names", call("vector", i(0)), "Names of the named fields.")
     loop = b.loop(less(at, count))
     loop.do("check_edge", arg("s"), arg("type"), at, i(REFERENCE))
-    field = loop.local("field_type", call("child", arg("s"), arg("type"), at), "Field type.")
+    member = loop.local("checked_member", call("child", arg("s"), arg("type"), at), "Member node.")
+    named, _ = loop.when(equal(call("kind_of", arg("s"), member), i(int(K.RECORD_FIELD))))
+    name = named.local("new_name", call("field_name", arg("s"), member), "Name of the field.")
+    earlier = named.local("earlier_name", i(0), "Name being compared.")
+    compared = named.loop(less(earlier, call("size", names)))
+    require(compared, not_(call("same_text", call("item", names, earlier), name)), arg("type"),
+            "two fields have the same name")
+    compared.assign(earlier, add(earlier, i(1)))
+    named.do("push", names, name)
+    field = loop.local("field_type", call("field_type", arg("s"), arg("type"), at), "Field type.")
     inner = loop.local("inner", call("check_type", arg("s"), field, add(arg("depth"), i(1))), "Nested fields.")
     loop.assign(expanded, add(expanded, inner))
     nested, _ = loop.when(call("is_aggregate", field))
@@ -492,6 +537,11 @@ def declaration_functions(p):
     deeper, _ = nested.when(less(deepest, {"divide": [field_size, i(1000000)]}))
     deeper.assign(deepest, {"divide": [field_size, i(1000000)]})
     loop.assign(at, add(at, i(1)))
+    at = b.local("freed_at", i(0), "Name being released.")
+    loop = b.loop(less(at, call("size", names)))
+    loop.do("free", call("item", names, at))
+    loop.assign(at, add(at, i(1)))
+    b.do("release", names)
     require(b, less(expanded, i(FIELD_LIMIT + 1)), arg("type"),
             "the aggregate type exceeds the expanded field limit")
     index = b.local("new_at", call("lower_bound", known, arg("type")), "Insertion index.")
@@ -507,7 +557,7 @@ def declaration_functions(p):
     at = holder.local("handle_field_at", i(0), "Field being looked at.")
     loop = holder.loop(less(at, call("edge_count", arg("s"), arg("type"))))
     inner = loop.local("field_handle", call(
-        "contains_handle", arg("s"), call("child", arg("s"), arg("type"), at)), "Whether the field has one.")
+        "contains_handle", arg("s"), call("field_type", arg("s"), arg("type"), at)), "Whether the field has one.")
     chosen, _ = loop.when(inner)
     chosen.assign(found, i(1))
     loop.assign(at, add(at, i(1)))
@@ -1266,7 +1316,7 @@ def aggregate_functions(p):
     loop = b.loop(less(at, count))
     value = loop.local("field_value", evaluate(loop, call("child", arg("s"), arg("node"), add(at, i(1)))),
                        "Field value.")
-    require(loop, equal(slot(TYPE), call("child", arg("s"), built, at)), arg("node"),
+    require(loop, equal(slot(TYPE), call("field_type", arg("s"), built, at)), arg("node"),
             "a field has an incompatible type")
     set_field(loop, temporary, at, value)
     loop.assign(at, add(at, i(1)))
@@ -1299,14 +1349,25 @@ def aggregate_functions(p):
     value = b.local("accessed", evaluate(b, source), "Aggregate value.")
     accessed = b.local("accessed_type", slot(TYPE), "Type of the value.")
     require(b, call("is_aggregate", accessed), arg("given"), "an aggregate value is required")
-    b.do("shape", arg("s"), index_node, i(int(K.INTEGER_CONSTANT)), i(0), i(0), i(0))
-    record = b.local("index_record", slot(RECORD), "Record buffer.")
-    size = b.local("index_length", call("load", slot(SESSION), record, i(4), index_node), "Record length.")
-    require(b, less(i(0), size), index_node, "the aggregate index has no value")
-    index = b.local("field_index", call("signed", record, i(8), i(16)), "Field index.")
-    require(b, both(less(i(-1), index), less(index, call("edge_count", arg("s"), accessed))), index_node,
+    index = b.local("field_index", i(0), "Position of the field.")
+    named, numbered = b.when(equal(call("kind_of", arg("s"), index_node), i(int(K.RECORD_FIELD))))
+    named.do("check_node", arg("s"), index_node, i(int(K.RECORD_FIELD)))
+    found = named.local("field_found", i(0), "Whether the type has the field.")
+    at = named.local("member_searched", i(0), "Member being compared.")
+    loop = named.loop(less(at, call("edge_count", arg("s"), accessed)))
+    same, _ = loop.when(equal(call("child", arg("s"), accessed, at), index_node))
+    same.assign(index, at)
+    same.assign(found, i(1))
+    loop.assign(at, add(at, i(1)))
+    require(named, found, index_node, "the type has no such field")
+    numbered.do("shape", arg("s"), index_node, i(int(K.INTEGER_CONSTANT)), i(0), i(0), i(0))
+    record = numbered.local("index_record", slot(RECORD), "Record buffer.")
+    size = numbered.local("index_length", call("load", slot(SESSION), record, i(4), index_node), "Record length.")
+    require(numbered, less(i(0), size), index_node, "the aggregate index has no value")
+    numbered.assign(index, call("signed", record, i(8), i(16)))
+    require(numbered, both(less(i(-1), index), less(index, call("edge_count", arg("s"), accessed))), index_node,
             "no field at this index")
-    field = b.local("accessed_field", call("child", arg("s"), accessed, index), "Field type.")
+    field = b.local("accessed_field", call("field_type", arg("s"), accessed, index), "Field type.")
     temporary = b.local("access_result", call("new_temporary", arg("s")), "Temporary.")
     replaced, read = b.when(arg("writing"))
     declare(replaced, accessed, temporary)
@@ -2199,7 +2260,7 @@ def program_functions(p):
     fields = b.loop(less(member, count))
     between, _ = fields.when(member)
     puts(between, arg("out"), " ")
-    fields.do("type_name", arg("out"), call("child", arg("s"), arg("type"), member))
+    fields.do("type_name", arg("out"), call("field_type", arg("s"), arg("type"), member))
     puts(fields, arg("out"), " f")
     number(fields, arg("out"), member)
     puts(fields, arg("out"), ";")
@@ -2589,7 +2650,7 @@ def library_functions(p):
     count = add_type.local("needed_fields", call("edge_count", arg("s"), arg("type")), "Number of fields.")
     member = add_type.local("needed_at", i(0), "Field being followed.")
     loop = add_type.loop(less(member, count))
-    loop.do("header_type", arg("s"), arg("needed"), call("child", arg("s"), arg("type"), member))
+    loop.do("header_type", arg("s"), arg("needed"), call("field_type", arg("s"), arg("type"), member))
     loop.assign(member, add(member, i(1)))
     add_type.do("push", arg("needed"), arg("type"))
     b.give(i(0))

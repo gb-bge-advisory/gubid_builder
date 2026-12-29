@@ -37,7 +37,8 @@ replacement for either of the future pointer and allocation families.
 
 ## Graph and lowering
 
-`AGGREGATE_TYPE` has ordered reference edges to its field types.
+`AGGREGATE_TYPE` has ordered reference edges to its field types, or to named
+`RECORD_FIELD` nodes (language version 25, see [Records.md](Records.md)).
 `AGGREGATE_VALUE` has a reference to its aggregate type followed by contained
 field expressions. Built-ins 113 and 116 are get and set, respectively, and
 their reserved argument-definition IDs are 114-115 and 117-119. Registry

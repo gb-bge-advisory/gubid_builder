@@ -214,6 +214,18 @@ _OPERANDS = {
 }
 
 
+def _named_field(field, expanded):
+    """Add the operations that create a named field of an aggregate type and return its alias."""
+    _fields(field, ("as", "name", "type"), ("intention",))
+    node = {"op": "node", "as": field["as"], "kind": int(K.RECORD_FIELD), "value": field["name"]}
+    if "intention" in field:
+        node["intention"] = field["intention"]
+    expanded.append(node)
+    expanded.append({"op": "edge", "source": field["as"], "target": field["type"], "kind": REFERENCE,
+                     "position": 0})
+    return field["as"]
+
+
 def _inline_operands(operation, internal_alias):
     """Return the operation preceded by the operations of its inline expressions."""
     added = []
@@ -386,6 +398,8 @@ def _validate_batch_document(document, *, max_operations=None, position=None):
             if not is_type:
                 expanded.append({"op": "edge", "source": operation["as"], "target": operation["type"],
                                  "kind": REFERENCE, "position": 0})
+            else:
+                items = [_named_field(item, expanded) if isinstance(item, dict) else item for item in items]
             expanded.extend({"op": "edge", "source": operation["as"], "target": item,
                              "kind": REFERENCE if is_type else CONTAINMENT,
                              "position": index if is_type else index + 1}
@@ -1466,7 +1480,7 @@ def _set_constant(connection, node_id, value):
     elif node[0] == K.FLOAT64_CONSTANT:
         value = float64_bits(value)
         table = "integer_constants"
-    elif node[0] == K.TEXT_CONSTANT:
+    elif node[0] in (K.TEXT_CONSTANT, K.RECORD_FIELD):
         if not isinstance(value, str):
             raise ValueError("Text constant must be a string")
         try:

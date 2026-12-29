@@ -3,7 +3,8 @@
 Decisions of the user: [Questions.md](Questions.md) 29 and 30. Starting point:
 [Aggregates.md](Aggregates.md), where a field is known only by its index, so
 programs compute offsets and indices by hand (the main obstacle left open by
-the [evaluations](../evaluation/results.md)). Nothing here is implemented yet.
+the [evaluations](../evaluation/results.md)). Slice 1 is implemented; slices 2 and 3
+are not.
 
 ## Design
 
@@ -19,7 +20,7 @@ the [evaluations](../evaluation/results.md)). Nothing here is implemented yet.
 - In a graph batch, an entry of `aggregate_type.fields` may be
   `{"as": "price_field", "name": "price", "type": 128, "intention": "..."}`;
   `"index": "price_field"` then names the field.
-- `function-show` prints `row.price`; `inspect` shows the name.
+- `function-show` prints the field as `.price`; `inspect` shows the name.
 - Variants are a later slice: a type with named cases, a value of one case, and
   a `match` statement that the compiler accepts only when every case is
   handled. An optional value is a variant with two cases.

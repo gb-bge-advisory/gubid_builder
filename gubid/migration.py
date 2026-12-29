@@ -30,7 +30,7 @@ def _check_table_count(table_count):
 
 def _constant_kind_issues(connection, table_count):
     kinds = [("integer_constants", (NodeKind.INTEGER_CONSTANT, NodeKind.FLOAT64_CONSTANT)),
-             ("text_constants", (NodeKind.TEXT_CONSTANT,))]
+             ("text_constants", (NodeKind.TEXT_CONSTANT, NodeKind.RECORD_FIELD))]
     if table_count == 10:
         kinds.append(("bytes_constants", (NodeKind.BYTES_CONSTANT,)))
     return [f"{table} node {node_id} has incompatible kind {kind}"

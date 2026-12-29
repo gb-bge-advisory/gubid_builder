@@ -166,7 +166,8 @@ def constants(p):
     fail(refused, message)
     floating.do("ga_write_integer", arg("g"), arg("id"), bits)
     floating.give(i(0))
-    textual, binary = plain.when(equal(kind, k(NodeKind.TEXT_CONSTANT)))
+    textual, binary = plain.when(either(equal(kind, k(NodeKind.TEXT_CONSTANT)),
+                                        equal(kind, k(NodeKind.RECORD_FIELD))))
     require(textual, equal(value_kind, i(STRING)), "Text constant must be a string")
     textual.do("ga_write_value", arg("g"), arg("id"), i(5), bytes_("GUBIDT01"), text_of_node(arg("value")))
     textual.give(i(0))

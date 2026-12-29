@@ -213,6 +213,7 @@ VERSION_REQUIREMENTS = (
     (16, frozenset(HANDLE_TYPES), "Checked buffer handles require language registry version 16"),
     (24, _ids(*_FLOAT64_NAMES), "float64 requires language registry version 24"),
 )
+_NAMED_FIELD_VERSION = 25
 
 BUILTIN_KINDS = {
     **dict.fromkeys(_ids("int64_type", "text_type", "bytes_type", "numeric_buffer_handle_type",
@@ -309,6 +310,7 @@ class _Compiler:
         self.definition_types = {}
         self.prototype_returns = {}
         self.aggregate_types = {}
+        self.aggregate_members = {}
         self.aggregate_depths = {}
         self.aggregate_field_counts = {}
         self.parameters = {}
@@ -330,6 +332,8 @@ class _Compiler:
 
     def node(self, node_id, expected):
         kind, active = self.nodes[node_id]
+        if expected == K.RECORD_FIELD and self.language_version < _NAMED_FIELD_VERSION:
+            raise CompileError("Named fields require language registry version 25")
         if self.language_version < 4 and node_id in {
             BUILTINS["bytes_type"], BUILTINS["bounds_exception"],
             BUILTINS["binary_format_exception"], BUILTINS["numeric_range_exception"],
@@ -383,8 +387,10 @@ class _Compiler:
             if len(visiting) >= 100:
                 raise CompileError("Aggregate type nesting exceeds the prototype limit of 100")
             self.node(type_id, K.AGGREGATE_TYPE)
-            fields = self.children(type_id)
-            self.children(type_id, (REFERENCE,) * len(fields))
+            members = self.children(type_id)
+            self.children(type_id, (REFERENCE,) * len(members))
+            names = set()
+            fields = [self.field_type(type_id, member, names) for member in members]
             visiting.add(type_id)
             for field in fields:
                 self.value_type(field, visiting)
@@ -393,6 +399,7 @@ class _Compiler:
             if expanded > 100_000:
                 raise CompileError(f"Aggregate type {type_id} exceeds the expanded field limit of 100000")
             self.aggregate_types[type_id] = tuple(fields)
+            self.aggregate_members[type_id] = tuple(members)
             self.aggregate_depths[type_id] = 1 + max(
                 (self.aggregate_depths.get(field, 0) for field in fields), default=0)
             self.aggregate_field_counts[type_id] = expanded
@@ -405,6 +412,20 @@ class _Compiler:
         if type_id == BUILTINS["text_type"] and self.language_version < 3:
             raise CompileError("Text values require language registry version 3")
         self.leaf(type_id, K.BUILTIN_TYPE)
+
+    def field_type(self, type_id, member, names):
+        """Return the type of an aggregate member, which is a type or a named field."""
+        if self.nodes.get(member, (None,))[0] != K.RECORD_FIELD:
+            return member
+        self.node(member, K.RECORD_FIELD)
+        (field_type,) = self.children(member, (REFERENCE,))
+        name = self.text_constants.get(member)
+        if not name:
+            raise CompileError(f"Field {member} has no name")
+        if name in names:
+            raise CompileError(f"Aggregate type {type_id} has two fields named {name!r}")
+        names.add(name)
+        return field_type
 
     def typed_definition(self, node_id, kind):
         self.node(node_id, kind)
@@ -606,13 +627,19 @@ class _Compiler:
             if type_id not in self.aggregate_types:
                 raise CompileError(f"Call {node_id} requires an aggregate value, got type {type_id}")
             index_node = operands[1]
-            self.leaf(index_node, K.INTEGER_CONSTANT)
-            if index_node not in self.constants:
-                raise CompileError(f"Aggregate index {index_node} has no integer value")
-            index = self.constants[index_node]
             fields = self.aggregate_types[type_id]
-            if index < 0 or index >= len(fields):
-                raise CompileError(f"Aggregate type {type_id} has no field at index {index}")
+            if self.nodes.get(index_node, (None,))[0] == K.RECORD_FIELD:
+                self.node(index_node, K.RECORD_FIELD)
+                if index_node not in self.aggregate_members[type_id]:
+                    raise CompileError(f"Aggregate type {type_id} has no field {index_node}")
+                index = self.aggregate_members[type_id].index(index_node)
+            else:
+                self.leaf(index_node, K.INTEGER_CONSTANT)
+                if index_node not in self.constants:
+                    raise CompileError(f"Aggregate index {index_node} has no integer value")
+                index = self.constants[index_node]
+                if index < 0 or index >= len(fields):
+                    raise CompileError(f"Aggregate type {type_id} has no field at index {index}")
             temporary = f"v{self.next_temp}"
             self.next_temp += 1
             if is_set:

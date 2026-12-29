@@ -1,6 +1,6 @@
 {
   "format_version": 1,
-  "language_version": 24,
+  "language_version": 25,
   "status": "provisional",
   "reserved_node_id_max": 999999,
   "builtins": {
@@ -219,6 +219,7 @@
     {"id": 30, "name": "AGGREGATE_VALUE"},
     {"id": 31, "name": "CHECKED_FUNCTION_CALL"},
     {"id": 32, "name": "REQUIRE"},
-    {"id": 33, "name": "FLOAT64_CONSTANT"}
+    {"id": 33, "name": "FLOAT64_CONSTANT"},
+    {"id": 34, "name": "RECORD_FIELD"}
   ]
 }

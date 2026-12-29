@@ -562,6 +562,31 @@ PROGRAMS["float_libraries"] = [
     {"op": "entry", "node": "main"},
 ]
 
+
+def field(alias, name, kind):
+    return {"as": alias, "name": name, "type": kind, "intention": f"The {name}."}
+
+
+# Named fields: nested records, a field shared by two types, fields mixed with plain types, and
+# reads and replacements by field or by position.
+PROGRAMS["records"] = [
+    {"op": "ensure_builtins", "ids": [INT, TEXT, BUILTINS["aggregate_get"], BUILTINS["aggregate_set"]]},
+    {"op": "aggregate_type", "as": "point", "fields": [field("x", "x", INT), field("label", "label", TEXT)]},
+    {"op": "aggregate_type", "as": "shape",
+     "fields": [field("corner", "corner", "point"), "x", INT, field("size", "size", INT)]},
+    function("main"), constant("two", 2), constant("five", 5),
+    {"op": "node", "as": "word", "kind": int(K.TEXT_CONSTANT), "value": "word", "intention": "A word."},
+    {"op": "aggregate_value", "as": "origin", "type": "point", "values": ["five", "word"]},
+    {"op": "aggregate_value", "as": "square", "type": "shape", "values": ["origin", "five", "two", "five"]},
+    variable("held", "square", "main_body", 0, kind="shape"),
+    {"op": "aggregate_set", "as": "moved", "value": {"var": "held"}, "index": "x", "field": "two"},
+    assign("replace", "held", "moved", "main_body", 1),
+    read("inner", {"var": "held"}, "corner"), read("left", "inner", "x"), read("own", {"var": "held"}, "x"),
+    read("side", {"var": "held"}, "size"), read("plain", {"var": "held"}, "two"),
+    give("main", total("left", "own", "side", "plain"), position=2),
+    {"op": "entry", "node": "main"},
+]
+
 FLOAT_LIBRARY = [
     {"op": "ensure_builtins", "ids": [INT, FLOAT, BUILTINS["less_float64"]]},
     function("smaller", (("a", FLOAT), ("b", FLOAT))),
@@ -571,9 +596,15 @@ FLOAT_LIBRARY = [
 ]
 MINIMUM_VERSIONS = {"sum": 1, "calls": 5, "loops": 9, "operators": 12, "values": 8, "command": 5,
                     "exceptions": 23, "failing": 23, "aggregates": 15, "handles": 21, "imports": 5,
-                    "library": 22, "floats": 24, "float_libraries": 24}
+                    "library": 22, "floats": 24, "float_libraries": 24, "records": 25}
+FIELD_NAMED = "(SELECT node_id FROM text_constants WHERE value = '{}')"
 # Changes that no batch operation can make, each to be refused.
 BROKEN = {
+    "two fields with one name": ("records", ("UPDATE text_constants SET value = 'x' WHERE value = 'label'",)),
+    "field without a name": ("records", ("UPDATE text_constants SET value = '' WHERE value = 'label'",)),
+    "field of another type": ("records", (
+        f"UPDATE edges SET target_id = {FIELD_NAMED.format('size')} "
+        f"WHERE kind = 1 AND target_id = {FIELD_NAMED.format('x')}",)),
     "infinite float64 constant": ("floats", (
         "UPDATE integer_constants SET value = 9218868437227405312 WHERE value = 4611686018427387904",)),
     "not-a-number float64 constant": ("floats", (

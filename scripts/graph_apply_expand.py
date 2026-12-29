@@ -466,9 +466,26 @@ def sugar_values(p):
             _edge(b, copy_node(get(op, "as")), copy_node(get(op, "type")), 2, i(0))
         child = b.local("child", call("json_first", doc(), items), "Item.")
         at = b.local("at", i(0), "Index.")
+        if is_type:
+            # Named fields are created first, as the Python expansion does.
+            loop = b.loop(child)
+            named, _ = loop.when(equal(kind_of(child), i(OBJECT)))
+            check(named, child, ("as", "name", "type"), ("intention",))
+            field = new_op(named, "field", "node")
+            members(named, field, as_=copy_node(get(child, "as")), kind=new_int(i(int(NodeKind.RECORD_FIELD))),
+                    value=copy_node(get(child, "name")))
+            copy_members(named, child, field, "intention")
+            emit(named, field)
+            _edge(named, copy_node(get(child, "as")), copy_node(get(child, "type")), 2, i(0))
+            loop.assign(child, call("json_next", doc(), child))
+            b.assign(child, call("json_first", doc(), items))
         loop = b.loop(child)
-        _edge(loop, copy_node(get(op, "as")), copy_node(child), 2 if is_type else 1,
-              at if is_type else add(at, i(1)))
+        if is_type:
+            named, plain = loop.when(equal(kind_of(child), i(OBJECT)))
+            _edge(named, copy_node(get(op, "as")), copy_node(get(child, "as")), 2, at)
+            _edge(plain, copy_node(get(op, "as")), copy_node(child), 2, at)
+        else:
+            _edge(loop, copy_node(get(op, "as")), copy_node(child), 1, add(at, i(1)))
         loop.assign(at, add(at, i(1)))
         loop.assign(child, call("json_next", doc(), child))
         b.give(i(0))

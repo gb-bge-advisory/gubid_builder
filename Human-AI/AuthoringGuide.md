@@ -96,6 +96,28 @@ Built-ins that statements use must exist once in the program:
 the type IDs you use and the exception IDs you require: `10` not found, `11`
 already exists, `16` bounds, `18` numeric range. Inline operators add their own.
 
+### Records
+
+A record is an aggregate type with named fields. Declare the fields inside
+`aggregate_type`; each field's `as` then serves as the `index` of
+`aggregate_get` and `aggregate_set`, so no program counts positions:
+
+```text
+{"op":"ensure_builtins","ids":[1,3,113,116]}
+{"op":"aggregate_type","as":"item","intention":"One stock line.","fields":[
+  {"as":"item_name","name":"name","type":3,"intention":"Product name."},
+  {"as":"item_count","name":"count","type":1,"intention":"Units in stock."}]}
+{"op":"aggregate_value","as":"first","type":"item","values":["some_text","some_int"]}
+{"op":"aggregate_get","as":"held","value":"first","index":"item_count"}
+{"op":"aggregate_set","as":"changed","value":"first","index":"item_count","field":"other_int"}
+```
+
+`values` follow the order of the fields, and `field` is the new value. Names are
+unique within one type. In a later batch, give a field by its node ID;
+`gubid edit ... value` or the `constant` operation renames it.
+`function-show` prints the field as `.count`. Named fields need language
+version 25.
+
 ### Functions, exports and imports
 
 - `function`: `as`, `body_as`, `return_as` (the ghost), `return_argument_as`,

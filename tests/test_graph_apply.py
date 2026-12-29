@@ -151,6 +151,38 @@ class GraphApplyTests(unittest.TestCase):
         self.assertEqual(gubid("edit", "floats-gubid", "value", node, "nan").stderr,
                          b"float64 constant must be a finite number or decimal text\n")
 
+    def test_applies_shows_and_edits_named_fields_like_the_python_tool(self):
+        self.stores("records")
+        names = self.same("records", batch(PROGRAMS["records"], semantic=True, profile="executable"))["aliases"]
+        main = str(names["main"])
+
+        def gubid(*arguments):
+            return subprocess.run([self.program, *arguments], cwd=self.root, capture_output=True)
+
+        def same_view():
+            shown = [self.python("function-show", "records-python", main),
+                     gubid("function-show", "records-gubid", main)]
+            self.assertEqual([done.returncode for done in shown], [0, 0], shown[1].stderr)
+            self.assertEqual(shown[1].stdout.decode().splitlines(), shown[0].stdout.decode().splitlines())
+            return shown[0].stdout.decode()
+
+        self.assertIn(".corner", same_view())
+        self.same("records", batch([{"op": "constant", "node": names["corner"], "value": "début"}]))
+        self.assertIn(".début", same_view())
+        edited = gubid("edit", "records-gubid", "value", str(names["corner"]), "origin")
+        self.assertEqual(edited.returncode, 0, edited.stderr)
+        self.assertIn(b".origin", gubid("function-show", "records-gubid", main).stdout)
+
+        entry = {"as": "f", "name": "f", "type": "number"}
+        number = {"op": "node", "as": "number", "kind": int(NodeKind.BLOCK)}
+        for field in ({**entry, "colour": 1}, {"as": "f", "type": "number"}, {**entry, "name": 3}):
+            with self.subTest(refused=field):
+                document = batch([number, {"op": "aggregate_type", "as": "made", "fields": [field]}])
+                python, _ = self.apply("records", document, "--preview")
+                _, applied = self.apply("records", document)
+                self.assertEqual((python.returncode, applied.returncode), (2, 2), applied.stderr)
+                self.assertEqual(applied.stderr.decode().strip(), python.stderr.decode().strip().splitlines()[-1])
+
     def test_expands_high_level_operations_and_previews_without_writing(self):
         self.stores("draft")
         before = self.tables("draft-gubid")

@@ -182,6 +182,8 @@ class _View:
             text = "?" if bits is None else repr(float64_value(bits))
         elif kind == K.TEXT_CONSTANT:
             text = json.dumps(self.texts.get(node, "?"), ensure_ascii=False)
+        elif kind == K.RECORD_FIELD:
+            text = f".{self.texts.get(node, '?')}"
         elif kind == K.BYTES_CONSTANT:
             text = f"0x{bytes(self.data.get(node, b'')).hex()}"
         elif kind in (K.VARIABLE_VALUE, K.ARGUMENT_VALUE):
