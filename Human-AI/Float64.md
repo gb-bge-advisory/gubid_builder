@@ -46,7 +46,7 @@ finite number or decimal text.
 - A new builtin operation is listed separately in the Python compiler, the
   GUBID compiler generator, both `graph-apply`, and the editor and viewers.
   Change: one table of builtin types and operations that the generators and the
-  Python tools read. Do it first when function values or records add builtins.
+  Python tools read, before the next step that adds builtins.
 - Native libraries are listed separately in the standard-library registry, the
   builders, the compiler and the bootstrap script, which missed `float64.c`.
   Fixed for the bootstrap, which now takes every `.c` file of the standard

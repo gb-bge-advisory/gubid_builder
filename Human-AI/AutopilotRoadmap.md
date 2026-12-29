@@ -43,13 +43,13 @@ The first release compiles and edits GUBID without Python
    number values as floating point. Design, slices and what it taught:
    [Float64.md](Float64.md).
 5. Core language for the first release ([Questions.md](Questions.md) 29, 30):
-   first one table of builtins and one registry of native libraries
-   ([Float64.md](Float64.md)); then records made easy (field nodes with
-   intentions, records across libraries, variants with exhaustive handling,
-   optional values), with the small tool fixes found by the evaluations;
-   function values without captured variables; a collections library (typed
-   list and map handles with copy functions, text split, find, join and format,
-   directories, time).
+   records made easy (named fields, records across libraries, variants with
+   exhaustive handling, optional values; [Records.md](Records.md)), with the
+   small tool fixes found by the evaluations; function values without captured
+   variables; a collections library (typed list and map handles with copy
+   functions, text split, find, join and format, directories, time). Before the
+   first step that adds builtins, make one table of builtins and one registry
+   of native libraries ([Float64.md](Float64.md)).
 6. Release artifacts for Linux, macOS and Windows. Ask the user before
    releasing. Each archive must be enough
    for an AI to code in GUBID with nothing else but a C compiler
