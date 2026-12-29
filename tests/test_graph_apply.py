@@ -131,7 +131,8 @@ class GraphApplyTests(unittest.TestCase):
                          subprocess.run([self.program, "function-show", "floats-gubid", str(names["main"])],
                                         cwd=self.root, capture_output=True)]
                 self.assertEqual([done.returncode for done in shown], [0, 0], shown[1].stderr)
-                self.assertEqual(shown[1].stdout.decode(), shown[0].stdout.decode())
+                # Python ends lines with CRLF on Windows.
+                self.assertEqual(shown[1].stdout.decode().splitlines(), shown[0].stdout.decode().splitlines())
         for value in ("inf", "1e999", " 1", "1_000", True):
             with self.subTest(refused=value):
                 document = batch([{"op": "constant", "node": names["two"], "value": value}])
