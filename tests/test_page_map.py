@@ -334,7 +334,7 @@ class PageMapTests(unittest.TestCase):
         error = commit(database.value, journal.value, scratch, 123, 456, indexes, page,
                        value(str(self.root).encode()), value(path.name.encode()),
                        value(temporary.name.encode()), value(published.name.encode()), ctypes.byref(result))
-        self.assertEqual(error, 12 if os.name == "nt" else 0)
+        self.assertEqual(error, 0)
         self.assertEqual(self.call(11, 3, cache, 1, scratch)[0], 12)
         if not error:
             self.assertEqual(self.call(11, 4, cache, scratch), (0, 0))
@@ -389,7 +389,7 @@ class PageMapTests(unittest.TestCase):
         error = commit(database.value, journal.value, scratch, 123, 457, indexes, replacement, 3,
                        value(str(self.root).encode()), value(path.name.encode()),
                        value(temporary.name.encode()), value(published.name.encode()), ctypes.byref(result))
-        self.assertEqual(error, 12 if os.name == "nt" else 0)
+        self.assertEqual(error, 0)
         self.assertEqual(self.call(11, 3, cache, 1, scratch)[0], 12)
         if not error:
             self.assertEqual(self.call(11, 4, cache, scratch), (0, 0))
@@ -405,7 +405,6 @@ class PageMapTests(unittest.TestCase):
                     header(123, 3) + self.contents(left) + self.contents(right))
         self.assertEqual(path.read_bytes(), expected)
 
-    @unittest.skipIf(os.name == "nt", "Journal publication and automatic recovery are unsupported on Windows")
     def test_interrupted_partition_growth_recovers_original_map(self):
         page, source, scratch, destination = self.initialize()
         left, right = self.buffer(), self.buffer()
@@ -502,7 +501,7 @@ class PageMapTests(unittest.TestCase):
         error = commit(database.value, journal.value, scratch, 123, 459, indexes, replacement, 2,
                        value(str(self.root).encode()), value(path.name.encode()),
                        value(temporary.name.encode()), value(published.name.encode()), ctypes.byref(result))
-        self.assertEqual(error, 12 if os.name == "nt" else 0)
+        self.assertEqual(error, 0)
         self.assertEqual(self.call(11, 3, cache, 1, scratch)[0], 12)
         if not error:
             self.assertEqual(self.call(11, 4, cache, scratch), (0, 0))
@@ -516,7 +515,6 @@ class PageMapTests(unittest.TestCase):
         self.assertEqual(self.call(6, 2, database.value)[0], 0)
         self.assertEqual(path.read_bytes(), original if error else header(123, 2) + self.contents(merged))
 
-    @unittest.skipIf(os.name == "nt", "Journal publication and automatic recovery are unsupported on Windows")
     def test_interrupted_merge_shrink_recovers_both_maps(self):
         page, source, scratch, destination = self.initialize()
         left, right, merged = self.buffer(), self.buffer(), self.buffer()

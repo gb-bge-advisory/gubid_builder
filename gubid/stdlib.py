@@ -6,6 +6,7 @@ from pathlib import Path
 import re
 import shutil
 import subprocess
+import sys
 import tempfile
 
 from .build_cache import compile_cached
@@ -182,7 +183,7 @@ def resolve(required, root, cc, ar, linkage="static"):
                     for index, command in enumerate((
                         [cc, "-std=c99", "-O2", "-Wall", "-Wextra", "-Werror",
                          "-c", str(source), "-o", str(obj)],
-                        [ar, "rcs", str(archive), str(obj)],
+                        [ar, "rcs" if sys.platform == "darwin" else "rcsD", str(archive), str(obj)],
                     )):
                         result = (compile_cached(command, [source], obj, _tool_environment()) if not index else
                                   subprocess.run(command, capture_output=True, text=True, check=False,

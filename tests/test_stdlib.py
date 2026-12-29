@@ -215,7 +215,9 @@ class StandardLibraryTests(unittest.TestCase):
         offset = struct.unpack_from("<I", data, 0x3C)[0]
         self.assertEqual(data[offset:offset + 4], b"PE\0\0")
         self.assertEqual(struct.unpack_from("<H", data, offset + 4)[0], 0x8664)
-        self.assertEqual(len(list((self.output / "compiled-data" / "stdlib").rglob("manifest.json"))), 2)
+        # On Windows the native build and the Windows build share one target.
+        self.assertEqual(len(list((self.output / "compiled-data" / "stdlib").rglob("manifest.json"))),
+                         1 if os.name == "nt" else 2)
 
     def test_catalog_cli_reports_bundled_ids(self):
         result = subprocess.run(

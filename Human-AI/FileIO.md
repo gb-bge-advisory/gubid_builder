@@ -92,8 +92,7 @@ registry 22 permits them in versioned imported or exported signatures, including
 nested aggregates. Existing integer APIs remain available, so this is not static
 ownership, exclusive access or thread safety.
 Typed calls do not change journal locking, path verification or platform
-durability guarantees. Windows publication, checking and removal remain
-fail-closed, and native Windows recovery has not been qualified.
+durability guarantees; see operations 22-25 below for each platform.
 
 The graph helper's `file_scope` explicitly constructs checked open and
 scoped close, including error and control-transfer paths. Failed open skips
@@ -213,15 +212,17 @@ runtime. Do not pass them across separately loaded runtime copies, even if
 their bundle versions match: numeric IDs can coincide and refer to different
 objects. Linked libraries sharing handles must use the same runtime instance.
 
-Operation 22 is a POSIX-only publication building block for a trusted
+Operation 22 is a publication building block for a trusted
 directory. It requires distinct, writable, exclusively locked database and
 journal handles and three single-component names (neither empty, `.`, `..`,
 nor containing a slash, backslash or NUL). Names are resolved against one
 opened directory. The database and temporary names must be non-symlink
-regular files whose device and inode match their respective handles, and the
-two files must be distinct. The operation requests journal-file sync,
+regular files whose file identity matches their respective handles, and the
+two files must be distinct. On POSIX the operation requests journal-file sync,
 creates the destination as a hard link without replacement, unlinks the
-temporary name, then requests directory sync. It does not validate journal
+temporary name, then requests directory sync. On Windows it refuses an existing
+destination, requests journal-file sync, then renames with
+`MoveFileEx(..., MOVEFILE_WRITE_THROUGH)`. It does not validate journal
 contents or select the correct published name for the database. The caller
 must prevent changes to directory entries and file contents during the
 operation, and must validate the journal's association with the database
@@ -231,19 +232,22 @@ by an untrusted process.
 An error before the link leaves this operation's names unchanged; after the
 link, an error or process exit can leave both names or only the published
 name. Treat the outcome as uncertain; do not write database pages based on a
-failed call. Filesystem semantics can weaken sync guarantees. On Windows the
-operation fails without publishing, because directory synchronization is
-unsupported. Linux tests cover concurrent no-replace publication, injected
-sync/link/unlink failures and process exit at publication boundaries; Windows
-has only been cross-compiled. This is not a transaction or recovery protocol.
+failed call. Filesystem semantics can weaken sync guarantees. Windows has no
+directory sync here: durability rests on NTFS write-through renames, which have
+not been crash-tested. Linux tests cover concurrent no-replace publication,
+injected sync/link/unlink failures and process exit at publication boundaries;
+the injected-failure tests are POSIX only. This is not a transaction or
+recovery protocol by itself.
 
 Operations 23 and 24 check the same lock, file-identity, non-symlink and
 same-directory conditions as operation 22. Operation 23 checks only names,
 not journal contents. Operation 24 unlinks only the matching journal name
 and requests directory sync. If unlink succeeds but sync or close fails, the
 name may already be gone: treat the outcome as uncertain. The file handles
-remain open and locked until explicitly released. Both operations fail
-closed on Windows; the trusted-directory and path-race limits above apply.
+remain open and locked until explicitly released. On Windows, operation 24
+first renames the journal write-through to `<name>.retired`, then deletes that
+leftover, so a crash can only leave a junk file behind. The trusted-directory
+and path-race limits above apply.
 
 Operation 25 requires a writable, exclusively locked database handle whose
 name in the supplied directory refers to that file. On POSIX it returns 0
@@ -255,19 +259,17 @@ mismatched names, non-regular files and lock conflicts fail rather than being
 treated as absence. The operation assumes a trusted, stable directory and
 does not validate contents. POSIX platforms without `O_NOFOLLOW` fail closed.
 
-On Windows, operation 25 can report a missing journal after checking the
-locked database's file identity and rejecting reparse points for its final
-name. It fails closed if any journal is present or its existence cannot be
-determined, or if the filesystem cannot supply 128-bit file IDs; recovery and
-publication remain unsupported. The file-ID query requires Windows 8 or later.
-Windows database and
+On Windows, operation 25 behaves the same way: it checks the locked database's
+file identity, rejects reparse points, and opens and locks a present journal.
+It fails closed if the journal's existence cannot be determined or if the
+filesystem cannot supply 128-bit file IDs (the query requires Windows 8 or
+later). Windows database and
 journal names are restricted to ASCII letters, digits, underscores, hyphens
 and dots. A single leading dot is permitted for generated journal names;
 trailing dots, multiple leading dots and reserved device basenames remain
 rejected. The directory may use UTF-8. These checks assume a trusted, stable
-directory. Earlier native Windows tests cover absent and existing journals,
-name checks and a Unicode directory; the expanded dot-name cases require
-native Windows validation. Existing-journal recovery remains unsupported.
+directory. Publication and recovery pass the test suite under Wine; native
+Windows results are recorded in [Progress.md](Progress.md).
 
 ## Experimental GUBID page I/O
 

@@ -286,11 +286,11 @@ class PageCacheTests(unittest.TestCase):
         error = commit(file_id, journal, scratch, 123, 456, indexes, replacement,
                        value(str(self.root).encode()), value(path.name.encode()),
                        value(temporary.name.encode()), value(published.name.encode()), ctypes.byref(result))
-        self.assertEqual(error, 12 if os.name == "nt" else 0)
+        self.assertEqual(error, 0)
         self.assertEqual(self.call(11, 3, cache, 1, scratch)[0], 12)
         self.assertEqual(self.call(11, 4, cache, scratch), (0, 0))
         self.assertEqual(self.call(11, 3, cache, 1, scratch), (0, 0))
-        self.assertEqual(self.buffer_bytes(scratch), pages[1] if error else bytes([77]) * PAGE_SIZE)
+        self.assertEqual(self.buffer_bytes(scratch), bytes([77]) * PAGE_SIZE)
         self.assertEqual(self.call(11, 2, cache)[0], 0)
         self.assertEqual(self.call(6, 2, journal)[0], 0)
 
@@ -317,7 +317,7 @@ class PageCacheTests(unittest.TestCase):
         error = commit(file_id, journal, scratch, 123, 456, indexes, replacement, 5,
                        value(str(self.root).encode()), value(path.name.encode()),
                        value(temporary.name.encode()), value(published.name.encode()), ctypes.byref(result))
-        self.assertEqual(error, 12 if os.name == "nt" else 0)
+        self.assertEqual(error, 0)
         self.assertEqual(self.call(11, 3, cache, 0, scratch)[0], 12)
         if not error:
             self.assertEqual(self.call(11, 4, cache, scratch), (0, 0))

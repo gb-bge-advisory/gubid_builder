@@ -208,9 +208,10 @@ class RecoveredNativeCatalog:
             self._resources.close()
 
 
-def _require_posix_publication():
-    if os.name == "nt" or os.link not in os.supports_dir_fd or os.unlink not in os.supports_dir_fd:
-        raise NotImplementedError("Native catalog publication requires POSIX directory operations")
+def _require_publication():
+    """Journal publication needs Windows write-through moves or POSIX directory operations."""
+    if os.name != "nt" and (os.link not in os.supports_dir_fd or os.unlink not in os.supports_dir_fd):
+        raise NotImplementedError("Native catalog publication requires Windows or POSIX directory operations")
 
 
 def _graph_touch_limit(max_touched_rows):

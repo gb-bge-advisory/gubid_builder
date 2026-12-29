@@ -1,4 +1,4 @@
-from contextlib import redirect_stdout
+from contextlib import closing, redirect_stdout
 import io
 import json
 import os
@@ -31,7 +31,7 @@ def run(*arguments):
     return result.returncode, result.stdout, result.stderr
 
 
-@unittest.skipUnless(CC and AR and os.name == "posix", "POSIX C toolchain required")
+@unittest.skipUnless(CC and AR, "C toolchain required")
 class StoreTests(unittest.TestCase):
     def test_commands_on_database_directory_match_sqlite(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -41,7 +41,7 @@ class StoreTests(unittest.TestCase):
             self.assertEqual(run("store-create", source, store)[0], 0)
             self.assertEqual(run("compile-c", store)[:2], (0, compile_c(source)))
 
-            with sqlite3.connect(source) as connection:
+            with closing(sqlite3.connect(source)) as connection:
                 constant = connection.execute("SELECT node_id FROM integer_constants WHERE value = 20").fetchone()[0]
             batch = root / "batch.json"
             batch.write_text(json.dumps({

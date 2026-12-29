@@ -158,7 +158,7 @@ def main(argv=None):
     store_create = commands.add_parser("store-create", help="Create a GUBID database directory from SQLite")
     store_create.add_argument("path", help="Path to the SQLite code database")
     store_create.add_argument("directory", help="New GUBID database directory")
-    store_create.add_argument("--cc", default="cc", help="C compiler executable")
+    store_create.add_argument("--cc", help="C compiler executable")
     store_create.add_argument("--ar", default="ar", help="Archiver executable")
     store_check = commands.add_parser("store-check", help="Verify a whole GUBID database directory")
     store_check.add_argument("path", help="GUBID database directory")

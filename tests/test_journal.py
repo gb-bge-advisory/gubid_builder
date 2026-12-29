@@ -348,8 +348,8 @@ class JournalTests(unittest.TestCase):
         cases = (
             ("invalid indexes", "coordinator-db", False, 0, 16),
             ("wrong database path", "coordinator-other", False, 1, 12),
-            ("existing journal", "coordinator-db", True, 1, 12 if os.name == "nt" else 11),
-            ("success", "coordinator-db", False, 1, 12 if os.name == "nt" else 0),
+            ("existing journal", "coordinator-db", True, 1, 11),
+            ("success", "coordinator-db", False, 1, 0),
         )
         for label, db_name, exists, first_index, expected in cases:
             with self.subTest(case=label):
@@ -378,7 +378,7 @@ class JournalTests(unittest.TestCase):
                 self.assertEqual(database_path.read_bytes(), original)
                 self.assertEqual(other_path.read_bytes(), b"other")
                 prepared = journal_image(123, 3, 456, [(1, pages[0]), (2, pages[1])])
-                if label == "success" and os.name != "nt":
+                if label == "success":
                     self.assertFalse(temporary_path.exists())
                     self.assertEqual(published_path.read_bytes(), prepared)
                 else:
@@ -420,11 +420,11 @@ class JournalTests(unittest.TestCase):
                 error = operation(database, journal, buffer, identity, value(str(self.root).encode("utf-8")),
                                   value(db_name.encode("utf-8")), value(journal_name.encode("utf-8")),
                                   ctypes.byref(result))
-                self.assertEqual(error, 12 if os.name == "nt" else expected)
+                self.assertEqual(error, expected)
                 for handle in (journal, database):
                     self.assertEqual(self.call(6, 9, handle)[0], 0)
                     self.assertEqual(self.call(6, 2, handle)[0], 0)
-                success = label == "success" and os.name != "nt"
+                success = label == "success"
                 if success:
                     self.assertEqual(result.value, 0)
                 self.assertEqual(db_path.read_bytes(), original if success else modified)
@@ -466,18 +466,16 @@ class JournalTests(unittest.TestCase):
                              value(db_path.name.encode()), value(journal_path.name.encode()),
                              ctypes.byref(result))
                 error = operation(*arguments)
-                if os.name == "nt" and journal_bytes is not None:
-                    expected = 12
                 self.assertEqual(error, expected)
                 if not error:
                     self.assertEqual(result.value, returned)
-                if label == "corrupt journal" and os.name != "nt":
+                if label == "corrupt journal":
                     self.assertEqual(operation(*arguments), 17)
-                if label == "valid journal" and os.name != "nt":
+                if label == "valid journal":
                     self.assertEqual(operation(*arguments), 0)
                     self.assertEqual(result.value, 0)
                 self.assertEqual(self.call(6, 2, database)[0], 0)
-                success = label == "valid journal" and os.name != "nt"
+                success = label == "valid journal"
                 self.assertEqual(db_path.read_bytes(), original if success else modified)
                 self.assertEqual(journal_path.exists(), journal_bytes is not None and not success)
                 if journal_path.exists():
@@ -518,8 +516,6 @@ class JournalTests(unittest.TestCase):
                              value(str(self.root).encode("utf-8")), value(db_name.encode("utf-8")),
                              value(journal_path.name.encode("utf-8")), ctypes.byref(result))
                 error = operation(*arguments)
-                if os.name == "nt" and journal_bytes is not None:
-                    expected = 12
                 self.assertEqual(error, expected)
                 if error:
                     self.assertEqual(operation(*arguments), expected)
@@ -533,7 +529,7 @@ class JournalTests(unittest.TestCase):
                     self.assertEqual(self.call(6, 8, probe, 2)[0], 12)
                     self.assertEqual(self.call(6, 2, probe)[0], 0)
                     self.assertEqual(self.call(6, 2, result.value)[0], 0)
-                success = label == "valid journal" and os.name != "nt"
+                success = label == "valid journal"
                 self.assertEqual(db_path.read_bytes(), header + old if success else initial)
                 self.assertEqual(journal_path.exists(), journal_bytes is not None and not success)
 
@@ -582,8 +578,8 @@ class JournalTests(unittest.TestCase):
         cases = (
             ("short replacements", 2 * PAGE_SIZE - 1, 1, False, 16),
             ("invalid page index", 2 * PAGE_SIZE, 0, False, 16),
-            ("existing journal", 2 * PAGE_SIZE, 1, True, 12 if os.name == "nt" else 11),
-            ("success", 2 * PAGE_SIZE, 1, False, 12 if os.name == "nt" else 0),
+            ("existing journal", 2 * PAGE_SIZE, 1, True, 11),
+            ("success", 2 * PAGE_SIZE, 1, False, 0),
         )
         for label, size, index, exists, error in cases:
             with self.subTest(case=label):
@@ -625,7 +621,6 @@ class JournalTests(unittest.TestCase):
         for handle in (replacement, indexes, buffer):
             self.assertEqual(self.call(6, 17, handle)[0], 0)
 
-    @unittest.skipIf(os.name == "nt", "Journal publication is unsupported on Windows")
     def test_fixed_page_commit_matches_randomized_reference(self):
         rng = random.Random(4809)
         db_path, temporary, published = (self.root / name for name in ("random-commit-db",
@@ -821,7 +816,7 @@ class JournalTests(unittest.TestCase):
             ("empty", [], 16), ("missing header", [1], 16), ("duplicate", [0, 0], 16),
             ("unordered", [0, 2, 1], 16), ("outside database", [0, 3], 16),
             ("too many", [0, 1, 2, 3], 16), ("header only", [0], 0),
-            ("all pages", [0, 1, 2], 0), ("publish", [0, 2], 0 if os.name != "nt" else 12),
+            ("all pages", [0, 1, 2], 0), ("publish", [0, 2], 0),
         )
         for label, selected, expected in cases:
             with self.subTest(case=label):
@@ -880,7 +875,7 @@ class JournalTests(unittest.TestCase):
                 error = operation(value(str(db_path).encode()), buffer, 123, value(str(self.root).encode()),
                                   value(db_path.name.encode()), value(journal_path.name.encode()),
                                   ctypes.byref(handle))
-                self.assertEqual(error, 12 if os.name == "nt" else expected)
+                self.assertEqual(error, expected)
                 if not error:
                     self.assertEqual(self.call(6, 21, handle.value), (0, 2))
                     self.assertEqual(self.call(6, 2, handle.value)[0], 0)
@@ -910,7 +905,7 @@ class JournalTests(unittest.TestCase):
         arguments = (value(str(db_path).encode()), buffer, 123, value(str(self.root).encode()),
                      value(db_path.name.encode()), value(journal_path.name.encode()), ctypes.byref(handle))
         for _ in range(2):
-            self.assertEqual(operation(*arguments), 12 if os.name == "nt" else 17)
+            self.assertEqual(operation(*arguments), 17)
             self.assertEqual(db_path.read_bytes(), original)
             self.assertEqual(journal_path.read_bytes(), image)
         probe = self.open_file(db_path, 1)
@@ -940,8 +935,7 @@ class JournalTests(unittest.TestCase):
             ("wrong header count", [0], database_header(123, 4), 3, 17),
             ("missing header index", [1], database_header(123, 3), 3, 16),
             ("duplicate indexes", [0, 0], database_header(123, 3) * 2, 3, 16),
-            ("success", [0, 2], b"".join((new_pages[0], new_pages[2], *new_pages[3:])), 5,
-             12 if os.name == "nt" else 0),
+            ("success", [0, 2], b"".join((new_pages[0], new_pages[2], *new_pages[3:])), 5, 0),
         )
         for label, selected, new_bytes, size, expected in cases:
             with self.subTest(case=label):
@@ -975,7 +969,6 @@ class JournalTests(unittest.TestCase):
         for handle in (replacement, indexes, buffer):
             self.assertEqual(self.call(6, 17, handle)[0], 0)
 
-    @unittest.skipIf(os.name == "nt", "Journal publication is unsupported on Windows")
     def test_growth_commit_matches_randomized_reference(self):
         rng = random.Random(144)
         db_path, temporary, published = (self.root / name for name in
@@ -1053,7 +1046,7 @@ class JournalTests(unittest.TestCase):
             ("bad header", [0, 3, 4], bytes(PAGE_SIZE), 3, 17),
             ("wrong identity", [0, 3, 4], database_header(124, 3), 3, 17),
             ("wrong count", [0, 3, 4], database_header(123, 4), 3, 17),
-            ("success", [0, 2, 3, 4], header + new_page, 3, 12 if os.name == "nt" else 0),
+            ("success", [0, 2, 3, 4], header + new_page, 3, 0),
         )
         for label, selected, new_bytes, size, expected in cases:
             with self.subTest(case=label):
@@ -1111,7 +1104,7 @@ class JournalTests(unittest.TestCase):
         self.assertEqual(commit(database, journal, buffer, 123, 456, indexes, replacement, 2,
                                 value(str(self.root).encode()), value(db_path.name.encode()),
                                 value(temporary.name.encode()), value(published.name.encode()), ctypes.byref(result)),
-                         12 if os.name == "nt" else 11)
+                         11)
         for handle in (journal, database):
             self.assertEqual(self.call(6, 2, handle)[0], 0)
         self.assertEqual(db_path.read_bytes(), original)
@@ -1120,7 +1113,6 @@ class JournalTests(unittest.TestCase):
         for handle in (replacement, indexes, buffer):
             self.assertEqual(self.call(6, 17, handle)[0], 0)
 
-    @unittest.skipIf(os.name == "nt", "Journal publication is unsupported on Windows")
     def test_shrink_commit_matches_randomized_reference(self):
         rng = random.Random(145)
         db_path, temporary, published = (self.root / name for name in
@@ -1170,7 +1162,6 @@ class JournalTests(unittest.TestCase):
         for handle in (replacement, indexes, buffer):
             self.assertEqual(self.call(6, 17, handle)[0], 0)
 
-    @unittest.skipIf(os.name == "nt", "Journal publication is unsupported on Windows")
     def test_resize_transaction_sequence_reopens_against_reference(self):
         rng = random.Random(146)
         db_path, temporary, published = (self.root / name for name in
@@ -2033,16 +2024,10 @@ runtime.gubid_positioned_file_cleanup()
                                       output_root=self.root / "publication-build",
                                       libraries=[self.manifests[linkage]], linkage=linkage)
                 result = subprocess.run([str(executable)], capture_output=True, text=True)
-                if os.name == "nt":
-                    self.assertNotEqual(result.returncode, 0)
-                    self.assertEqual(db_path.read_bytes(), original)
-                    self.assertTrue(temporary.exists())
-                    self.assertFalse(published.exists())
-                else:
-                    self.assertEqual((result.returncode, result.stdout), (0, "0\n"), result.stderr)
-                    self.assertEqual(db_path.read_bytes(), database_header(123, 2) + bytes([77]) * PAGE_SIZE)
-                    self.assertFalse(temporary.exists())
-                    self.assertFalse(published.exists())
+                self.assertEqual((result.returncode, result.stdout), (0, "0\n"), result.stderr)
+                self.assertEqual(db_path.read_bytes(), database_header(123, 2) + bytes([77]) * PAGE_SIZE)
+                self.assertFalse(temporary.exists())
+                self.assertFalse(published.exists())
 
     def test_gubid_growth_commit_static_and_shared(self):
         graph = GraphBuilder(self.root / "growth-consumer.sqlite")
@@ -2108,15 +2093,10 @@ runtime.gubid_positioned_file_cleanup()
                                       output_root=self.root / "growth-consumer-build",
                                       libraries=[self.manifests[linkage]], linkage=linkage)
                 result = subprocess.run([str(executable)], capture_output=True, text=True)
-                if os.name == "nt":
-                    self.assertNotEqual(result.returncode, 0)
-                    self.assertEqual(db_path.read_bytes(), original)
-                    self.assertTrue(temporary.exists())
-                else:
-                    self.assertEqual((result.returncode, result.stdout), (0, "0\n"), result.stderr)
-                    self.assertEqual(db_path.read_bytes(),
-                                     database_header(123, 3) + original_page + bytes([77]) * PAGE_SIZE)
-                    self.assertFalse(temporary.exists())
+                self.assertEqual((result.returncode, result.stdout), (0, "0\n"), result.stderr)
+                self.assertEqual(db_path.read_bytes(),
+                                 database_header(123, 3) + original_page + bytes([77]) * PAGE_SIZE)
+                self.assertFalse(temporary.exists())
                 self.assertFalse(published.exists())
 
     def test_gubid_shrink_commit_static_and_shared(self):
@@ -2182,14 +2162,9 @@ runtime.gubid_positioned_file_cleanup()
                                       output_root=self.root / "shrink-consumer-build",
                                       libraries=[self.manifests[linkage]], linkage=linkage)
                 result = subprocess.run([str(executable)], capture_output=True, text=True)
-                if os.name == "nt":
-                    self.assertNotEqual(result.returncode, 0)
-                    self.assertEqual(db_path.read_bytes(), original)
-                    self.assertTrue(temporary.exists())
-                else:
-                    self.assertEqual((result.returncode, result.stdout), (0, "0\n"), result.stderr)
-                    self.assertEqual(db_path.read_bytes(), database_header(123, 2) + original_page)
-                    self.assertFalse(temporary.exists())
+                self.assertEqual((result.returncode, result.stdout), (0, "0\n"), result.stderr)
+                self.assertEqual(db_path.read_bytes(), database_header(123, 2) + original_page)
+                self.assertFalse(temporary.exists())
                 self.assertFalse(published.exists())
 
     def test_gubid_recovery_on_open_static_and_shared(self):
@@ -2228,14 +2203,9 @@ runtime.gubid_positioned_file_cleanup()
                                       output_root=self.root / "open-consumer-build",
                                       libraries=[self.manifests[linkage]], linkage=linkage)
                 result = subprocess.run([str(executable)], capture_output=True, text=True)
-                if os.name == "nt":
-                    self.assertNotEqual(result.returncode, 0)
-                    self.assertEqual(db_path.read_bytes(), header + changed_page)
-                    self.assertTrue(journal_path.exists())
-                else:
-                    self.assertEqual((result.returncode, result.stdout), (0, "1\n"), result.stderr)
-                    self.assertEqual(db_path.read_bytes(), header + original_page)
-                    self.assertFalse(journal_path.exists())
+                self.assertEqual((result.returncode, result.stdout), (0, "1\n"), result.stderr)
+                self.assertEqual(db_path.read_bytes(), header + original_page)
+                self.assertFalse(journal_path.exists())
 
     def test_gubid_open_and_recover_static_and_shared(self):
         graph = GraphBuilder(self.root / "open-recover-consumer.sqlite")
@@ -2257,14 +2227,9 @@ runtime.gubid_positioned_file_cleanup()
                                       output_root=self.root / "open-recover-consumer-build",
                                       libraries=[self.manifests[linkage]], linkage=linkage)
                 result = subprocess.run([str(executable)], capture_output=True, text=True)
-                if os.name == "nt":
-                    self.assertNotEqual(result.returncode, 0)
-                    self.assertEqual(db_path.read_bytes(), header + changed_page)
-                    self.assertTrue(journal_path.exists())
-                else:
-                    self.assertEqual((result.returncode, result.stdout), (0, "2\n"), result.stderr)
-                    self.assertEqual(db_path.read_bytes(), header + original_page)
-                    self.assertFalse(journal_path.exists())
+                self.assertEqual((result.returncode, result.stdout), (0, "2\n"), result.stderr)
+                self.assertEqual(db_path.read_bytes(), header + original_page)
+                self.assertFalse(journal_path.exists())
 
     def test_gubid_header_preimage_validation_static_and_shared(self):
         graph = GraphBuilder(self.root / "header-preimage-consumer.sqlite")

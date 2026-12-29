@@ -166,34 +166,30 @@ class PageWriteSetTests(base.NativeHarness, unittest.TestCase):
         self.assertEqual(self.call(18, 2, write_set), (0, 0))
         self.assertEqual(self.read_locked(database), b"".join(pages))
         self.assertEqual(conflict.read_bytes(), b"existing")
-        if os.name != "nt":
-            self.assertEqual(self.contents(indexes, 16),
-                             b"".join(page.to_bytes(8, "little") for page in (1, 4)))
-            conflict.unlink()
-            publish = self.runtimes[6].gubid_lib_6_fn_22
-            publish.argtypes = [ctypes.c_int64] * 2 + [Value] * 4 + [ctypes.POINTER(ctypes.c_int64)]
-            publish.restype = ctypes.c_int64
-            result = ctypes.c_int64()
-            self.assertEqual(publish(database, journal, value(str(self.root).encode()), value(path.name.encode()),
-                                     value(b"write-set-fail-temp"), value(conflict.name.encode()),
-                                     ctypes.byref(result)), 0)
-            self.assertEqual(self.call(6, 19, database, PAGE_SIZE, replacements, 0, 123), (0, 0))
+        self.assertEqual(self.contents(indexes, 16),
+                         b"".join(page.to_bytes(8, "little") for page in (1, 4)))
+        conflict.unlink()
+        publish = self.runtimes[6].gubid_lib_6_fn_22
+        publish.argtypes = [ctypes.c_int64] * 2 + [Value] * 4 + [ctypes.POINTER(ctypes.c_int64)]
+        publish.restype = ctypes.c_int64
+        result = ctypes.c_int64()
+        self.assertEqual(publish(database, journal, value(str(self.root).encode()), value(path.name.encode()),
+                                 value(b"write-set-fail-temp"), value(conflict.name.encode()),
+                                 ctypes.byref(result)), 0)
+        self.assertEqual(self.call(6, 19, database, PAGE_SIZE, replacements, 0, 123), (0, 0))
         self.assertEqual(self.call(6, 2, journal)[0], 0)
         self.assertEqual(self.call(11, 2, cache), (0, 0))
         self.assertEqual(self.call(6, 2, database)[0], 0)
-        if os.name != "nt":
-            recover = self.loaded[10].gubid_lib_10_fn_13
-            recover.argtypes = [Value, ctypes.c_int64, ctypes.c_int64, Value, Value, Value,
-                                ctypes.POINTER(ctypes.c_int64)]
-            recover.restype = ctypes.c_int64
-            reopened = ctypes.c_int64()
-            self.assertEqual(recover(value(str(path).encode()), scratch, 123, value(str(self.root).encode()),
-                                     value(path.name.encode()), value(conflict.name.encode()),
-                                     ctypes.byref(reopened)), 0)
-            self.assertEqual(self.call(6, 2, reopened.value)[0], 0)
-            self.assertFalse(conflict.exists())
-        else:
-            self.assertEqual(conflict.read_bytes(), b"existing")
+        recover = self.loaded[10].gubid_lib_10_fn_13
+        recover.argtypes = [Value, ctypes.c_int64, ctypes.c_int64, Value, Value, Value,
+                            ctypes.POINTER(ctypes.c_int64)]
+        recover.restype = ctypes.c_int64
+        reopened = ctypes.c_int64()
+        self.assertEqual(recover(value(str(path).encode()), scratch, 123, value(str(self.root).encode()),
+                                 value(path.name.encode()), value(conflict.name.encode()),
+                                 ctypes.byref(reopened)), 0)
+        self.assertEqual(self.call(6, 2, reopened.value)[0], 0)
+        self.assertFalse(conflict.exists())
         self.assertEqual(path.read_bytes(), b"".join(pages))
 
     def test_randomized_staging_matches_reference(self):
@@ -372,16 +368,10 @@ class PageWriteSetTests(base.NativeHarness, unittest.TestCase):
         journal = self.open_journal("resize-grow-temp")
         error, staged = self.resize_commit(10, write_set, journal, 2001, scratch, indexes, replacements,
                                            7, "resize-grow-temp", "resize-grow-journal")
-        self.assertEqual(error, 12 if os.name == "nt" else 0)
+        self.assertEqual(error, 0)
         self.assertEqual(self.call(18, 3, write_set)[0], 12)
         self.assertEqual(self.call(18, 2, write_set), (0, 0))
         self.assertEqual(self.call(6, 2, journal)[0], 0)
-        if error:
-            self.assertEqual(self.call(11, 8, cache)[0], 12)
-            self.assertEqual(self.read_locked(database), b"".join(pages))
-            self.assertEqual(self.call(11, 2, cache), (0, 0))
-            self.assertEqual(self.call(6, 2, database)[0], 0)
-            return
         self.assertEqual(staged, 2)
         self.assertEqual(self.contents(indexes, 24), b"".join(i.to_bytes(8, "little") for i in (0, 1, 3)))
         pages[0], pages[1], pages[3] = header(123, 7), bytes([71]) * PAGE_SIZE, bytes([73]) * PAGE_SIZE
@@ -408,7 +398,6 @@ class PageWriteSetTests(base.NativeHarness, unittest.TestCase):
         self.assertEqual(self.call(6, 2, database)[0], 0)
         self.assertEqual(path.read_bytes(), b"".join(pages))
 
-    @unittest.skipIf(os.name == "nt", "Journal publication is unsupported on Windows")
     def test_resize_with_no_staged_existing_pages(self):
         _, pages, database, cache, scratch = self.make_database()
         _, write_set = self.call(18, 1, cache, 1)
@@ -436,27 +425,6 @@ class PageWriteSetTests(base.NativeHarness, unittest.TestCase):
         self.assertEqual(self.call(6, 2, journal)[0], 0)
         self.assertEqual(self.call(6, 2, database)[0], 0)
 
-    @unittest.skipUnless(os.name == "nt", "Windows fail-closed behavior")
-    def test_shrink_fails_closed_on_windows(self):
-        _, pages, database, cache, scratch = self.make_database()
-        _, write_set = self.call(18, 1, cache, 1)
-        source, indexes, replacements = self.buffer(), self.buffer(32), self.buffer(2 * PAGE_SIZE)
-        self.write(source, bytes([77]) * PAGE_SIZE)
-        self.write(replacements, header(123, 3))
-        self.assertEqual(self.call(18, 5, write_set, 1, source), (0, 1))
-        journal = self.open_journal("resize-windows-shrink-temp")
-        self.assertEqual(self.resize_commit(11, write_set, journal, 2203, scratch, indexes, replacements, 3,
-                                            "resize-windows-shrink-temp", "resize-windows-shrink-journal")[0], 12)
-        self.assertEqual(self.call(18, 3, write_set)[0], 12)
-        self.assertEqual(self.call(11, 8, cache)[0], 12)
-        self.assertEqual(self.read_locked(database), b"".join(pages))
-        self.assertFalse((self.root / "resize-windows-shrink-journal").exists())
-        self.assertEqual(self.call(18, 2, write_set), (0, 0))
-        self.assertEqual(self.call(11, 2, cache), (0, 0))
-        self.assertEqual(self.call(6, 2, journal)[0], 0)
-        self.assertEqual(self.call(6, 2, database)[0], 0)
-
-    @unittest.skipIf(os.name == "nt", "Journal publication and recovery are unsupported on Windows")
     def test_interrupted_resize_recovers_original_database(self):
         for operation, new_count in ((10, 7), (11, 3)):
             with self.subTest(operation=operation):
@@ -513,7 +481,6 @@ class PageWriteSetTests(base.NativeHarness, unittest.TestCase):
                 self.assertFalse(conflict.exists())
                 self.assertEqual(self.call(6, 2, reopened.value)[0], 0)
 
-    @unittest.skipIf(os.name == "nt", "Journal publication is unsupported on Windows")
     def test_randomized_resize_sequences_reopen_against_reference(self):
         open_file = self.runtimes[6].gubid_lib_6_fn_1
         open_file.argtypes = [Value, ctypes.c_int64, ctypes.POINTER(ctypes.c_int64)]
@@ -569,7 +536,6 @@ class PageWriteSetTests(base.NativeHarness, unittest.TestCase):
                 self.assertEqual(self.call(11, 2, cache), (0, 0))
                 self.assertEqual(self.call(6, 2, database)[0], 0)
 
-    @unittest.skipIf(os.name == "nt", "Journal publication is unsupported on Windows")
     def test_committing_one_write_set_invalidates_another(self):
         path, pages, database, cache, scratch = self.make_database()
         _, first = self.call(18, 1, cache, 1)
@@ -592,7 +558,6 @@ class PageWriteSetTests(base.NativeHarness, unittest.TestCase):
         self.assertEqual(self.call(6, 2, journal)[0], 0)
         self.assertEqual(self.call(6, 2, database)[0], 0)
 
-    @unittest.skipIf(os.name == "nt", "Journal publication is unsupported on Windows")
     def test_multi_page_commit_and_reopen(self):
         path, pages, database, cache, scratch = self.make_database()
         _, write_set = self.call(18, 1, cache, 3)

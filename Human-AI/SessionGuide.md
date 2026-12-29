@@ -16,7 +16,8 @@ status changes, and keep history elsewhere.
   alone.
 - SQLite stays authoritative until the gates in
   [AutopilotRoadmap.md](AutopilotRoadmap.md) pass and the user approves.
-- Windows journal publication and recovery are unsupported.
+- Windows publication and recovery are implemented; native validation is
+  pending, and durability there is not crash-tested.
 - Size: 284,000 nodes tested.
 - Native Windows results and checkpoints: [Progress.md](Progress.md).
 

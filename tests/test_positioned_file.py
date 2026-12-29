@@ -21,6 +21,17 @@ MINGW = shutil.which("x86_64-w64-mingw32-gcc")
 MINGW_AR = shutil.which("x86_64-w64-mingw32-ar")
 
 
+def try_symlink(link, target):
+    """Create a symlink where permitted; Windows may require a privilege."""
+    try:
+        link.symlink_to(target)
+    except OSError:
+        if os.name != "nt":
+            raise
+        return False
+    return True
+
+
 @unittest.skipUnless(CC, "C compiler required")
 class PositionedFileRuntimeTests(unittest.TestCase):
     @classmethod
@@ -221,13 +232,6 @@ sys.exit(0 if code == 0 else 1)
             self.assertEqual(self.call(8, [(ctypes.c_int64, handle.value), (ctypes.c_int64, 2)])[0], 0)
             self.assertEqual(publish(), 12)
             self.assertEqual(self.call(8, [(ctypes.c_int64, db.value), (ctypes.c_int64, 2)])[0], 0)
-            if os.name == "nt":
-                self.assertEqual(publish(), 12)
-                self.assertEqual(self.call(2, [(ctypes.c_int64, handle.value)])[0], 0)
-                self.assertEqual(self.call(2, [(ctypes.c_int64, db.value)])[0], 0)
-                self.assertEqual(temporary.read_bytes(), b"preimage")
-                self.assertFalse(published.exists())
-                return
             for name in ("", ".", "..", "sub/file", "sub\\file", "a\0b"):
                 with self.subTest(name=name):
                     self.assertEqual(publish(source=name), 14)
@@ -238,12 +242,10 @@ sys.exit(0 if code == 0 else 1)
             self.assertEqual(publish(db_name="other"), 12)
             self.assertEqual(publish(db_name="temp"), 12)
             self.assertEqual(publish(source="other"), 12)
-            symlink = root / "symlink"
-            symlink.symlink_to(temporary.name)
-            self.assertEqual(publish(source="symlink"), 12)
-            database_link = root / "database-link"
-            database_link.symlink_to(database.name)
-            self.assertEqual(publish(db_name="database-link"), 12)
+            if try_symlink(root / "symlink", temporary.name):
+                self.assertEqual(publish(source="symlink"), 12)
+            if try_symlink(root / "database-link", database.name):
+                self.assertEqual(publish(db_name="database-link"), 12)
             self.assertEqual(publish(destination="other"), 11)
             self.assertEqual(publish(destination="database"), 11)
             self.assertEqual(publish(folder=str(root / "missing")), 10)
@@ -282,28 +284,24 @@ sys.exit(0 if code == 0 else 1)
             self.assertEqual(operation(23), 12)
             for handle in handles:
                 self.assertEqual(self.call(8, [(ctypes.c_int64, handle), (ctypes.c_int64, 2)])[0], 0)
-            if os.name == "nt":
-                self.assertEqual(operation(23), 12)
-                self.assertEqual(operation(24), 12)
-            else:
-                self.assertEqual(operation(23), 0)
-                for number in (23, 24):
-                    self.assertEqual(operation(number, db_name="other"), 12)
-                    self.assertEqual(operation(number, name="other"), 12)
-                    self.assertEqual(operation(number, name="db"), 12)
-                    self.assertEqual(operation(number, name="../journal"), 14)
-                    self.assertEqual(operation(number, name="missing"), 10)
-                    self.assertEqual(operation(number, journal=handles[0]), 12)
-                    self.assertEqual(operation(number, db=-1), 16)
-                (root / "link").symlink_to("journal")
+            self.assertEqual(operation(23), 0)
+            for number in (23, 24):
+                self.assertEqual(operation(number, db_name="other"), 12)
+                self.assertEqual(operation(number, name="other"), 12)
+                self.assertEqual(operation(number, name="db"), 12)
+                self.assertEqual(operation(number, name="../journal"), 14)
+                self.assertEqual(operation(number, name="missing"), 10)
+                self.assertEqual(operation(number, journal=handles[0]), 12)
+                self.assertEqual(operation(number, db=-1), 16)
+            if try_symlink(root / "link", "journal"):
                 self.assertEqual(operation(24, name="link"), 12)
-                self.assertEqual(operation(24), 0)
-                self.assertEqual(operation(23), 10)
+            self.assertEqual(operation(24), 0)
+            self.assertEqual(operation(23), 10)
             for handle in handles:
                 self.assertEqual(self.call(2, [(ctypes.c_int64, handle)])[0], 0)
             self.assertEqual(db_path.read_bytes(), b"database")
             self.assertEqual(other_path.read_bytes(), b"other")
-            self.assertEqual(journal_path.exists(), os.name == "nt")
+            self.assertFalse(journal_path.exists())
 
     def test_discover_locked_journal_and_reject_invalid_names(self):
         with self.temporary_files() as directory:
@@ -321,33 +319,6 @@ sys.exit(0 if code == 0 else 1)
 
             self.assertEqual(discover()[0], 12)
             self.assertEqual(self.call(8, [(ctypes.c_int64, db.value), (ctypes.c_int64, 2)])[0], 0)
-            if os.name == "nt":
-                code, result = discover()
-                self.assertEqual((code, result.value), (0, 0))
-                self.assertEqual(discover(db_name="other")[0], 12)
-                self.assertEqual(discover(db_name="missing")[0], 10)
-                for name in ("", ".", "..", "sub/file", "file:stream", "NUL", "con.txt",
-                             "COM1", "LPT9", "a.", "a ", "..journal", ".con", ".LPT9.log"):
-                    self.assertEqual(discover(name=name)[0], 14)
-                for name in (".db.bootstrap.journal", ".db.import-1.journal", ".journal"):
-                    code, result = discover(name=name)
-                    self.assertEqual((code, result.value), (0, 0))
-                self.assertEqual(discover(name="db")[0], 12)
-                self.assertEqual(discover(name="DB")[0], 12 if (root / "DB").exists() else 0)
-                self.assertEqual(discover(handle=-1)[0], 16)
-                (root / "dir").mkdir()
-                self.assertEqual(discover(name="dir")[0], 12)
-                try:
-                    (root / "broken-link").symlink_to(root / "missing-target")
-                except OSError:
-                    pass
-                else:
-                    self.assertEqual(discover(name="broken-link")[0], 12)
-                self.assertFalse(journal.exists())
-                journal.write_bytes(b"journal")
-                self.assertEqual(discover()[0], 12)
-                self.assertEqual(journal.read_bytes(), b"journal")
-                return
             code, result = discover()
             self.assertEqual((code, result.value), (0, 0))
             self.assertEqual(discover(db_name="other")[0], 12)
@@ -355,8 +326,16 @@ sys.exit(0 if code == 0 else 1)
             self.assertEqual(discover(name="../journal")[0], 14)
             self.assertEqual(discover(name="db")[0], 12)
             self.assertEqual(discover(handle=-1)[0], 16)
-            (root / "link").symlink_to(other.name)
-            self.assertEqual(discover(name="link")[0], 12)
+            if os.name == "nt":
+                for name in ("", ".", "..", "sub/file", "file:stream", "NUL", "con.txt",
+                             "COM1", "LPT9", "a.", "a ", "..journal", ".con", ".LPT9.log"):
+                    self.assertEqual(discover(name=name)[0], 14)
+                for name in (".db.bootstrap.journal", ".db.import-1.journal", ".journal"):
+                    code, result = discover(name=name)
+                    self.assertEqual((code, result.value), (0, 0))
+                self.assertEqual(discover(name="DB")[0], 12 if (root / "DB").exists() else 0)
+            if try_symlink(root / "link", other.name):
+                self.assertEqual(discover(name="link")[0], 12)
             (root / "dir").mkdir()
             self.assertEqual(discover(name="dir")[0], 12)
             if hasattr(os, "mkfifo"):
@@ -390,7 +369,11 @@ sys.exit(0 if code == 0 else 1)
             code, result = self.call(25, arguments)
             self.assertEqual((code, result.value), (0, 0))
             (root / "journal.db").write_bytes(b"preimage")
-            self.assertEqual(self.call(25, arguments)[0], 12)
+            code, result = self.call(25, arguments)
+            self.assertEqual(code, 0)
+            self.assertGreater(result.value, 0)
+            self.assertEqual(self.call(2, [(ctypes.c_int64, result.value)])[0], 0)
+            self.assertEqual(self.call(2, [(ctypes.c_int64, handle.value)])[0], 0)
 
     @unittest.skipIf(os.name == "nt", "Windows discovery exercises the native component check")
     def test_windows_component_rules_accept_generated_journal_names(self):
@@ -418,7 +401,6 @@ sys.exit(0 if code == 0 else 1)
                 with self.subTest(name=name):
                     self.assertEqual(check(value(name)), 0)
 
-    @unittest.skipIf(os.name == "nt", "Handle-bound publication is unsupported on Windows")
     def test_locked_publication_concurrent_writers_do_not_replace(self):
         with self.temporary_files() as directory:
             root = Path(directory)
@@ -828,16 +810,10 @@ class PositionedFileIntegrationTests(unittest.TestCase):
                     _, executable = build(graph.path, linkage, cc=CC, ar=AR,
                                           output_root=root / "build", linkage=linkage)
                     result = subprocess.run([str(executable)], capture_output=True, text=True)
-                    if os.name == "nt":
-                        self.assertNotEqual(result.returncode, 0)
-                        self.assertEqual(temporary.read_bytes(), b"journal")
-                        self.assertFalse(published.exists())
-                        temporary.unlink()
-                    else:
-                        self.assertEqual((result.returncode, result.stdout), (0, "0\n"), result.stderr)
-                        self.assertFalse(temporary.exists())
-                        self.assertEqual(published.read_bytes(), b"journal")
-                        published.unlink()
+                    self.assertEqual((result.returncode, result.stdout), (0, "0\n"), result.stderr)
+                    self.assertFalse(temporary.exists())
+                    self.assertEqual(published.read_bytes(), b"journal")
+                    published.unlink()
             if MINGW and MINGW_AR and os.name != "nt":
                 _, executable = build(graph.path, "windows", cc=MINGW, ar=MINGW_AR,
                                       output_root=root / "build", windows=True, linkage="shared")

@@ -1751,25 +1751,24 @@ class HelperTests(unittest.TestCase):
         ])
         position += 1
         terms = ["empty_count_ref", "caught_ref"]
-        if os.name != "nt":
-            call("discover", "found_discovery", ("database_ref", "directory", "database_name", "journal_name"))
-            local("found", optional_type, "found_discovery")
-            operations.append({"op": "optional_file_present", "as": "found_present", "value": "found_ref"})
-            local("present_count", BUILTINS["int64_type"], "found_present")
-            operations.append({"op": "optional_file_get", "as": "found_unwrap", "value": "found_ref"})
-            local("journal", file_type, "found_unwrap")
-            call("lock_mode", "journal_mode", ("journal_ref",))
-            local("lock_value", BUILTINS["int64_type"], "journal_mode")
-            call("close", "journal_closed", ("journal_ref",), True)
-            operations.append({"op": "optional_file_present", "as": "still_present", "value": "found_ref"})
-            local("still_count", BUILTINS["int64_type"], "still_present")
-            operations.append({"op": "optional_file_get", "as": "stale_unwrap", "value": "found_ref"})
-            call("size", "stale_size", ("stale_unwrap",))
-            operations.append({"op": "try", "as": "stale_checked", "body": "stale_size",
-                               "catches": [{"type": BUILTINS["bounds_exception"], "value": "one"}],
-                               "finally": "zero"})
-            local("stale_count", BUILTINS["int64_type"], "stale_checked")
-            terms.extend(("present_count_ref", "lock_value_ref", "still_count_ref", "stale_count_ref"))
+        call("discover", "found_discovery", ("database_ref", "directory", "database_name", "journal_name"))
+        local("found", optional_type, "found_discovery")
+        operations.append({"op": "optional_file_present", "as": "found_present", "value": "found_ref"})
+        local("present_count", BUILTINS["int64_type"], "found_present")
+        operations.append({"op": "optional_file_get", "as": "found_unwrap", "value": "found_ref"})
+        local("journal", file_type, "found_unwrap")
+        call("lock_mode", "journal_mode", ("journal_ref",))
+        local("lock_value", BUILTINS["int64_type"], "journal_mode")
+        call("close", "journal_closed", ("journal_ref",), True)
+        operations.append({"op": "optional_file_present", "as": "still_present", "value": "found_ref"})
+        local("still_count", BUILTINS["int64_type"], "still_present")
+        operations.append({"op": "optional_file_get", "as": "stale_unwrap", "value": "found_ref"})
+        call("size", "stale_size", ("stale_unwrap",))
+        operations.append({"op": "try", "as": "stale_checked", "body": "stale_size",
+                           "catches": [{"type": BUILTINS["bounds_exception"], "value": "one"}],
+                           "finally": "zero"})
+        local("stale_count", BUILTINS["int64_type"], "stale_checked")
+        terms.extend(("present_count_ref", "lock_value_ref", "still_count_ref", "stale_count_ref"))
         call("close", "database_closed", ("database_ref",), True)
         total = terms[0]
         for index, term in enumerate(terms[1:]):
@@ -1792,9 +1791,8 @@ class HelperTests(unittest.TestCase):
             self.assertEqual(export_json(self.path), before)
         apply_batch(self.path, self.batch(operations, profile="executable", semantic=True))
         _, executable = build(self.path, "optional-file-discovery", cc=CC, ar=AR, output_root=self.root / "build")
-        expected = "1\n" if os.name == "nt" else "6\n"
         self.assertEqual(subprocess.run([str(executable)], capture_output=True, text=True,
-                                        check=True).stdout, expected)
+                                        check=True).stdout, "6\n")
         mingw, mingw_ar = shutil.which("x86_64-w64-mingw32-gcc"), shutil.which("x86_64-w64-mingw32-ar")
         if mingw and mingw_ar:
             _, windows = build(self.path, "optional-file-discovery-windows", cc=mingw, ar=mingw_ar,
@@ -1884,11 +1882,10 @@ class HelperTests(unittest.TestCase):
             self.assertEqual(export_json(self.path), before)
         apply_batch(self.path, self.batch(operations, profile="executable", semantic=True))
         _, executable = build(self.path, "checked-journal", cc=CC, ar=AR, output_root=self.root / "build")
-        expected = "3\n" if os.name == "nt" else "0\n"
         self.assertEqual(subprocess.run([str(executable)], capture_output=True, text=True,
-                                        check=True).stdout, expected)
+                                        check=True).stdout, "0\n")
         self.assertFalse((self.root / "journal").exists())
-        self.assertEqual((self.root / "temporary").exists(), os.name == "nt")
+        self.assertFalse((self.root / "temporary").exists())
         mingw, mingw_ar = shutil.which("x86_64-w64-mingw32-gcc"), shutil.which("x86_64-w64-mingw32-ar")
         if mingw and mingw_ar:
             _, windows = build(self.path, "checked-journal-windows", cc=mingw, ar=mingw_ar,

@@ -4,7 +4,7 @@ The stored program is one native file: an allocation bitmap, one deep B+tree
 (library 81) per record table, and a chunk tree for records larger than one
 value. Read commands run on a SQLite snapshot of it, cached by content hash.
 A graph batch is one native transaction. SQLite remains the reference
-implementation. POSIX only, like native publication.
+implementation. Works on Windows and POSIX, like native publication.
 
 Opening trusts committed pages, and a commit relies on the graph rules checked
 on the staged snapshot; `Store.check` verifies the whole stored database.
@@ -23,13 +23,14 @@ from pathlib import Path
 import secrets
 import shutil
 import sqlite3
+import time
 
 from .catalog_interchange import write_catalog_sqlite
 from .helper import _apply_batch_connection, _validate_batch_document
 from .migration import CatalogSnapshot, _preflight
 from .native_build import build_store_libraries
 from .native_runtime import (NativeCatalogError, NativeCatalogJournal, NativeCatalogRuntime,
-                             RecoveredNativeCatalog, _Bytes, _invoke, _require_posix_publication,
+                             RecoveredNativeCatalog, _Bytes, _invoke, _require_publication,
                              _texts, _track_native_graph_changes, _tracked_native_graph_edits)
 
 STATE = "gubid-store.json"
@@ -60,6 +61,45 @@ _RUNTIMES = {}
 
 def is_store(path):
     return os.path.isfile(os.path.join(path, STATE))
+
+
+def _default_compiler():
+    return "gcc" if os.name == "nt" else "cc"
+
+
+@contextmanager
+def _exclusive(handle):
+    """Hold the directory lock, waiting for another process to finish."""
+    if os.name != "nt":
+        import fcntl
+
+        fcntl.flock(handle, fcntl.LOCK_EX)
+        yield
+        return
+    import msvcrt
+
+    while True:
+        handle.seek(0)
+        try:
+            msvcrt.locking(handle.fileno(), msvcrt.LK_NBLCK, 1)
+            break
+        except OSError:
+            time.sleep(0.05)
+    try:
+        yield
+    finally:
+        handle.seek(0)
+        msvcrt.locking(handle.fileno(), msvcrt.LK_UNLCK, 1)
+
+
+def _sync_directory(path):
+    # Windows cannot sync a directory this way; publication uses write-through moves.
+    if os.name != "nt":
+        directory = os.open(path, os.O_RDONLY)
+        try:
+            os.fsync(directory)
+        finally:
+            os.close(directory)
 
 
 def _digest(path):
@@ -321,16 +361,16 @@ class _Session:
 
 
 class Store:
-    def __init__(self, directory, *, cc="cc", ar="ar"):
+    def __init__(self, directory, *, cc=None, ar="ar"):
         self.directory = Path(directory).resolve()
         self.database = self.directory / DATABASE
-        self.cc, self.ar = cc, ar
+        self.cc, self.ar = cc or _default_compiler(), ar
         self._runtime = None
 
     @classmethod
-    def create(cls, source, directory, *, cc="cc", ar="ar"):
+    def create(cls, source, directory, *, cc=None, ar="ar"):
         """Copy a SQLite code database into a new GUBID database directory."""
-        _require_posix_publication()
+        _require_publication()
         store = cls(directory, cc=cc, ar=ar)
         store.directory.mkdir()
         try:
@@ -404,11 +444,7 @@ class Store:
             output.truncate(total * _PAGE)
             output.flush()
             os.fsync(output.fileno())
-        directory = os.open(self.directory, os.O_RDONLY)
-        try:
-            os.fsync(directory)
-        finally:
-            os.close(directory)
+        _sync_directory(self.directory)
 
     @contextmanager
     def _session(self, state, write_pages=_WRITE_SET_PAGES):
@@ -433,11 +469,8 @@ class Store:
 
     @contextmanager
     def _locked(self):
-        _require_posix_publication()
-        import fcntl
-
-        with open(self.directory / "lock", "a+b") as handle:
-            fcntl.flock(handle, fcntl.LOCK_EX)
+        _require_publication()
+        with open(self.directory / "lock", "a+b") as handle, _exclusive(handle):
             yield
 
     def _state(self):

@@ -114,7 +114,7 @@ class BitmapStagingTests(base.NativeHarness, unittest.TestCase):
         error = commit(write_set, journal, 2601, self.buffer(), self.buffer(16), self.buffer(2 * PAGE_SIZE),
                        value(str(self.root).encode()), value(name.encode()), value(f"{name}-temp".encode()),
                        value(f"{name}-journal".encode()), ctypes.byref(result))
-        self.assertEqual(error, 12 if os.name == "nt" else 0)
+        self.assertEqual(error, 0)
         self.assertEqual(self.call(18, 2, write_set), (0, 0))
         self.assertEqual(self.call(6, 2, journal)[0], 0)
         self.close_chain(database, cache)

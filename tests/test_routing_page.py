@@ -265,7 +265,7 @@ class RoutingPageTests(unittest.TestCase):
         error = commit(database.value, journal.value, scratch, 123, 461, indexes, replacement, 4,
                        value(str(self.root).encode()), value(path.name.encode()),
                        value(temporary.name.encode()), value(published.name.encode()), ctypes.byref(result))
-        self.assertEqual(error, 12 if os.name == "nt" else 0)
+        self.assertEqual(error, 0)
         self.assertEqual(self.call(11, 3, cache, 1, scratch)[0], 12)
         if not error:
             self.assertEqual(self.call(11, 4, cache, scratch), (0, 0))

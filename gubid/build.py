@@ -112,6 +112,11 @@ def _shared_link_flags(target, name):
     return ["-shared", f"-Wl,-soname,{name}"]
 
 
+def _archive_flags(target):
+    # D zeroes member timestamps so identical inputs give identical archives; Apple's ar lacks it.
+    return "rcs" if _platform(target) == "macos" else "rcsD"
+
+
 def _runtime_flags(target):
     platform = _platform(target)
     return [] if platform == "windows" else [
@@ -465,7 +470,7 @@ def build_library(database, name, cc="cc", ar="ar", output_root=None, linkage="s
         temporary_object = Path(temp) / "library.o"
         temporary_archive = Path(temp) / artifact_name
         pic = ["-fPIC"] if linkage == "shared" and _platform(target) != "windows" else []
-        link = ([ar, "rcs", str(temporary_archive), str(temporary_object)]
+        link = ([ar, _archive_flags(target), str(temporary_archive), str(temporary_object)]
                 if linkage == "static" else
                 [cc, *_shared_link_flags(target, artifact_name), str(temporary_object),
                  *map(str, (path for path, _ in artifacts)),

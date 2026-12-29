@@ -171,12 +171,14 @@ static int buffer_range(byte_buffer *item, int64_t start, int64_t count) {
            (uint64_t)count <= item->length - (size_t)start;
 }
 
+#ifndef _WIN32
 static int error_code(void) {
     if (errno == ENOENT) return NOT_FOUND;
     if (errno == EEXIST) return EXISTS;
     if (errno == ENOMEM) return ALLOCATION;
     return IO_ERROR;
 }
+#endif
 
 #ifdef _WIN32
 static int wide_path(gubid_text text, wchar_t **out) {
@@ -197,16 +199,35 @@ static int wide_path(gubid_text text, wchar_t **out) {
     *out = path;
     return 0;
 }
+static int windows_error(DWORD code) {
+    if (code == ERROR_FILE_NOT_FOUND || code == ERROR_PATH_NOT_FOUND) return NOT_FOUND;
+    if (code == ERROR_FILE_EXISTS || code == ERROR_ALREADY_EXISTS) return EXISTS;
+    if (code == ERROR_NOT_ENOUGH_MEMORY || code == ERROR_OUTOFMEMORY) return ALLOCATION;
+    return IO_ERROR;
+}
+/* Delete sharing lets a journal be renamed while it stays open, as on POSIX. */
+static int windows_open(const wchar_t *path, DWORD access, DWORD disposition, DWORD flags,
+                        int *out) {
+    HANDLE handle = CreateFileW(path, access,
+                                FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+                                NULL, disposition, flags, NULL);
+    if (handle == INVALID_HANDLE_VALUE) return windows_error(GetLastError());
+    int fd = _open_osfhandle((intptr_t)handle, _O_BINARY |
+                             (access & GENERIC_WRITE ? _O_RDWR : _O_RDONLY));
+    if (fd < 0) {
+        CloseHandle(handle);
+        return IO_ERROR;
+    }
+    *out = fd;
+    return 0;
+}
 static int open_path(gubid_text text, int64_t mode, int *out) {
     wchar_t *path;
     int error = wide_path(text, &path);
     if (error) return error;
-    int flags = (mode == 0 ? _O_RDONLY : _O_RDWR) | _O_BINARY | _O_NOINHERIT;
-    if (mode == 2) flags |= _O_CREAT | _O_EXCL;
-    int fd = _wopen(path, flags, _S_IREAD | _S_IWRITE);
-    error = fd < 0 ? error_code() : 0;
+    error = windows_open(path, GENERIC_READ | (mode == 0 ? 0 : GENERIC_WRITE),
+                         mode == 2 ? CREATE_NEW : OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, out);
     free(path);
-    if (!error) *out = fd;
     return error;
 }
 static int close_file(int fd) { return _close(fd); }
@@ -230,14 +251,18 @@ static int write_file(int fd, const void *data, size_t count, int64_t offset) {
     if (_lseeki64(fd, offset, SEEK_SET) < 0) return -1;
     return _write(fd, data, amount);
 }
+/* Windows range locks are mandatory: locking one byte far past any data keeps
+   them advisory, like flock, so readers of the content are not refused. */
 static int lock_file(int fd, int mode) {
     OVERLAPPED offset = {0};
+    offset.OffsetHigh = 0x40000000;
     DWORD flags = LOCKFILE_FAIL_IMMEDIATELY | (mode == 2 ? LOCKFILE_EXCLUSIVE_LOCK : 0);
-    return !LockFileEx((HANDLE)_get_osfhandle(fd), flags, 0, MAXDWORD, MAXDWORD, &offset);
+    return !LockFileEx((HANDLE)_get_osfhandle(fd), flags, 0, 1, 0, &offset);
 }
 static int unlock_file(int fd) {
     OVERLAPPED offset = {0};
-    return !UnlockFileEx((HANDLE)_get_osfhandle(fd), 0, MAXDWORD, MAXDWORD, &offset);
+    offset.OffsetHigh = 0x40000000;
+    return !UnlockFileEx((HANDLE)_get_osfhandle(fd), 0, 1, 0, &offset);
 }
 #else
 static int open_path(gubid_text text, int64_t mode, int *out) {
@@ -720,49 +745,78 @@ static int windows_join(const wchar_t *directory, gubid_text name, wchar_t **out
     return 0;
 }
 
-static int windows_absent_journal(file_handle *db, gubid_text directory,
-                                  gubid_text database_name, gubid_text journal_name) {
-    wchar_t *dir = NULL, *db_path = NULL, *journal_path = NULL;
-    HANDLE folder = INVALID_HANDLE_VALUE, named = INVALID_HANDLE_VALUE;
-    int error = wide_path(directory, &dir);
-    if (!error) error = windows_join(dir, database_name, &db_path);
-    if (!error) error = windows_join(dir, journal_name, &journal_path);
+static int windows_identity(HANDLE handle, FILE_ID_INFO *id) {
+    BY_HANDLE_FILE_INFORMATION info;
+    /* Some file systems fill only part of the identifier. */
+    memset(id, 0, sizeof(*id));
+    if (!GetFileInformationByHandle(handle, &info) ||
+        (info.dwFileAttributes & (FILE_ATTRIBUTE_DIRECTORY | FILE_ATTRIBUTE_REPARSE_POINT)) ||
+        !GetFileInformationByHandleEx(handle, FileIdInfo, id, sizeof(*id)))
+        return IO_ERROR;
+    return 0;
+}
+
+static int same_identity(const FILE_ID_INFO *a, const FILE_ID_INFO *b) {
+    /* A file system may report no volume (0) for a handle renamed since it was opened;
+       the compared paths are all plain names inside one checked directory. */
+    return (!a->VolumeSerialNumber || !b->VolumeSerialNumber ||
+            a->VolumeSerialNumber == b->VolumeSerialNumber) &&
+           !memcmp(a->FileId.Identifier, b->FileId.Identifier, sizeof(a->FileId.Identifier));
+}
+
+/* The path must name the very file that is open, not a replacement or a link. */
+static int windows_names(const wchar_t *path, int fd) {
+    FILE_ID_INFO opened, named;
+    HANDLE handle = CreateFileW(path, 0, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+                                NULL, OPEN_EXISTING,
+                                FILE_FLAG_OPEN_REPARSE_POINT | FILE_FLAG_BACKUP_SEMANTICS, NULL);
+    if (handle == INVALID_HANDLE_VALUE) return windows_error(GetLastError());
+    int error = windows_identity(handle, &named);
+    if (!error) error = windows_identity((HANDLE)_get_osfhandle(fd), &opened);
+    if (!error && !same_identity(&opened, &named)) error = IO_ERROR;
+    if (!CloseHandle(handle) && !error) error = IO_ERROR;
+    return error;
+}
+
+/* Check the directory and database names, and build the journal path. */
+static int windows_database(file_handle *db, gubid_text directory, gubid_text database_name,
+                            gubid_text journal_name, wchar_t **dir, wchar_t **journal) {
+    wchar_t *db_path = NULL;
+    int error = wide_path(directory, dir);
+    if (!error) error = windows_join(*dir, database_name, &db_path);
+    if (!error) error = windows_join(*dir, journal_name, journal);
     if (!error) {
-        folder = CreateFileW(dir, 0, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
-                             NULL, OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS, NULL);
-        if (folder == INVALID_HANDLE_VALUE) error = IO_ERROR;
+        DWORD attributes = GetFileAttributesW(*dir);
+        if (attributes == INVALID_FILE_ATTRIBUTES) error = windows_error(GetLastError());
+        else if (!(attributes & FILE_ATTRIBUTE_DIRECTORY)) error = IO_ERROR;
     }
-    BY_HANDLE_FILE_INFORMATION folder_info, named_info;
-    FILE_ID_INFO opened_id, named_id;
-    if (!error && (!GetFileInformationByHandle(folder, &folder_info) ||
-                   !(folder_info.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) ||
-                   !GetFileInformationByHandleEx((HANDLE)_get_osfhandle(db->fd), FileIdInfo,
-                                                 &opened_id, sizeof(opened_id))))
-        error = IO_ERROR;
-    if (!error) {
-        named = CreateFileW(db_path, 0, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
-                            NULL, OPEN_EXISTING,
-                            FILE_FLAG_OPEN_REPARSE_POINT | FILE_FLAG_BACKUP_SEMANTICS, NULL);
-        if (named == INVALID_HANDLE_VALUE)
-            error = GetLastError() == ERROR_FILE_NOT_FOUND ? NOT_FOUND : IO_ERROR;
-    }
-    if (!error && (!GetFileInformationByHandle(named, &named_info) ||
-                   !GetFileInformationByHandleEx(named, FileIdInfo, &named_id, sizeof(named_id)) ||
-                   (named_info.dwFileAttributes & (FILE_ATTRIBUTE_DIRECTORY | FILE_ATTRIBUTE_REPARSE_POINT)) ||
-                   named_id.VolumeSerialNumber != opened_id.VolumeSerialNumber ||
-                   memcmp(named_id.FileId.Identifier, opened_id.FileId.Identifier,
-                          sizeof(named_id.FileId.Identifier))))
-        error = IO_ERROR;
-    if (!error) {
-        DWORD attributes = GetFileAttributesW(journal_path);
-        if (attributes != INVALID_FILE_ATTRIBUTES || GetLastError() != ERROR_FILE_NOT_FOUND)
-            error = IO_ERROR;
-    }
-    if (named != INVALID_HANDLE_VALUE && !CloseHandle(named) && !error) error = IO_ERROR;
-    if (folder != INVALID_HANDLE_VALUE && !CloseHandle(folder) && !error) error = IO_ERROR;
-    free(dir);
+    if (!error) error = windows_names(db_path, db->fd);
     free(db_path);
-    free(journal_path);
+    return error;
+}
+
+/* Never replaces unless asked; scanners can briefly hold a new file open. */
+static int windows_move(const wchar_t *source, const wchar_t *target, DWORD flags) {
+    for (int attempt = 0;; attempt++) {
+        if (MoveFileExW(source, target, flags | MOVEFILE_WRITE_THROUGH)) return 0;
+        DWORD code = GetLastError();
+        if ((code != ERROR_SHARING_VIOLATION && code != ERROR_ACCESS_DENIED) || attempt == 100)
+            return windows_error(code);
+        Sleep(10);
+    }
+}
+
+/* The write-through rename makes the journal disappear durably; the leftover is junk. */
+static int windows_retire(const wchar_t *journal) {
+    static const wchar_t suffix[] = L".retired";
+    size_t length = wcslen(journal);
+    wchar_t *retired = malloc(length * sizeof(wchar_t) + sizeof(suffix));
+    if (!retired) return ALLOCATION;
+    memcpy(retired, journal, length * sizeof(wchar_t));
+    memcpy(retired + length, suffix, sizeof(suffix));
+    int error = windows_move(journal, retired, MOVEFILE_REPLACE_EXISTING);
+    if (!error) DeleteFileW(retired);
+    free(retired);
     return error;
 }
 #endif
@@ -785,12 +839,19 @@ int64_t gubid_lib_6_fn_22(int64_t database, int64_t journal, gubid_text director
     int error = checked_journal_handles(database, journal, &db, &item);
     if (error) return error;
 #ifdef _WIN32
-    (void)directory;
-    (void)database_name;
-    (void)temporary;
-    (void)published;
-    (void)result;
-    return IO_ERROR;
+    wchar_t *dir = NULL, *src = NULL, *dst = NULL;
+    error = windows_database(db, directory, database_name, temporary, &dir, &src);
+    if (!error) error = windows_names(src, item->fd);
+    if (!error) error = windows_join(dir, published, &dst);
+    /* Moving a name onto itself would succeed, so an existing target is refused first. */
+    if (!error && GetFileAttributesW(dst) != INVALID_FILE_ATTRIBUTES) error = EXISTS;
+    if (!error && sync_file(item->fd)) error = IO_ERROR;
+    if (!error) error = windows_move(src, dst, 0);
+    free(dir);
+    free(src);
+    free(dst);
+    if (!error) *result = 0;
+    return error;
 #else
     char *src = NULL, *dst = NULL;
     int fd = -1;
@@ -815,12 +876,14 @@ static int64_t checked_journal_operation(int64_t database, int64_t journal, gubi
     int error = checked_journal_handles(database, journal, &db, &item);
     if (error) return error;
 #ifdef _WIN32
-    (void)directory;
-    (void)database_name;
-    (void)journal_name;
-    (void)remove;
-    (void)result;
-    return IO_ERROR;
+    wchar_t *dir = NULL, *path = NULL;
+    error = windows_database(db, directory, database_name, journal_name, &dir, &path);
+    if (!error) error = windows_names(path, item->fd);
+    if (!error && remove) error = windows_retire(path);
+    free(dir);
+    free(path);
+    if (!error) *result = 0;
+    return error;
 #else
     char *name = NULL;
     int fd = -1;
@@ -844,15 +907,56 @@ int64_t gubid_lib_6_fn_24(int64_t database, int64_t journal, gubid_text director
     return checked_journal_operation(database, journal, directory, database_name, journal_name, 1, result);
 }
 
+/* Keep a recovered journal open and locked, or report that there is none. */
+static int register_journal(int error, int fd, int absent, int64_t *result) {
+    file_handle *item = NULL;
+    if (!error && !absent) {
+        if (!next_id) error = RANGE;
+        else if (!handle_reserve(&files) || !(item = malloc(sizeof(*item)))) error = ALLOCATION;
+    }
+    if (error) {
+        if (fd >= 0) close_file(fd);
+        return error;
+    }
+    if (absent) {
+        *result = 0;
+        return 0;
+    }
+    item->link.id = next_id;
+    next_id = next_id == INT64_MAX ? 0 : next_id + 1;
+    item->fd = fd;
+    item->locked = 2;
+    item->writable = 1;
+    handle_insert(&files, &item->link);
+    *result = item->link.id;
+    return 0;
+}
+
 int64_t gubid_lib_6_fn_25(int64_t database, gubid_text directory, gubid_text database_name,
                           gubid_text journal_name, int64_t *result) {
     file_handle *db = find(database);
     if (!db) return BOUNDS;
     if (!db->writable || db->locked != 2) return IO_ERROR;
 #ifdef _WIN32
-    int error = windows_absent_journal(db, directory, database_name, journal_name);
-    if (!error) *result = 0;
-    return error;
+    wchar_t *dir = NULL, *path = NULL;
+    int fd = -1, absent = 0;
+    int error = windows_database(db, directory, database_name, journal_name, &dir, &path);
+    if (!error && GetFileAttributesW(path) == INVALID_FILE_ATTRIBUTES) {
+        if (GetLastError() == ERROR_FILE_NOT_FOUND) absent = 1;
+        else error = IO_ERROR;
+    }
+    if (!error && !absent)
+        error = windows_open(path, GENERIC_READ | GENERIC_WRITE, OPEN_EXISTING,
+                             FILE_FLAG_OPEN_REPARSE_POINT, &fd);
+    if (!error && !absent) {
+        FILE_ID_INFO opened, database_id;
+        error = windows_identity((HANDLE)_get_osfhandle(fd), &opened);
+        if (!error) error = windows_identity((HANDLE)_get_osfhandle(db->fd), &database_id);
+        if (!error && (same_identity(&opened, &database_id) || lock_file(fd, 2))) error = IO_ERROR;
+    }
+    free(dir);
+    free(path);
+    return register_journal(error, fd, absent, result);
 #elif !defined(O_NOFOLLOW)
     (void)directory;
     (void)database_name;
@@ -898,26 +1002,6 @@ int64_t gubid_lib_6_fn_25(int64_t database, gubid_text directory, gubid_text dat
     free(dir);
     free(db_name);
     free(name);
-    file_handle *item = NULL;
-    if (!error && !absent) {
-        if (!next_id) error = RANGE;
-        else if (!handle_reserve(&files) || !(item = malloc(sizeof(*item)))) error = ALLOCATION;
-    }
-    if (error) {
-        if (fd >= 0) close_file(fd);
-        return error;
-    }
-    if (absent) {
-        *result = 0;
-        return 0;
-    }
-    item->link.id = next_id;
-    next_id = next_id == INT64_MAX ? 0 : next_id + 1;
-    item->fd = fd;
-    item->locked = 2;
-    item->writable = 1;
-    handle_insert(&files, &item->link);
-    *result = item->link.id;
-    return 0;
+    return register_journal(error, fd, absent, result);
 #endif
 }

@@ -76,7 +76,8 @@ not part of the database.
 
 ## Limits and open work
 
-- POSIX only: Windows journal publication and recovery are unsupported.
+- Windows publication uses write-through renames instead of directory sync;
+  its durability is not crash-tested.
 - Emptied or sparse leaves are not merged or returned to the allocator.
 - Creation and the first read after it grow with database size (43 s and 24 s
   at 284,000 nodes); reads and builds use a SQLite snapshot.
