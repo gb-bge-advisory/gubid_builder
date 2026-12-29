@@ -11,7 +11,8 @@ it lists the entry and public functions and shows any node with its intention,
 value and edges, reading the stored trees itself
 (`scripts/generate_inspector.py` authors `gubid/data/tools/inspector.json`).
 The editor (`editor-build`, `scripts/generate_editor.py`) changes a node's
-intention in one native transaction, under the same directory lock as Python.
+intention or a constant's value in one native transaction, under the same
+directory lock as Python.
 
 Page I/O, journal and recovery, page cache, write set, record pages, allocation
 bitmaps, the deep B+tree and the record store above it (library 82: chunking of

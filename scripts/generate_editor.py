@@ -1,14 +1,17 @@
 """Generate the database editor written in GUBID (self-hosting stage 3).
 
 The program changes a GUBID database directory without Python or SQLite: it takes
-the directory lock, recovers an interrupted change, stages the new record, saves
-the journal name in the state file and commits through library 18. Its first
-operation sets the intention of a node. It is authored with graph-apply
-operations and written to gubid/data/tools/editor.json.
+the directory lock, recovers an interrupted change, grows the file when needed,
+stages the new record, saves the journal name in the state file and commits
+through library 18. It sets the intention of a node or the value of an integer
+or text constant. It is authored with graph-apply operations and written to
+gubid/data/tools/editor.json.
 
     editor DIRECTORY intention NODE TEXT
+    editor DIRECTORY value NODE VALUE
 """
 
+from gubid.spec import NodeKind
 from gubid.store import DATABASE, STATE, VERSION, _BITMAP, _FIRST_MANAGED, _RESERVE, _SEGMENT
 from scripts.generate_inspector import (BYTES, INT, ROOT, TEXT, add, arg, call, equal, i, less, mul,
                                         shared_functions, sub, t, write)
@@ -23,6 +26,7 @@ STANDARD = {  # name: library, operation, parameters
     "bytes_of": (3, 10, 1), "text_of": (3, 11, 1),
     "open_file": (6, 1, 2), "close_file": (6, 2, 1), "lock_file": (6, 8, 2), "allocate": (6, 10, 1),
     "resize": (6, 16, 2), "copy_bytes": (6, 20, 3), "fill": (6, 14, 4), "copy": (6, 15, 5),
+    "word": (6, 28, 2),
 }
 IMPORTED = {  # name: library, operation
     "make_header": (9, 10), "open_recovered": (10, 13), "cache_create": (11, 1),
@@ -71,6 +75,32 @@ def _functions(p):
     b.do("store_word", arg("record"), i(24), length)
     b.do("copy_bytes", arg("record"), i(32), arg("intention"))
     b.do("put_record", arg("context"), i(2), arg("node"), arg("record"), new_size, i(0))
+    b.give(i(0))
+
+    constant = (("context", INT, "Context buffer of the record session."),
+                ("record", INT, "Buffer receiving records."), ("node", INT, "Constant node."))
+    b = p.function("set_integer", "Stage the record of an integer constant.",
+                   constant + (("number", INT, "New value."),))
+    sign = b.local("sign", i(0), "1 for a negative value.")
+    magnitude = b.local("magnitude", arg("number"), "Stored magnitude.")
+    negative, _ = b.when(less(arg("number"), i(0)))
+    negative.assign(sign, i(1))
+    negative.assign(magnitude, sub(i(-1), arg("number")))
+    b.do("copy_bytes", arg("record"), i(0), _text_bytes("GUBIDI01"))
+    b.do("store_word", arg("record"), i(8), sign)
+    b.do("store_word", arg("record"), i(16), magnitude)
+    b.do("put_record", arg("context"), i(4), arg("node"), arg("record"), i(24), i(0))
+    b.give(i(0))
+
+    b = p.function("set_text", "Stage the record of a text constant.",
+                   constant + (("value", BYTES, "New text as UTF-8."),))
+    length = b.local("text_length", call("length", arg("value")), "Bytes of the new text.")
+    size = b.local("size", add(length, i(16)), "Length of the record.")
+    b.do("resize", arg("record"), size)
+    b.do("copy_bytes", arg("record"), i(0), _text_bytes("GUBIDT01"))
+    b.do("store_word", arg("record"), i(8), length)
+    b.do("copy_bytes", arg("record"), i(16), arg("value"))
+    b.do("put_record", arg("context"), i(5), arg("node"), arg("record"), size, i(0))
     b.give(i(0))
 
     b = p.function("journal_name", "Return the journal file name of a transaction.",
@@ -193,11 +223,12 @@ def _functions(p):
     b = p.function("main", "Change a GUBID database directory as the command line says.",
                    result_intention="Exit status.")
     wrong, _ = b.when({"not": equal(call("count"), i(4))})
-    usage = t("usage: editor DIRECTORY intention NODE TEXT\n")
+    usage = t("usage: editor DIRECTORY intention NODE TEXT\n       editor DIRECTORY value NODE VALUE\n")
     wrong.do("error", usage)
     wrong.give(i(2))
-    other, _ = b.when({"not": call("equals", call("bytes_of", call("argument", i(1))),
-                                   _text_bytes("intention"))})
+    command = b.local("command", call("bytes_of", call("argument", i(1))), "Requested change.", BYTES)
+    valued = b.local("valued", call("equals", command, _text_bytes("value")), "Whether a constant changes.")
+    other, _ = b.when({"not": {"or": [valued, call("equals", command, _text_bytes("intention"))]}})
     other.do("error", usage)
     other.give(i(2))
     node = b.local("node", call("parse", call("argument", i(2))), "Node to change.")
@@ -220,12 +251,13 @@ def _functions(p):
     file = b.local("file", {"call": "open_recovered", "args": opened["args"] + [last]},
                    "Recovered and locked database file.")
     cache = b.local("cache", call("cache_create", file, i(1024), identity, scratch), "Page cache.")
-    intention = b.local("intention", call("bytes_of", call("argument", i(3))), "New intention.", BYTES)
+    intention = b.local("intention", call("bytes_of", call("argument", i(3))), "New intention or value.",
+                        BYTES)
     # One staged page per KiB of text is ample, plus room for the tree path and bitmaps.
     capacity = b.local("capacity", add(i(64), {"divide": [add(call("length", intention), i(1023)), i(1024)]}),
                        "Write set capacity in pages.")
     large, _ = b.when(less(i(4096), capacity))
-    large.do("error", t("The intention is too long\n"))
+    large.do("error", t("The new text is too long\n"))
     large.give(i(1))
     write_set = b.local("write_set", call("write_set_create", cache, capacity), "Write set.")
     session = b.local("session", call("context_new", write_set, call("page_count", cache)),
@@ -234,6 +266,16 @@ def _functions(p):
     absent, _ = b.when(less(call("load", session, record, i(2), node), i(0)))
     absent.do("error", t("No such node\n"))
     absent.give(i(1))
+    # A value is checked before anything is written.
+    kind = b.local("kind", call("word", record, i(16)), "Kind of the node.")
+    integral = b.local("integral", equal(kind, i(int(NodeKind.INTEGER_CONSTANT))), "Whether it is an integer.")
+    number_value = b.local("number_value", i(0), "New integer value.")
+    checked, _ = b.when(valued)
+    typed, textual = checked.when(integral)
+    typed.assign(number_value, call("parse", call("argument", i(3))))
+    unsupported, _ = textual.when({"not": equal(kind, i(int(NodeKind.TEXT_CONSTANT)))})
+    unsupported.do("error", t("The node is not an integer or text constant\n"))
+    unsupported.give(i(1))
     number = b.local("transaction", call("number_after", state, _text_bytes('"transaction": ')),
                      "Number of the next transaction.")
     # Page operations need a buffer of exactly one page; the record buffer grows.
@@ -254,10 +296,14 @@ def _functions(p):
     crowded.assign(write_set, call("write_set_create", cache, capacity))
     crowded.assign(session, call("context_new", write_set, call("page_count", cache)))
     crowded.assign(number, add(number, i(1)))
-    b.do("set_intention", session, record, node, intention)
+    constant_change, intention_change = b.when(valued)
+    integer_change, text_change = constant_change.when(integral)
+    integer_change.do("set_integer", session, record, node, number_value)
+    text_change.do("set_text", session, record, node, intention)
+    intention_change.do("set_intention", session, record, node, intention)
     b.do("flush", session)
     b.do("commit", directory, identity, number, write_set)
-    b.do("output", call("text_of", _join("Updated intention for node ", _decimal(node), "\n")))
+    b.do("output", call("text_of", _join("Updated node ", _decimal(node), "\n")))
     b.give(i(0))
 
 
