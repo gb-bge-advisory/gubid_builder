@@ -2,6 +2,7 @@ from contextlib import closing
 import json
 import os
 from pathlib import Path
+import re
 import shutil
 import sqlite3
 import subprocess
@@ -2766,6 +2767,42 @@ class HelperTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "argument definition"):
             apply_batch(self.path, self.batch([{**shorthand, "definition": "value"}, *setup]))
         self.assertEqual(export_json(self.path), before)
+
+    def test_function_show_lists_raised_errors_through_calls_and_catches(self):
+        def function(name):
+            return {"op": "function", "as": name, "body_as": f"{name}_body", "return_as": f"{name}_return",
+                    "return_argument_as": f"{name}_result", "result_type": BUILTINS["int64_type"],
+                    "arguments": []}
+
+        def result(name, value):
+            return {"op": "return", "as": f"{name}_done", "ghost": f"{name}_return",
+                    "definition": f"{name}_result", "value": value, "block": f"{name}_body", "position": 1}
+
+        applied = apply_batch(self.path, self.batch([
+            {"op": "ensure_builtins", "ids": [BUILTINS["int64_type"], BUILTINS["exception"],
+                                              BUILTINS["bounds_exception"], BUILTINS["not_found_exception"]]},
+            {"op": "exception_type", "as": "missing", "parent": BUILTINS["not_found_exception"]},
+            function("inner"), function("outer"), function("main"),
+            {"op": "require", "as": "checked", "condition": {"int": 1},
+             "exception": BUILTINS["bounds_exception"], "block": "inner_body", "position": 0},
+            result("inner", {"divide": [{"int": 1}, {"int": 1}]}),
+            {"op": "try", "as": "guarded", "body": {"call": "inner", "args": []},
+             "catches": [{"type": BUILTINS["bounds_exception"], "value": {"int": 0}}],
+             "finally": {"int": 0}},
+            result("outer", "guarded"),
+            {"op": "throw", "as": "failure", "exception": "missing", "result_type": BUILTINS["int64_type"]},
+            {"op": "try", "as": "handled", "body": "failure",
+             "catches": [{"type": BUILTINS["not_found_exception"], "value": {"int": 0}}],
+             "finally": {"int": 0}},
+            result("main", "handled"),
+            {"op": "entry", "node": "main"},
+        ]))
+        ids = applied["aliases"]
+        raised = {name: re.search(r"raises: (.*)", show_functions(self.path, [ids[name]]).split("\n\n")[0])
+                  for name in ("inner", "outer", "main")}
+        self.assertEqual(raised["inner"].group(1), "bounds, division_by_zero, overflow")
+        self.assertEqual(raised["outer"].group(1), "division_by_zero, overflow")
+        self.assertIsNone(raised["main"])
 
     @unittest.skipUnless(CC, "C compiler required")
     def test_exception_builders_create_ordered_catches_and_rollback(self):

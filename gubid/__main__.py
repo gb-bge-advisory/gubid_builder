@@ -33,6 +33,46 @@ _STORE_WRITES = frozenset(("intention-set", "library-id", "library-export", "lib
 _UNIMPLEMENTED_HELP = "Development build: empty function bodies warn and fail only when called"
 
 
+_COMMAND_HELP = {
+    "init": "Create an empty SQLite code database",
+    "migrate": "Upgrade an older SQLite database to the current schema",
+    "validate": "Check the stored graph",
+    "edges": "List the edges of one node, with their positions",
+    "edges-batch": "Page through the edges of several nodes",
+    "graph-query-batch": "Run several node and edge queries in one snapshot",
+    "export": "Print the database as interchange JSON",
+    "import": "Load interchange JSON into an empty database",
+    "example": "Create the example program",
+    "compile-c": "Print the generated C",
+    "build": "Build an executable",
+    "library-id": "Set the library ID of a database",
+    "library-export": "Export a function from a library",
+    "library-bind": "Import a library function into a database",
+    "library-info": "List the exports of a database or compiled library",
+    "library-build": "Build a shared or static library with its C header",
+    "example-library": "Create the example library",
+    "example-consumer": "Create the example library consumer",
+    "example-io": "Create the file example",
+    "example-binary": "Create the binary data example",
+    "example-control": "Create the control flow example",
+    "intention-set": "Set the intention of one node",
+    "intention-graph": "Show intentions reachable from a node",
+    "library-intentions": "Read the intentions compiled into a library",
+    "stdlib-source": "Create the source database of a standard library",
+    "graph-apply": "Apply a batch of graph changes as one atomic change",
+    "function-inspect": "Print a function graph as JSON",
+    "node-inspect": "Print one node and its edges as JSON",
+    "nodes-inspect": "Print several nodes and their edges as JSON",
+    "nodes-search": "Find nodes by kind, activation or intention",
+    "migration-preflight": "Check whether a database can become a directory",
+}
+_BATCH_HELP = ("Operations: function, local, assign, require, return, call, call_inferred, checked_call, if, "
+               "while, for, buffer_scope, file_scope, try, throw, exception_type, standard_function, "
+               "library_function, library_id, export, entry, node, ensure_builtins, edge, remove_edge, "
+               "update_edge, move_edge, shift_edges, remove_node, intention, signature_intentions, constant, "
+               "activation. Fields and examples: Human-AI/AuthoringGuide.md and Human-AI/CodingHelper.md.")
+
+
 def _warn_unimplemented(functions):
     for function_id, intention in functions or ():
         print(f"Warning: function {function_id} is not implemented: {intention or '(no intention)'}",
@@ -164,7 +204,7 @@ def _graph_queries(snapshot, requests):
 
 
 def main(argv=None):
-    parser = argparse.ArgumentParser(description="Experimental GUBID database helper")
+    parser = argparse.ArgumentParser(prog="python3 -m gubid", description="Experimental GUBID database helper")
     commands = parser.add_subparsers(dest="command", required=True)
     commands.add_parser("stdlib-list", help="List bundled standard libraries")
     store_create = commands.add_parser("store-create", help="Create a GUBID database directory from SQLite")
@@ -199,7 +239,9 @@ def main(argv=None):
                  "example-io", "example-binary", "example-control", "intention-set", "intention-graph",
                  "library-intentions", "stdlib-source", "graph-apply", "function-inspect", "node-inspect", "nodes-inspect", "nodes-search",
                  "migration-preflight"):
-        command = commands.add_parser(name)
+        command = commands.add_parser(name, help=_COMMAND_HELP[name], description=_COMMAND_HELP[name])
+        if name == "graph-apply":
+            command.epilog = _BATCH_HELP
         command.add_argument("path", help=(
             "Path to the compiled library" if name == "library-intentions" else
             "Code database, or the .library.json manifest of a compiled library" if name == "library-info" else

@@ -16,11 +16,13 @@ One run, per agent (`ROOT` is a new folder outside this project):
 mkdir -p ROOT/kit/Human-AI ROOT/kit/.github/skills/gubid
 cp -r gubid README.md ROOT/kit/
 cp .github/skills/gubid/SKILL.md ROOT/kit/.github/skills/gubid/
-cp Human-AI/{AuthoringGuide,Architecture,CodingHelper,Libraries,LibraryReference,DatabaseArchitecture,Intentions,ErrorHandling,IntegerSubset}.md ROOT/kit/Human-AI/
+cp Human-AI/{AuthoringGuide,Architecture,CodingHelper,Libraries,LibraryReference,DatabaseArchitecture,Intentions,ErrorHandling,IntegerSubset,HandleLibraryABI,MemoryArchitecture,FileIO,BinaryData}.md ROOT/kit/Human-AI/
 PYTHONPATH=. python3 -m evaluation.prepare ROOT/work
 # the agent works on task.md, then:
 PYTHONPATH=. python3 evaluation/grade.py ROOT/work/program
 ```
+
+Use three different models, at least one of them small.
 
 `prepare.py DIRECTORY --solved` creates the reference solution, which must pass
 every check; the unsolved program must fail `fix`, `restock` and `low_stock`.

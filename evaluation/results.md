@@ -61,3 +61,34 @@ shows a direction, not a measured effect.
 | No helper command to call an export. | 2 | open |
 | `function-show` and `node-inspect` omit the language version, call type and kind names. | 1 | open |
 | Record layouts are repeated offset arithmetic, which made the seeded bug easy. | 1 | open |
+
+## Round 3 (three models, 2026-12-29)
+
+Same tasks and program. As the user asked, three different models were used,
+one of them small. The program and the eight documents are those of round 2.
+
+| Model | Explain | Fix | restock | count_low | Intention gaps | Tool calls (own estimate) |
+|---|---|---|---|---|---|---|
+| claude-sonnet-5.6 | correct | pass | pass | pass | 0 | ~20 |
+| gpt-6.1-sol | correct | pass | pass | pass | 0 | ~16 |
+| claude-haiku-4.5 (small) | mostly correct | pass | pass | pass | 0 | ~40 |
+
+The small model completed every change correctly. Its explanation named the
+wrong error for a duplicate item ID. It needed about twice as many tool calls.
+
+### Obstacles reported
+
+| Obstacle | Reported by | Status |
+|---|---|---|
+| Possible errors of each export and import are not listed; one explanation got an error wrong because of it. | all three | fixed: `raises:` in `function-show` |
+| `checked_call` on `int64` handles failed with `Type node 120 does not exist`. | sonnet, gpt | fixed: clearer message and guide |
+| Linked documents missing from the kit. | sonnet, gpt | fixed: `evaluation/README.md` copies them |
+| Commands had no help text; `graph-apply --help` listed no operations. | sonnet | fixed |
+| Compile errors do not name the batch operation that caused them. | sonnet | open |
+| No "insert before statement"; block positions are hard to see. | sonnet, haiku | open |
+| No helper command to call an export. | sonnet | open |
+| Record layouts are offset arithmetic that must be traced by hand. | gpt, haiku | open |
+| The guide was not enough on parameters against variables, function fields, type IDs and `call` against `checked_call`. | haiku | open |
+
+The remaining items concern authoring comfort: all three models can already read
+and change a program correctly.

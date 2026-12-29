@@ -8,11 +8,22 @@ from contextlib import closing
 import json
 import sqlite3
 
+from .compiler import BIT_SHIFTS
 from .database import CONTAINMENT, REFERENCE, _check_version, _uri
-from .spec import BUILTINS, NodeKind as K
+from .spec import BUILTINS, REGISTRY, NodeKind as K
+from .stdlib import library_entry
 
 _MAX_DEPTH = 100
 _NAMES = {node_id: name for name, node_id in BUILTINS.items()}
+# Builtins the compiler checks at run time.
+_BUILTIN_RAISES = {
+    **{f"{name}_int64": ("overflow_exception",)
+       for name in ("add", "subtract", "multiply", "negate", "absolute")},
+    "divide_int64": ("division_by_zero_exception", "overflow_exception"),
+    "remainder_int64": ("division_by_zero_exception",),
+    **{f"{name}_int64": ("numeric_range_exception",) for name in BIT_SHIFTS},
+    "optional_file_get": ("bounds_exception",),
+}
 
 
 class _View:
@@ -29,8 +40,9 @@ class _View:
         self.data = dict(connection.execute("SELECT node_id, value FROM bytes_constants"))
         self.exports = dict(connection.execute("SELECT node_id, external_id FROM public_functions"))
         self.imports = {row[0]: row[1:] for row in connection.execute(
-            "SELECT local_node_id, library_id, external_id FROM library_imports")}
+            "SELECT local_node_id, library_id, external_id, source, bundle_version FROM library_imports")}
         self.called = []
+        self.can_raise = self.errors()
 
     def kind(self, node):
         return self.nodes[node][0] if node in self.nodes else None
@@ -59,7 +71,7 @@ class _View:
 
     def function_name(self, node):
         if node in self.imports:
-            library, external = self.imports[node]
+            library, external = self.imports[node][:2]
             return f"L{library}:{external}"
         if node in _NAMES:
             return _NAMES[node].removesuffix("_int64")
@@ -68,6 +80,88 @@ class _View:
     def arguments(self, list_id):
         """Return the value node of each argument in an argument list."""
         return [self.pair(argument)[1] for argument in self.all(list_id)]
+
+    def covers(self, caught, raised):
+        """Whether catching one exception type also catches another."""
+        seen = set()
+        while raised not in seen:
+            if raised == caught:
+                return True
+            seen.add(raised)
+            name = _NAMES.get(raised)
+            if name is not None:
+                parent = REGISTRY["exception_parents"].get(name)
+                raised = BUILTINS[parent] if parent else raised
+            else:
+                raised = self.pair(raised)[0] or BUILTINS["exception"]
+        return False
+
+    def import_raises(self, node):
+        library, external, source, bundle_version = self.imports[node]
+        entry = library_entry(library, bundle_version) if source else None
+        function = next((item for item in entry["functions"] if item["external_id"] == external),
+                        None) if entry else None
+        # A user library does not publish its errors: they are named by their origin.
+        return set(function.get("throws", ())) if function else {f"any of library {library}"}
+
+    def caught(self, raised, clauses):
+        types = [self.pair(clause)[0] for clause in self.all(clauses)]
+        return {error for error in raised
+                if not any(caught == BUILTINS["exception"] or
+                           not isinstance(error, str) and self.covers(caught, error) for caught in types)}
+
+    def raised(self, node, known, depth=0):
+        """Return the exception types a statement or expression can raise."""
+        if depth > _MAX_DEPTH or node not in self.nodes:
+            return set()
+        kind = self.kind(node)
+
+        def inside(child):
+            return self.raised(child, known, depth + 1)
+
+        if kind == K.TRY_CATCH_FINALLY:
+            body, catches, final = (self.all(node) + [None] * 3)[:3]
+            handlers = [self.pair(clause)[1] for clause in self.all(catches)]
+            return self.caught(inside(body), catches).union(inside(final), *map(inside, handlers))
+        result = set()
+        if kind in (K.REQUIRE, K.THROW):
+            result.add(self.pair(node)[1 if kind == K.REQUIRE else 0])
+        elif kind in (K.FUNCTION_CALL, K.CHECKED_FUNCTION_CALL):
+            target, listing = self.pair(node)
+            values = self.arguments(listing)
+            if target == BUILTINS["try_statement"] and len(values) == 3:
+                handlers = [self.pair(clause)[1] for clause in self.all(values[1])]
+                return self.caught(inside(values[0]), values[1]).union(
+                    inside(values[2]), *map(inside, handlers))
+            if target in self.imports:
+                result |= self.import_raises(target)
+            elif self.kind(target) == K.FUNCTION_DEFINITION:
+                result |= known.get(target, set())
+            else:
+                result.update(BUILTINS[name] for name in _BUILTIN_RAISES.get(_NAMES.get(target), ()))
+        for child, edge in self.edges.get(node, ()):
+            if edge == CONTAINMENT:
+                result |= inside(child)
+        return result
+
+    def errors(self):
+        """Map every function definition to what it can raise, following calls."""
+        bodies = {node: next((child for child in self.all(node) if self.kind(child) == K.BLOCK), None)
+                  for node, row in self.nodes.items() if row[0] == K.FUNCTION_DEFINITION}
+        known = {}
+        changed = True
+        while changed:
+            changed = False
+            for node, body in bodies.items():
+                found = self.raised(body, known)
+                if found != known.get(node, set()):
+                    known[node] = found
+                    changed = True
+        return known
+
+    def raises_line(self, raised):
+        names = sorted(error if isinstance(error, str) else self.exception(error) for error in raised)
+        return [f"    raises: {', '.join(names)}"] if names else []
 
     def expression(self, node, depth=0):
         if depth > _MAX_DEPTH or node not in self.nodes:
@@ -198,6 +292,8 @@ class _View:
             lines.append(f"    in  {name}{self.type_name(self.pair(definition)[0])}{self.comment(definition)}")
         for definition in self.all(returns):
             lines.append(f"    out {self.type_name(self.pair(definition)[0])}{self.comment(definition)}")
+        lines.extend(self.raises_line(self.import_raises(node) if node in self.imports
+                                      else self.can_raise.get(node, set())))
         if node not in self.imports:
             block = of_kind[K.BLOCK]
             if block is not None and not self.all(block):

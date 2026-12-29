@@ -32,6 +32,9 @@ python3 -m gubid edges PROGRAM BLOCK_ID              # statement positions in a 
 In the output, `fN` is function node `N`, `pN` the parameter definition `N`,
 `vN` the variable `N`, `L5:3` an imported library function, and `[N]` the node
 of a statement. `--ids` adds `@N` to each expression and `# block N` lines.
+`raises:` lists what a function or import can raise, including through the
+functions it calls and excluding what it catches itself. A third-party import
+does not publish its errors and shows `any of library N`.
 `PROGRAM` is a GUBID database directory; `store-init DIRECTORY` creates one. The
 commands keep their own caches inside it (`runtime/`, `snapshot/`); leave them.
 
