@@ -87,8 +87,8 @@ when there are too few free pages.
 
 The compiler is being written in GUBID too
 ([plan](Human-AI/CompilerInGubid.md)). It so far compiles programs of int64
-functions, calls, arguments, constants, variables, `if`, loops and the integer
-operators, and refuses anything else:
+and text/bytes values, calls, arguments, constants, variables, `if`, loops, the
+integer operators and standard-library functions, and refuses anything else:
 
 ```sh
 python3 -m gubid compiler-build --output build/compiler

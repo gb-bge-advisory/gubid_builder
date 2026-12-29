@@ -15,6 +15,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from gubid.compiler import ARITHMETIC, ARITHMETIC_HELPERS, BITWISE, BOOLEAN, COMPARISONS, BIT_SHIFTS
 from gubid.spec import BUILTINS, RESERVED_NODE_ID_MAX, NodeKind as K
+from gubid.stdlib import catalog
 from scripts.generate_inspector import (
     BYTES, IMPORTED, INT, STANDARD, TEXT, add, arg, call, equal, i, less, mul, open_session,
     shared_functions, sub, t, write)
@@ -51,15 +52,38 @@ SHIFT_EXPRESSIONS = {
 }
 
 # Slots of the state buffer shared by all functions of the compiler.
-(SESSION, RECORD, SOURCES, TARGETS, KINDS, POSITIONS, FUNCTIONS, BODIES, COUNTS, TEMPORARIES, NESTING,
- LOCALS, DECLARED, BREAK_GHOST, CONTINUE_GHOST, LOOP_NUMBER, USES) = range(17)
+(SESSION, RECORD, SOURCES, TARGETS, KINDS, POSITIONS, FUNCTIONS, BODIES, TEMPORARIES, NESTING,
+ LOCALS, DECLARED, BREAK_GHOST, CONTINUE_GHOST, LOOP_NUMBER, TYPE, EXTERNS, EXTERN_LINES, USES) = range(19)
 SLOTS = USES + len(HELPERS)
 # Values that belong to the function being compiled.
 OWN_SLOTS = (LOCALS, DECLARED, BREAK_GHOST, CONTINUE_GHOST, LOOP_NUMBER)
 
 CONTAINMENT, REFERENCE = 1, 2
 INT64_TYPE = BUILTINS["int64_type"]
+TEXT_TYPE, BYTES_TYPE = BUILTINS["text_type"], BUILTINS["bytes_type"]
+# Value types: C name and the digit used in a signature code.
+VALUE_TYPES = {INT64_TYPE: ("int64_t", 1), TEXT_TYPE: ("gubid_text", 2), BYTES_TYPE: ("gubid_bytes", 3)}
 NESTING_LIMIT = 100
+
+PROCESS_LIBRARY = 84
+# Standard libraries with resources to release, in the order of the Python compiler.
+CLEANUPS = {2: "io", 3: "bytes", 4: "binary_file", 5: "numeric_buffer", 6: "positioned_file",
+            PROCESS_LIBRARY: "process"}
+UNTYPED_LIBRARY = 1
+
+
+def catalog_signatures():
+    """Return the signature code of every typed standard function, by library and external ID."""
+    codes = {name: code for name, code in (("int64", 1), ("text", 2), ("bytes", 3))}
+    signatures = {}
+    for entry in catalog()["libraries"]:
+        if entry.get("abi"):
+            for function in entry["functions"]:
+                code = codes[function["result"]]
+                for position, parameter in enumerate(function["parameters"]):
+                    code += codes[parameter] * 4 ** (position + 1)
+                signatures[(entry["library_id"], function["external_id"])] = code
+    return signatures
 
 STATE = ("s", INT, "State buffer of the compiler.")
 NODE = ("node", INT, "Node ID.")
@@ -255,13 +279,51 @@ def tree_functions(p):
 
 
 def declaration_functions(p):
-    b = p.function("int64_definition", "Check an argument or return definition of type int64.",
-                   (STATE, NODE, ("kind", INT, "Expected node kind.")))
-    b.do("shape", arg("s"), arg("node"), arg("kind"), i(REFERENCE), i(0), i(0))
-    require(b, equal(call("child", arg("s"), arg("node"), i(0)), i(INT64_TYPE)), arg("node"),
-            "only int64 values are supported yet")
-    b.do("shape", arg("s"), i(INT64_TYPE), i(int(K.BUILTIN_TYPE)), i(0), i(0), i(0))
+    TYPED = ("type", INT, "Type node.")
+    b = p.function("type_of", "Return the type a definition or variable refers to.", (STATE, NODE),
+                   result_intention="Type node.")
+    b.give(call("child", arg("s"), arg("node"), i(0)))
+
+    b = p.function("type_code", "Return the signature digit of a value type, or 0 for another type.", (TYPED,),
+                   result_intention="Digit.")
+    code = b.local("code", i(0), "Digit.")
+    for type_id, (_, digit) in VALUE_TYPES.items():
+        chosen, _ = b.when(equal(arg("type"), i(type_id)))
+        chosen.assign(code, i(digit))
+    b.give(code)
+
+    b = p.function("type_name", "Write the C name of a value type.", (OUT, TYPED))
+    for type_id, (name, _) in VALUE_TYPES.items():
+        chosen, _ = b.when(equal(arg("type"), i(type_id)))
+        puts(chosen, arg("out"), name)
     b.give(i(0))
+
+    b = p.function("value_type", "Check the type of a definition or variable and return it.", (STATE, NODE),
+                   result_intention="Type node.")
+    found = b.local("found_type", call("type_of", arg("s"), arg("node")), "Type node.")
+    require(b, call("type_code", found), arg("node"), "this type is not supported yet")
+    b.do("shape", arg("s"), found, i(int(K.BUILTIN_TYPE)), i(0), i(0), i(0))
+    b.give(found)
+
+    b = p.function("value_definition", "Check an argument or return definition and return its type.",
+                   (STATE, NODE, ("kind", INT, "Expected node kind.")), result_intention="Type node.")
+    b.do("shape", arg("s"), arg("node"), arg("kind"), i(REFERENCE), i(0), i(0))
+    b.give(call("value_type", arg("s"), arg("node")))
+
+    b = p.function("int64_definition", "Check an argument definition of a built-in operation.",
+                   (STATE, NODE, ("kind", INT, "Expected node kind.")))
+    require(b, equal(call("value_definition", arg("s"), arg("node"), arg("kind")), i(INT64_TYPE)), arg("node"),
+            "the built-in operation expects int64")
+    b.give(i(0))
+
+    b = p.function("parameter_list", "Return the argument definition list of a checked function.",
+                   (STATE, NODE), result_intention="Argument definition list.")
+    b.give(call("child", arg("s"), call("child", arg("s"), arg("node"), i(0)), i(1)))
+
+    b = p.function("result_type", "Return the type of the result of a checked prototype.", (STATE, NODE),
+                   result_intention="Type node.")
+    returns = b.local("result_list", call("child", arg("s"), arg("node"), i(0)), "Return definition list.")
+    b.give(call("type_of", arg("s"), call("child", arg("s"), returns, i(0))))
 
     b = p.function("definitions", "Check a list of definitions and return how many it holds.",
                    (STATE, NODE, ("list_kind", INT, "Kind of the list node."),
@@ -271,7 +333,7 @@ def declaration_functions(p):
     at = b.local("defined_at", i(0), "Definition being checked.")
     loop = b.loop(less(at, count))
     definition = loop.local("definition", call("child", arg("s"), arg("node"), at), "Definition node.")
-    loop.do("int64_definition", arg("s"), definition, arg("item_kind"))
+    loop.do("value_definition", arg("s"), definition, arg("item_kind"))
     other = loop.local("other", i(0), "Earlier definition.")
     earlier = loop.loop(less(other, at))
     require(earlier, not_(equal(call("child", arg("s"), arg("node"), other), definition)), definition,
@@ -322,10 +384,12 @@ def operator_functions(p):
     b.give(i(0))
 
     b = p.function("checked_call", "Write a call that may fail and return the temporary holding its result.",
-                   (STATE, ("callee", INT, "Text of the call up to the result pointer; released."), OUT, FUNCTION),
-                   result_intention="Text buffer.")
+                   (STATE, ("callee", INT, "Text of the call up to the result pointer; released."), OUT, FUNCTION,
+                    ("type", INT, "Type of the result.")), result_intention="Text buffer.")
     temporary = b.local("result_number", call("new_temporary", arg("s")), "Temporary.")
-    puts(b, arg("out"), "    int64_t v")
+    puts(b, arg("out"), "    ")
+    b.do("type_name", arg("out"), arg("type"))
+    puts(b, arg("out"), " v")
     number(b, arg("out"), temporary)
     puts(b, arg("out"), ";\n    if ((gubid_error = ")
     b.do("append", arg("out"), arg("callee"))
@@ -381,7 +445,7 @@ def operator_functions(p):
     binary.do("append", text, second_operand(binary))
     puts(binary, text, ", ")
     b.do("store_word", arg("s"), mul(arg("used"), i(8)), i(1))
-    b.give(call("checked_call", arg("s"), text, arg("out"), arg("function")))
+    b.give(call("checked_call", arg("s"), text, arg("out"), arg("function"), i(INT64_TYPE)))
 
     b = p.function("comparison", "Compile a comparison.",
                    (*operation, ("operator", TEXT, "C operator."), *PLACE), result_intention="Text buffer.")
@@ -523,6 +587,127 @@ def expression_functions(p):
     puts(positive, out, ")")
     b.give(out)
 
+    b = p.function("octal", "Write a byte as a C escape of three octal digits.",
+                   (OUT, ("value", INT, "Byte.")))
+    puts(b, arg("out"), "\\")
+    number(b, arg("out"), {"divide": [arg("value"), i(64)]})
+    number(b, arg("out"), {"remainder": [{"divide": [arg("value"), i(8)]}, i(8)]})
+    number(b, arg("out"), {"remainder": [arg("value"), i(8)]})
+    b.give(i(0))
+
+    b = p.function("literal", "Return the C value of a text or bytes constant.",
+                   (STATE, NODE, ("kind", INT, "Expected node kind."), ("table", INT, "Record table."),
+                    ("type", INT, "Type of the value.")), result_intention="Text buffer.")
+    b.do("shape", arg("s"), arg("node"), arg("kind"), i(0), i(0), i(0))
+    record = b.local("literal_record", slot(RECORD), "Record buffer.")
+    size = b.local("literal_record_size", call("load", slot(SESSION), record, arg("table"), arg("node")),
+                   "Record length.")
+    require(b, less(i(0), size), arg("node"), "the constant has no value")
+    length = b.local("literal_length", call("word", record, i(8)), "Bytes of the value.")
+    out = b.local("literal_text", call("text_buffer"), "C text.")
+    puts(b, out, "((")
+    b.do("type_name", out, arg("type"))
+    puts(b, out, "){(const unsigned char *)\"")
+    at = b.local("literal_at", i(0), "Byte being written.")
+    loop = b.loop(less(at, length))
+    loop.do("octal", out, call("byte", record, add(i(16), at)))
+    loop.assign(at, add(at, i(1)))
+    puts(b, out, "\", ")
+    number(b, out, length)
+    puts(b, out, "})")
+    set_slot(b, TYPE, arg("type"))
+    b.give(out)
+
+    b = p.function("catalog_signature", "Return the signature code of a standard function, or 0 when unknown.",
+                   (("key", INT, "Library ID times 1000 plus external ID."),), result_intention="Code.")
+    code = b.local("signature_code", i(0), "Code.")
+    for (library, external), value in sorted(catalog_signatures().items()):
+        chosen, _ = b.when(equal(arg("key"), i(library * 1000 + external)))
+        chosen.assign(code, i(value))
+    b.give(code)
+
+    b = p.function("external_prefix", "Write the C name of a library function and an opening parenthesis.",
+                   (OUT, ("library", INT, "Library ID."), ("external", INT, "External function ID.")))
+    puts(b, arg("out"), "gubid_lib_")
+    number(b, arg("out"), arg("library"))
+    puts(b, arg("out"), "_fn_")
+    number(b, arg("out"), arg("external"))
+    puts(b, arg("out"), "(")
+    b.give(i(0))
+
+    b = p.function("external_call", "Compile a call of a standard-library function.",
+                   (STATE, TARGET, GIVEN, *PLACE), result_intention="Text buffer.")
+    b.do("check_node", arg("s"), arg("target"), i(int(K.EXTERNAL_FUNCTION)))
+    record = b.local("import_record", slot(RECORD), "Record buffer.")
+    size = b.local("import_size", call("load", slot(SESSION), record, i(7), arg("target")), "Record length.")
+    require(b, less(i(0), size), arg("target"), "the external function has no library binding")
+    require(b, call("byte", record, i(8)), arg("target"), "imports of user libraries are not supported yet")
+    library = b.local("library", call("word", record, i(16)), "Library ID.")
+    external = b.local("external", call("word", record, i(24)), "External function ID.")
+    key = b.local("import_key", add(mul(library, i(1000)), external), "Sort key of the import.")
+
+    name = b.local("external_name", call("text_buffer"), "C name followed by an opening parenthesis.")
+    b.do("external_prefix", name, library, external)
+    line = b.local("prototype_line", call("text_buffer"), "C declaration of the external function.")
+    puts(b, line, "extern int64_t ")
+    b.do("external_prefix", line, library, external)
+
+    definitions = b.local("external_parameters", i(0), "Argument definition list, or 0.")
+    result = b.local("external_result", i(INT64_TYPE), "Result type.")
+    total = b.local("external_count", i(0), "Number of arguments.")
+    untyped, typed = b.when(equal(library, i(UNTYPED_LIBRARY)))
+    require(untyped, equal(call("edge_count", arg("s"), arg("target")), i(0)), arg("target"),
+            "this standard function does not support a typed prototype")
+    expected = typed.local("expected_code", call("catalog_signature", key), "Signature of the catalog.")
+    require(typed, expected, arg("target"), "unknown standard function")
+    require(typed, equal(call("edge_count", arg("s"), arg("target")), i(1)), arg("target"),
+            "unsupported edge shape")
+    typed.do("check_edge", arg("s"), arg("target"), i(0), i(CONTAINMENT))
+    prototype = typed.local("external_prototype", call("child", arg("s"), arg("target"), i(0)), "Prototype.")
+    typed.assign(definitions, call("prototype", arg("s"), prototype, i(1)))
+    typed.assign(result, call("result_type", arg("s"), prototype))
+    typed.assign(total, call("edge_count", arg("s"), definitions))
+    code = typed.local("actual_code", call("type_code", result), "Signature of the prototype.")
+    weight = typed.local("weight", i(4), "Weight of the next digit.")
+    at = typed.local("parameter_index", i(0), "Parameter being declared.")
+    loop = typed.loop(less(at, total))
+    kind = loop.local("parameter_type", call("type_of", arg("s"), call("child", arg("s"), definitions, at)),
+                      "Parameter type.")
+    loop.assign(code, add(code, mul(call("type_code", kind), weight)))
+    loop.assign(weight, mul(weight, i(4)))
+    loop.do("type_name", line, kind)
+    puts(loop, line, ", ")
+    loop.assign(at, add(at, i(1)))
+    require(typed, equal(code, expected), arg("target"), "the external function has an incompatible signature")
+    b.do("type_name", line, result)
+    puts(b, line, " *result);\n")
+
+    externs = b.local("externs", slot(EXTERNS), "Keys of the imports used, sorted.")
+    index = b.local("import_at", call("lower_bound", externs, key), "Index of the import.")
+    new = b.local("new_import", i(1), "Whether this import is used for the first time.")
+    present, _ = b.when(less(index, call("size", externs)))
+    known, _ = present.when(equal(call("item", externs, index), key))
+    known.assign(new, i(0))
+    first, again = b.when(new)
+    first.do("insert", externs, index, key)
+    first.do("insert", slot(EXTERN_LINES), index, line)
+    again.do("free", line)
+
+    given = b.local("external_given", call("list_shape", arg("s"), arg("given"), i(int(K.ARGUMENT_LIST))),
+                    "Arguments given.")
+    require(b, equal(given, total), arg("given"), "incorrect argument count")
+    at = b.local("external_at", i(0), "Argument being compiled.")
+    loop = b.loop(less(at, total))
+    loop.do("append", name, call(
+        "argument_value", arg("s"), call("child", arg("s"), arg("given"), at),
+        call("child", arg("s"), definitions, at), *place()))
+    puts(loop, name, ", ")
+    loop.assign(at, add(at, i(1)))
+    value = b.local("external_value", call(
+        "checked_call", arg("s"), name, arg("out"), arg("function"), result), "Result temporary.")
+    set_slot(b, TYPE, result)
+    b.give(value)
+
     b = p.function("parameter", "Return the C name of the argument an argument value refers to.",
                    (STATE, NODE, PARAMETERS), result_intention="Text buffer.")
     b.do("shape", arg("s"), arg("node"), i(int(K.ARGUMENT_VALUE)), i(REFERENCE), i(0), i(0))
@@ -538,6 +723,7 @@ def expression_functions(p):
     out = b.local("name", call("text_buffer"), "C text.")
     puts(b, out, "p")
     number(b, out, found)
+    set_slot(b, TYPE, call("type_of", arg("s"), definition))
     b.give(out)
 
     b = p.function("argument_value", "Compile an argument node that must refer to a definition.",
@@ -546,8 +732,12 @@ def expression_functions(p):
     b.do("shape", arg("s"), arg("node"), i(int(K.ARGUMENT)), i(REFERENCE), i(CONTAINMENT), i(0))
     require(b, equal(call("child", arg("s"), arg("node"), i(0)), arg("definition")), arg("node"),
             "the argument refers to the wrong definition")
-    b.give(call("expression", arg("s"), call("child", arg("s"), arg("node"), i(1)), arg("parameters"),
-                arg("out"), arg("function"), arg("depth")))
+    value = b.local("argument_result", call(
+        "expression", arg("s"), call("child", arg("s"), arg("node"), i(1)), arg("parameters"),
+        arg("out"), arg("function"), arg("depth")), "Value.")
+    require(b, equal(slot(TYPE), call("type_of", arg("s"), arg("definition"))), arg("node"),
+            "the argument has an incompatible type")
+    b.give(value)
 
     b = p.function("call_value", "Compile a call: write its lines and return the temporary holding the result.",
                    (STATE, NODE, PARAMETERS, OUT, FUNCTION, DEPTH), result_intention="Text buffer.")
@@ -557,8 +747,12 @@ def expression_functions(p):
     operation = b.local("operation", call("builtin_call", arg("s"), target, given, *place()),
                         "Value of a built-in operation, or 0.")
     known, _ = b.when(operation)
+    set_slot(known, TYPE, i(INT64_TYPE))
     known.give(operation)
-    require(b, equal(call("kind_of", arg("s"), target), i(int(K.FUNCTION_DEFINITION))), target,
+    kind = b.local("target_kind", call("kind_of", arg("s"), target), "Kind of the called function.")
+    library, _ = b.when(equal(kind, i(int(K.EXTERNAL_FUNCTION))))
+    library.give(call("external_call", arg("s"), target, given, *place()))
+    require(b, equal(kind, i(int(K.FUNCTION_DEFINITION))), target,
             "calls of this function are not supported yet")
     b.do("compile_function", arg("s"), target)
     definitions = b.local("target_parameters", call(
@@ -576,14 +770,23 @@ def expression_functions(p):
         *place()))
     puts(loop, text, ", ")
     loop.assign(at, add(at, i(1)))
-    b.give(call("checked_call", arg("s"), text, arg("out"), arg("function")))
+    result = b.local("call_type", call("result_type", arg("s"), call("child", arg("s"), target, i(0))),
+                     "Result type of the callee.")
+    value = b.local("call_result", call(
+        "checked_call", arg("s"), text, arg("out"), arg("function"), result), "Result temporary.")
+    set_slot(b, TYPE, result)
+    b.give(value)
 
     b = p.function("expression", "Compile an expression: write its lines and return its C value.",
                    (STATE, NODE, PARAMETERS, OUT, FUNCTION, DEPTH), result_intention="Text buffer.")
     require(b, less(arg("depth"), i(101)), arg("node"), "expression nesting exceeds the limit of 100")
     kind = b.local("expression_kind", call("kind_of", arg("s"), arg("node")), "Node kind.")
     literal, _ = b.when(equal(kind, i(int(K.INTEGER_CONSTANT))))
+    set_slot(literal, TYPE, i(INT64_TYPE))
     literal.give(call("constant", arg("s"), arg("node")))
+    for node_kind, table, type_id in ((K.TEXT_CONSTANT, 5, TEXT_TYPE), (K.BYTES_CONSTANT, 10, BYTES_TYPE)):
+        chosen, _ = b.when(equal(kind, i(int(node_kind))))
+        chosen.give(call("literal", arg("s"), arg("node"), i(int(node_kind)), i(table), i(type_id)))
     value, _ = b.when(equal(kind, i(int(K.ARGUMENT_VALUE))))
     value.give(call("parameter", arg("s"), arg("node"), arg("parameters")))
     variable, _ = b.when(equal(kind, i(int(K.VARIABLE_VALUE))))
@@ -613,6 +816,7 @@ def statement_functions(p):
     b.do("shape", arg("s"), arg("node"), i(int(K.VARIABLE_VALUE)), i(REFERENCE), i(0), i(0))
     variable = b.local("used_variable", call("child", arg("s"), arg("node"), i(0)), "Variable.")
     b.do("variable_in_scope", arg("s"), arg("node"), variable)
+    set_slot(b, TYPE, call("type_of", arg("s"), variable))
     b.give(call("name_text", t("local_"), variable))
 
     def use(b, variable):
@@ -625,15 +829,16 @@ def statement_functions(p):
     variable = b.local("defined_variable", call("child", arg("s"), arg("node"), i(0)), "Variable.")
     initial = b.local("initializer", call("child", arg("s"), arg("node"), i(1)), "Initial value.")
     b.do("shape", arg("s"), variable, i(int(K.VARIABLE)), i(REFERENCE), i(0), i(0))
-    require(b, equal(call("child", arg("s"), variable, i(0)), i(INT64_TYPE)), variable,
-            "only int64 values are supported yet")
-    b.do("shape", arg("s"), i(INT64_TYPE), i(int(K.BUILTIN_TYPE)), i(0), i(0), i(0))
+    kind = b.local("variable_type", call("value_type", arg("s"), variable), "Type of the variable.")
     require(b, not_(call("holds", slot(DECLARED), variable)), variable, "the variable is declared twice")
     value = b.local("initial_value", call(
         "expression", arg("s"), initial, arg("parameters"), arg("out"), arg("function"), i(0)), "Value.")
+    require(b, equal(slot(TYPE), kind), initial, "the initial value has an incompatible type")
     b.do("push", slot(DECLARED), variable)
     b.do("push", slot(LOCALS), variable)
-    puts(b, arg("out"), "    int64_t ")
+    puts(b, arg("out"), "    ")
+    b.do("type_name", arg("out"), kind)
+    puts(b, arg("out"), " ")
     b.do("named", arg("out"), t("local_"), variable)
     puts(b, arg("out"), " = ")
     b.do("append", arg("out"), value)
@@ -648,6 +853,8 @@ def statement_functions(p):
     value = b.local("new_value", call(
         "expression", arg("s"), call("child", arg("s"), arg("node"), i(1)), arg("parameters"), arg("out"),
         arg("function"), i(0)), "Value.")
+    require(b, equal(slot(TYPE), call("type_of", arg("s"), variable)), arg("node"),
+            "the value has an incompatible type")
     puts(b, arg("out"), "    ")
     b.do("named", arg("out"), t("local_"), variable)
     puts(b, arg("out"), " = ")
@@ -710,6 +917,7 @@ def statement_functions(p):
         "if_condition_argument", "if_then_argument", "if_else_argument"))
     value = b.local("if_value", call(
         "expression", arg("s"), condition, arg("parameters"), arg("out"), arg("function"), i(0)), "Condition.")
+    require(b, equal(slot(TYPE), i(INT64_TYPE)), condition, "the condition must be int64")
     puts(b, arg("out"), "    if (")
     b.do("append", arg("out"), value)
     puts(b, arg("out"), " != 0) {\n")
@@ -736,6 +944,7 @@ def statement_functions(p):
     value = b.local("loop_value", call(
         "expression", arg("s"), arg("node"), arg("parameters"), arg("out"), arg("function"), i(0)),
         "Condition.")
+    require(b, equal(slot(TYPE), i(INT64_TYPE)), arg("node"), "the condition must be int64")
     puts(b, arg("out"), "    if (")
     b.do("append", arg("out"), value)
     puts(b, arg("out"), " == 0) break;\n")
@@ -844,17 +1053,23 @@ def statement_functions(p):
 
 def function_functions(p):
     b = p.function("signature", "Write the C declaration of a function, without a terminator.",
-                   (OUT, FUNCTION, ("count", INT, "Number of arguments.")))
+                   (STATE, OUT, FUNCTION))
     puts(b, arg("out"), "static int64_t gubid_fn_")
     number(b, arg("out"), arg("function"))
     puts(b, arg("out"), "(")
+    definitions = b.local("signature_parameters", call("parameter_list", arg("s"), arg("function")),
+                          "Definitions.")
+    count = b.local("signature_count", call("edge_count", arg("s"), definitions), "Number of arguments.")
     at = b.local("declared_at", i(0), "Argument being declared.")
-    loop = b.loop(less(at, arg("count")))
-    puts(loop, arg("out"), "int64_t p")
+    loop = b.loop(less(at, count))
+    loop.do("type_name", arg("out"), call("type_of", arg("s"), call("child", arg("s"), definitions, at)))
+    puts(loop, arg("out"), " p")
     number(loop, arg("out"), at)
     puts(loop, arg("out"), ", ")
     loop.assign(at, add(at, i(1)))
-    puts(b, arg("out"), "int64_t *result)")
+    b.do("type_name", arg("out"), call(
+        "result_type", arg("s"), call("child", arg("s"), arg("function"), i(0))))
+    puts(b, arg("out"), " *result)")
     b.give(i(0))
 
     b = p.function("compile_function", "Compile a function and the functions it calls, once.",
@@ -881,16 +1096,18 @@ def function_functions(p):
     returned = b.local("return_argument", call("child", arg("s"), returns, i(0)), "Returned definition.")
     require(b, less(i(RESERVED_NODE_ID_MAX), returned), returned,
             "the return function must have its own argument definition")
+    require(b, equal(call("type_of", arg("s"), returned),
+                     call("result_type", arg("s"), prototype)), returned,
+            "the return function has an incompatible type")
 
     out = b.local("body", call("text_buffer"), "C text of the function.")
     b.do("insert", functions, at, arg("node"))
     b.do("insert", slot(BODIES), at, out)
-    b.do("insert", slot(COUNTS), at, count)
     saved = [b.local(f"caller_{index}", slot(index), "Value for the function being compiled before.")
              for index in OWN_SLOTS]
     for index in OWN_SLOTS:
         set_slot(b, index, call("vector", i(0)) if index in (LOCALS, DECLARED) else i(0))
-    b.do("signature", out, arg("node"), count)
+    b.do("signature", arg("s"), out, arg("node"))
     puts(b, out, " {\n    int64_t gubid_error = 0; if (0) goto function_error_")
     number(b, out, arg("node"))
     puts(b, out, ";\n")
@@ -913,6 +1130,24 @@ def function_functions(p):
 
 
 def program_functions(p):
+    b = p.function("imports", "Return whether a function of a library is used.",
+                   (STATE, ("library", INT, "Library ID.")))
+    externs = b.local("used_imports", slot(EXTERNS), "Keys of the imports used, sorted.")
+    first = b.local("library_key", mul(arg("library"), i(1000)), "Smallest key of the library.")
+    at = b.local("library_at", call("lower_bound", externs, first), "Index of the first import of it.")
+    used = b.local("library_used", i(0), "Whether it is used.")
+    present, _ = b.when(less(at, call("size", externs)))
+    present.assign(used, less(call("item", externs, at), add(first, i(1000))))
+    b.give(used)
+
+    b = p.function("cleanups", "Write the calls that release the resources of the standard libraries.",
+                   (STATE, OUT, ("indent", TEXT, "Indentation.")))
+    for library, name in CLEANUPS.items():
+        chosen, _ = b.when(call("imports", arg("s"), i(library)))
+        chosen.do("put", arg("out"), call("bytes_of", arg("indent")))
+        puts(chosen, arg("out"), f"gubid_{name}_cleanup();\n")
+    b.give(i(0))
+
     b = p.function("translation_unit", "Assemble the C program from the compiled functions.",
                    (STATE, ("entry", INT, "Entry function.")), result_intention="Text buffer.")
     out = b.local("unit", call("text_buffer"), "C text.")
@@ -923,11 +1158,19 @@ def program_functions(p):
         helper, _ = b.when(slot(USES + position))
         puts(helper, out, HELPER_SOURCES[name])
     puts(b, out, "\n")
+    lines = b.local("extern_lines", slot(EXTERN_LINES), "Declarations of the external functions.")
+    declared = b.local("extern_at", i(0), "Declaration being written.")
+    loop = b.loop(less(declared, call("size", lines)))
+    loop.do("append", out, call("item", lines, declared))
+    loop.assign(declared, add(declared, i(1)))
+    for library, name in CLEANUPS.items():
+        chosen, _ = b.when(call("imports", arg("s"), i(library)))
+        puts(chosen, out, f"extern void gubid_{name}_cleanup(void);\n")
     functions = b.local("unit_functions", slot(FUNCTIONS), "Function IDs, sorted.")
     count = b.local("unit_count", call("size", functions), "Number of functions.")
     at = b.local("unit_at", i(0), "Prototype being written.")
     loop = b.loop(less(at, count))
-    loop.do("signature", out, call("item", functions, at), call("item", slot(COUNTS), at))
+    loop.do("signature", arg("s"), out, call("item", functions, at))
     puts(loop, out, ";\n")
     loop.assign(at, add(at, i(1)))
     puts(b, out, "\n")
@@ -942,10 +1185,22 @@ def program_functions(p):
     puts(b, out, "(&result);\n    if (error) {\n        if (error == 1 || error == INT64_C(")
     number(b, out, i(BUILTINS["overflow_exception"]))
     puts(b, out, "))\n            fputs(\"GUBID error: int64 overflow\\n\", stderr);\n"
-                 "        else fprintf(stderr, \"GUBID error: exception %\" PRId64 \"\\n\", error);\n"
-                 "        /* gubid dependency cleanup */\n        return 1;\n    }\n"
-                 "    printf(\"%\" PRId64 \"\\n\", result);\n"
-                 "    /* gubid dependency cleanup */\n    return 0;\n}\n")
+                 "        else fprintf(stderr, \"GUBID error: exception %\" PRId64 \"\\n\", error);\n")
+    b.do("cleanups", arg("s"), out, t("        "))
+    puts(b, out, "        /* gubid dependency cleanup */\n        return 1;\n    }\n")
+    # A program that imports the process library writes its own output;
+    # its result is the exit status instead of being printed.
+    command, plain = b.when(call("imports", arg("s"), i(PROCESS_LIBRARY)))
+    puts(command, out, "    if (result < 0 || result > 255) {\n"
+                       "        fprintf(stderr, \"GUBID error: exit status %\" PRId64 "
+                       "\" is outside 0..255\\n\", result);\n"
+                       "        result = 1;\n    }\n")
+    puts(plain, out, "    printf(\"%\" PRId64 \"\\n\", result);\n")
+    b.do("cleanups", arg("s"), out, t("    "))
+    puts(b, out, "    /* gubid dependency cleanup */\n")
+    command, plain = b.when(call("imports", arg("s"), i(PROCESS_LIBRARY)))
+    puts(command, out, "    return (int)result;\n}\n")
+    puts(plain, out, "    return 0;\n}\n")
     b.give(out)
 
 
@@ -970,7 +1225,7 @@ def _functions(p):
     s = b.local("state_buffer", call("allocate", i(8 * SLOTS)), "State of the compiler.")
     b.do("store_word", s, i(8 * SESSION), session)
     b.do("store_word", s, i(8 * RECORD), record)
-    for index in (SOURCES, TARGETS, KINDS, POSITIONS, FUNCTIONS, BODIES, COUNTS):
+    for index in (SOURCES, TARGETS, KINDS, POSITIONS, FUNCTIONS, BODIES, EXTERNS, EXTERN_LINES):
         b.do("store_word", s, i(8 * index), call("vector", i(0)))
 
     size = b.local("metadata_length", call("load", session, record, i(1), i(1)), "Metadata length.")
@@ -990,9 +1245,10 @@ def _functions(p):
         loop.assign(key, call("first_key_after", session, i(table), key))
 
     b.do("compile_function", s, entry)
-    at = b.local("entry_at", call("lower_bound", call("word", s, i(8 * FUNCTIONS)), entry), "Index.")
-    require(b, equal(call("item", call("word", s, i(8 * COUNTS)), at), i(0)), entry,
+    require(b, equal(call("edge_count", s, call("parameter_list", s, entry)), i(0)), entry,
             "the entry function must take no arguments")
+    require(b, equal(call("result_type", s, call("child", s, entry, i(0))), i(INT64_TYPE)), entry,
+            "the entry function must return int64")
     unit = b.local("program", call("translation_unit", s, entry), "C text.")
     target = b.local("output_file", call("open_file", call("argument", i(1)), i(2)), "New C file.")
     b.do("write_range", target, i(0), unit, i(8), call("word", unit, i(0)))

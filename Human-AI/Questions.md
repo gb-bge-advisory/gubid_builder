@@ -220,3 +220,16 @@ concurrency and sandboxing policies before executing generated programs.
 - Two packages with different copies of a standard library. **Answer:** the
   program's own build of the standard library replaces the packaged copies.
 - License: **Answer:** all rights reserved for now.
+
+## 20. Compiler in GUBID, questions in advance (2026-12-29)
+
+The user accepted all four proposals:
+
+- Without Python in the first release: everything a GUBID programmer does
+  (create, edit, read, compile, build and use libraries). Tests and project
+  maintenance scripts may stay in Python.
+- The generated C of the GUBID compiler is committed as the bootstrap seed.
+- Once the compiler compiles itself, its source lives in a GUBID database with a
+  committed JSON export. Ask again before removing the Python authoring script.
+- The GUBID compiler compiles every database with the current rules and reports
+  errors with the node ID and a short reason.

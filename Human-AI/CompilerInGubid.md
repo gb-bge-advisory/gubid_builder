@@ -44,9 +44,11 @@ to GUBID, then Python is no longer needed by users.
 
 ## Status
 
-Slices 1 to 4 are done (`tests/test_compiler_in_gubid.py`). Next: slice 5.
+Slices 1 to 5 are done (`tests/test_compiler_in_gubid.py`). Next: slice 6.
 Until slice 9, a program that the Python compiler rejects for a reason outside
-the checked shapes may not be rejected here.
+the checked shapes may not be rejected here; in particular, whether a standard
+function exists in the program's language version is not checked yet.
+Aggregate and handle types of standard functions come with slice 7.
 
 To do during the next slices: repeated numbers (offsets, table and node IDs)
 become one constant node with an intention, shared by all uses.

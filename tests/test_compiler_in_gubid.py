@@ -9,7 +9,7 @@ import unittest
 
 from gubid.compiler import compile_c
 from gubid.native_build import build_compiler
-from gubid.spec import BUILTINS
+from gubid.spec import BUILTINS, NodeKind as K
 from scripts.generate_compiler import OUTPUT, PROGRAM
 from scripts.generate_inspector import build as generate
 
@@ -24,11 +24,12 @@ def constant(alias, value):
     return {"op": "node", "as": alias, "kind": 15, "value": value, "intention": "A constant."}
 
 
-def function(name, arguments=()):
+def function(name, arguments=(), result=INT):
+    typed = [argument if isinstance(argument, tuple) else (argument, INT) for argument in arguments]
     return {"op": "function", "as": name, "body_as": f"{name}_body", "return_as": f"{name}_return",
-            "return_argument_as": f"{name}_result", "result_type": INT, "intention": f"Function {name}.",
+            "return_argument_as": f"{name}_result", "result_type": result, "intention": f"Function {name}.",
             "result_intention": "The value.", "return_argument_intention": "The value.",
-            "arguments": [{"as": argument, "type": INT, "intention": "An operand."} for argument in arguments]}
+            "arguments": [{"as": argument, "type": kind, "intention": "An operand."} for argument, kind in typed]}
 
 
 def give(name, value, position=0):
@@ -85,8 +86,25 @@ def assign(alias, variable, value, block, position):
     return statement("assign", alias, block, position, variable=variable, value=value)
 
 
-def variable(alias, value, block, position):
-    return statement("local", alias, block, position, type=INT, initial=value)
+def variable(alias, value, block, position, kind=INT):
+    return statement("local", alias, block, position, type=kind, initial=value)
+
+
+def standard(alias, library, external):
+    return {"op": "standard_function", "as": alias, "library_id": library, "external_id": external}
+
+
+def of(name, *arguments):
+    return {"call": name, "args": list(arguments)}
+
+
+def total(first, *others):
+    for value in others:
+        first = {"add": [first, value]}
+    return first
+
+
+TEXT, BYTES = BUILTINS["text_type"], BUILTINS["bytes_type"]
 
 
 # Variables, nested loops with their own break and continue, a for loop without initialization,
@@ -148,6 +166,45 @@ PROGRAMS["operators"] = [
     *(assign(f"operation{index}", "x", value, "main_body", index + 2)
       for index, value in enumerate(OPERATIONS)),
     give("main", X, position=len(OPERATIONS) + 2),
+    {"op": "entry", "node": "main"},
+]
+
+
+# Text and bytes values through constants, parameters, results and variables, with typed standard
+# libraries, the untyped integer library and a declaration shared by two external function nodes.
+PROGRAMS["values"] = [
+    standard("read", 2, 1), standard("write", 2, 2), standard("encode", 3, 1), standard("decode", 3, 2),
+    standard("size", 3, 3), standard("at", 3, 4), standard("join", 3, 6), standard("join_again", 3, 6),
+    standard("integers", 1, 1), standard("seed", 1, 2), standard("exists", 8, 1), standard("home", 8, 4),
+    standard("numbers", 5, 1), standard("release", 5, 2),
+    function("main"), function("greet", (("name", TEXT),), TEXT), function("pick", (("data", BYTES), "index"), BYTES),
+    {"op": "node", "as": "raw", "kind": int(K.BYTES_CONSTANT), "value": "00017f80ff225c",
+     "intention": "Bytes that need escaping."},
+    variable("greeting", of("greet", {"text": "W\u00f6rld \"\\\n"}), "main_body", 0, TEXT),
+    variable("content", "raw", "main_body", 1, BYTES),
+    assign("longer", "content", of("join", {"var": "content"}, of("pick", {"var": "content"}, {"int": 1})),
+           "main_body", 2),
+    assign("again", "greeting", of("decode", of("join_again", of("encode", {"var": "greeting"}),
+                                                  {"var": "content"})), "main_body", 3),
+    give("greet", of("read", {"arg": "name"})),
+    give("pick", {"arg": "data"}),
+    # The helper cannot infer calls of functions without a prototype, so these two are explicit.
+    {"op": "call", "as": "lowest", "function": "integers", "arguments": []},
+    {"op": "call", "as": "highest", "function": "seed", "arguments": []},
+    give("main", total(of("size", {"var": "content"}), of("at", {"var": "content"}, {"int": 0}),
+                       of("write", {"text": ""}, {"var": "greeting"}), "lowest", "highest",
+                       of("exists", {"var": "greeting"}), of("home"), of("release", of("numbers", {"int": 4}))),
+         position=4),
+    {"op": "entry", "node": "main"},
+]
+
+# A program that imports the process library: its result is the exit status.
+PROGRAMS["command"] = [
+    standard("count", 84, 1), standard("argument", 84, 2), standard("output", 84, 3), standard("files", 4, 5),
+    standard("positions", 6, 2),
+    function("main"),
+    call("said", "output", of("argument", {"int": 0}), block="main_body", position=0),
+    give("main", total(of("count"), of("files", {"text": "x"}), of("positions", {"int": 0})), position=1),
     {"op": "entry", "node": "main"},
 ]
 
