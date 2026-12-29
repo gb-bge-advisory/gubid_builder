@@ -7,11 +7,11 @@ status changes, and keep history elsewhere.
 
 - Development follows [EnhancementPlan.md](EnhancementPlan.md): phases A to D
   are done. A GUBID database directory works with the helper and compiler
-  (`store-create`, `gubid/store.py`), and library 35 is authored in it.
+  (`store-create`, `gubid/store.py`), and library 28 is authored through it.
 - Done: one database format (deep B+trees of library 81, several bitmaps,
-  trusted commits, `store-check`); the `native-*` and `rooted-*` families and
-  their libraries are removed. Next there: faster creation and snapshot, then
-  reading without the SQLite snapshot.
+  trusted commits, `store-check`); the `native-*`, `rooted-*` and old
+  two-level/value-tree libraries are removed. Next there: reading and
+  validating from the trees without the SQLite snapshot.
 - An AI must be able to understand existing code from the database and helpers
   alone.
 - SQLite stays authoritative until the gates in
@@ -33,7 +33,7 @@ status changes, and keep history elsewhere.
 | How to write GUBID code; language plan | [CodingInGubid.md](CodingInGubid.md), `scripts/builder.py` |
 | Database scope for the helper and compiler | [MinimumViableDatabase.md](MinimumViableDatabase.md) |
 | Compiler and helper | `gubid/` |
-| Database libraries | `scripts/generate_*.py` write `gubid/data/stdlib/*.json`; library 35 is authored through the helper (`scripts/export_library.py`) |
+| Database libraries | `scripts/generate_*.py` write `gubid/data/stdlib/*.json`; library 28 is authored through the helper (`scripts/export_library.py`) |
 | User messages | `autopilot_piloting/` (move read files to `history/`) |
 | Older notes | [archive/](archive/) |
 

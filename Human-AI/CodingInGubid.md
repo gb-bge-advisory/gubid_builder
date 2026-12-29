@@ -57,14 +57,14 @@ or when it must fit the database. Do not rewrite libraries only for style.
 
 ## Libraries authored through the helper
 
-`constant-validation.json` (library 35) is no longer generated: the database is
-its source and the JSON is its export. `scripts/export_library.py` shows the
-commands. Change such a library with graph batches in a GUBID database
-directory, not by editing the JSON.
+`utf8.json` (library 28) is not generated: the database is its source and the
+JSON is its export. `scripts/export_library.py` shows the commands. Change such
+a library with graph batches in a GUBID database directory, not by editing the
+JSON.
 
-It has no intention gaps. The generated libraries still lack most parameter
-and return intentions; fill them when a library is next changed or moved to
-authoring through the helper.
+Only the deep tree (library 81) has no intention gaps. The other libraries
+still lack most parameter and return intentions; fill them when a library is
+next changed or moved to authoring through the helper.
 
 ## Trial result
 

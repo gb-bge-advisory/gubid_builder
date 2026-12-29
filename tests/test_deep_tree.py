@@ -11,7 +11,7 @@ from scripts.generate_deep_tree import LIBRARY_ID, MAX_VALUE, build as generate
 from scripts.generate_page_io import PAGE_SIZE
 from tests.test_page_cache import header
 from tests.test_page_io import Value, value
-import tests.test_two_level as base
+import tests.native_harness as base
 
 
 PAGES = 2400

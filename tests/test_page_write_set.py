@@ -16,24 +16,17 @@ from scripts.generate_page_write_set import MAX_CAPACITY, build as generate
 from tests.test_bytes import GraphBuilder
 from tests.test_page_cache import header
 from tests.test_page_io import Value, value
-import tests.test_two_level as base
+import tests.native_harness as base
 
 
 ROOT = Path(__file__).resolve().parents[1]
 
 
 @unittest.skipUnless(base.CC and base.AR, "C compiler and archiver required")
-class PageWriteSetTests(unittest.TestCase):
-    buffer = base.TwoLevelTests.buffer
-    call = base.TwoLevelTests.call
-    contents = base.TwoLevelTests.contents
-    read_locked = base.TwoLevelTests.read_locked
-    tearDown = base.TwoLevelTests.tearDown
-    write = base.TwoLevelTests.write
-
+class PageWriteSetTests(base.NativeHarness, unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        base.TwoLevelTests.setUpClass.__func__(cls)
+        base.NativeHarness.setUpClass.__func__(cls)
         import_source(18, cls.root / "write-set.sqlite")
         cls.write_manifests = {}
         for linkage in ("static", "shared"):
@@ -45,10 +38,6 @@ class PageWriteSetTests(unittest.TestCase):
             cls.write_manifests[linkage] = manifest
             if linkage == "shared":
                 cls.loaded[18] = ctypes.CDLL(str(artifact))
-
-    @classmethod
-    def tearDownClass(cls):
-        base.TwoLevelTests.tearDownClass.__func__(cls)
 
     def make_database(self):
         pages = [header(123, 5)] + [bytes([index]) * PAGE_SIZE for index in (11, 22, 33, 44)]

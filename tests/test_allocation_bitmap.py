@@ -7,19 +7,14 @@ from gubid.build import build_library
 from gubid.stdlib import import_source
 from scripts.generate_allocation_bitmap import CAPACITY, build as generate
 from scripts.generate_page_io import MAX_PAGES, PAGE_SIZE
-import tests.test_two_level as base
+import tests.native_harness as base
 
 
 @unittest.skipUnless(base.CC and base.AR, "C compiler and archiver required")
-class AllocationBitmapTests(unittest.TestCase):
-    buffer = base.TwoLevelTests.buffer
-    call = base.TwoLevelTests.call
-    contents = base.TwoLevelTests.contents
-    tearDown = base.TwoLevelTests.tearDown
-
+class AllocationBitmapTests(base.NativeHarness, unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        base.TwoLevelTests.setUpClass.__func__(cls)
+        base.NativeHarness.setUpClass.__func__(cls)
         import_source(25, cls.root / "allocation-bitmap.sqlite")
         cls.bitmap_manifests = {}
         for linkage in ("static", "shared"):
@@ -30,10 +25,6 @@ class AllocationBitmapTests(unittest.TestCase):
             cls.bitmap_manifests[linkage] = manifest
             if linkage == "shared":
                 cls.loaded[25] = ctypes.CDLL(str(artifact))
-
-    @classmethod
-    def tearDownClass(cls):
-        base.TwoLevelTests.tearDownClass.__func__(cls)
 
     def test_allocation_and_boundaries(self):
         document = json.loads((base.ROOT / "gubid/data/stdlib/allocation-bitmap.json").read_text(encoding="utf-8"))

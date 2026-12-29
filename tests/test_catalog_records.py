@@ -19,14 +19,12 @@ from gubid.example import create_example
 from gubid.helper import _apply_batch_connection
 from gubid.interchange import export_json
 from gubid.migration import (
-    MAX_INLINE, OVERFLOW_CAPACITY, CatalogSnapshot, catalog_snapshot, encode_byte_constant_record,
+    CatalogSnapshot, catalog_snapshot, encode_byte_constant_record,
     encode_catalog_key, iter_catalog_snapshot, migration_preflight, verify_catalog_snapshot,
     _encode_catalog_records,
 )
 from gubid.native_runtime import _track_native_graph_changes, _tracked_native_graph_edits
 from gubid.spec import NodeKind
-from scripts.generate_node_store import MAX_INLINE as GENERATED_MAX_INLINE
-from scripts.generate_overflow_page import CAPACITY as GENERATED_OVERFLOW_CAPACITY
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -299,7 +297,6 @@ class CatalogRecordTests(CatalogTestCase):
         self.assertEqual([report["tables"][i]["records"] for i in (3, 8, 9)], [2, 1, 2])
         self.assertEqual(report["cycle_workspace_bytes"], 51)
         self.assertEqual(report["minimum_pages"], 24)
-        self.assertEqual((MAX_INLINE, OVERFLOW_CAPACITY), (GENERATED_MAX_INLINE, GENERATED_OVERFLOW_CAPACITY))
         result = subprocess.run([sys.executable, "-m", "gubid", "migration-preflight", str(self.path)],
                                 capture_output=True, text=True, cwd=ROOT, check=True)
         self.assertFalse(json.loads(result.stdout)["migration_supported"])

@@ -9,20 +9,12 @@ from scripts.generate_bitmap_staging import build as generate
 from scripts.generate_page_io import PAGE_SIZE
 from tests.test_page_io import Value, value
 import tests.test_allocation_bitmap as bitmap_tests
-import tests.test_overflow_reader as reader
 import tests.test_page_write_set as writes
-import tests.test_two_level as base
+import tests.native_harness as base
 
 
 @unittest.skipUnless(base.CC and base.AR, "C compiler and archiver required")
-class BitmapStagingTests(unittest.TestCase):
-    buffer = base.TwoLevelTests.buffer
-    call = base.TwoLevelTests.call
-    contents = base.TwoLevelTests.contents
-    write = base.TwoLevelTests.write
-    tearDown = base.TwoLevelTests.tearDown
-    open_chain = reader.OverflowReaderTests.open_chain
-    close_chain = reader.OverflowReaderTests.close_chain
+class BitmapStagingTests(base.NativeHarness, unittest.TestCase):
     open_journal = writes.PageWriteSetTests.open_journal
 
     @classmethod
@@ -46,10 +38,6 @@ class BitmapStagingTests(unittest.TestCase):
             if linkage == "shared":
                 cls.loaded[18] = ctypes.CDLL(str(write_artifact))
                 cls.loaded[26] = ctypes.CDLL(str(artifact))
-
-    @classmethod
-    def tearDownClass(cls):
-        base.TwoLevelTests.tearDownClass.__func__(cls)
 
     def bitmap_database(self, name, bitmap_id=2, base_id=2, count=3, free=(3,)):
         bitmap = self.buffer()

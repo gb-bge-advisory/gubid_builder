@@ -5,21 +5,14 @@ import unittest
 
 from gubid.build import build_library
 from gubid.stdlib import import_source
-from scripts.generate_utf8 import build as generate
-import tests.test_two_level as base
+import tests.native_harness as base
 
 
 @unittest.skipUnless(base.CC and base.AR, "C compiler and archiver required")
-class Utf8Tests(unittest.TestCase):
-    buffer = base.TwoLevelTests.buffer
-    call = base.TwoLevelTests.call
-    contents = base.TwoLevelTests.contents
-    tearDown = base.TwoLevelTests.tearDown
-    write = base.TwoLevelTests.write
-
+class Utf8Tests(base.NativeHarness, unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        base.TwoLevelTests.setUpClass.__func__(cls)
+        base.NativeHarness.setUpClass.__func__(cls)
         import_source(28, cls.root / "utf8.sqlite")
         cls.utf8_manifests = {}
         for linkage in ("static", "shared"):
@@ -30,13 +23,7 @@ class Utf8Tests(unittest.TestCase):
             if linkage == "shared":
                 cls.loaded[28] = ctypes.CDLL(str(artifact))
 
-    @classmethod
-    def tearDownClass(cls):
-        base.TwoLevelTests.tearDownClass.__func__(cls)
-
     def test_round_trip_scalar_boundaries(self):
-        document = json.loads((base.ROOT / "gubid/data/stdlib/utf8.json").read_text(encoding="utf-8"))
-        self.assertEqual(document, generate())
         self.assertEqual(json.loads(self.utf8_manifests["shared"].read_text())["exports"], list(range(1, 6)))
         target = self.buffer(8)
         scalars = (0, 0x7F, 0x80, 0x7FF, 0x800, 0xD7FF, 0xE000, 0xFFFF, 0x10000, 0x10FFFF)

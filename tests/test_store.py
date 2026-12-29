@@ -169,7 +169,7 @@ for name in ("first", "second"):
 
 class AuthoredLibraryTests(unittest.TestCase):
     def test_authored_library_source_is_its_database_export(self):
-        source = ROOT / "gubid/data/stdlib/constant-validation.json"
+        source = ROOT / "gubid/data/stdlib/utf8.json"
         with tempfile.TemporaryDirectory() as directory:
             database = Path(directory) / "library.sqlite"
             import_json(database, source.read_text(encoding="utf-8"))
@@ -179,7 +179,7 @@ class AuthoredLibraryTests(unittest.TestCase):
         self.assertEqual(output.getvalue(), source.read_text(encoding="utf-8"))
 
     def test_intention_gaps_report_what_an_ai_cannot_understand(self):
-        source = ROOT / "gubid/data/stdlib/constant-validation.json"
+        source = ROOT / "gubid/data/stdlib/deep-tree.json"
         with tempfile.TemporaryDirectory() as directory:
             database = Path(directory) / "library.sqlite"
             import_json(database, source.read_text(encoding="utf-8"))
@@ -189,30 +189,27 @@ class AuthoredLibraryTests(unittest.TestCase):
                 apply_batch(database, {"format": "gubid-graph-batch", "version": 1, "profile": "library",
                                        "operations": list(operations)})
 
-            # 6:4 write(handle, offset, data), a ghost return argument and two imports.
-            change({"op": "signature_intentions", "function": 1000014,
-                    "parameters": [None, "", None], "result": ""},
-                   {"op": "signature_intentions", "function": 1000236, "parameters": [""]},
-                   {"op": "intention", "node": 1000000, "value": "call library 3 operation 3"},
+            # 6:11 length(handle), and two other imports.
+            change({"op": "signature_intentions", "function": 1000000, "parameters": [""], "result": ""},
+                   {"op": "intention", "node": 1000000, "value": "call library 6 operation 11"},
                    {"op": "intention", "node": 1000006, "value": "Same."},
-                   {"op": "intention", "node": 1000022, "value": "same."})
+                   {"op": "intention", "node": 1000013, "value": "same."})
             found = intention_gaps(database)
             self.assertEqual(
                 [(gap["kind"], gap["problem"], gap.get("function", {}).get("id"), gap.get("position"))
                  for gap in found["gaps"]],
                 [("EXTERNAL_FUNCTION", "opaque", None, None),
+                 ("RETURN_DEFINITION", "missing", 1000000, 0),
+                 ("ARGUMENT_DEFINITION", "missing", 1000000, 0),
                  ("EXTERNAL_FUNCTION", "duplicate", None, None),
-                 ("RETURN_DEFINITION", "missing", 1000014, 0),
-                 ("ARGUMENT_DEFINITION", "missing", 1000014, 1),
-                 ("EXTERNAL_FUNCTION", "duplicate", None, None),
-                 ("ARGUMENT_DEFINITION", "missing", 1000236, 0)])
+                 ("EXTERNAL_FUNCTION", "duplicate", None, None)])
             first = intention_gaps(database, max_results=4)
-            self.assertEqual(first["total"], 6)
+            self.assertEqual(first["total"], 5)
             self.assertEqual(intention_gaps(database, lower=first["next_lower"])["gaps"], found["gaps"][4:])
 
             before = export_json(database)
-            with self.assertRaisesRegex(ValueError, "3 parameters"):
-                change({"op": "signature_intentions", "function": 1000014, "parameters": ["Too few."]})
+            with self.assertRaisesRegex(ValueError, "1 parameters"):
+                change({"op": "signature_intentions", "function": 1000000, "parameters": ["a", "b"]})
             self.assertEqual(export_json(database), before)
 
 
