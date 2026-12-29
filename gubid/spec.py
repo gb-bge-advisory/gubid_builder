@@ -16,6 +16,12 @@ REGISTRY = json.loads(
 NodeKind = IntEnum("NodeKind", {item["name"]: item["id"] for item in REGISTRY["kinds"]})
 BUILTINS = REGISTRY["builtins"]
 RESERVED_NODE_ID_MAX = REGISTRY["reserved_node_id_max"]
+# Standard libraries implemented in C, by library ID. The catalog names their sources.
+NATIVE_LIBRARY_ABIS = {
+    2: "gubid-text-io-v1", 3: "gubid-bytes-v1", 4: "gubid-binary-file-v1",
+    5: "gubid-numeric-buffer-v1", 6: "gubid-positioned-file-v1", 8: "gubid-storage-path-v1",
+    84: "gubid-process-v1", 85: "gubid-float64-v1",
+}
 
 
 def _float64_operations():

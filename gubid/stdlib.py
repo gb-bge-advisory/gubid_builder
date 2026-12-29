@@ -11,7 +11,7 @@ import tempfile
 
 from .build_cache import compile_cached
 from .interchange import import_json
-from .spec import BUILTINS, REGISTRY
+from .spec import BUILTINS, NATIVE_LIBRARY_ABIS, REGISTRY
 
 
 ROOT = Path(__file__).resolve().parent / "data" / "stdlib"
@@ -175,15 +175,7 @@ def resolve(required, root, cc, ar, linkage="static"):
                     document["archive"] = archive.name
                     # The catalog already names what standard functions raise.
                     del document["errors"]
-                elif (library_id, abi) in (
-                    (2, "gubid-text-io-v1"), (3, "gubid-bytes-v1"),
-                    (4, "gubid-binary-file-v1"),
-                    (5, "gubid-numeric-buffer-v1"),
-                    (6, "gubid-positioned-file-v1"),
-                    (8, "gubid-storage-path-v1"),
-                    (84, "gubid-process-v1"),
-                    (85, "gubid-float64-v1"),
-                ):
+                elif NATIVE_LIBRARY_ABIS.get(library_id) == abi:
                     source = ROOT / source_name
                     obj = stage / f"stdlib-{library_id}.o"
                     archive = stage / f"libstdlib-{library_id}.a"
@@ -252,15 +244,7 @@ def _resolve_shared(needed, root, cc, target):
     manifests = []
     for (version, library_id), entry in sorted(needed.items()):
         abi = entry.get("abi", ABI)
-        if (library_id, abi) not in (
-            (1, ABI), (2, "gubid-text-io-v1"), (3, "gubid-bytes-v1"),
-            (4, "gubid-binary-file-v1"),
-            (5, "gubid-numeric-buffer-v1"),
-            (6, "gubid-positioned-file-v1"),
-            (8, "gubid-storage-path-v1"),
-            (84, "gubid-process-v1"),
-            (85, "gubid-float64-v1"),
-        ):
+        if (library_id, abi) != (1, ABI) and NATIVE_LIBRARY_ABIS.get(library_id) != abi:
             raise ValueError(f"Unsupported standard-library ABI: {abi}")
         name = _shared_name(f"gubid-stdlib-t9-b{version}-l{library_id}", target)
         destination = (Path(root) / "compiled-data" / "stdlib" / target / CACHE_VERSION /

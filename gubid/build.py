@@ -11,7 +11,7 @@ import tempfile
 
 from .build_cache import compile_cached
 from .compiler import compile_executable, compile_library
-from .spec import BUILTINS
+from .spec import BUILTINS, NATIVE_LIBRARY_ABIS
 
 
 ABI = "gubid-int64-noargs-v2"
@@ -208,10 +208,7 @@ def _libraries(manifests, required, cc, expected_abis=None, expected_signatures=
             or type(document["library_id"]) is not int
             or not 0 < document["library_id"] < 2**63
             or document["abi"] not in (ABI, TYPED_ABI, AGGREGATE_ABI, NESTED_AGGREGATE_ABI, HANDLE_ABI,
-                                        "gubid-text-io-v1", "gubid-bytes-v1",
-                                        "gubid-binary-file-v1", "gubid-numeric-buffer-v1",
-                                        "gubid-positioned-file-v1", "gubid-storage-path-v1",
-                                        "gubid-process-v1", "gubid-float64-v1")
+                                        *NATIVE_LIBRARY_ABIS.values())
             or document["target"] != target
             or not isinstance(document["exports"], list)
             or any(type(item) is not int or not 0 < item < 2**63
@@ -271,12 +268,10 @@ def _libraries(manifests, required, cc, expected_abis=None, expected_signatures=
             raise ValueError(f"Library archive not found: {archive}")
         if library_id in available:
             previous, previous_archive = available[library_id]
-            native = {"gubid-text-io-v1", "gubid-bytes-v1", "gubid-binary-file-v1",
-                      "gubid-numeric-buffer-v1", "gubid-positioned-file-v1", "gubid-storage-path-v1",
-                      "gubid-process-v1", "gubid-float64-v1"}
             current_metadata = {key: value for key, value in document.items() if key != "archive"}
             previous_metadata = {key: value for key, value in previous.items() if key != "archive"}
-            if (document["abi"] in native and document.get("bundle_version") is not None
+            if (document["abi"] in NATIVE_LIBRARY_ABIS.values()
+                    and document.get("bundle_version") is not None
                     and not dependencies and not needed and current_metadata == previous_metadata
                     and _identical_files(archive, previous_archive)):
                 visiting.remove(canonical)

@@ -5,7 +5,8 @@ from contextlib import closing
 import sqlite3
 
 from .database import CONTAINMENT, REFERENCE, _check_version, _uri, _validate_connection
-from .spec import BUILTINS, FLOAT64_OPERATIONS, NodeKind as K, REGISTRY, RESERVED_NODE_ID_MAX
+from .spec import (BUILTINS, FLOAT64_OPERATIONS, NATIVE_LIBRARY_ABIS, NodeKind as K, REGISTRY,
+                   RESERVED_NODE_ID_MAX)
 
 
 COMPARISONS = {
@@ -794,11 +795,7 @@ class _Compiler:
                 entry = library_entry(library_id, bundle_version)
                 if entry is None:
                     raise CompileError(f"Unknown standard library {library_id}")
-            if entry is not None and entry.get("abi") in (
-                "gubid-text-io-v1", "gubid-bytes-v1", "gubid-binary-file-v1",
-                "gubid-numeric-buffer-v1", "gubid-positioned-file-v1", "gubid-storage-path-v1",
-                "gubid-process-v1", "gubid-float64-v1"
-            ):
+            if entry is not None and entry.get("abi") in NATIVE_LIBRARY_ABIS.values():
                 function = next((item for item in entry["functions"]
                                  if item["external_id"] == external_id), None)
                 if function is None:
