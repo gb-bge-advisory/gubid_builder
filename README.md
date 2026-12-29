@@ -127,8 +127,9 @@ cc -std=c99 -O2 -o gubid @bootstrap/sources.txt -lm
 ./gubid build program --name demo
 ```
 
-Add `--library MANIFEST` to link a user library built with
-`python3 -m gubid library-build`.
+Add `--library MANIFEST` to link a user library, built with
+`./gubid library-build program --name demo` (add `--link shared` for a shared
+library).
 
 For initialized locals and a while loop, run `python3 -m gubid example-control
 control.sqlite`, then build that database as above. It prints `4`; see

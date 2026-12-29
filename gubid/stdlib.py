@@ -15,7 +15,7 @@ from .spec import BUILTINS, REGISTRY
 
 
 ROOT = Path(__file__).resolve().parent / "data" / "stdlib"
-CACHE_VERSION = "toolchain-v15"
+CACHE_VERSION = "toolchain-v16"
 SOURCE_LIBRARIES = {7: "int64-vector.json", 9: "page-io.json", 10: "journal.json", 11: "page-cache.json",
                     12: "record-page.json", 13: "page-map.json", 14: "routing-page.json",
                     18: "page-write-set.json", 25: "allocation-bitmap.json", 26: "bitmap-staging.json",
@@ -224,10 +224,28 @@ def resolve(required, root, cc, ar, linkage="static"):
     return manifests
 
 
+def native_intentions_source(entry, version):
+    """Return the C file holding the intention metadata of a native shared library."""
+    from .intention import metadata_source
+
+    library_id = entry["library_id"]
+    notes = json.loads((ROOT / "native-intentions.json").read_text(encoding="utf-8"))
+    descriptions = notes[str(library_id)]
+    if not {str(item["external_id"]) for item in entry["functions"]} <= set(descriptions):
+        raise ValueError(f"Missing native intentions for library {library_id}")
+    return "#include <stddef.h>\n" + metadata_source({
+        "format": "gubid-library-intentions", "version": 1,
+        "library_id": library_id, "language_version": None,
+        "bundle_version": version, "implementation": "native",
+        "exports": [{**item, "local_node_id": None, "intention": descriptions[str(item["external_id"])]}
+                    for item in entry["functions"]],
+        "nodes": [], "edges": [], "imports": [],
+    })
+
+
 def _resolve_shared(needed, root, cc, target):
     from .build import ABI, _platform, _shared_link_flags, _shared_name, _tool_environment
     from .compiler import compile_library
-    from .intention import metadata_source
 
     manifests = []
     for (version, library_id), entry in sorted(needed.items()):
@@ -273,22 +291,8 @@ def _resolve_shared(needed, root, cc, target):
                     source = ROOT / entry["source"]
                 metadata = []
                 if abi != ABI and version >= 4:
-                    notes = json.loads((ROOT / "native-intentions.json").read_text(encoding="utf-8"))
-                    descriptions = notes[str(library_id)]
-                    if not {str(item["external_id"]) for item in entry["functions"]} <= set(descriptions):
-                        raise ValueError(f"Missing native intentions for library {library_id}")
-                    native_document = {
-                        "format": "gubid-library-intentions", "version": 1,
-                        "library_id": library_id, "language_version": None,
-                        "bundle_version": version, "implementation": "native",
-                        "exports": [{**item, "local_node_id": None,
-                                     "intention": descriptions[str(item["external_id"])]}
-                                    for item in entry["functions"]],
-                        "nodes": [], "edges": [], "imports": [],
-                    }
                     metadata_file = work / "intentions.c"
-                    metadata_file.write_text("#include <stddef.h>\n" + metadata_source(native_document),
-                                             encoding="utf-8")
+                    metadata_file.write_text(native_intentions_source(entry, version), encoding="utf-8")
                     metadata.append(str(metadata_file))
                 pic = [] if _platform(target) == "windows" else ["-fPIC"]
                 result = compile_cached(

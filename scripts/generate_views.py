@@ -888,8 +888,8 @@ def view_functions(p):
     differ.give(less(first, second))
     b.give(less(left, right))
 
-    b = p.function("put_raises", "Append the line naming the exceptions of a function, if any.",
-                   (OUT, ("set", INT, "Set of exceptions.")))
+    b = p.function("raise_names", "Return the names of a set of exceptions in order.",
+                   (("set", INT, "Set of exceptions."),), result_intention="Vector of text buffers.")
     names = b.local("names", _new_vector(), "Names in order.")
     loop, index = _each(b, "member", call("size", arg("set")))
     error = loop.local("error", call("item", arg("set"), index), "Exception.")
@@ -908,6 +908,11 @@ def view_functions(p):
     here.assign(at, add(at, i(1)))
     loop.do("insert", names, at, name)
     _next(loop, index)
+    b.give(names)
+
+    b = p.function("put_raises", "Append the line naming the exceptions of a function, if any.",
+                   (OUT, ("set", INT, "Set of exceptions.")))
+    names = b.local("names", call("raise_names", arg("set")), "Names in order.")
     some, _ = b.when(call("size", names))
     puts(some, arg("out"), "    raises: ")
     loop, index = _each(some, "written", call("size", names))

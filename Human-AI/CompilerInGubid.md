@@ -78,8 +78,14 @@ ways to install or name one.
 dependencies, signatures, error requirements, cycles and the target of the C
 compiler. A standard library provided by the libraries' dependencies is linked
 from there; shared libraries are copied beside the executable.
-`tests/test_gubid_link.py` links libraries built by Python. Building a library
-still needs `python3 -m gubid library-build`.
+
+`gubid library-build DIRECTORY --name NAME [--link static|shared]
+[--library MANIFEST]... [--output ROOT] [--cc CC] [--ar AR]` builds a user
+library, its manifest and C header, as `python3 -m gubid library-build` does
+(`scripts/generate_library_build.py`). It builds the standard libraries it needs
+into `ROOT/compiled-data/stdlib`, the cache the Python builder also uses.
+`tests/test_gubid_link.py` compares manifests and headers with Python's and
+links libraries built by either tool with either builder.
 
 ## Database creation and views
 
@@ -99,7 +105,7 @@ result and exported tables with the Python tool. Differences: semantic refusals
 use the wording of the GUBID compiler, the failing operation is always named,
 and `allow_unimplemented` is not supported yet.
 
-Next: `library-build`.
+Next: `float64`.
 
 Slice 9 makes the same accept or refuse decision as the Python compiler for the
 language version, standard-library versions, database structure, types,

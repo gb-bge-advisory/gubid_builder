@@ -1,4 +1,4 @@
-"""gubid build --library must link the libraries Python builds, and refuse what Python refuses."""
+"""gubid build --library and library-build must agree with Python, and refuse what it refuses."""
 
 import json
 from pathlib import Path
@@ -8,7 +8,7 @@ import sys
 import tempfile
 import unittest
 
-from gubid.build import build_library
+from gubid.build import build, build_library
 from gubid.example import create_consumer_example, create_library_example
 from gubid.library import export_function, set_library_id
 from gubid.native_build import build_gubid
@@ -53,6 +53,78 @@ class LinkTests(unittest.TestCase):
         done = subprocess.run(arguments, cwd=self.root, capture_output=True, text=True)
         self.assertEqual(done.returncode, status, done.stderr)
         return done.stderr
+
+    def gubid_library(self, database, name, linkage="static", libraries=(), status=0):
+        arguments = [str(self.program), "library-build", str(self.store(database)), "--name", name,
+                     "--link", linkage, "--output", str(self.output), "--cc", CC, "--ar", AR]
+        for manifest in libraries:
+            arguments += ["--library", str(manifest)]
+        done = subprocess.run(arguments, cwd=self.root, capture_output=True, text=True)
+        self.assertEqual(done.returncode, status, done.stderr)
+        return self.output / "compiled-data" / f"{name}.library.json" if status == 0 else done.stderr
+
+    def assert_same_library(self, ours, theirs):
+        """Compare a manifest and its header with Python's, apart from the build name."""
+        def normalized(manifest):
+            name = manifest.name.removesuffix(".library.json")
+            text = manifest.read_text(encoding="utf-8").replace(name, "NAME")
+            document = json.loads(text)
+            if "dependencies" in document:
+                document["dependencies"] = [
+                    "/".join(Path(path).parts[-2:]) if "stdlib" in Path(path).parts
+                    else Path(path).name.removeprefix("own-").removeprefix("py-")
+                    for path in document["dependencies"]]
+            header = manifest.parent.parent / "test-versions" / f"{name}.h"
+            return document, header.read_text(encoding="utf-8").replace(name, "NAME")
+
+        document, header = normalized(ours)
+        expected, expected_header = normalized(theirs)
+        self.assertEqual(document, expected)
+        self.assertEqual(header, expected_header)
+
+    def test_library_build_writes_what_python_writes_and_both_link_it(self):
+        dependency, parent, caller = (
+            dependencies.LibraryDependencyTests.library_with_caught_dependency_error(self))
+        for linkage in ("static", "shared"):
+            with self.subTest(linkage=linkage):
+                child = self.gubid_library(dependency, f"own-child-{linkage}", linkage)
+                self.assert_same_library(child, self.library(dependency, f"py-child-{linkage}", linkage))
+                top = self.gubid_library(parent, f"own-parent-{linkage}", linkage, [child])
+                self.assert_same_library(top, self.library(
+                    parent, f"py-parent-{linkage}", linkage, [self.output / "compiled-data" /
+                                                             f"py-child-{linkage}.library.json"]))
+                self.link(caller, f"own-app-{linkage}", top)
+                self.assertEqual(self.output_of(f"own-app-{linkage}"), "20\n")
+                build(caller, f"py-app-{linkage}", cc=CC, ar=AR, output_root=self.output,
+                      libraries=[top], linkage=linkage)
+                self.assertEqual(self.output_of(f"py-app-{linkage}"), "20\n")
+        self.assertIn("already exists", self.gubid_library(dependency, "own-child-static", status=1))
+        self.assertIn("Missing library 5678", self.gubid_library(parent, "orphan", status=1))
+        self.assertEqual(list((self.output / "test-versions").glob("*orphan*")), [])
+
+    def test_library_build_compiles_the_standard_libraries_it_uses(self):
+        library = self.root / "numeric.sqlite"
+        graph = GraphBuilder(library)
+        graph.entry(graph.call(1, [graph.new(K.INTEGER_CONSTANT, 3)], library_id=5))
+        set_library_id(library, 1234)
+        export_function(library, self.base, 77)
+        caller = self.root / "caller.sqlite"
+        create_consumer_example(caller, library_id=1234, external_id=77)
+        for linkage in ("static", "shared"):
+            with self.subTest(linkage=linkage):
+                # Each builds the standard libraries first once; the other must reuse them.
+                if linkage == "static":
+                    ours = self.gubid_library(library, f"own-{linkage}", linkage)
+                    theirs = self.library(library, f"py-{linkage}", linkage)
+                else:
+                    theirs = self.library(library, f"py-{linkage}", linkage)
+                    ours = self.gubid_library(library, f"own-{linkage}", linkage)
+                self.assert_same_library(ours, theirs)
+                self.link(caller, f"own-app-{linkage}", ours)
+                self.assertEqual(self.output_of(f"own-app-{linkage}"), "1\n")
+                build(caller, f"py-app-{linkage}", cc=CC, ar=AR, output_root=self.output,
+                      libraries=[ours], linkage=linkage)
+                self.assertEqual(self.output_of(f"py-app-{linkage}"), "1\n")
 
     def output_of(self, name):
         executable = self.output / "test-versions" / name

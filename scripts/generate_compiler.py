@@ -27,7 +27,7 @@ COMPILER_STANDARD = {
     **STANDARD,
     "close": (6, 2, 1), "copy_range": (6, 15, 5), "write_range": (6, 19, 5), "copy_bytes": (6, 20, 3),
     "set_byte": (6, 13, 3), "make_directory": (8, 5, 1), "run": (84, 8, 1), "environment": (84, 9, 1),
-    "run_output": (84, 11, 1),
+    "run_output": (84, 11, 1), "current_directory": (84, 12, 0),
 }
 COMPILER_IMPORTED = {
     **IMPORTED,
@@ -59,7 +59,7 @@ SHIFT_EXPRESSIONS = {
  FRAMES, FRAME_DEPTH, FRAME_KIND, FRAME_NUMBER, IN_CLEANUP, TYPE, EXTERNS, EXTERN_LINES, USES_CATCH,
  PARENTS, PARENT_VALUES, AGGREGATES, KNOWN_AGGREGATES, KNOWN_SIZES, EDGE_IDS, EXTERN_LIBRARIES,
  STANDARD_USED, EXPORT_NODES, EXPORT_IDS, EXPORT_TARGETS, VERSION, LIBRARY_OUTPUT, USER_SIGNATURES,
- UNIT, DECLARATIONS, USES) = range(44)
+ UNIT, DECLARATIONS, EXTERN_BUNDLES, USES) = range(45)
 SLOTS = USES + len(HELPERS)
 # Values that belong to the function being compiled.
 OWN_SLOTS = (LOCALS, DECLARED, BREAK_GHOST, CONTINUE_GHOST, LOOP_NUMBER, LOOP_DEPTH, LABEL_KIND,
@@ -925,7 +925,7 @@ def expression_functions(p):
     b.do("type_name", line, result)
     puts(b, line, " *result);\n")
 
-    b.do("register_external", arg("s"), library, external, i(1), line)
+    b.do("register_external", arg("s"), library, external, bundle, line)
     b.give(call("library_call", arg("s"), name, arg("given"), definitions, result, *place()))
 
     b = p.function("library_call", "Compile the arguments and the call of a library function.",
@@ -1291,7 +1291,7 @@ def aggregate_functions(p):
 
     b = p.function("register_external", "Record the C declaration of an external function once.",
                    (STATE, ("library", INT, "Library ID."), ("external", INT, "External function ID."),
-                    ("standard", INT, "Whether the library is a standard one."),
+                    ("bundle", INT, "Bundle version of a standard function, or 0 for a user one."),
                     ("line", INT, "Declaration text; released when known.")))
     libraries = b.local("extern_libraries", slot(EXTERN_LIBRARIES), "Libraries of the imports, sorted.")
     externals = b.local("externs", slot(EXTERNS), "Function IDs of the imports, sorted within a library.")
@@ -1313,8 +1313,9 @@ def aggregate_functions(p):
     first.do("insert", libraries, index, arg("library"))
     first.do("insert", externals, index, arg("external"))
     first.do("insert", slot(EXTERN_LINES), index, arg("line"))
+    first.do("insert", slot(EXTERN_BUNDLES), index, arg("bundle"))
     again.do("free", arg("line"))
-    standard, _ = b.when(arg("standard"))
+    standard, _ = b.when(arg("bundle"))
     standard.do("add_sorted", slot(STANDARD_USED), arg("library"))
     b.give(i(0))
 
@@ -1399,7 +1400,7 @@ def aggregate_functions(p):
     puts(loop, name, ", ")
     loop.assign(rest, {"divide": [rest, i(8)]})
     loop.assign(at, add(at, i(1)))
-    b.do("register_external", arg("s"), library, external, i(1), line)
+    b.do("register_external", arg("s"), library, external, bundle, line)
     value = b.local("checked_result", call(
         "checked_call", arg("s"), name, arg("out"), result_type), "Result temporary.")
     set_slot(b, TYPE, result_type)
@@ -2498,7 +2499,8 @@ def library_functions(p):
     add_type.do("push", arg("needed"), arg("type"))
     b.give(i(0))
 
-    b = p.function("library_header", "Write the C header of the exported functions.", (STATE, library),
+    b = p.function("library_header", "Write the C header of the exported functions.",
+                   (STATE, library, ("notes", INT, "Exception names of each export as text, or an empty vector.")),
                    result_intention="Text buffer.")
     needed = b.local("needed_types", call("vector", i(0)), "Aggregate types of the declarations.")
     declarations = b.local("declarations", call("text_buffer"), "Declarations of the exports.")
@@ -2511,7 +2513,13 @@ def library_functions(p):
     count = loop.local("header_count", call("edge_count", arg("s"), definitions), "Number of arguments.")
     result = loop.local("header_result", call("result_type", arg("s"), call("child", arg("s"), node, i(0))),
                         "Result type.")
-    put_all(loop, declarations, "\n/* Export ", external_id, ". */")
+    put_all(loop, declarations, "\n/* Export ", external_id)
+    noted, _ = loop.when(less(at, call("size", arg("notes"))))
+    note = noted.local("export_note", call("item", arg("notes"), at), "Exceptions of the export.")
+    raising, _ = noted.when(call("word", note, i(0)))
+    puts(raising, declarations, ". May raise: ")
+    raising.do("append", declarations, note)
+    puts(loop, declarations, ". */")
     loop.do("comment", arg("s"), declarations, node)
     puts(loop, declarations, "\nint64_t ")
     loop.do("external_prefix", declarations, arg("library"), external_id)
@@ -3006,7 +3014,7 @@ def compiler_functions(p):
     b.do("store_word", s, i(8 * RECORD), record)
     for index in (SOURCES, TARGETS, KINDS, POSITIONS, FUNCTIONS, BODIES, EXTERNS, EXTERN_LINES, PARENTS,
                   PARENT_VALUES, AGGREGATES, KNOWN_AGGREGATES, KNOWN_SIZES, EDGE_IDS, EXTERN_LIBRARIES,
-                  STANDARD_USED, EXPORT_NODES, EXPORT_IDS, EXPORT_TARGETS, USER_SIGNATURES):
+                  STANDARD_USED, EXPORT_NODES, EXPORT_IDS, EXPORT_TARGETS, USER_SIGNATURES, EXTERN_BUNDLES):
         b.do("store_word", s, i(8 * index), call("vector", i(0)))
     for child, parent in EXCEPTION_PARENTS:
         b.do("push", call("word", s, i(8 * PARENTS)), i(child))
@@ -3073,7 +3081,8 @@ def compiler_functions(p):
     loop = as_library.loop(less(at, count))
     loop.do("wrapper", s, source, library, call("item", externals, at), call("item", roots, at))
     loop.assign(at, add(at, i(1)))
-    declarations = as_library.local("header_text", call("library_header", s, library), "C header.")
+    declarations = as_library.local("header_text", call(
+        "library_header", s, library, call("vector", i(0))), "C header.")
     as_library.do("metadata_source", s, source, library, language)
     as_library.do("store_word", s, i(8 * UNIT), source)
     as_library.do("store_word", s, i(8 * DECLARATIONS), declarations)

@@ -416,6 +416,30 @@ def visiting_functions(p):
     b.give(call("json_text", arg("d"), call(
         "json_member", arg("d"), call("json_root", arg("d")), arg("name"))))
 
+    b = p.function(
+        "standard_copy", "Return whether two manifests are builds of the same standard library.",
+        (("first", INT, "Earlier manifest."), ("d", INT, "Later manifest."),
+         ("first_archive", BYTES, "Earlier binary."), ("archive", BYTES, "Later binary.")))
+    same = b.local("same", both(
+        less(i(0), call("member_int", arg("first"), bytes_("bundle_version"))),
+        equal(call("member_int", arg("first"), bytes_("bundle_version")),
+              call("member_int", arg("d"), bytes_("bundle_version")))), "Whether the same version.")
+    versioned, _ = b.when(same)
+    for field in ("format", "abi"):
+        versioned.assign(same, both(same, call(
+            "equals", call("member_text", arg("first"), bytes_(field)),
+            call("member_text", arg("d"), bytes_(field)))))
+    # A shared library is found by its file name, which must then be the same.
+    shared, _ = versioned.when(call(
+        "text_is", arg("d"), member("format"), bytes_("gubid-shared-library")))
+    shared.assign(same, both(same, call(
+        "equals",
+        call("slice", arg("first_archive"), call("folder_length", arg("first_archive")), sub(
+            call("length", arg("first_archive")), call("folder_length", arg("first_archive")))),
+        call("slice", arg("archive"), call("folder_length", arg("archive")), sub(
+            call("length", arg("archive")), call("folder_length", arg("archive")))))))
+    b.give(same)
+
     b = p.function("visit_library", "Read a manifest and its dependencies into the registry.", (L, PATH))
     cycle, _ = b.when(less(i(-1), call("held_index", reg(VISITING), arg("path"))))
     cycle.do("link_fail", join("Cyclic library dependencies: ", arg("path")))
@@ -444,7 +468,10 @@ def visiting_functions(p):
     matching, _ = copy.when(identical)
     matching.assign(identical, call("equals", call("read_file", call("text_of", archive)), call(
         "read_file", call("text_of", call("held", call("item", reg(ARCHIVES), previous))))))
-    differs, _ = copy.when(not_(identical))
+    replaced = copy.local("replaced", call(
+        "standard_copy", call("item", reg(DOCS), previous), d,
+        call("held", call("item", reg(ARCHIVES), previous)), archive), "Whether another build of it.")
+    differs, _ = copy.when(not_(either(identical, replaced)))
     differs.do("link_fail", join("Duplicate library ID: ", number(library)))
     index = first.local("index", call("size", reg(IDS)), "Index of the library.")
     first.do("push", reg(IDS), library)

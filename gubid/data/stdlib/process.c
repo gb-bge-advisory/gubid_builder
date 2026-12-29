@@ -470,6 +470,40 @@ int64_t gubid_lib_84_fn_8(gubid_bytes command, int64_t *result) {
     return run(command, result, NULL, NULL);
 }
 
+/* The working directory as an absolute path. */
+int64_t gubid_lib_84_fn_12(gubid_text *result) {
+#ifdef _WIN32
+    DWORD needed = GetCurrentDirectoryW(0, NULL);
+    wchar_t *wide = needed ? malloc((size_t)needed * sizeof(*wide)) : NULL;
+    if (!wide) return needed ? ALLOCATION : IO_ERROR;
+    DWORD written = GetCurrentDirectoryW(needed, wide);
+    if (!written || written >= needed) {
+        free(wide);
+        return IO_ERROR;
+    }
+    int size = WideCharToMultiByte(CP_UTF8, WC_ERR_INVALID_CHARS, wide, -1, NULL, 0, NULL, NULL);
+    unsigned char *data = size ? malloc((size_t)size) : NULL;
+    int64_t status = !size ? INVALID_UTF8 : !data ? ALLOCATION : 0;
+    if (!status && !WideCharToMultiByte(CP_UTF8, WC_ERR_INVALID_CHARS, wide, -1, (char *)data, size,
+                                        NULL, NULL)) status = INVALID_UTF8;
+    free(wide);
+    if (status) {
+        free(data);
+        return status;
+    }
+    return keep(data, (size_t)size - 1, result);
+#else
+    for (size_t capacity = 4096; capacity; capacity *= 2) {
+        char *data = malloc(capacity);
+        if (!data) return ALLOCATION;
+        if (getcwd(data, capacity)) return keep((unsigned char *)data, strlen(data), result);
+        free(data);
+        if (errno != ERANGE) return IO_ERROR;
+    }
+    return ALLOCATION;
+#endif
+}
+
 /* The standard output of a program that must end with status 0. */
 int64_t gubid_lib_84_fn_11(gubid_bytes command, gubid_text *result) {
     unsigned char *data = NULL;
