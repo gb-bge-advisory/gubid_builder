@@ -2860,8 +2860,15 @@ def compiler_functions(p):
                    (("directory", TEXT, "Database directory."),
                     ("as_library", INT, "Whether a library is compiled.")),
                    result_intention="State buffer holding the C text.")
-    header = arg("as_library")
     session, record = open_session(b, "the compiler", arg("directory"))
+    b.give(call("compile_session", session, record, arg("as_library")))
+
+    b = p.function("compile_session", "Compile the database of a record session into C text kept in the state.",
+                   (("session", INT, "Record session context."), ("record", INT, "Record buffer."),
+                    ("as_library", INT, "Whether a library is compiled.")),
+                   result_intention="State buffer holding the C text.")
+    header = arg("as_library")
+    session, record = arg("session"), arg("record")
     s = b.local("state_buffer", call("allocate", i(8 * SLOTS)), "State of the compiler.")
     b.do("store_word", s, i(8 * SESSION), session)
     b.do("store_word", s, i(8 * RECORD), record)

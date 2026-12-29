@@ -16,16 +16,20 @@ from gubid.stdlib import ROOT
 from scripts.generate_compiler import COMPILER_IMPORTED, COMPILER_STANDARD, compiler_functions
 from scripts.generate_editor import IMPORTED as EDITOR_IMPORTED, STANDARD as EDITOR_STANDARD, editor_functions
 from scripts.generate_inspector import BYTES, INT, Program, call, i, inspector_functions, shared_functions, t
+from scripts.generate_json import json_functions
+from scripts.generate_graph_apply import graph_apply_functions
+from scripts.graph_apply_common import IMPORTED as APPLY_IMPORTED, STANDARD as APPLY_STANDARD
 
 OUTPUT = ROOT.parent / "tools" / "gubid.json"
-STANDARD = {**COMPILER_STANDARD, **EDITOR_STANDARD}
-IMPORTED = {**COMPILER_IMPORTED, **EDITOR_IMPORTED}
+STANDARD = {**COMPILER_STANDARD, **EDITOR_STANDARD, **APPLY_STANDARD}
+IMPORTED = {**COMPILER_IMPORTED, **EDITOR_IMPORTED, **APPLY_IMPORTED}
 COMMANDS = (("compile", "compile_command"), ("build", "build_command"), ("inspect", "inspect_command"),
-            ("edit", "edit_command"))
+            ("edit", "edit_command"), ("graph-apply", "graph_apply_command"))
 USAGE = ("usage: gubid compile DIRECTORY OUTPUT.c [HEADER.h]\n"
          "       gubid build DIRECTORY --name NAME [--output ROOT] [--cc CC]\n"
          "       gubid inspect DIRECTORY [NODE]\n"
-         "       gubid edit DIRECTORY COMMAND ...\n")
+         "       gubid edit DIRECTORY COMMAND ...\n"
+         "       gubid graph-apply DIRECTORY BATCH.json|- [--preview] [--brief] [--max-operations N]\n")
 
 
 def functions(p):
@@ -34,6 +38,8 @@ def functions(p):
     inspector_functions(p)
     editor_functions(p)
     compiler_functions(p)
+    json_functions(p, byte_words=True)
+    graph_apply_functions(p)
 
     b = p.function("main", "Run the command named by the first argument.", result_intention="Exit status.")
     status = b.local("status", i(2), "Exit status.")
@@ -52,7 +58,7 @@ def functions(p):
 def operations(manifests):
     """Return the batch operations of the program; `manifests` maps library IDs to their manifests."""
     p = Program()
-    p.op("ensure_builtins", ids=[INT, 10, 19, 23])
+    p.op("ensure_builtins", ids=[INT, 10, 16, 17, 18, 19, 23])
     for name, (library, operation, count) in STANDARD.items():
         p.op("standard_function", **{"as": name}, library_id=library, external_id=operation,
              parameters=["Input."] * count, result="Result.")

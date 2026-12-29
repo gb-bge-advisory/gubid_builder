@@ -86,6 +86,19 @@ and nothing is written. It takes the same lock as the Python tools, recovers an 
 commits one transaction, first growing the database file in its own transaction
 when there are too few free pages.
 
+`graph-apply` applies a batch written for `python3 -m gubid graph-apply` (from
+a file, or `-` for standard input) with the same operations, options, result and
+database changes:
+
+```sh
+build/tool/test-versions/gubid graph-apply program batch.json --preview --brief
+build/tool/test-versions/gubid graph-apply program batch.json
+```
+
+It accepts `--preview`, `--brief` and `--max-operations N`. Some refusals are
+worded differently (semantic errors report `gubid: node N: …`, and the failing
+operation is always named). `allow_unimplemented` is not supported yet.
+
 `compile` writes C ([plan](Human-AI/CompilerInGubid.md)). It compiles programs and
 libraries of int64 and text/bytes values, calls, arguments, constants,
 variables, `if`, loops, the integer operators, typed exceptions (`throw`,

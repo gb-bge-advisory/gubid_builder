@@ -30,10 +30,10 @@ status changes, and keep history elsewhere.
   [CompilerInGubid.md](CompilerInGubid.md); all 10 slices done: it compiles
   itself and `bootstrap/` builds it without Python (`tool-build` still uses
   Python). The parts form one executable, `gubid`, with the commands `compile`,
-  `build`, `inspect` and `edit`; `gubid build` writes and compiles an executable
+  `build`, `inspect`, `edit` and `graph-apply`; `gubid build` writes and compiles an executable
   without Python (user libraries not yet). A JSON reader and writer is written
   in GUBID ([JsonLibrary.md](JsonLibrary.md), [Questions.md](Questions.md) 23).
-  Next: graph batches in `gubid` (using it), views, database creation and user
+  Next: database creation, views and user
   libraries in GUBID.
   Priority B is in good shape:
   three evaluation rounds, the last passed by all three models, and a fourth on

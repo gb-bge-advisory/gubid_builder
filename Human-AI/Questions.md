@@ -283,3 +283,14 @@ These defaults were applied first and then confirmed by the user's answers:
 - Python stays in the repository for tests, recovery, migration and comparison;
   users do not need it.
 
+## 25. Floating-point type (user, 2026-12-29)
+
+- One type, `float64` (IEEE 754 double).
+- Errors raise typed exceptions, as for int64: division by zero and a result
+  that is infinite or not a number.
+- Conversion between int64 and float64 is explicit; converting to int64 raises
+  when the value does not fit.
+- It comes before the first release.
+- Afterwards, review what adding the type taught: helpers or language changes
+  that would have made it better or faster go into the plan.
+

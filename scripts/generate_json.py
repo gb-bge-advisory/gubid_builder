@@ -26,15 +26,15 @@ from scripts.generate_inspector import BYTES, INT, TEXT, Program, add, arg, call
 OUTPUT = ROOT.parent / "tools" / "json.json"
 LIBRARY_ID = 1000
 STANDARD = {  # name: library, operation, parameter intentions
-    "size": (3, 3, ["Bytes."]), "at": (3, 4, ["Bytes.", "Index."]),
+    "byte_count": (3, 3, ["Bytes."]), "at": (3, 4, ["Bytes.", "Index."]),
     "part": (3, 5, ["Bytes.", "Start.", "Length."]), "join": (3, 6, ["First.", "Second."]),
     "same": (3, 8, ["First.", "Second."]), "utf8_bytes": (3, 10, ["Text."]),
     "utf8_text": (3, 11, ["Bytes."]), "byte_of": (3, 24, ["Value from 0 to 255."]),
     "words": (5, 1, ["Number of words."]), "word_count": (5, 2, ["Buffer."]),
-    "word": (5, 3, ["Buffer.", "Index."]), "set_word": (5, 4, ["Buffer.", "Index.", "Value."]),
+    "word_at": (5, 3, ["Buffer.", "Index."]), "set_word": (5, 4, ["Buffer.", "Index.", "Value."]),
     "free_words": (5, 7, ["Buffer."]), "grow_words": (5, 8, ["Buffer.", "New number of words."]),
     "buffer": (6, 10, ["Size in bytes."]), "capacity": (6, 11, ["Buffer."]),
-    "get_byte": (6, 12, ["Buffer.", "Offset."]), "put_byte": (6, 13, ["Buffer.", "Offset.", "Value."]),
+    "get_byte": (6, 12, ["Buffer.", "Offset."]), "set_byte_at": (6, 13, ["Buffer.", "Offset.", "Value."]),
     "grow_buffer": (6, 16, ["Buffer.", "New size."]), "free_buffer": (6, 17, ["Buffer."]),
     "copy_in": (6, 20, ["Buffer.", "Offset.", "Bytes."]), "decimal": (84, 6, ["Value."]),
     "get_word": (6, 28, ["Buffer.", "Offset."]), "int_bytes": (3, 22, ["Value."]),
@@ -88,7 +88,7 @@ def b_(text):
 
 
 def get(name):
-    return call("word", arg("d"), i(name))
+    return call("word_at", arg("d"), i(name))
 
 
 def put(b, name, value):
@@ -104,7 +104,7 @@ def set_field(b, node, index, value):
 
 
 def arena():
-    return call("word", arg("d"), i(ARENA))
+    return call("word_at", arg("d"), i(ARENA))
 
 
 def fail(b, code):
@@ -123,9 +123,9 @@ def storage(p):
     slot = ("slot", INT, "Index of the byte buffer in the holder; the used length follows it.")
     b = p.function("json_reserve", "Make room for more bytes in a held buffer and return its used length.",
                    (holder, slot, ("count", INT, "Bytes to add.")), result_intention="Used length before.")
-    used = b.local("used", call("word", arg("holder"), add(arg("slot"), i(1))), "Bytes used.")
+    used = b.local("used", call("word_at", arg("holder"), add(arg("slot"), i(1))), "Bytes used.")
     needed = b.local("needed", add(used, arg("count")), "Capacity required.")
-    data = b.local("data_buffer", call("word", arg("holder"), arg("slot")), "Byte buffer.")
+    data = b.local("data_buffer", call("word_at", arg("holder"), arg("slot")), "Byte buffer.")
     short, _ = b.when(less(call("capacity", data), needed))
     short.do("grow_buffer", data, add(add(needed, needed), i(16)))
     b.do("set_word", arg("holder"), add(arg("slot"), i(1)), needed)
@@ -134,14 +134,14 @@ def storage(p):
     b = p.function("json_push", "Append one byte to a held buffer.",
                    (holder, slot, ("value", INT, "Byte value.")))
     at = b.local("push_at", call("json_reserve", arg("holder"), arg("slot"), i(1)), "Write position.")
-    b.do("put_byte", call("word", arg("holder"), arg("slot")), at, arg("value"))
+    b.do("set_byte_at", call("word_at", arg("holder"), arg("slot")), at, arg("value"))
     b.give(i(0))
 
     b = p.function("json_push_bytes", "Append bytes to a held buffer and return where they start.",
                    (holder, slot, ("data", BYTES, "Bytes appended.")), result_intention="Start offset.")
-    size = b.local("pushed", call("size", arg("data")), "Number of bytes.")
+    size = b.local("pushed", call("byte_count", arg("data")), "Number of bytes.")
     at = b.local("pushed_at", call("json_reserve", arg("holder"), arg("slot"), size), "Write position.")
-    b.do("copy_in", call("word", arg("holder"), arg("slot")), at, arg("data"))
+    b.do("copy_in", call("word_at", arg("holder"), arg("slot")), at, arg("data"))
     b.give(at)
 
     b = p.function("json_range", "Copy part of a byte buffer into a bytes value.",
@@ -166,7 +166,7 @@ def storage(p):
 
     b = p.function("json_field", "Read one word of a node.", (D, N, ("index", INT, "Word of the node.")),
                    result_intention="The word.")
-    b.give(call("word", get(NODES), add(mul(arg("node"), i(NODE)), arg("index"))))
+    b.give(call("word_at", get(NODES), add(mul(arg("node"), i(NODE)), arg("index"))))
 
     b = p.function("json_set_field", "Write one word of a node.",
                    (D, N, ("index", INT, "Word of the node."), ("value", INT, "New value.")))
@@ -238,7 +238,7 @@ def lookup(p):
     b = p.function("json_equal", "Return whether part of the document bytes equals a bytes value.",
                    (D, ("start", INT, "Start in the document bytes."), ("count", INT, "Length."),
                     ("data", BYTES, "Bytes compared.")), result_intention="1 when equal, else 0.")
-    differ, _ = b.when(ne(call("size", arg("data")), arg("count")))
+    differ, _ = b.when(ne(call("byte_count", arg("data")), arg("count")))
     differ.give(i(0))
     at = b.local("compared", i(0), "Byte compared.")
     loop = b.loop(less(at, arg("count")))
@@ -273,7 +273,7 @@ def parser(p):
     b = p.function("json_peek", "Return the next input byte, or -1 at the end.", (D, DATA),
                    result_intention="Byte or -1.")
     at = b.local("peek_at", get(AT), "Input position.")
-    inside, _ = b.when(less(at, call("size", arg("data"))))
+    inside, _ = b.when(less(at, call("byte_count", arg("data"))))
     inside.give(call("at", arg("data"), at))
     b.give(i(-1))
 
@@ -400,7 +400,7 @@ def parser(p):
     b.do("json_encode", arg("d"), code)
     b.give(i(0))
 
-    b = p.function("json_string", "Decode a string into the document bytes.", (D, DATA),
+    b = p.function("json_decode_string", "Decode a string into the document bytes.", (D, DATA),
                    result_intention="Start of the decoded bytes; they end the used part.")
     start = b.local("string_start", get(USED), "Decoded start.")
     b.do("json_expect", arg("d"), arg("data"), i(34))
@@ -463,8 +463,8 @@ def parser(p):
                    (D, DATA, ("name", TEXT, "Expected word."), ("kind", INT, "Kind of the value.")),
                    result_intention="Node number.")
     wanted = b.local("wanted", call("utf8_bytes", arg("name")), "Expected bytes.", BYTES)
-    size = b.local("word_size", call("size", wanted), "Length of the word.")
-    fits, short = b.when(less(add(get(AT), sub(size, i(1))), call("size", arg("data"))))
+    size = b.local("word_size", call("byte_count", wanted), "Length of the word.")
+    fits, short = b.when(less(add(get(AT), sub(size, i(1))), call("byte_count", arg("data"))))
     fail(short, 1)
     _, different = fits.when(call("same", call("part", arg("data"), get(AT), size), wanted))
     fail(different, 1)
@@ -499,7 +499,7 @@ def parser(p):
     more = b.local("in_object", i(1), "Whether another member follows.")
     loop = b.loop(more)
     loop.do("json_space", arg("d"), arg("data"))
-    start = loop.local("name_start", call("json_string", arg("d"), arg("data")), "Start of the name.")
+    start = loop.local("name_start", call("json_decode_string", arg("d"), arg("data")), "Start of the name.")
     size = loop.local("name_size", sub(get(USED), start), "Length of the name.")
     existing = loop.local("existing", i(0), "Earlier member with the same name.")
     other = loop.local("earlier", field(node, FIRST), "Member examined.")
@@ -536,7 +536,7 @@ def parser(p):
     array.give(call("json_array", arg("d"), arg("data"), arg("depth")))
     string, _ = b.when(equal(c, i(34)))
     node = string.local("string_node", call("json_add_node", arg("d"), i(4)), "String node.")
-    start = string.local("content", call("json_string", arg("d"), arg("data")), "Start of the text.")
+    start = string.local("content", call("json_decode_string", arg("d"), arg("data")), "Start of the text.")
     set_field(string, node, VALUE, start)
     set_field(string, node, VALUE_SIZE, sub(get(USED), start))
     string.give(node)
@@ -571,13 +571,13 @@ def document(p):
     body, failed = b.attempt(SYNTAX)
     root = body.local("top", call("json_value", d, arg("data"), i(0)), "Root value.")
     body.do("json_space", d, arg("data"))
-    rest, _ = body.when(less(call("word", d, i(AT)), call("size", arg("data"))))
+    rest, _ = body.when(less(call("word_at", d, i(AT)), call("byte_count", arg("data"))))
     rest.do("json_fail", d, i(8))
     body.do("set_word", d, i(ROOT_NODE), root)
     line = failed.local("line_number", i(1), "Line of the failure.")
     column = failed.local("column_number", i(1), "Byte column of the failure.")
     at = failed.local("scanned", i(0), "Input position.")
-    stop = failed.local("failed_at", call("word", d, i(ERROR_AT)), "Position of the failure.")
+    stop = failed.local("failed_at", call("word_at", d, i(ERROR_AT)), "Position of the failure.")
     loop = failed.loop(less(at, stop))
     newline, other = loop.when(equal(call("at", arg("data"), at), i(10)))
     newline.assign(line, add(line, i(1)))
@@ -742,7 +742,7 @@ def document(p):
                    (D, N, ("kind", INT, "String or number."), ("data", BYTES, "Value bytes.")))
     b.do("json_clear", arg("d"), arg("node"), arg("kind"))
     set_field(b, arg("node"), VALUE, call("json_push_bytes", arg("d"), i(ARENA), arg("data")))
-    set_field(b, arg("node"), VALUE_SIZE, call("size", arg("data")))
+    set_field(b, arg("node"), VALUE_SIZE, call("byte_count", arg("data")))
     b.give(i(0))
 
     b = p.function("json_set_string", "Make a node a string; raises invalid UTF-8 for bad bytes.",
@@ -790,7 +790,7 @@ def document(p):
     b.do("utf8_text", arg("key"))
     existing = b.local("present", call("json_find", arg("d"), arg("object"), arg("key")), "Same member.")
     set_field(b, arg("child"), KEY, call("json_push_bytes", arg("d"), i(ARENA), arg("key")))
-    set_field(b, arg("child"), KEY_SIZE, call("size", arg("key")))
+    set_field(b, arg("child"), KEY_SIZE, call("byte_count", arg("key")))
     replaced, appended = b.when(existing)
     replaced.do("json_splice", arg("d"), existing, arg("child"))
     appended.do("json_link", arg("d"), arg("object"), arg("child"))
@@ -896,16 +896,58 @@ def writer(p):
     b.do("set_word", out, i(0), call("buffer", i(64)))
     b.do("set_word", out, i(1), i(0))
     b.do("json_write_node", arg("d"), arg("node"), out, arg("indent"), i(0))
-    data = b.local("result", call("json_range", call("word", out, i(0)), i(0), call("word", out, i(1))),
+    data = b.local("result", call("json_range", call("word_at", out, i(0)), i(0), call("word_at", out, i(1))),
                    "Result bytes.", BYTES)
-    b.do("free_buffer", call("word", out, i(0)))
+    b.do("free_buffer", call("word_at", out, i(0)))
     b.do("free_words", out)
     b.give(data)
 
 
-def json_functions(p):
-    """Add the JSON library functions and their standard imports to a program."""
+def word_buffers(p):
+    """Word buffers on byte buffers, for programs that cannot bind a second numeric-buffer library."""
+    holder = ("words_buffer", INT, "Buffer.")
+    index = ("index", INT, "Index.")
+    value = ("value", INT, "Value.")
+
+    b = p.function("words", "Create a zeroed word buffer.", (("count", INT, "Number of words."),),
+                   result_intention="Buffer.")
+    made = b.local("made", call("allocate", mul(arg("count"), i(8))), "Buffer.")
+    b.do("fill", made, i(0), mul(arg("count"), i(8)), i(0))
+    b.give(made)
+
+    b = p.function("word_count", "Return the number of words.", (holder,), result_intention="Words.")
+    b.give({"divide": [call("length_of_buffer", arg("words_buffer")), i(8)]})
+
+    b = p.function("word_at", "Return a word.", (holder, index), result_intention="Word.")
+    b.give(call("word", arg("words_buffer"), mul(arg("index"), i(8))))
+
+    b = p.function("set_word", "Store a word.", (holder, index, value))
+    natural, negative = b.when(less(i(-1), arg("value")))
+    natural.do("store_word", arg("words_buffer"), mul(arg("index"), i(8)), arg("value"))
+    negative.do("copy_in", arg("words_buffer"), mul(arg("index"), i(8)), call("int_bytes", arg("value")))
+    b.give(i(0))
+
+    b = p.function("free_words", "Release a word buffer.", (holder,))
+    b.do("free", arg("words_buffer"))
+    b.give(i(0))
+
+    b = p.function("grow_words", "Grow a word buffer; new words are zero.", (holder, ("count", INT, "Words.")))
+    old = b.local("old", call("length_of_buffer", arg("words_buffer")), "Old size in bytes.")
+    b.do("resize", arg("words_buffer"), mul(arg("count"), i(8)))
+    b.do("fill", arg("words_buffer"), old, sub(mul(arg("count"), i(8)), old), i(0))
+    b.give(i(0))
+
+
+def json_functions(p, *, byte_words=False):
+    """Add the JSON library functions and their standard imports to a program.
+
+    With `byte_words`, the program's byte buffers hold the words instead of the numeric-buffer library.
+    """
+    if byte_words:
+        word_buffers(p)
     for name, (library, operation, parameters) in STANDARD.items():
+        if byte_words and library == 5:
+            continue
         p.op("standard_function", **{"as": name}, library_id=library, external_id=operation,
              parameters=parameters, result="Result.")
     storage(p)

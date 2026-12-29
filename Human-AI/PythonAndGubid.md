@@ -12,7 +12,8 @@ builds database directories, including its own. Its `inspect` command lists the
 entry and public functions and shows any node with its intention, value and
 edges, reading the stored trees itself. Its `edit` command changes intentions
 and constant values and adds or removes nodes and edges, each in one native
-transaction checked by library 83, under the same directory lock as Python.
+transaction checked by library 83, under the same directory lock as Python. Its
+`graph-apply` command applies the helper's JSON graph batches.
 
 Page I/O, journal and recovery, page cache, write set, record pages, allocation
 bitmaps, the deep B+tree and the record store above it (library 82: chunking of
@@ -27,8 +28,9 @@ See the layer table in [DatabaseArchitecture.md](DatabaseArchitecture.md#layers)
   the CLI and the tests.
 - `gubid/store.py`, `gubid/native_runtime.py` and `gubid/migration.py`: row
   encoding, file growth, open, recovery and commit order.
-- Graph batches: applied and checked on a SQLite copy of the stored program;
-  only the changed records are written to the GUBID database.
+- Graph batches from `python -m gubid`: applied and checked on a SQLite copy of
+  the stored program; only the changed records are written to the GUBID database
+  (`gubid graph-apply` works on the stored records directly).
 - Reads, queries and compilation: run on the cached SQLite snapshot.
 
 ## Direction

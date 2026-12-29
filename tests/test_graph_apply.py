@@ -1,0 +1,168 @@
+"""gubid graph-apply must do what python -m gubid graph-apply does."""
+
+from contextlib import closing
+import json
+import os
+from pathlib import Path
+import re
+import shutil
+import sqlite3
+import subprocess
+import sys
+import tempfile
+import unittest
+
+from gubid.native_build import build_gubid
+from gubid.spec import BUILTINS, NodeKind
+from test_process import OPERATIONS
+
+ROOT = Path(__file__).resolve().parents[1]
+CC = shutil.which("cc") or shutil.which("gcc")
+AR = shutil.which("ar")
+ENVIRONMENT = {**os.environ, "PYTHONPATH": str(ROOT)}
+
+
+def batch(operations, **options):
+    return {"format": "gubid-graph-batch", "version": 1, "operations": operations, **options}
+
+
+# The remaining high-level operations, as a draft: only their expansion is compared.
+SUGAR = [
+    {"op": "ensure_builtins", "ids": sorted(BUILTINS.values())},
+    {"op": "node", "as": "body", "kind": int(NodeKind.BLOCK)},
+    {"op": "node", "as": "handler", "kind": int(NodeKind.BLOCK)},
+    {"op": "node", "as": "guarded", "kind": int(NodeKind.BLOCK)},
+    {"op": "aggregate_type", "as": "pair", "fields": [1, 1], "intention": "Two numbers."},
+    {"op": "node", "as": "one", "kind": int(NodeKind.INTEGER_CONSTANT), "value": 1},
+    {"op": "aggregate_value", "as": "value", "type": "pair", "values": ["one", "one"]},
+    {"op": "aggregate_get", "as": "got", "value": "value", "index": "one"},
+    {"op": "aggregate_set", "as": "set", "value": "value", "index": "one", "field": "one"},
+    {"op": "unary", "as": "negated", "operator": "negate", "value": "one", "argument_as": "negated_argument"},
+    {"op": "binary", "as": "sum", "operator": "add", "left": "one", "right": "negated", "left_as": "sum_left"},
+    {"op": "local", "as": "kept", "type": 1, "initial": {"subtract": [{"text": "é 漢"}, {"int": -5}]},
+     "block": "body", "position": 0},
+    {"op": "try_statement", "as": "attempt", "body": "guarded", "block": "body", "position": 1,
+     "catches": [{"type": 18, "block": "handler"}], "catch_list_as": "caught"},
+    *({"op": "standard_function", "as": name, "library_id": 6, "external_id": number,
+       "parameters": ["Input."], "result": "Output."} for name, number in (("allocate", 10), ("free", 17))),
+    {"op": "buffer_scope", "as": "scope", "resource_as": "buffer", "value_as": "buffer_value", "family": "bytes",
+     "allocate": "allocate", "free": "free", "length": {"int": 8}, "body": "handler", "block": "body",
+     "position": 2},
+    {"op": "node", "as": "spare", "kind": int(NodeKind.BYTES_CONSTANT), "value": "00ff80"},
+]
+
+
+@unittest.skipUnless(CC and AR, "C toolchain required")
+class GraphApplyTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        temporary = tempfile.TemporaryDirectory()
+        cls.addClassCleanup(temporary.cleanup)
+        cls.program = build_gubid(Path(temporary.name, "tool"), cc=CC, ar=AR)
+
+    def setUp(self):
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        self.root = Path(temporary.name)
+        self.count = 0
+
+    def python(self, *arguments, text=None):
+        return subprocess.run([sys.executable, "-m", "gubid", *arguments], cwd=self.root, capture_output=True,
+                              input=text, env=ENVIRONMENT)
+
+    def stores(self, name):
+        for tool in ("python", "gubid"):
+            done = self.python("store-init", f"{name}-{tool}")
+            self.assertEqual(done.returncode, 0, done.stderr)
+
+    def tables(self, store):
+        self.count += 1
+        destination = f"export-{self.count}.sqlite"
+        for command in (("store-check", store), ("store-export", store, destination)):
+            done = self.python(*command)
+            self.assertEqual(done.returncode, 0, done.stderr)
+        with closing(sqlite3.connect(self.root / destination)) as connection:
+            names = [row[0] for row in connection.execute(
+                "SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name")]
+            return {table: sorted(connection.execute(f'SELECT * FROM "{table}"'), key=repr) for table in names}
+
+    def apply(self, name, document, *options, stdin=False):
+        """Apply a batch with both tools; return both completed processes."""
+        text = json.dumps(document, ensure_ascii=False).encode()
+        (self.root / "batch.json").write_bytes(text)
+        source, data = ("-", text) if stdin else ("batch.json", None)
+        python = self.python("graph-apply", f"{name}-python", source, *options, text=data)
+        gubid = subprocess.run([self.program, "graph-apply", f"{name}-gubid", source, *options], cwd=self.root,
+                               capture_output=True, input=data)
+        return python, gubid
+
+    def same(self, name, document, *options, **keywords):
+        python, gubid = self.apply(name, document, *options, **keywords)
+        self.assertEqual(python.returncode, 0, python.stderr)
+        self.assertEqual(gubid.returncode, 0, gubid.stderr)
+        result = json.loads(python.stdout)
+        self.assertEqual(json.loads(gubid.stdout), result)
+        self.assertEqual(self.tables(f"{name}-gubid"), self.tables(f"{name}-python"))
+        return result
+
+    def test_applies_authored_programs_like_the_python_tool(self):
+        guide = (ROOT / "Human-AI" / "AuthoringGuide.md").read_text(encoding="utf-8")
+        example = json.loads(re.search(r"```json\n(.*?)```", guide, re.DOTALL)[1])
+        self.stores("guide")
+        names = self.same("guide", example)["aliases"]
+        self.same("guide", batch(
+            [{"op": "shift_edges", "source": names["body"], "start": 3, "delta": 1},
+             {"op": "assign", "as": "double", "variable": names["total"],
+              "value": {"add": [{"var": names["total"]}, {"var": names["total"]}]},
+              "block": names["body"], "position": 3}], profile="library", semantic=True))
+
+        self.stores("program")
+        operations = OPERATIONS[:1] + [{"op": "ensure_builtins", "ids": [5]}] + OPERATIONS[1:]
+        self.same("program", batch(operations, profile="executable", semantic=True), "--brief", stdin=True)
+
+    def test_expands_high_level_operations_and_previews_without_writing(self):
+        self.stores("draft")
+        before = self.tables("draft-gubid")
+        preview = self.same("draft", batch(SUGAR), "--preview")
+        self.assertTrue(preview["preview"])
+        self.assertEqual(self.tables("draft-gubid"), before)
+        self.same("draft", batch(SUGAR), "--preview", "--brief")
+        names = self.same("draft", batch(SUGAR), "--max-operations", str(len(SUGAR)))["aliases"]
+        self.same("draft", batch([
+            {"op": "intention", "node": names["pair"], "value": "Renamed 😀."},
+            {"op": "constant", "node": names["one"], "value": -(2 ** 63)},
+            {"op": "node", "as": "extra", "kind": int(NodeKind.BLOCK)},
+            {"op": "edge", "source": names["body"], "target": "extra", "kind": 1, "position": -1},
+        ]))
+
+    def test_refuses_like_the_python_tool_and_changes_nothing(self):
+        self.stores("refused")
+        before = self.tables("refused-gubid")
+        block = {"op": "node", "as": "block", "kind": int(NodeKind.BLOCK)}
+        cases = (
+            (batch([block], profile="nonsense"), ()),
+            (batch([block], extra=1, other=2), ()),
+            ({"format": "gubid-graph-batch"}, ()),
+            (batch([block], semantic=True), ()),
+            (batch([block], allow_unimplemented=True), ()),
+            (batch([block, block]), ()),
+            (batch([block]), ("--max-operations", "0")),
+            (batch([{"op": "aggregate_type", "fields": [], "colour": 1}]), ()),
+            (batch([{"op": "function", "as": "f"}]), ()),
+            (batch([{"op": "local", "as": "v", "type": 1, "initial": {"plus": [1, 2], "also": 3},
+                     "block": 0, "position": 0}]), ()),
+            (batch([{"op": "intention", "node": 2 ** 62, "value": "absent"}]), ()),
+        )
+        for document, options in cases:
+            # Python names the authored operation in every such refusal when previewing.
+            python, _ = self.apply("refused", document, "--preview", *options)
+            _, gubid = self.apply("refused", document, *options)
+            self.assertNotEqual(python.returncode, 0, document)
+            self.assertEqual(gubid.returncode, python.returncode, (document, gubid.stderr))
+            self.assertEqual(gubid.stderr.decode().strip(), python.stderr.decode().strip().splitlines()[-1],
+                             document)
+        self.assertEqual(self.tables("refused-gubid"), before)
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -33,11 +33,14 @@ remain explicit.
 The first release compiles and edits GUBID without Python
 ([Questions.md](Questions.md) 19, 22-24). Next, in this order:
 
-1. `graph-apply` in GUBID, using the JSON library.
+1. Done: `graph-apply` in GUBID, using the JSON library
+   (`gubid graph-apply`). Left: `allow_unimplemented`.
 2. `store-init`, `function-show`, the function list and `check`.
 3. User libraries in `gubid build` and `library-build`.
-4. A floating-point type (the user's answer in [Questions.md](Questions.md) 24),
-   in both compilers, then JSON number values as floating point.
+4. A floating-point type `float64` with explicit conversions and typed errors
+   ([Questions.md](Questions.md) 24, 25), in both compilers, then JSON number
+   values as floating point. Then review what this taught and add worthwhile
+   helpers or language changes to this plan.
 5. Release artifacts for Linux, macOS and Windows.
 
 The phases below are the earlier, longer-term order.

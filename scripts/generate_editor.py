@@ -386,6 +386,59 @@ def editor_functions(p):
     b.do("close_file", journal)
     b.give(i(0))
 
+    b = p.function("open_change", "Lock a database directory and open a write session on it, growing the file "
+                   "when it has too few free pages.",
+                   (("directory", BYTES, "Database directory."), ("capacity", INT, "Write set capacity in pages.")),
+                   result_intention="Words: identity, transaction number, write set, record session, record "
+                                    "buffer; 0 for an unsupported directory.")
+    # The directory lock serializes writers, including the Python tools.
+    guard = b.local("guard", call("open_file", call("path_in", arg("directory"), t("lock")), i(1)), "Lock file.")
+    b.do("lock_file", guard, i(2))
+    state = b.local("state", call("read_file", call("path_in", arg("directory"), t(STATE))),
+                    "Contents of the state file.", BYTES)
+    version, _ = b.when({"not": equal(call("number_after", state, _text_bytes('"version": ')), i(VERSION))})
+    version.do("error", t("Unsupported GUBID database directory\n"))
+    version.give(i(0))
+    identity = b.local("identity", call("number_after", state, _text_bytes('"identity": ')),
+                       "Database identity.")
+    last = b.local("journal", call("string_after", state, _text_bytes('"journal": "')),
+                   "Journal of the last transaction.", TEXT)
+    scratch = b.local("scratch", call("allocate", i(4096)), "Buffer for recovery and the header page.")
+    database = b.local("database", call("path_in", arg("directory"), t(DATABASE)), "Database file path.", TEXT)
+    opened = call("open_recovered", database, scratch, identity, call("text_of", arg("directory")), t(DATABASE))
+    file = b.local("file", {"call": "open_recovered", "args": opened["args"] + [last]},
+                   "Recovered and locked database file.")
+    # Every lookup scans all slots, so a small cache is faster than a large one.
+    cache = b.local("cache", call("cache_create", file, i(16), identity, scratch), "Page cache.")
+    write_set = b.local("write_set", call("write_set_create", cache, arg("capacity")), "Write set.")
+    session = b.local("session", call("context_new", write_set, call("page_count", cache)),
+                      "Record session.")
+    record = b.local("record", call("allocate", i(4096)), "Record buffer.")
+    number = b.local("transaction", call("number_after", state, _text_bytes('"transaction": ')),
+                     "Number of the next transaction.")
+    # Page operations need a buffer of exactly one page; the record buffer grows.
+    bitmap = b.local("bitmap", call("allocate", i(4096)), "Bitmap page buffer.")
+    free = b.local("free", call("free_pages", write_set, bitmap, call("page_count", cache)), "Free pages.")
+    wanted = b.local("wanted", sub(arg("capacity"), i(32)), "Free pages the change may use.")
+    crowded, _ = b.when(less(free, wanted))
+    crowded.do("grow", arg("directory"), identity, number, write_set, call("page_count", cache),
+               add(sub(wanted, free), i(64)), bitmap)
+    # The page count changed, so the change goes through a freshly opened database.
+    crowded.do("release_write_set", write_set)
+    crowded.do("release_cache", cache)
+    crowded.do("close_file", file)
+    published = crowded.local("published", call("journal_name", number, t(".journal")), "Growth journal.",
+                              TEXT)
+    crowded.assign(file, {"call": "open_recovered", "args": opened["args"] + [published]})
+    crowded.assign(cache, call("cache_create", file, i(16), identity, scratch))
+    crowded.assign(write_set, call("write_set_create", cache, arg("capacity")))
+    crowded.assign(session, call("context_new", write_set, call("page_count", cache)))
+    crowded.assign(number, add(number, i(1)))
+    opened_change = b.local("change", call("allocate", i(40)), "Handles of the change.")
+    for index, value in enumerate((identity, number, write_set, session, record)):
+        b.do("store_word", opened_change, i(8 * index), value)
+    b.give(opened_change)
+
     b = p.function("edit_command", "Run edit DIRECTORY COMMAND ...: change the database.",
                    result_intention="Exit status.")
     arguments = b.local("arguments", call("count"), "Number of arguments.")
@@ -400,25 +453,6 @@ def editor_functions(p):
     wrong.do("error", t(USAGE))
     wrong.give(i(2))
     directory = b.local("directory", _argument_bytes(0), "Database directory.", BYTES)
-    # The directory lock serializes writers, including the Python tools.
-    guard = b.local("guard", call("open_file", call("path_in", directory, t("lock")), i(1)), "Lock file.")
-    b.do("lock_file", guard, i(2))
-    state = b.local("state", call("read_file", call("path_in", directory, t(STATE))),
-                    "Contents of the state file.", BYTES)
-    version, _ = b.when({"not": equal(call("number_after", state, _text_bytes('"version": ')), i(VERSION))})
-    version.do("error", t("Unsupported GUBID database directory\n"))
-    version.give(i(1))
-    identity = b.local("identity", call("number_after", state, _text_bytes('"identity": ')),
-                       "Database identity.")
-    last = b.local("journal", call("string_after", state, _text_bytes('"journal": "')),
-                   "Journal of the last transaction.", TEXT)
-    scratch = b.local("scratch", call("allocate", i(4096)), "Buffer for recovery and the header page.")
-    database = b.local("database", call("path_in", directory, t(DATABASE)), "Database file path.", TEXT)
-    opened = call("open_recovered", database, scratch, identity, call("text_of", directory), t(DATABASE))
-    file = b.local("file", {"call": "open_recovered", "args": opened["args"] + [last]},
-                   "Recovered and locked database file.")
-    # Every lookup scans all slots, so a small cache is faster than a large one.
-    cache = b.local("cache", call("cache_create", file, i(16), identity, scratch), "Page cache.")
     text = b.local("text", _text_bytes(""), "Text given to the command, if any.", BYTES)
     textual, _ = b.when(less(code, i(TEXT_COMMANDS + 1)))
     textual.assign(text, _argument_bytes(3))
@@ -428,30 +462,14 @@ def editor_functions(p):
     large, _ = b.when(less(i(4096), capacity))
     large.do("error", t("The new text is too long\n"))
     large.give(i(1))
-    write_set = b.local("write_set", call("write_set_create", cache, capacity), "Write set.")
-    session = b.local("session", call("context_new", write_set, call("page_count", cache)),
-                      "Record session.")
-    record = b.local("record", call("allocate", i(4096)), "Record buffer.")
-    number = b.local("transaction", call("number_after", state, _text_bytes('"transaction": ')),
-                     "Number of the next transaction.")
-    # Page operations need a buffer of exactly one page; the record buffer grows.
-    bitmap = b.local("bitmap", call("allocate", i(4096)), "Bitmap page buffer.")
-    free = b.local("free", call("free_pages", write_set, bitmap, call("page_count", cache)), "Free pages.")
-    wanted = b.local("wanted", sub(capacity, i(32)), "Free pages the change may use.")
-    crowded, _ = b.when(less(free, wanted))
-    crowded.do("grow", directory, identity, number, write_set, call("page_count", cache),
-               add(sub(wanted, free), i(64)), bitmap)
-    # The page count changed, so the change goes through a freshly opened database.
-    crowded.do("release_write_set", write_set)
-    crowded.do("release_cache", cache)
-    crowded.do("close_file", file)
-    published = crowded.local("published", call("journal_name", number, t(".journal")), "Growth journal.",
-                              TEXT)
-    crowded.assign(file, {"call": "open_recovered", "args": opened["args"] + [published]})
-    crowded.assign(cache, call("cache_create", file, i(16), identity, scratch))
-    crowded.assign(write_set, call("write_set_create", cache, capacity))
-    crowded.assign(session, call("context_new", write_set, call("page_count", cache)))
-    crowded.assign(number, add(number, i(1)))
+    change = b.local("change", call("open_change", directory, capacity), "Handles of the change.")
+    unsupported, _ = b.when({"not": change})
+    unsupported.give(i(1))
+    identity = b.local("identity", call("word", change, i(0)), "Database identity.")
+    number = b.local("transaction", call("word", change, i(8)), "Number of this transaction.")
+    write_set = b.local("write_set", call("word", change, i(16)), "Write set.")
+    session = b.local("session", call("word", change, i(24)), "Record session.")
+    record = b.local("record", call("word", change, i(32)), "Record buffer.")
     message = b.local("message", _text_bytes(""), "Message of the change.", BYTES)
     for number_of_command, (name, _) in enumerate(COMMANDS, 1):
         chosen, _ = b.when(equal(code, i(number_of_command)))

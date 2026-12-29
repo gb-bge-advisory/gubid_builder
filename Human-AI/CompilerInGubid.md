@@ -16,8 +16,8 @@ GUBID programs are compiled and edited without Python.
   that the two can be compared while both exist.
 - Text is collected in growable byte buffers (library 6); edges and compiled
   functions are sorted vectors (library 7).
-- It is one executable, `gubid`, with the commands `compile`, `build`, `inspect`
-  and `edit`, assembled by `scripts/generate_gubid.py` and committed as
+- It is one executable, `gubid`, with the commands `compile`, `build`, `inspect`,
+  `edit` and `graph-apply`, assembled by `scripts/generate_gubid.py` and committed as
   `gubid/data/tools/gubid.json`. `python3 -m gubid tool-build` builds it.
 
 ## Slices
@@ -74,9 +74,19 @@ first of `cc`, `gcc`, `clang` that starts; a missing one is reported with the
 ways to install or name one. Programs that import user libraries are refused
 for now (use `python3 -m gubid build`), and linking is static.
 
-Next: graph batches in `gubid`, which read JSON with the library of
-[JsonLibrary.md](JsonLibrary.md), then views, database creation and user
-libraries in `build`.
+## Graph batches
+
+`gubid graph-apply DIRECTORY BATCH.json|- [--preview] [--brief]
+[--max-operations N]` is a port of the Python helper, authored by
+`scripts/generate_graph_apply.py` and `scripts/graph_apply_*.py`. It reads the
+batch with the JSON library, loads the edges, changes the stored records in one
+transaction, checks references, containment and scopes, and compiles the result
+in memory when `semantic` is set. `tests/test_graph_apply.py` compares its
+result and exported tables with the Python tool. Differences: semantic refusals
+use the wording of the GUBID compiler, the failing operation is always named,
+and `allow_unimplemented` is not supported yet.
+
+Next: database creation, views (`function-show`) and user libraries in `build`.
 
 Slice 9 makes the same accept or refuse decision as the Python compiler for the
 language version, standard-library versions, database structure, types,
