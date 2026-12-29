@@ -22,8 +22,9 @@ status changes, and keep history elsewhere.
   command-line programs through the `process` library (84), done; (2) a
   read-only inspector written in GUBID (`inspector-build`), done; (3) applying
   graph changes in GUBID, started: the editor (`editor-build`,
-  `scripts/generate_editor.py`) changes intentions; next file growth, then
-  constants, then adding and removing graph parts with checks; (4) the compiler. Priority B is in good shape:
+  `scripts/generate_editor.py`) changes intentions and grows the file; next
+  constants, then adding and removing graph parts with checks; (4) the compiler.
+  Priority B is in good shape:
   three evaluation rounds, the last passed by all three models
   ([results](../evaluation/results.md)); programs are written using
   [AuthoringGuide.md](AuthoringGuide.md). Language items stay need-driven

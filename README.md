@@ -75,9 +75,8 @@ build/editor/test-versions/gubid-edit program intention 1000027 "What this node 
 ```
 
 It takes the same lock as the Python tools, recovers an interrupted change and
-commits one transaction. It does not grow the database file yet: an intention
-larger than the free pages is refused (`exception 16`) and nothing changes; any
-Python change grows the file again when it needs room.
+commits one transaction, first growing the database file in its own transaction
+when there are too few free pages.
 
 For initialized locals and a while loop, run `python3 -m gubid example-control
 control.sqlite`, then build that database as above. It prints `4`; see

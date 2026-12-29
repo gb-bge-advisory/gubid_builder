@@ -69,6 +69,13 @@ class EditorTests(unittest.TestCase):
             expected[main][1] = "Set by GUBID."
             self.assertEqual(nodes(), expected)
 
+            # More text than the new database has free pages: the editor grows the file first.
+            pages = json.loads(gubid("store-check", "program").stdout)["pages"]
+            expected[main][1] = "grow " * 26000
+            self.assertEqual(edit(main, expected[main][1]), (0, f"Updated intention for node {main}\n", ""))
+            self.assertEqual(nodes(), expected)
+            self.assertGreater(json.loads(gubid("store-check", "program").stdout)["pages"], pages)
+
             def files():
                 return {path.name: path.read_bytes() for path in Path(directory, "program").iterdir()
                         if path.is_file()}
