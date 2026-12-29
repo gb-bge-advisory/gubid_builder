@@ -100,84 +100,92 @@ def bind_function(path, local_node_id, library_id, external_id, standard=False, 
                 raise ValueError("Invalid user-library function signature in manifest")
     with _writing(path) as connection:
         _check_version(connection)
-        metadata = connection.execute(
-            "SELECT language_version FROM metadata WHERE singleton = 1"
-        ).fetchone()
-        if metadata is None or metadata[0] not in range(1, REGISTRY["language_version"] + 1):
-            raise ValueError("Unknown language version; review the database before binding")
-        existing = connection.execute(
-            "SELECT kind FROM raw_nodes WHERE id = ?", (local_node_id,)
-        ).fetchone()
-        if existing is None:
-            connection.execute(
-                "INSERT INTO raw_nodes (id, kind) VALUES (?, ?)",
-                (local_node_id, NodeKind.EXTERNAL_FUNCTION),
-            )
-        elif existing[0] != NodeKind.EXTERNAL_FUNCTION:
-            raise ValueError(f"Node {local_node_id} is not an external-function node")
-        if standard_function and (manifest is not None or (
-                library_id in (2, 3, 4, 5, 6, 8) and bundle_version >= 2)):
-            if connection.execute(
-                "SELECT 1 FROM edges WHERE source_id = ? LIMIT 1", (local_node_id,)
-            ).fetchone():
-                raise ValueError("Function node already has a prototype")
-            type_ids = {
-                "int64": BUILTINS["int64_type"], "text": BUILTINS["text_type"],
-                "bytes": BUILTINS["bytes_type"],
-            }
-            used_types = set(standard_function["parameters"]) | {standard_function["result"]}
-            for type_id in {type_ids[name] for name in used_types}:
-                row = connection.execute(
-                    "SELECT kind FROM raw_nodes WHERE id = ?", (type_id,)
-                ).fetchone()
-                if row is None:
-                    connection.execute(
-                        "INSERT INTO raw_nodes (id, kind) VALUES (?, ?)",
-                        (type_id, NodeKind.BUILTIN_TYPE),
-                    )
-                elif row[0] != NodeKind.BUILTIN_TYPE:
-                    raise ValueError(f"Reserved type node {type_id} has the wrong kind")
-            count = 4 + len(standard_function["parameters"])
+        _bind_connection(connection, local_node_id, library_id, external_id, standard_function,
+                         bundle_version, from_manifest=manifest is not None)
+
+
+def _bind_connection(connection, local_node_id, library_id, external_id, standard_function,
+                     bundle_version, *, from_manifest=False, allocate=None):
+    """Bind within the caller's transaction, creating the local prototype where one is known."""
+    metadata = connection.execute(
+        "SELECT language_version FROM metadata WHERE singleton = 1"
+    ).fetchone()
+    if metadata is None or metadata[0] not in range(1, REGISTRY["language_version"] + 1):
+        raise ValueError("Unknown language version; review the database before binding")
+    existing = connection.execute(
+        "SELECT kind FROM raw_nodes WHERE id = ?", (local_node_id,)
+    ).fetchone()
+    if existing is None:
+        connection.execute(
+            "INSERT INTO raw_nodes (id, kind) VALUES (?, ?)",
+            (local_node_id, NodeKind.EXTERNAL_FUNCTION),
+        )
+    elif existing[0] != NodeKind.EXTERNAL_FUNCTION:
+        raise ValueError(f"Node {local_node_id} is not an external-function node")
+    if standard_function and (from_manifest or (
+            library_id in (2, 3, 4, 5, 6, 8) and bundle_version >= 2)):
+        if connection.execute(
+            "SELECT 1 FROM edges WHERE source_id = ? LIMIT 1", (local_node_id,)
+        ).fetchone():
+            raise ValueError("Function node already has a prototype")
+        type_ids = {
+            "int64": BUILTINS["int64_type"], "text": BUILTINS["text_type"],
+            "bytes": BUILTINS["bytes_type"],
+        }
+        used_types = set(standard_function["parameters"]) | {standard_function["result"]}
+        for type_id in {type_ids[name] for name in used_types}:
+            row = connection.execute(
+                "SELECT kind FROM raw_nodes WHERE id = ?", (type_id,)
+            ).fetchone()
+            if row is None:
+                connection.execute(
+                    "INSERT INTO raw_nodes (id, kind) VALUES (?, ?)",
+                    (type_id, NodeKind.BUILTIN_TYPE),
+                )
+            elif row[0] != NodeKind.BUILTIN_TYPE:
+                raise ValueError(f"Reserved type node {type_id} has the wrong kind")
+        count = 4 + len(standard_function["parameters"])
+        if allocate is None:
             maximum = connection.execute("SELECT MAX(id) FROM raw_nodes").fetchone()[0]
             start = max(maximum, RESERVED_NODE_ID_MAX) + 1
             if start + count - 1 >= 2**63:
                 raise ValueError("No node IDs available for standard function prototype")
-            ids = iter(range(start, start + count))
-            prototype, returns, result, arguments = (next(ids) for _ in range(4))
-            definitions = [next(ids) for _ in standard_function["parameters"]]
-            connection.executemany("INSERT INTO raw_nodes (id, kind) VALUES (?, ?)", [
-                (prototype, NodeKind.FUNCTION_PROTOTYPE),
-                (returns, NodeKind.RETURN_DEFINITIONS_LIST),
-                (result, NodeKind.RETURN_DEFINITION),
-                (arguments, NodeKind.ARGUMENT_DEFINITIONS_LIST),
-                *((item, NodeKind.ARGUMENT_DEFINITION) for item in definitions),
+            allocate = iter(range(start, start + count)).__next__
+        prototype, returns, result, arguments = (allocate() for _ in range(4))
+        definitions = [allocate() for _ in standard_function["parameters"]]
+        connection.executemany("INSERT INTO raw_nodes (id, kind) VALUES (?, ?)", [
+            (prototype, NodeKind.FUNCTION_PROTOTYPE),
+            (returns, NodeKind.RETURN_DEFINITIONS_LIST),
+            (result, NodeKind.RETURN_DEFINITION),
+            (arguments, NodeKind.ARGUMENT_DEFINITIONS_LIST),
+            *((item, NodeKind.ARGUMENT_DEFINITION) for item in definitions),
+        ])
+        edges = [
+            (local_node_id, prototype, 1, 0), (prototype, returns, 1, 0),
+            (prototype, arguments, 1, 1), (returns, result, 1, 0),
+            (result, type_ids[standard_function["result"]], 2, 0),
+        ]
+        for position, (definition, type_name) in enumerate(
+            zip(definitions, standard_function["parameters"])
+        ):
+            edges.extend([
+                (arguments, definition, 1, position),
+                (definition, type_ids[type_name], 2, 0),
             ])
-            edges = [
-                (local_node_id, prototype, 1, 0), (prototype, returns, 1, 0),
-                (prototype, arguments, 1, 1), (returns, result, 1, 0),
-                (result, type_ids[standard_function["result"]], 2, 0),
-            ]
-            for position, (definition, type_name) in enumerate(
-                zip(definitions, standard_function["parameters"])
-            ):
-                edges.extend([
-                    (arguments, definition, 1, position),
-                    (definition, type_ids[type_name], 2, 0),
-                ])
-            connection.executemany(
-                "INSERT INTO edges (source_id, target_id, kind, position) VALUES (?, ?, ?, ?)",
-                edges,
-            )
-        connection.execute(
-            "INSERT INTO library_imports "
-            "(local_node_id, library_id, external_id, source, bundle_version) "
-            "VALUES (?, ?, ?, ?, ?)",
-            (local_node_id, library_id, external_id, int(standard), bundle_version),
+        connection.executemany(
+            "INSERT INTO edges (source_id, target_id, kind, position) VALUES (?, ?, ?, ?)",
+            edges,
         )
-        connection.execute(
-            "UPDATE metadata SET language_version = ? WHERE singleton = 1",
-            (REGISTRY["language_version"],),
-        )
+    connection.execute(
+        "INSERT INTO library_imports "
+        "(local_node_id, library_id, external_id, source, bundle_version) "
+        "VALUES (?, ?, ?, ?, ?)",
+        (local_node_id, library_id, external_id, int(bundle_version is not None), bundle_version),
+    )
+    connection.execute(
+        "UPDATE metadata SET language_version = ? WHERE singleton = 1",
+        (REGISTRY["language_version"],),
+    )
 
 
 def library_info(path):

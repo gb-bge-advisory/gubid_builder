@@ -29,6 +29,6 @@ model, one round.
 | No C header or calling guide; generated C was read instead. | 3 | fixed: generated header, `Libraries.md` |
 | File open modes undocumented. | 2 | fixed: in the operation's intention |
 | `--help` says "SQLite code database" where directories work. | 2 | fixed |
-| The skill is about developing GUBID and links to documents a user does not have. | 3 | open |
+| The skill is about developing GUBID and links to documents a user does not have. | 3 | fixed: `AuthoringGuide.md`, which the skill points authors to |
 | Builders: no return intention for `function`; `break`/`continue` intentions not set or flagged; `local` requires `value_as`. | 2 | fixed: `value_as` is optional. `function` already takes `result_intention` and `return_argument_intention`; `break`/`continue` ghosts need no intention |
-| Authoring is verbose (one operation per constant or reference); record offsets are raw arithmetic. | 1 | open |
+| Authoring is verbose (one operation per constant or reference); record offsets are raw arithmetic. | 1 | verbosity fixed: inline expressions and `standard_function`; record offsets open |

@@ -1,6 +1,7 @@
 """Atomic, ID-oriented code-database editing and function inspection."""
 
 from contextlib import closing, nullcontext
+import json
 import re
 import sqlite3
 
@@ -185,6 +186,81 @@ class _Position:
         return f"Operation {self.index} ({name}): {error}"
 
 
+_BINARY_OPERATORS = (
+    "add", "subtract", "multiply", "divide", "remainder",
+    "less", "less_equal", "equal", "not_equal", "greater", "greater_equal", "and", "or",
+    "bit_and", "bit_or", "bit_xor", "bit_shift_left", "bit_shift_right",
+    "bit_shift_right_arithmetic", "bit_rotate_left", "bit_rotate_right",
+)
+_UNARY_OPERATORS = ("negate", "absolute", "not", "evaluate_bool", "bit_not")
+# Fields of each operation whose value is an expression, so may be written inline.
+_OPERANDS = {
+    "binary": ("left", "right"), "unary": ("value",), "return": ("value",), "local": ("initial",),
+    "assign": ("value",), "require": ("condition",), "if": ("condition",), "while": ("condition",),
+    "for": ("condition",), "try": ("body", "finally"), "aggregate_get": ("value", "index"),
+    "aggregate_set": ("value", "index", "field"), "optional_file_present": ("value",),
+    "optional_file_get": ("value",), "buffer_scope": ("length",), "file_scope": ("path", "mode"),
+    "edge": ("target",),
+}
+
+
+def _inline_operands(operation, internal_alias):
+    """Return the operation preceded by the operations of its inline expressions."""
+    added = []
+
+    def expression(value):
+        if not isinstance(value, dict):
+            return value
+        alias = internal_alias(str(len(added)), "inline")
+        keys = sorted(value)
+        key = keys[0] if len(keys) == 1 else None
+        if key in ("int", "text"):
+            if type(value[key]) is not (int if key == "int" else str):
+                raise ValueError(f"Inline {key!r} needs a {'number' if key == 'int' else 'string'}")
+            added.append({"op": "node", "as": alias, "value": value[key],
+                          "kind": int(K.INTEGER_CONSTANT if key == "int" else K.TEXT_CONSTANT)})
+        elif key == "var":
+            added.append({"op": "local_ref", "as": alias, "variable": value[key]})
+        elif key == "arg":
+            added.append({"op": "argument_ref", "as": alias, "definition": value[key]})
+        elif key in _BINARY_OPERATORS:
+            operands = value[key]
+            if not isinstance(operands, list) or len(operands) != 2:
+                raise ValueError(f"Inline {key!r} needs a list of two operands")
+            left, right = (expression(item) for item in operands)
+            added.append({"op": "ensure_builtins", "ids": [BUILTINS[f"{key}_int64"]]})
+            added.append({"op": "binary", "as": alias, "operator": key, "left": left, "right": right})
+        elif key in _UNARY_OPERATORS:
+            operand = expression(value[key])
+            added.append({"op": "ensure_builtins", "ids": [BUILTINS[f"{key}_int64"]]})
+            added.append({"op": "unary", "as": alias, "operator": key, "value": operand})
+        elif keys in (["args", "call"], ["args", "checked_call"]) and isinstance(value["args"], list):
+            name = "call_inferred" if keys[1] == "call" else "checked_call"
+            arguments = [{"value": expression(item)} for item in value["args"]]
+            added.append({"op": name, "as": alias, "function": value[keys[1]], "arguments": arguments})
+        else:
+            raise ValueError(f"Unknown inline expression with keys {', '.join(map(repr, keys))}")
+        return alias
+
+    if not isinstance(operation, dict) or not isinstance(operation.get("op"), str):
+        return [operation]
+    name, result = operation["op"], dict(operation)
+    for field in _OPERANDS.get(name, ()):
+        if field in result:
+            result[field] = expression(result[field])
+    if name in ("call", "call_inferred", "checked_call") and isinstance(result.get("arguments"), list):
+        result["arguments"] = [{**item, "value": expression(item["value"])}
+                               if isinstance(item, dict) and "value" in item else item
+                               for item in result["arguments"]]
+    if name == "try" and isinstance(result.get("catches"), list):
+        result["catches"] = [{**item, "value": expression(item["value"])}
+                             if isinstance(item, dict) and "value" in item else item
+                             for item in result["catches"]]
+    if name == "aggregate_value" and isinstance(result.get("values"), list):
+        result["values"] = [expression(item) for item in result["values"]]
+    return [*added, result]
+
+
 def _validate_batch_document(document, *, max_operations=None, position=None):
     _fields(document, ("format", "version", "operations"), ("profile", "semantic", "allow_unimplemented"))
     if document["format"] != "gubid-graph-batch" or type(document["version"]) is not int or document["version"] != 1:
@@ -203,17 +279,15 @@ def _validate_batch_document(document, *, max_operations=None, position=None):
     if type(allow) is not bool or (allow and not (semantic and profile == "executable")):
         raise ValueError("allow_unimplemented requires semantic executable validation")
     used_strings = set()
-    if any(isinstance(item, dict) and item.get("op") in ("buffer_scope", "file_scope")
-           for item in operations):
-        pending = [document]
-        while pending:
-            item = pending.pop()
-            if isinstance(item, dict):
-                pending.extend(item.values())
-            elif isinstance(item, list):
-                pending.extend(item)
-            elif isinstance(item, str):
-                used_strings.add(item)
+    pending = [document]
+    while pending:
+        item = pending.pop()
+        if isinstance(item, dict):
+            pending.extend(item.values())
+        elif isinstance(item, list):
+            pending.extend(item)
+        elif isinstance(item, str):
+            used_strings.add(item)
 
     def internal_alias(label, scope):
         alias = f"__gubid_{scope}_{label}"
@@ -224,7 +298,18 @@ def _validate_batch_document(document, *, max_operations=None, position=None):
 
     expanded = []
     position = position or _Position(document)
-    for operation in position.expand(operations, expanded):
+    # Inline expressions become ordinary operations, attributed to the operation holding them.
+    flattened = (item for operation in position.expand(operations, expanded)
+                 for item in _inline_operands(operation, internal_alias))
+    for operation in flattened:
+        if isinstance(operation, dict) and operation.get("op") == "standard_function":
+            _fields(operation, ("op", "as", "library_id", "external_id"),
+                    ("intention", "parameters", "result"))
+            signature = {key: operation[key] for key in ("parameters", "result") if key in operation}
+            expanded.append({key: value for key, value in operation.items() if key not in signature})
+            if signature:
+                expanded.append({"op": "signature_intentions", "function": operation["as"], **signature})
+            continue
         if isinstance(operation, dict) and operation.get("op") in ("buffer_scope", "file_scope"):
             scope = operation["op"]
             is_file = scope == "file_scope"
@@ -251,9 +336,11 @@ def _validate_batch_document(document, *, max_operations=None, position=None):
                 *({"op": "node", "as": alias, "kind": int(K.BLOCK)} for alias in (scope_body, empty, final)),
                 {"op": "checked_call", "as": allocate, "function": acquire, "arguments": arguments},
                 {"op": "local", "as": owner, "value_as": owner_value, "type": type_id,
-                 "initial": allocate, "block": scope_body, "position": 0},
+                 "initial": allocate, "block": scope_body, "position": 0,
+                 "intention": "Original handle of the scope, kept to release it."},
                 {"op": "local", "as": operation["resource_as"], "value_as": operation["value_as"],
-                 "type": type_id, "initial": owner_value, "block": scope_body, "position": 1},
+                 "type": type_id, "initial": owner_value, "block": scope_body, "position": 1,
+                 "intention": "Handle that the scope body uses."},
                 {"op": "checked_call", "as": release, "function": release_function,
                  "arguments": [{"value": owner_value}], "block": final, "position": 0},
                 {"op": "cleanup", "as": inner, "body": operation["body"], "finally": final,
@@ -417,13 +504,51 @@ def _apply_positioned(document, connect, owned, position, *, preview, max_operat
                 next_id += 1
                 return node_id
 
+            def _bind_standard(operation):
+                from .library import _bind_connection
+                from .stdlib import ROOT, catalog
+
+                alias = operation["as"]
+                if not isinstance(alias, str) or not alias or alias in aliases:
+                    raise ValueError("Node aliases must be unique nonempty strings")
+                library_id = _integer(operation["library_id"], "Library ID", 1)
+                external_id = _integer(operation["external_id"], "External function ID", 1)
+                texts = json.loads((ROOT / "native-intentions.json").read_text(encoding="utf-8"))
+                intention = operation.get("intention", texts.get(str(library_id), {}).get(str(external_id), ""))
+                if not isinstance(intention, str):
+                    raise ValueError("Invalid node intention")
+                data = catalog()
+                function = next((
+                    function for item in data["libraries"] if item["library_id"] == library_id
+                    for function in item["functions"] if function["external_id"] == external_id
+                ), None)
+                if function is None:
+                    raise ValueError(f"Unknown standard library function {library_id}:{external_id}")
+                node = allocate()
+                new = [node]
+
+                def allocate_part():
+                    new.append(allocate())
+                    return new[-1]
+
+                _bind_connection(connection, node, library_id, external_id, function,
+                                 data["bundle_version"], allocate=allocate_part)
+                connection.execute("UPDATE raw_nodes SET intention = ? WHERE id = ?", (intention, node))
+                aliases[alias] = node
+                created.extend(new)
+                ensured_edges.extend(row[0] for part in new for row in connection.execute(
+                    "SELECT id FROM edges WHERE source_id = ? ORDER BY position", (part,)))
+
             for operation in position.track(operations):
                 if operation["op"] == "ensure_builtins":
                     _fields(operation, ("op", "ids"))
                     _ensure_builtins(connection, operation["ids"], created, ensured_edges)
                     continue
+                if operation["op"] == "standard_function":
+                    _fields(operation, ("op", "as", "library_id", "external_id"), ("intention",))
+                    _bind_standard(operation)
+                    continue
                 if operation["op"] == "exception_type":
-                    _fields(operation, ("op", "as"), ("parent", "intention"))
                     alias = operation["as"]
                     if not isinstance(alias, str) or not alias or alias in aliases:
                         raise ValueError("Node aliases must be unique nonempty strings")
@@ -783,7 +908,7 @@ def _apply_positioned(document, connect, owned, position, *, preview, max_operat
 
             for operation in position.track(operations):
                 name = operation["op"]
-                if name in ("node", "ensure_builtins"):
+                if name in ("node", "ensure_builtins", "standard_function"):
                     continue
                 if name == "exception_type":
                     if "parent" in operation:
@@ -1234,7 +1359,9 @@ def _apply_positioned(document, connect, owned, position, *, preview, max_operat
                 compiler.allow_unimplemented = document.get("allow_unimplemented", False)
                 compiler.compile() if profile == "executable" else compiler.compile_library()
             result = {"format": "gubid-graph-batch-result", "version": 1,
-                      "aliases": aliases, "nodes": created, "edges": edges, "shifts": shifts}
+                      "aliases": {alias: node for alias, node in aliases.items()
+                                  if not alias.startswith("__gubid_inline_")},
+                      "nodes": created, "edges": edges, "shifts": shifts}
             if document.get("allow_unimplemented", False):
                 result["unimplemented"] = sorted(compiler.unimplemented)
             if preview:

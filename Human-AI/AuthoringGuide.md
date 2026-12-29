@@ -1,0 +1,190 @@
+# Writing programs in GUBID
+
+For an AI that reads, writes or changes a GUBID program. It does not cover
+changing GUBID itself. Run commands as `python3 -m gubid ...`.
+
+## The model
+
+A program is a database of numbered nodes joined by ordered edges. There are no
+names and no source files. Each node has a kind and an *intention*: the text
+that says what it is for. Give one to every function, parameter, result and
+variable.
+
+- A **library** has a library ID and exports functions by **external ID**.
+- A **function** has typed parameters, one result, a body **block** and its own
+  **return ghost**. Returning means calling that ghost with the result.
+- A **block** holds statements at integer positions, run in ascending order.
+- Everything else is a call. `if`, `while` and arithmetic are built-in functions.
+
+Types are `1` int64, `5` text and `15` bytes. Int64 arithmetic is checked.
+Conditions are int64: 0 is false, any other value is true.
+
+## Read a program
+
+```text
+python3 -m gubid function-show PROGRAM               # all exports and what they call
+python3 -m gubid function-show PROGRAM --export 3    # one export
+python3 -m gubid function-show PROGRAM 1000027 --ids # one function with every node ID
+python3 -m gubid intention-gaps PROGRAM              # what still lacks an explanation
+python3 -m gubid edges PROGRAM BLOCK_ID              # statement positions in a block
+```
+
+In the output, `fN` is function node `N`, `pN` the parameter definition `N`,
+`vN` the variable `N`, `L5:3` an imported library function, and `[N]` the node
+of a statement. `--ids` adds `@N` to each expression and `# block N` lines.
+`PROGRAM` is a GUBID database directory; `store-init DIRECTORY` creates one.
+
+## Change a program
+
+`graph-apply PROGRAM BATCH.json` applies a list of operations as one atomic
+change: all succeed or nothing changes. An error names the failing operation
+and its missing or unknown fields. Add `--preview` to try it without saving.
+
+`"as"` names what an operation creates. Later or earlier operations of the same
+batch use that name; existing nodes are written as their numeric ID. The result
+lists the ID given to each name.
+
+### Expressions
+
+Wherever an operation takes a value (arguments, `initial`, `condition`,
+`length`, assigned or returned `value`, the `target` of an `edge`), give a node
+ID, a name, or write the expression in place:
+
+| Write | Meaning |
+|---|---|
+| `{"int": 5}`, `{"text": "a"}` | constant |
+| `{"var": X}` | read variable `X` |
+| `{"arg": X}` | read parameter definition `X` |
+| `{"add": [a, b]}` | also `subtract`, `multiply`, `divide`, `remainder`, `less`, `less_equal`, `equal`, `not_equal`, `greater`, `greater_equal`, `and`, `or`, `bit_and`, `bit_or`, `bit_xor`, `bit_shift_left`, `bit_shift_right` |
+| `{"not": a}` | also `negate`, `absolute`, `bit_not` |
+| `{"call": F, "args": [...]}` | call a function of the program or an ordinary import |
+| `{"checked_call": F, "args": [...]}` | call an imported buffer operation (library 5 operations 1-8, library 6 operations 10-17) |
+
+### Statements
+
+A statement is attached with `"block"` and a free `"position"`.
+
+| Operation | Fields besides `op` and `as` |
+|---|---|
+| `local` | `type`, `initial`, `block`, `position`, `intention` |
+| `assign` | `variable`, `value`, `block`, `position` |
+| `require` | `condition`, `exception`, `block`, `position` |
+| `return` | `ghost`, `definition`, `value`, `block`, `position` |
+| `call_inferred`, `checked_call` | `function`, `arguments` as `[{"value": ...}]`, `block`, `position` |
+| `if` | `condition`, `then` block, `else` block, `block`, `position` |
+| `while` | `condition`, `body` block, `break_as`, `continue_as`, `block`, `position` |
+| `buffer_scope` | `family` (`numeric`), `allocate`, `free`, `length`, `body` block, `resource_as`, `value_as`, `block`, `position` |
+
+A new block is `{"op": "node", "as": "name", "kind": 4}`. To leave a loop, call
+its ghost: `{"op":"call","as":"x","function":"stop","arguments":[],"block":...,"position":...}`.
+
+Built-ins that statements use must exist once in the program:
+`{"op": "ensure_builtins", "ids": [...]}` with `19` for `if`, `23` for `while`,
+the type IDs you use and the exception IDs you require: `10` not found, `11`
+already exists, `16` bounds, `18` numeric range. Inline operators add their own.
+
+### Functions, exports and imports
+
+- `function`: `as`, `body_as`, `return_as` (the ghost), `return_argument_as`,
+  `result_type`, `arguments` as `[{"as","type","intention"}]`, `intention`,
+  `result_intention`, `return_argument_intention`.
+- `library_id`: `value`. `export`: `node`, `external_id`.
+- `standard_function`: `as`, `library_id`, `external_id`, `parameters` (one
+  intention each), `result`. It imports a bundled function; the operations are
+  listed in [LibraryReference.md](LibraryReference.md). A program that already
+  imports it shows the node ID in `function-show`; reuse that ID.
+- `intention`: `node`, `value`. `signature_intentions`: `function`,
+  `parameters`, `result`.
+
+## A complete example
+
+In an empty database (`store-init program`), this batch creates a library that
+exports one function using a temporary buffer.
+
+```json
+{"format": "gubid-graph-batch", "version": 1, "profile": "library", "semantic": true,
+ "operations": [
+  {"op": "library_id", "value": 7001},
+  {"op": "ensure_builtins", "ids": [1, 18, 23]},
+
+  {"op": "standard_function", "as": "allocate", "library_id": 5, "external_id": 1,
+   "parameters": ["Number of elements."], "result": "New buffer handle."},
+  {"op": "standard_function", "as": "get", "library_id": 5, "external_id": 3,
+   "parameters": ["Buffer handle.", "Element index."], "result": "The element."},
+  {"op": "standard_function", "as": "set", "library_id": 5, "external_id": 4,
+   "parameters": ["Buffer handle.", "Element index.", "Value to store."], "result": "Always 0."},
+  {"op": "standard_function", "as": "free", "library_id": 5, "external_id": 7,
+   "parameters": ["Buffer handle."], "result": "Always 0."},
+
+  {"op": "function", "as": "squares", "body_as": "body", "return_as": "return",
+   "return_argument_as": "returned", "result_type": 1,
+   "arguments": [{"as": "count", "type": 1, "intention": "Number of squares, not negative."}],
+   "intention": "Sum the squares of 1 to count by first storing them in a buffer.",
+   "result_intention": "The sum.", "return_argument_intention": "The sum."},
+  {"op": "export", "node": "squares", "external_id": 1},
+
+  {"op": "require", "as": "check", "condition": {"greater_equal": [{"arg": "count"}, {"int": 0}]},
+   "exception": 18, "block": "body", "position": 0},
+  {"op": "local", "as": "total", "type": 1, "initial": {"int": 0}, "block": "body", "position": 1,
+   "intention": "Sum of the squares read back."},
+  {"op": "node", "as": "work", "kind": 4},
+  {"op": "buffer_scope", "as": "scope", "resource_as": "buffer", "value_as": "buffer_value",
+   "family": "numeric", "allocate": "allocate", "free": "free",
+   "length": {"add": [{"arg": "count"}, {"int": 1}]}, "body": "work", "block": "body", "position": 2},
+  {"op": "return", "as": "done", "ghost": "return", "definition": "returned",
+   "value": {"var": "total"}, "block": "body", "position": 3},
+
+  {"op": "local", "as": "i", "type": 1, "initial": {"int": 1}, "block": "work", "position": 0,
+   "intention": "Number being processed."},
+  {"op": "node", "as": "loop_body", "kind": 4},
+  {"op": "while", "as": "loop", "condition": {"less_equal": [{"var": "i"}, {"arg": "count"}]},
+   "body": "loop_body", "break_as": "stop", "continue_as": "next", "block": "work", "position": 1},
+  {"op": "checked_call", "as": "store", "function": "set",
+   "arguments": [{"value": {"var": "buffer"}}, {"value": {"var": "i"}},
+                 {"value": {"multiply": [{"var": "i"}, {"var": "i"}]}}],
+   "block": "loop_body", "position": 0},
+  {"op": "assign", "as": "accumulate", "variable": "total", "block": "loop_body", "position": 1,
+   "value": {"add": [{"var": "total"}, {"checked_call": "get", "args": [{"var": "buffer"}, {"var": "i"}]}]}},
+  {"op": "assign", "as": "advance", "variable": "i", "value": {"add": [{"var": "i"}, {"int": 1}]},
+   "block": "loop_body", "position": 2}
+ ]}
+```
+
+## Change existing code
+
+- **Insert a statement** before position `P` of a block: first
+  `{"op":"shift_edges","source":BLOCK,"start":P,"delta":1}`, then add the
+  statement at position `P`.
+- **Replace an expression** of a node: find its edge with `edges PROGRAM NODE`,
+  then `{"op":"remove_edge","id":EDGE}` and
+  `{"op":"edge","source":NODE,"target":{"int":7},"kind":1,"position":SAME}`.
+  For a call argument, run `edges` on the call: position 1 is its argument list.
+  `edges` on the list gives one node per argument, and `edges` on that node gives
+  the value at position 1.
+- **Remove a statement**: `remove_edge` on the block's edge to it.
+
+End a change batch with `"profile": "library", "semantic": true` to have types,
+scopes and control flow checked before anything is saved.
+
+## Build and call
+
+```text
+python3 -m gubid library-build PROGRAM --name NEW-NAME --link shared
+```
+
+It writes `build/test-versions/gubid-lib-ID-NAME.so` (`.dll`, `.dylib`), the
+libraries it needs beside it, and `NAME.h`. Each export `E` is
+`int64_t gubid_lib_ID_fn_E(parameters..., int64_t *result)`. It returns 0 on
+success, 1 for int64 overflow, otherwise the ID of the raised exception type.
+Names are never overwritten: use a new one for each build. From Python:
+
+```python
+import ctypes
+library = ctypes.CDLL("build/test-versions/gubid-lib-7001-stats.so")
+result = ctypes.c_int64()
+status = library.gubid_lib_7001_fn_1(ctypes.c_int64(3), ctypes.byref(result))
+print(status, result.value)  # 0 14
+```
+
+More detail when needed: [Architecture.md](Architecture.md#machine-oriented-coding-helper)
+(every builder), [Libraries.md](Libraries.md) (user libraries, text values).

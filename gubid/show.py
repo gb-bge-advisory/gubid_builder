@@ -114,6 +114,8 @@ class _View:
         if depth > _MAX_DEPTH or self.kind(node) != K.BLOCK:
             lines.append(f"{indent}?block {node}")
             return
+        if self.show_ids:
+            lines.append(f"{indent}# block {node}")
         for statement in self.all(node):
             self.statement(statement, indent, ghosts, lines, depth)
 

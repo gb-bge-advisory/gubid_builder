@@ -16,7 +16,7 @@ One run, per agent (`ROOT` is a new folder outside this project):
 mkdir -p ROOT/kit/Human-AI ROOT/kit/.github/skills/gubid
 cp -r gubid README.md ROOT/kit/
 cp .github/skills/gubid/SKILL.md ROOT/kit/.github/skills/gubid/
-cp Human-AI/{Architecture,CodingHelper,Libraries,LibraryReference,DatabaseArchitecture,Intentions,ErrorHandling,IntegerSubset}.md ROOT/kit/Human-AI/
+cp Human-AI/{AuthoringGuide,Architecture,CodingHelper,Libraries,LibraryReference,DatabaseArchitecture,Intentions,ErrorHandling,IntegerSubset}.md ROOT/kit/Human-AI/
 PYTHONPATH=. python3 -m evaluation.prepare ROOT/work
 # the agent works on task.md, then:
 PYTHONPATH=. python3 evaluation/grade.py ROOT/work/program

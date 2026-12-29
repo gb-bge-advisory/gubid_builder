@@ -254,6 +254,11 @@ of truncating them. Queries use one SQLite read snapshot but do not validate the
 entire graph. The Python `outgoing_edges` and `incoming_edges` APIs offer the
 same filters and ordering.
 
+Operand fields also accept an expression written in place, such as
+`{"add": [{"var": "total"}, {"int": 1}]}`, and `standard_function` imports a
+bundled function with its intentions; both are described in the
+[authoring guide](AuthoringGuide.md).
+
 `python -m gubid graph-apply DB BATCH.json` applies a JSON batch atomically;
 use `-` instead of the filename to read standard input. Add `--preview` to
 execute the same structural and optional semantic checks, then roll back and

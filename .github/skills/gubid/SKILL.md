@@ -5,6 +5,9 @@ description: Work on the GUBID machine-authored language and its code database, 
 
 # GUBID development
 
+To read, write or change a GUBID *program* (not GUBID itself), read only
+`Human-AI/AuthoringGuide.md`. The rest of this skill is for developing GUBID.
+
 Read `Requirements/MainRequirement.md`, `Human-AI/LanguageVision.md`,
 `Human-AI/CodingHelper.md`, `Human-AI/Questions.md`,
 `Human-AI/FirstProgram.md`, `Human-AI/ErrorHandling.md`,
