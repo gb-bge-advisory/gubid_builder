@@ -206,7 +206,7 @@ def _bind_connection(connection, local_node_id, library_id, external_id, standar
     elif existing[0] != NodeKind.EXTERNAL_FUNCTION:
         raise ValueError(f"Node {local_node_id} is not an external-function node")
     if standard_function and (from_manifest or (
-            library_id in (2, 3, 4, 5, 6, 8, 84) and bundle_version >= 2)):
+            library_id in (2, 3, 4, 5, 6, 8, 84, 85) and bundle_version >= 2)):
         if connection.execute(
             "SELECT 1 FROM edges WHERE source_id = ? LIMIT 1", (local_node_id,)
         ).fetchone():

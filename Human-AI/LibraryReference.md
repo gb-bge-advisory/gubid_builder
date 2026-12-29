@@ -409,4 +409,30 @@ Call an operation as `library:operation` (for example 6:28).
 | 9 | `(text) -> text` | Return the value of an environment variable, or empty text when it is not set. |
 | 10 | `() -> int64` | Return a random positive number below 2 to the power 62. |
 | 11 | `(bytes) -> text` | Run a program that must end with status 0 and return its standard output as UTF-8 text. |
-| 12 | `() -> text` | Return the current working directory. |
+| 12 | `() -> text` | Return the working directory as an absolute path. |
+| 13 | `(float64) -> text` | Format a float64 as the shortest decimal text that reads back as the same value, such as 0.1 or 1e+16. |
+| 14 | `(text) -> float64` | Read a decimal number with optional sign, fraction and exponent; reject anything else or a value too large. |
+
+## Library 85 (`float64.c`)
+
+| Operation | Signature | Intention |
+|---|---|---|
+| 1 | `(float64) -> float64` | Return the square root; negative input raises numeric_range. |
+| 2 | `(float64) -> float64` | Return the largest whole value not above the argument. |
+| 3 | `(float64) -> float64` | Return the smallest whole value not below the argument. |
+| 4 | `(float64) -> float64` | Return the nearest whole value, halves away from zero. |
+| 5 | `(float64) -> float64` | Return the whole part, rounded toward zero. |
+| 6 | `(float64) -> float64` | Return the sine of an angle in radians. |
+| 7 | `(float64) -> float64` | Return the cosine of an angle in radians. |
+| 8 | `(float64) -> float64` | Return the tangent of an angle in radians. |
+| 9 | `(float64) -> float64` | Return the arc sine in radians of a value from -1 to 1. |
+| 10 | `(float64) -> float64` | Return the arc cosine in radians of a value from -1 to 1. |
+| 11 | `(float64) -> float64` | Return the arc tangent in radians. |
+| 12 | `(float64, float64) -> float64` | Return the angle in radians of the point given as y then x. |
+| 13 | `(float64) -> float64` | Return e raised to the argument. |
+| 14 | `(float64) -> float64` | Return the natural logarithm of a positive value. |
+| 15 | `(float64) -> float64` | Return the base-10 logarithm of a positive value. |
+| 16 | `(float64, float64) -> float64` | Return the first argument raised to the second. |
+| 17 | `(float64, float64) -> float64` | Return the remainder of dividing the first argument by the second, with the sign of the first. |
+| 18 | `(float64) -> int64` | Return the 64 bits of the value as an int64. |
+| 19 | `(int64) -> float64` | Return the float64 having these 64 bits; infinity and not-a-number raise numeric_range. |

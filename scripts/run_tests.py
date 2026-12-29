@@ -318,7 +318,7 @@ def affected_modules(changed, libraries, test_sources):
     by_file = {name: library for library, name in SOURCE_LIBRARIES.items()}
     by_file.update({"numeric-buffer.c": 5, "numeric-buffer.json": 5, "positioned-file.c": 6,
                     "positioned-file.json": 6, "positioned-buffer-functions.json": 6,
-                    "process.c": 84, "process.json": 84})
+                    "process.c": 84, "process.json": 84, "float64.c": 85, "float64.json": 85})
     selected, changed_libraries = set(), set()
     for path in changed:
         parts = Path(path).parts

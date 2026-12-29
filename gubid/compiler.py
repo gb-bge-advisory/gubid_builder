@@ -770,7 +770,7 @@ class _Compiler:
             if entry is not None and entry.get("abi") in (
                 "gubid-text-io-v1", "gubid-bytes-v1", "gubid-binary-file-v1",
                 "gubid-numeric-buffer-v1", "gubid-positioned-file-v1", "gubid-storage-path-v1",
-                "gubid-process-v1"
+                "gubid-process-v1", "gubid-float64-v1"
             ):
                 function = next((item for item in entry["functions"]
                                  if item["external_id"] == external_id), None)
@@ -780,7 +780,7 @@ class _Compiler:
                 prototype, = self.children(function_id, (CONTAINMENT,))
                 definitions = self.prototype(prototype, 1, None)
                 types = {"int64": BUILTINS["int64_type"], "text": BUILTINS["text_type"],
-                         "bytes": BUILTINS["bytes_type"]}
+                         "bytes": BUILTINS["bytes_type"], "float64": BUILTINS["float64_type"]}
                 expected = [types[item] for item in function["parameters"]]
                 result_type = types[function["result"]]
                 if (len(set(definitions)) != len(definitions)

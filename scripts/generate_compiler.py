@@ -181,7 +181,7 @@ def standard_versions():
 
 def catalog_signatures():
     """Return the signature code of every typed standard function, by library and external ID."""
-    codes = {name: code for name, code in (("int64", 1), ("text", 2), ("bytes", 3))}
+    codes = {"int64": 1, "text": 2, "bytes": 3, "float64": 4}
     signatures = {}
     for entry in catalog()["libraries"]:
         if entry.get("abi"):

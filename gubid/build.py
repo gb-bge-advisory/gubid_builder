@@ -211,7 +211,7 @@ def _libraries(manifests, required, cc, expected_abis=None, expected_signatures=
                                         "gubid-text-io-v1", "gubid-bytes-v1",
                                         "gubid-binary-file-v1", "gubid-numeric-buffer-v1",
                                         "gubid-positioned-file-v1", "gubid-storage-path-v1",
-                                        "gubid-process-v1")
+                                        "gubid-process-v1", "gubid-float64-v1")
             or document["target"] != target
             or not isinstance(document["exports"], list)
             or any(type(item) is not int or not 0 < item < 2**63
@@ -273,7 +273,7 @@ def _libraries(manifests, required, cc, expected_abis=None, expected_signatures=
             previous, previous_archive = available[library_id]
             native = {"gubid-text-io-v1", "gubid-bytes-v1", "gubid-binary-file-v1",
                       "gubid-numeric-buffer-v1", "gubid-positioned-file-v1", "gubid-storage-path-v1",
-                      "gubid-process-v1"}
+                      "gubid-process-v1", "gubid-float64-v1"}
             current_metadata = {key: value for key, value in document.items() if key != "archive"}
             previous_metadata = {key: value for key, value in previous.items() if key != "archive"}
             if (document["abi"] in native and document.get("bundle_version") is not None
@@ -490,9 +490,10 @@ def build(database, name, cc="cc", windows=False, output_root=None, libraries=()
         temporary = Path(temp) / executable.name
         shared = [path for path, is_shared in artifacts if is_shared]
         runtime_flags = _runtime_flags(_target(cc)) if shared else []
+        math_flags = ["-lm"] if artifacts and _platform(_target(cc)) != "windows" else []
         result = subprocess.run(
             [cc, "-std=c99", "-O2", "-Wall", "-Wextra", "-Werror",
-             str(source), *map(str, (path for path, _ in artifacts)), *runtime_flags,
+             str(source), *map(str, (path for path, _ in artifacts)), *runtime_flags, *math_flags,
              "-o", str(temporary)],
             text=True, capture_output=True, check=False, env=_tool_environment(),
         )

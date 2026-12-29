@@ -491,6 +491,8 @@ def standard_library_functions(p):
     pic.assign(linking, call("argument_of", linking, t("-fPIC")))
     shared_build.assign(linking, call("shared_flags", linking, arg("target"), name))
     shared_build.assign(linking, call("argument_of", linking, source))
+    unix, _ = shared_build.when(not_(call("equals", suffix, bytes_(".dll"))))
+    unix.assign(linking, call("argument_of", linking, t("-lm")))
     metadata = shared_build.local("metadata", call("text_buffer"), "Intention metadata of a native one.")
     described, _ = shared_build.when(less(i(3), arg("version")))
     described.do("standard_intentions", arg("library"), metadata)

@@ -1,10 +1,11 @@
-/* Command-line arguments, standard streams, decimal integers and child processes (library 84). */
+/* Command-line arguments, standard streams, decimal numbers and child processes (library 84). */
 #define _POSIX_C_SOURCE 200809L
 #define _DARWIN_C_SOURCE 1 /* _NSGetArgc and _NSGetEnviron */
 #define _CRT_RAND_S /* rand_s */
 #include <stdint.h>
 #include <stddef.h>
 #include <inttypes.h>
+#include <math.h> /* isfinite and signbit are macros; no libm needed */
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -244,6 +245,105 @@ int64_t gubid_lib_84_fn_7(gubid_text text, int64_t *result) {
     }
     if (!negative && value == INT64_MIN) return NUMERIC_RANGE;
     *result = negative ? value : -value;
+    return 0;
+}
+
+/* Find the fewest significant digits that read back as `value`, then lay them out as Python's repr does. */
+static int format_float64(double value, char *out) {
+    char scientific[40], digits[24];
+    int count = 0, exponent = 0;
+    if (value == 0) return sprintf(out, signbit(value) ? "-0.0" : "0.0");
+    if (signbit(value)) *out++ = '-';
+    double magnitude = fabs(value);
+    for (int precision = 1; precision <= 17; precision++) {
+        uint64_t mantissa = 0;
+        snprintf(scientific, sizeof(scientific), "%.*e", precision - 1, magnitude);
+        const char *c = scientific;
+        for (; *c != 'e'; c++)
+            if (*c >= '0' && *c <= '9') mantissa = mantissa * 10 + (uint64_t)(*c - '0');
+        exponent = atoi(c + 1) - (precision - 1);
+        /* Next to a power of two, only a neighbour of the rounded digits may read back. */
+        static const int steps[] = {0, 1, -1};
+        int found = 0;
+        for (int i = 0; i < 3 && !found; i++) {
+            char candidate[48];
+            snprintf(candidate, sizeof(candidate), "%" PRIu64 "e%d", mantissa + (uint64_t)steps[i], exponent);
+            if (strtod(candidate, NULL) == magnitude) {
+                mantissa += (uint64_t)steps[i];
+                found = 1;
+            }
+        }
+        if (found || precision == 17) {
+            count = snprintf(digits, sizeof(digits), "%" PRIu64, mantissa);
+            break;
+        }
+    }
+    exponent += count - 1; /* now of the first digit */
+    while (count > 1 && digits[count - 1] == '0') count--;
+    char *start = out;
+    if (exponent < -4 || exponent >= 16) {
+        *out++ = digits[0];
+        if (count > 1) {
+            *out++ = '.';
+            memcpy(out, digits + 1, (size_t)count - 1);
+            out += count - 1;
+        }
+        out += sprintf(out, "e%c%02d", exponent < 0 ? '-' : '+', abs(exponent));
+    } else if (exponent < 0) {
+        *out++ = '0';
+        *out++ = '.';
+        for (int i = -1; i > exponent; i--) *out++ = '0';
+        memcpy(out, digits, (size_t)count);
+        out += count;
+    } else {
+        for (int i = 0; i <= exponent; i++) *out++ = i < count ? digits[i] : '0';
+        *out++ = '.';
+        if (count <= exponent + 1) *out++ = '0';
+        for (int i = exponent + 1; i < count; i++) *out++ = digits[i];
+    }
+    *out = 0;
+    return (int)(out - start) + (signbit(value) != 0);
+}
+
+int64_t gubid_lib_84_fn_13(double value, gubid_text *result) {
+    char text[40];
+    if (!isfinite(value)) return NUMERIC_RANGE;
+    int length = format_float64(value, text);
+    unsigned char *data = malloc((size_t)length);
+    if (!data) return ALLOCATION;
+    memcpy(data, text, (size_t)length);
+    return keep(data, (size_t)length, result);
+}
+
+static size_t digits_at(gubid_text text, size_t i) {
+    while (i < text.length && text.data[i] >= '0' && text.data[i] <= '9') i++;
+    return i;
+}
+
+int64_t gubid_lib_84_fn_14(gubid_text text, double *result) {
+    size_t i = text.length && (text.data[0] == '-' || text.data[0] == '+');
+    size_t after = digits_at(text, i), mantissa = after - i;
+    if (after < text.length && text.data[after] == '.') {
+        size_t fraction = digits_at(text, after + 1);
+        mantissa += fraction - after - 1;
+        after = fraction;
+    }
+    if (!mantissa) return NUMERIC_RANGE;
+    if (after < text.length && (text.data[after] == 'e' || text.data[after] == 'E')) {
+        size_t sign = after + 1;
+        if (sign < text.length && (text.data[sign] == '-' || text.data[sign] == '+')) sign++;
+        after = digits_at(text, sign);
+        if (after == sign) return NUMERIC_RANGE;
+    }
+    if (after != text.length) return NUMERIC_RANGE;
+    char *copy = malloc(text.length + 1);
+    if (!copy) return ALLOCATION;
+    memcpy(copy, text.data, text.length);
+    copy[text.length] = 0;
+    double value = strtod(copy, NULL);
+    free(copy);
+    if (!isfinite(value)) return NUMERIC_RANGE;
+    *result = value;
     return 0;
 }
 

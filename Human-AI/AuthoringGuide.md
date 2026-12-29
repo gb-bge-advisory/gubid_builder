@@ -139,6 +139,13 @@ infinite result, or a conversion that does not fit `int64`, raises
 `numeric_range`. `gubid graph-apply` cannot create float constants yet; use
 `python3 -m gubid graph-apply` for them ([Float64.md](Float64.md)).
 
+Other operations are standard functions, declared like any other
+([LibraryReference.md](LibraryReference.md)). Library 85 has square root,
+rounding, trigonometry, exponential, logarithms, power, remainder and the bit
+conversions; a result that is not finite raises `numeric_range`. Process
+functions 13 and 14 turn a float64 into its shortest exact text and read it
+back.
+
 ## Write a command-line program
 
 An executable program starts at its entry function, which takes no arguments and

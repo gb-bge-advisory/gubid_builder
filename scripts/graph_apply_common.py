@@ -180,11 +180,11 @@ def tables_document():
                                "t": float_arguments.get(name, BUILTINS["int64_type"]) if typed else 0}
     intentions = json.loads((ROOT / "native-intentions.json").read_text(encoding="utf-8"))
     data = catalog()
-    types = {"int64": BUILTINS["int64_type"], "text": BUILTINS["text_type"], "bytes": BUILTINS["bytes_type"]}
+    types = {name: BUILTINS[f"{name}_type"] for name in ("int64", "text", "bytes", "float64")}
     standard = {}
     for library in data["libraries"]:
         identity = library["library_id"]
-        prototype = identity in (2, 3, 4, 5, 6, 8, 84) and data["bundle_version"] >= 2
+        prototype = identity in (2, 3, 4, 5, 6, 8, 84, 85) and data["bundle_version"] >= 2
         for function in library["functions"]:
             entry = {"t": intentions.get(str(identity), {}).get(str(function["external_id"]), ""),
                      "proto": int(prototype)}

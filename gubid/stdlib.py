@@ -15,7 +15,7 @@ from .spec import BUILTINS, REGISTRY
 
 
 ROOT = Path(__file__).resolve().parent / "data" / "stdlib"
-CACHE_VERSION = "toolchain-v16"
+CACHE_VERSION = "toolchain-v17"
 SOURCE_LIBRARIES = {7: "int64-vector.json", 9: "page-io.json", 10: "journal.json", 11: "page-cache.json",
                     12: "record-page.json", 13: "page-map.json", 14: "routing-page.json",
                     18: "page-write-set.json", 25: "allocation-bitmap.json", 26: "bitmap-staging.json",
@@ -60,6 +60,7 @@ def catalog(version=None):
             data["libraries"].append(json.loads((ROOT / "storage-path.json").read_text(encoding="utf-8")))
         if version in (None, 7):
             data["libraries"].append(json.loads((ROOT / "process.json").read_text(encoding="utf-8")))
+            data["libraries"].append(json.loads((ROOT / "float64.json").read_text(encoding="utf-8")))
             positioned = next(item for item in data["libraries"] if item["library_id"] == 6)
             positioned["functions"].extend(json.loads(
                 (ROOT / "positioned-buffer-functions.json").read_text(encoding="utf-8")))
@@ -97,8 +98,8 @@ def catalog(version=None):
                 type(external_id) is not int or not 0 < external_id < 2**63
                 or external_id in ids
                 or not isinstance(function.get("parameters"), list)
-                or any(item not in ("int64", "text", "bytes") for item in function["parameters"])
-                or function.get("result") not in ("int64", "text", "bytes")
+                or any(item not in ("int64", "text", "bytes", "float64") for item in function["parameters"])
+                or function.get("result") not in ("int64", "text", "bytes", "float64")
             ):
                 raise ValueError("Invalid standard-library function")
             throws = function.get("throws", [])
@@ -181,6 +182,7 @@ def resolve(required, root, cc, ar, linkage="static"):
                     (6, "gubid-positioned-file-v1"),
                     (8, "gubid-storage-path-v1"),
                     (84, "gubid-process-v1"),
+                    (85, "gubid-float64-v1"),
                 ):
                     source = ROOT / source_name
                     obj = stage / f"stdlib-{library_id}.o"
@@ -257,6 +259,7 @@ def _resolve_shared(needed, root, cc, target):
             (6, "gubid-positioned-file-v1"),
             (8, "gubid-storage-path-v1"),
             (84, "gubid-process-v1"),
+            (85, "gubid-float64-v1"),
         ):
             raise ValueError(f"Unsupported standard-library ABI: {abi}")
         name = _shared_name(f"gubid-stdlib-t9-b{version}-l{library_id}", target)
@@ -298,6 +301,7 @@ def _resolve_shared(needed, root, cc, target):
                 result = compile_cached(
                     [cc, "-std=c99", "-O2", "-Wall", "-Wextra", "-Werror", *pic,
                      *_shared_link_flags(target, name), str(source), *metadata,
+                     *(["-lm"] if _platform(target) != "windows" else []),
                      "-o", str(stage / name)],
                     [source, *metadata], stage / name, _tool_environment())
                 if result.returncode:

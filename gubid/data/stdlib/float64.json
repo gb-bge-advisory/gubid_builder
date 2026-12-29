@@ -1,0 +1,28 @@
+{
+  "library_id": 85,
+  "label": "float64",
+  "version": 1,
+  "source": "float64.c",
+  "abi": "gubid-float64-v1",
+  "functions": [
+    {"external_id": 1, "label": "square_root", "parameters": ["float64"], "result": "float64", "throws": [18]},
+    {"external_id": 2, "label": "floor", "parameters": ["float64"], "result": "float64", "throws": [18]},
+    {"external_id": 3, "label": "ceiling", "parameters": ["float64"], "result": "float64", "throws": [18]},
+    {"external_id": 4, "label": "round", "parameters": ["float64"], "result": "float64", "throws": [18]},
+    {"external_id": 5, "label": "truncate", "parameters": ["float64"], "result": "float64", "throws": [18]},
+    {"external_id": 6, "label": "sine", "parameters": ["float64"], "result": "float64", "throws": [18]},
+    {"external_id": 7, "label": "cosine", "parameters": ["float64"], "result": "float64", "throws": [18]},
+    {"external_id": 8, "label": "tangent", "parameters": ["float64"], "result": "float64", "throws": [18]},
+    {"external_id": 9, "label": "arc_sine", "parameters": ["float64"], "result": "float64", "throws": [18]},
+    {"external_id": 10, "label": "arc_cosine", "parameters": ["float64"], "result": "float64", "throws": [18]},
+    {"external_id": 11, "label": "arc_tangent", "parameters": ["float64"], "result": "float64", "throws": [18]},
+    {"external_id": 12, "label": "arc_tangent2", "parameters": ["float64", "float64"], "result": "float64", "throws": [18]},
+    {"external_id": 13, "label": "exponential", "parameters": ["float64"], "result": "float64", "throws": [18]},
+    {"external_id": 14, "label": "logarithm", "parameters": ["float64"], "result": "float64", "throws": [18]},
+    {"external_id": 15, "label": "logarithm10", "parameters": ["float64"], "result": "float64", "throws": [18]},
+    {"external_id": 16, "label": "power", "parameters": ["float64", "float64"], "result": "float64", "throws": [18]},
+    {"external_id": 17, "label": "remainder", "parameters": ["float64", "float64"], "result": "float64", "throws": [18]},
+    {"external_id": 18, "label": "to_bits", "parameters": ["float64"], "result": "int64", "throws": []},
+    {"external_id": 19, "label": "from_bits", "parameters": ["int64"], "result": "float64", "throws": [18]}
+  ]
+}

@@ -549,6 +549,19 @@ PROGRAMS["floats"] = [
     {"op": "entry", "node": "main"},
 ]
 
+# Typed float64 functions of the process and float64 libraries.
+PROGRAMS["float_libraries"] = [
+    {"op": "ensure_builtins", "ids": [INT, TEXT, FLOAT]},
+    function("main"),
+    standard("argument", 84, 2), standard("output", 84, 3), standard("format", 84, 13),
+    standard("parse", 84, 14), standard("power", 85, 16), standard("to_bits", 85, 18),
+    variable("x", of("parse", of("argument", {"int": 0})), "main_body", 0, kind=FLOAT),
+    variable("powered", of("power", {"var": "x"}, {"var": "x"}), "main_body", 1, kind=FLOAT),
+    call("printed", "output", of("format", {"var": "powered"}), block="main_body", position=2),
+    give("main", of("to_bits", {"var": "powered"}), position=3),
+    {"op": "entry", "node": "main"},
+]
+
 FLOAT_LIBRARY = [
     {"op": "ensure_builtins", "ids": [INT, FLOAT, BUILTINS["less_float64"]]},
     function("smaller", (("a", FLOAT), ("b", FLOAT))),
@@ -558,7 +571,7 @@ FLOAT_LIBRARY = [
 ]
 MINIMUM_VERSIONS = {"sum": 1, "calls": 5, "loops": 9, "operators": 12, "values": 8, "command": 5,
                     "exceptions": 23, "failing": 23, "aggregates": 15, "handles": 21, "imports": 5,
-                    "library": 22, "floats": 24}
+                    "library": 22, "floats": 24, "float_libraries": 24}
 # Changes that no batch operation can make, each to be refused.
 BROKEN = {
     "infinite float64 constant": ("floats", (
