@@ -269,3 +269,17 @@ These defaults were applied first and then confirmed by the user's answers:
   with intentions, and `check`. Search, dependency views and intention gaps
   come afterwards.
 
+## 24. JSON library and first release (user, 2026-12-29)
+
+- Numbers: add a floating-point type to the language (a future task, scheduled
+  in [AutopilotRoadmap.md](AutopilotRoadmap.md); until then the JSON library
+  keeps each number as text).
+- The JSON library has one source: merged into the `gubid` program and also
+  built as a normal user library, not a numbered standard library.
+- The JSON feature list as proposed: read, write, navigate, create and change.
+- First release: the `gubid` executables as CI artifacts, `bootstrap/`, the
+  standard libraries and the agent guide. The user decides when to publish and
+  the version number.
+- Python stays in the repository for tests, recovery, migration and comparison;
+  users do not need it.
+
