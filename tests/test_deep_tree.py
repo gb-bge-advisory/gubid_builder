@@ -95,6 +95,13 @@ class DeepTreeTests(unittest.TestCase):
         self.allocation = (self.buffer(), self.buffer(), self.buffer(16), self.buffer(2 * PAGE_SIZE))
         self.scratch, self.source, self.output = self.buffer(16), self.buffer(), self.buffer()
         self.ok(LIBRARY_ID, 1, self.write_set, ROOT_PAGE, self.page)
+        self.freed = self.buffer()
+
+    def delete(self, key):
+        """Remove a key and return (removed, pages that left the tree)."""
+        removed = self.ok(LIBRARY_ID, 4, self.write_set, ROOT_PAGE, key, self.page, self.scratch, self.freed)
+        return removed, [self.ok(9, 14, self.freed, 8 + 8 * index)
+                         for index in range(self.ok(9, 14, self.freed, 0))]
 
     def put(self, key, data):
         self.write(self.source, data)
@@ -135,8 +142,7 @@ class DeepTreeTests(unittest.TestCase):
             key = rng.randrange(1, 400)
             if rng.random() < 0.25 and model:
                 key = rng.choice(list(model))
-                self.assertEqual(self.ok(LIBRARY_ID, 4, self.write_set, ROOT_PAGE, key, self.page,
-                                         self.scratch), 1)
+                self.assertEqual(self.delete(key)[0], 1)
                 del model[key]
             else:
                 data = bytes([step % 256]) * rng.choice((0, 8, 200, MAX_VALUE))
@@ -147,7 +153,35 @@ class DeepTreeTests(unittest.TestCase):
         for key in range(1, 400, 7):
             self.assertEqual(self.get(key), model.get(key))
         self.assertEqual(self.ok(LIBRARY_ID, 6, self.write_set, ROOT_PAGE, self.page, self.scratch), len(model))
-        self.assertEqual(self.ok(LIBRARY_ID, 4, self.write_set, ROOT_PAGE, 1000, self.page, self.scratch), 0)
+        self.assertEqual(self.delete(1000), (0, []))
+
+    def test_emptied_leaves_leave_the_tree(self):
+        self.tree("prune")
+        count = 800
+        for key in range(1, count + 1):
+            self.assertEqual(self.put(key, bytes([key % 256]) * MAX_VALUE), (0, 1), key)
+        self.assertEqual(self.depth(), 3)
+        remaining, rng, freed = list(range(1, count + 1)), random.Random(3), []
+        # First a whole low range, so first entries are unlinked too, then random keys.
+        order = list(range(1, 200)) + rng.sample(range(200, count + 1), count - 199)
+        for step, key in enumerate(order):
+            removed, pages = self.delete(key)
+            self.assertEqual(removed, 1, key)
+            freed += pages
+            remaining.remove(key)
+            if step % 97 == 0:
+                self.assertEqual(self.ok(LIBRARY_ID, 6, self.write_set, ROOT_PAGE, self.page, self.scratch),
+                                 len(remaining))
+                self.assertEqual(self.keys(), sorted(remaining))
+        self.assertEqual(self.depth(), 1)
+        self.assertEqual(self.keys(), [])
+        # Every page claimed by splits left the tree exactly once.
+        self.assertEqual(len(freed), len(set(freed)))
+        bitmap = self.buffer()
+        self.ok(18, 4, self.write_set, BITMAP, bitmap)
+        self.assertEqual(PAGES - self.ok(25, 2, bitmap), len(freed))
+        self.assertEqual(self.put(5, b"again"), (0, 1))
+        self.assertEqual(self.get(5), b"again")
 
     def test_third_level_and_largest_key(self):
         self.tree("deep")

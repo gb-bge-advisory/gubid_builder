@@ -83,6 +83,33 @@ class StoreTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(json.loads(result.stdout)["rounds"], 8)
 
+    def test_removed_records_return_their_pages(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            source, store = root / "source.sqlite", root / "program"
+            create_example(source)
+            self.assertEqual(run("store-create", source, store)[0], 0)
+
+            def apply(*operations):
+                path = root / "batch.json"
+                path.write_text(json.dumps({"format": "gubid-graph-batch", "version": 1,
+                                            "operations": list(operations)}), encoding="utf-8")
+                code, _, errors = run("graph-apply", store, path)
+                self.assertEqual(code, 0, errors)
+
+            free = []
+            for cycle in range(3):
+                # New IDs and new chunk keys each time, as real authoring does.
+                nodes = [RESERVED_NODE_ID_MAX + 1000 * (cycle + 1) + index for index in range(150)]
+                apply(*({"op": "node", "id": node, "kind": int(NodeKind.TEXT_CONSTANT), "value": "x" * 3000}
+                        for node in nodes))
+                apply(*({"op": "remove_node", "node": node} for node in nodes))
+                code, output, errors = run("store-check", store)
+                self.assertEqual(code, 0, errors)
+                checked = json.loads(output)
+                free.append((checked["pages"], checked["free_pages"]))
+            self.assertEqual(free[1], free[2])
+
     def test_one_process_can_use_several_databases(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)

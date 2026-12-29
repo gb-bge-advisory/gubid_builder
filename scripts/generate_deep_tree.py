@@ -22,6 +22,7 @@ KEY = "Positive numeric key."
 PAGE = "Page buffer for the tree page being read."
 SCRATCH = "16-byte buffer receiving the leaf's inclusive upper key."
 BITMAP = "Page number of the allocation bitmap."
+FREED = "Buffer receiving a count and the page numbers that left the tree, as int64 values."
 ALLOCATION = ("Page buffer for the bitmap.", "Page buffer for the allocator's target check.",
               "16-byte buffer for the allocator's page pair.", "Two-page buffer for the staged images.")
 
@@ -66,6 +67,10 @@ def build():
         (14, 6, (routing_page, "Entry to split.", "Inclusive upper key of the left part.",
                  "Child page number for the right part."), "Split a routing entry at a pivot, adding a right child.",
          done),
+        (14, 7, (routing_page, "Left entry of the adjacent pair."),
+         "Merge two adjacent routing ranges, keeping the left child.", "The removed right child page."),
+        (14, 8, (routing_page, "Entry to change.", "New child page number."),
+         "Replace the child of a routing entry.", "The former child page."),
         (18, 4, (write_set, page_id, "Page buffer receiving the page."),
          "Read a staged or stored page into a buffer.", "1 when the page was already staged."),
         (18, 5, (write_set, page_id, "Page buffer to stage."), "Stage a page image in the write set.",
@@ -325,17 +330,82 @@ def build():
              "Stage an insert or replacement, splitting full nodes; on error the write set must be discarded.",
              put_body, "1 for a new key, 0 for a replacement.")
 
+    def child_at(page, index):
+        return field(page, add(entry_offset(index), c(8)))
+
+    def note_body(s, args):
+        freed, page_id = g.values(args, 0, 1)
+        count = s.declare(field(freed, c(0)), "Pages already listed.")
+        s.edge(call(9, 15, freed, add(c(8), g.binary("multiply", v(count), c(8))), page_id))
+        s.edge(call(9, 15, freed, c(0), add(v(count), c(1))))
+        return c(0)
+
+    note_fn = g.helper((FREED, "Page number leaving the tree."), "Add a page to the list of freed pages.",
+                       note_body, "Always 0.")
+
+    def prune_body(s, args):
+        write_set, root, key, page, freed = g.values(args, *range(5))
+        anchor = s.declare(c(0), "Lowest routing page with another child beside the empty leaf.")
+        anchor_index = s.declare(c(0), "Entry of the anchor leading to the empty leaf.")
+        current = s.declare(root, "Page currently held in the buffer.")
+        s.edge(read(write_set, root, page))
+        walk = s.loop(g.eq(is_leaf(page), c(0)))
+        index = walk.declare(g.call(*index_fn, (page, key)), "Routing entry covering the key.")
+        shared, _ = walk.when(g.less(c(1), call(14, 2, page)))
+        shared.edge(g.assign(anchor, v(current)))
+        shared.edge(g.assign(anchor_index, v(index)))
+        walk.edge(g.assign(current, child_at(page, v(index))))
+        walk.edge(read(write_set, v(current), page))
+        removed = s.declare(c(0), "Next page of the chain that leaves the tree.")
+        # A routing root always has two or more children, so such a page exists.
+        s.require(g.less(c(0), v(anchor)), "binary_format_exception")
+        s.edge(read(write_set, v(anchor), page))
+        later, first = s.when(g.less(c(0), v(anchor_index)))
+        later.edge(g.assign(removed, call(14, 7, page, sub(v(anchor_index), c(1)))))
+        # The first entry has no left neighbor: merge the second into it, then take over its child.
+        second = first.declare(child_at(page, c(1)), "Child that takes over the first range.")
+        first.edge(call(14, 7, page, c(0)))
+        first.edge(g.assign(removed, call(14, 8, page, c(0), v(second))))
+        s.edge(stage(write_set, v(anchor), page))
+        walking = s.declare(c(1), "Cleared after listing the leaf.")
+        chain = s.loop(v(walking))
+        chain.edge(g.call(*note_fn, (freed, v(removed))))
+        chain.edge(read(write_set, v(removed), page))
+        last, inner = chain.when(is_leaf(page))
+        last.edge(g.assign(walking, c(0)))
+        inner.edge(g.assign(removed, child_at(page, c(0))))
+        s.edge(read(write_set, root, page))
+        shrinking = s.declare(c(1), "Cleared once the root is a leaf or has several children.")
+        collapse = s.loop(v(shrinking))
+        leaf, routing = collapse.when(is_leaf(page))
+        leaf.edge(g.assign(shrinking, c(0)))
+        single, several = routing.when(g.eq(call(14, 2, page), c(1)))
+        child = single.declare(child_at(page, c(0)), "Only child, whose content moves into the root.")
+        single.edge(g.call(*note_fn, (freed, v(child))))
+        single.edge(read(write_set, v(child), page))
+        single.edge(stage(write_set, root, page))
+        several.edge(g.assign(shrinking, c(0)))
+        return c(0)
+
+    prune_fn = g.helper((WS, ROOT, KEY, PAGE, FREED), "Unlink the empty leaf covering a key and shorten the tree.",
+                        prune_body, "Always 0.")
+
     def delete_body(s, args):
-        write_set, root, key, page, scratch = g.values(args, *range(5))
+        write_set, root, key, page, scratch, freed = g.values(args, *range(6))
+        s.edge(call(9, 15, freed, c(0), c(0)))
         leaf = s.declare(g.call(*locate_fn, (write_set, root, key, page, scratch)), "Leaf covering the key.")
         removed = s.declare(c(0), "Set to 1 when the key existed.")
         present, _ = s.when(at_most(c(0), call(13, 2, page, key)))
         present.edge(call(13, 6, page, key))
         present.edge(stage(write_set, v(leaf), page))
         present.edge(g.assign(removed, c(1)))
+        emptied, _ = present.when(g.eq(call(13, 1, page), c(0)))
+        below, _ = emptied.when(g.eq(g.eq(v(leaf), root), c(0)))
+        below.edge(g.call(*prune_fn, (write_set, root, key, page, freed)))
         return v(removed)
 
-    g.export(4, (WS, ROOT, KEY, PAGE, SCRATCH), "Stage removal of a key; emptied leaves stay in the tree.",
+    g.export(4, (WS, ROOT, KEY, PAGE, SCRATCH, FREED),
+             "Stage removal of a key, unlinking an emptied leaf; the caller must release the listed pages.",
              delete_body, "1 when the key was removed, 0 when absent.")
 
     def next_body(s, args):

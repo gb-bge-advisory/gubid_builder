@@ -28,18 +28,17 @@ one format; the earlier `native-*` and `rooted-*` families were removed.
 | Compile without copying the database | Reads and builds use a SQLite snapshot |
 | Windows publication and recovery | Implemented; native validation pending |
 | Survive interrupted writes | `scripts/qualify_store.py`: killed processes and recoveries leave the old or new state. Power loss is not tested |
-| Return freed space | Emptied or sparse leaves are not merged or freed |
+| Return freed space | Emptied leaves are unlinked and their pages reused. Sparse leaves are not merged; the file does not shrink |
 
 ## Order
 
 1. Done: creation and snapshot (43 s and 24 s at 284,000 nodes), Windows
-   publication and recovery, interrupted-write qualification.
-2. Merge sparse leaves and return empty pages to the allocator, so a database
-   does not grow under repeated changes.
-3. Read without the SQLite snapshot: helper queries and the compiler read
+   publication and recovery, interrupted-write qualification, reuse of emptied
+   leaves.
+2. Read without the SQLite snapshot: helper queries and the compiler read
    records from the trees.
-4. Validate without the snapshot.
-5. Ask the user to approve the switch from SQLite, with the qualification
+3. Validate without the snapshot.
+4. Ask the user to approve the switch from SQLite, with the qualification
    results. After that, language features (roadmap phase 3).
 
 ```console

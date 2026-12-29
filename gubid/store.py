@@ -165,6 +165,7 @@ class _Session:
                 self._buffer(_PAGE) for _ in range(6))
             self.header, self.images = self._buffer(16), self._buffer(2 * _PAGE)
             self.scratch = self._buffer(16)
+            self.freed_buffer, self.freed = self._buffer(_PAGE), []
             self.source, self.value = self._buffer(_MAX_VALUE), self._buffer(_MAX_VALUE)
             self._resources.callback(self._release)
             self._renew()
@@ -235,7 +236,20 @@ class _Session:
                    self.child, self.right, self.left, self.bitmap, self.work, self.header, self.images)
 
     def _delete(self, root, key):
-        return self._call(81, 4, self._write_set, root, key, self.page, self.scratch)
+        removed = self._call(81, 4, self._write_set, root, key, self.page, self.scratch, self.freed_buffer)
+        count = int.from_bytes(self.runtime.read_buffer(self.freed_buffer, 8), "little")
+        if count:
+            listed = self.runtime.read_buffer(self.freed_buffer, 8 + 8 * count)
+            self.freed.extend(int.from_bytes(listed[at:at + 8], "little") for at in range(8, len(listed), 8))
+        return removed
+
+    def _release_freed(self):
+        # Only at commit: a page already staged in this transaction cannot be claimed again.
+        bitmaps = _bitmaps(self.pages())
+        for page in self.freed:
+            bitmap = next(bitmap for bitmap, base in reversed(bitmaps) if base <= page)
+            self._call(26, 2, self._write_set, bitmap, page, self.bitmap)
+        self.freed.clear()
 
     def _keys(self, root):
         key = 0
@@ -327,6 +341,7 @@ class _Session:
 
     def commit(self, name, transaction):
         """Journal the staged pages; `name` must be listed for recovery beforehand."""
+        self._release_freed()
         staged = self.staged()
         with self._temporaries(_PAGE, staged * 8, staged * _PAGE) as buffers:
             self._publish(name, 7, transaction, *buffers)

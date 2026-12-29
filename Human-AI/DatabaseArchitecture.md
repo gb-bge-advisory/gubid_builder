@@ -58,6 +58,10 @@ page. A put takes its pages from one bitmap that still has at least eight free.
   above a bound), 6 `verify` (full check, returns the key count). Parameter and
   return meanings are stored as intentions in the library.
 - `put` stages several pages; on an error, discard the whole write set.
+- `delete` unlinks a leaf it empties and shortens the tree. It lists the pages
+  that left; `store.py` releases them in their bitmaps just before commit,
+  because a page already staged in a transaction cannot be claimed again.
+  The file itself does not shrink; freed pages are reused.
 
 ## Layers
 
@@ -78,7 +82,7 @@ not part of the database.
 
 - Windows publication uses write-through renames instead of directory sync;
   its durability is not crash-tested.
-- Emptied or sparse leaves are not merged or returned to the allocator.
+- Sparse leaves are not merged; only empty ones are returned to the allocator.
 - Creation and the first read after it grow with database size (43 s and 24 s
   at 284,000 nodes); reads and builds use a SQLite snapshot.
 - Graph validation and queries still depend on Python and SQLite
