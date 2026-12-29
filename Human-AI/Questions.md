@@ -323,3 +323,8 @@ Answers given in advance, for the release step.
 The release includes a skill and/or all required documents, so that an AI can
 code in GUBID without anything else.
 
+- The skill is one `SKILL.md` with `name` and `description` front matter, plus
+  the documents it refers to.
+- Release archives cover Linux x86_64 and arm64, Windows x86_64, and macOS
+  arm64 and x86_64.
+
