@@ -251,6 +251,7 @@ def main(argv=None):
             command.add_argument("--link", choices=("shared", "static"), default="shared",
                                  help="Library linkage (default: shared)")
             command.add_argument("--library", action="append", default=[], help="Dependency manifest")
+            command.add_argument("--output", help="Build folder (default: ./build)")
         elif name == "library-id":
             command.add_argument("library_id", type=int)
         elif name == "stdlib-source":
@@ -260,6 +261,8 @@ def main(argv=None):
             command.add_argument("--preview", action="store_true",
                                  help="Validate and roll back the batch; returned IDs are provisional")
             command.add_argument("--max-operations", type=int, help="Maximum top-level graph operations")
+            command.add_argument("--brief", action="store_true",
+                                 help="Print the named IDs, not every created node and edge")
         elif name == "function-inspect":
             command.add_argument("node_id", type=int, help="Function definition node ID")
             command.add_argument("--max-nodes", type=int, help="Maximum distinct nodes visited")
@@ -320,6 +323,12 @@ def main(argv=None):
     return _dispatch(args)
 
 
+def _print_batch_result(result, brief):
+    if brief:
+        result = {key: value for key, value in result.items() if key not in ("nodes", "edges", "shifts")}
+    print(json.dumps(result, indent=2))
+
+
 def _run_on_store(args):
     """Run an ordinary helper or compiler command on a GUBID database directory."""
     from .store import Store
@@ -335,7 +344,7 @@ def _run_on_store(args):
             else:
                 with open(args.batch, encoding="utf-8") as source:
                     document = json.load(source)
-            print(json.dumps(store.apply(document, max_operations=args.max_operations), indent=2))
+            _print_batch_result(store.apply(document, max_operations=args.max_operations), args.brief)
             return 0
         if args.command == "store-export":
             store.export(args.output)
@@ -404,8 +413,8 @@ def _dispatch(args):
             else:
                 with open(args.batch, encoding="utf-8") as source:
                     document = json.load(source)
-            print(json.dumps(apply_batch(args.path, document, preview=args.preview,
-                                         max_operations=args.max_operations), indent=2))
+            _print_batch_result(apply_batch(args.path, document, preview=args.preview,
+                                            max_operations=args.max_operations), args.brief)
             return 0
         if args.command == "function-show":
             sys.stdout.write(show_functions(args.path, args.node_ids, export_ids=args.export, show_ids=args.ids))
@@ -493,7 +502,8 @@ def _dispatch(args):
             return 0
         if args.command == "library-build":
             source, obj, archive, manifest = build_library(
-                args.path, args.name, args.cc, args.ar, linkage=args.link, libraries=args.library
+                args.path, args.name, args.cc, args.ar, linkage=args.link, libraries=args.library,
+                output_root=args.output
             )
             print(f"Generated data: {source}, {obj}, {manifest}\nLibrary: {archive}")
             return 0

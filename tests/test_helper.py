@@ -2899,13 +2899,14 @@ class HelperTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "both block and position"):
             apply_batch(self.path, self.batch(invalid))
         with closing(sqlite3.connect(self.path)) as connection, connection:
-            connection.execute("UPDATE metadata SET language_version = 22")
-        with self.assertRaisesRegex(ValueError, "Require nodes require language registry version 23"):
-            apply_batch(self.path, self.batch(operations, profile="executable", semantic=True))
-        with closing(sqlite3.connect(self.path)) as connection, connection:
-            connection.execute("UPDATE metadata SET language_version = 23")
-        self.assertEqual(export_json(self.path), before)
+            connection.execute("UPDATE metadata SET language_version = 7")
+        old = export_json(self.path)
+        self.assertEqual(apply_batch(self.path, self.batch(operations, profile="executable", semantic=True),
+                                     preview=True)["language_version"], 23)
+        self.assertEqual(export_json(self.path), old)
         applied = apply_batch(self.path, self.batch(operations, profile="executable", semantic=True))
+        self.assertEqual(applied["language_version"], 23)
+        self.assertNotEqual(export_json(self.path), before)
         function = next(item for item in inspect_function(self.path, applied["aliases"]["main"])["functions"]
                         if item["node_id"] == applied["aliases"]["main"])
         self.assertEqual(sum(item["kind"] == K.REQUIRE for item in function["exception_constructs"]), 2)

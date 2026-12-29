@@ -257,7 +257,9 @@ same filters and ordering.
 Operand fields also accept an expression written in place, such as
 `{"add": [{"var": "total"}, {"int": 1}]}`, and `standard_function` imports a
 bundled function with its intentions; both are described in the
-[authoring guide](AuthoringGuide.md).
+[authoring guide](AuthoringGuide.md). A batch using `require`, `checked_call`,
+`buffer_scope`, `throw`, `try`, `try_statement` or `aggregate_type` on a program
+with an older language version raises it to the current one.
 
 `python -m gubid graph-apply DB BATCH.json` applies a JSON batch atomically;
 use `-` instead of the filename to read standard input. Add `--preview` to

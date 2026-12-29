@@ -32,13 +32,15 @@ python3 -m gubid edges PROGRAM BLOCK_ID              # statement positions in a 
 In the output, `fN` is function node `N`, `pN` the parameter definition `N`,
 `vN` the variable `N`, `L5:3` an imported library function, and `[N]` the node
 of a statement. `--ids` adds `@N` to each expression and `# block N` lines.
-`PROGRAM` is a GUBID database directory; `store-init DIRECTORY` creates one.
+`PROGRAM` is a GUBID database directory; `store-init DIRECTORY` creates one. The
+commands keep their own caches inside it (`runtime/`, `snapshot/`); leave them.
 
 ## Change a program
 
 `graph-apply PROGRAM BATCH.json` applies a list of operations as one atomic
 change: all succeed or nothing changes. An error names the failing operation
-and its missing or unknown fields. Add `--preview` to try it without saving.
+and its missing or unknown fields. Add `--preview` to try it without saving, and
+`--brief` to print only the named IDs.
 
 `"as"` names what an operation creates. Later or earlier operations of the same
 batch use that name; existing nodes are written as their numeric ID. The result
@@ -77,6 +79,14 @@ A statement is attached with `"block"` and a free `"position"`.
 
 A new block is `{"op": "node", "as": "name", "kind": 4}`. To leave a loop, call
 its ghost: `{"op":"call","as":"x","function":"stop","arguments":[],"block":...,"position":...}`.
+
+`require` raises when its condition is 0. To raise inside an expression, use
+`{"op": "throw", "as": "missing", "exception": 10, "result_type": 1}` and use
+`"missing"` as a value, for example as the value of a `return` inside an `if`.
+
+A program made with an older language version is upgraded when a batch uses a
+builder that needs a newer one (`require`, `checked_call`, ...); the result then
+reports `language_version`. Upgrading never changes what existing code does.
 
 Built-ins that statements use must exist once in the program:
 `{"op": "ensure_builtins", "ids": [...]}` with `19` for `if`, `23` for `while`,
@@ -176,7 +186,10 @@ It writes `build/test-versions/gubid-lib-ID-NAME.so` (`.dll`, `.dylib`), the
 libraries it needs beside it, and `NAME.h`. Each export `E` is
 `int64_t gubid_lib_ID_fn_E(parameters..., int64_t *result)`. It returns 0 on
 success, 1 for int64 overflow, otherwise the ID of the raised exception type.
-Names are never overwritten: use a new one for each build. From Python:
+Names are never overwritten: use a new one for each build. `--output DIR` writes
+under `DIR` instead of `./build`. A `text` parameter is passed by value as
+`{const unsigned char *data; size_t length;}` (UTF-8, not NUL-terminated); the
+header declares it. From Python:
 
 ```python
 import ctypes

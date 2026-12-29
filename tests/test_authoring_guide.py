@@ -57,6 +57,13 @@ class AuthoringGuideTests(unittest.TestCase):
             gubid("store-init", "program")
             names = apply(json.loads(re.search(r"```json\n(.*?)```", guide, re.DOTALL)[1]))
             self.assertEqual(json.loads(gubid("intention-gaps", "program"))["gaps"], [])
+            Path(directory, "brief.json").write_text(json.dumps(
+                {"format": "gubid-graph-batch", "version": 1,
+                 "operations": [{"op": "node", "as": "spare", "kind": 4}]}), encoding="utf-8")
+            brief = json.loads(gubid("graph-apply", "program", "brief.json", "--preview", "--brief"))
+            self.assertEqual(sorted(brief), ["aliases", "format", "preview", "version"])
+            gubid("library-build", "program", "--name", "elsewhere", "--output", "out")
+            self.assertTrue(Path(directory, "out", "test-versions", "elsewhere.h").is_file())
             self.assertEqual(built("guide", 3), (0, 14))
             self.assertEqual(built("negative", -1)[0], 18)
 

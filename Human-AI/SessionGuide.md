@@ -18,9 +18,11 @@ status changes, and keep history elsewhere.
 - Graph operations in GUBID: record handling (library 82) and the structural
   graph check used by `store-check` (library 83) are done. Applying changes and
   queries is the helper itself, so it moves with self-hosting.
-- Now: priority B below. Evaluation round 1 passed (3 of 3 agents); the obstacles
-  they reported are being removed ([results](../evaluation/results.md)). Language
-  items stay need-driven ([plan](CodingInGubid.md#language-evolution-plan)).
+- Now: priority B below. Evaluation rounds 1 and 2 passed (3 of 3 agents each;
+  round 2 needed fewer calls). Open obstacles are listed in
+  [results](../evaluation/results.md); programs are written using
+  [AuthoringGuide.md](AuthoringGuide.md). Language items stay need-driven
+  ([plan](CodingInGubid.md#language-evolution-plan)).
 - Questions waiting for the user: `autopilot_piloting/questions/`.
 - An AI must be able to understand existing code from the database and helpers
   alone.

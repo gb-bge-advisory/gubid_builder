@@ -473,10 +473,28 @@ def _apply_batch(document, connect, owned, *, preview=False, max_operations=None
         raise ValueError(message) from error
 
 
+_BUILDER_VERSIONS = {"throw": 3, "try": 3, "try_statement": 3, "aggregate_type": 14,
+                     "checked_call": 16, "buffer_scope": 16, "require": 23}
+
+
+def _raise_language_version(connection, operations):
+    """Upgrade the program when a builder needs a newer language version, as binding does.
+
+    Versions only enable features, so existing code keeps its meaning. Return the new
+    version, or None when nothing changed.
+    """
+    needed = max((_BUILDER_VERSIONS.get(operation["op"], 0) for operation in operations), default=0)
+    current = connection.execute("SELECT language_version FROM metadata WHERE singleton = 1").fetchone()
+    if current is None or current[0] not in range(1, needed):
+        return None
+    connection.execute("UPDATE metadata SET language_version = ? WHERE singleton = 1",
+                       (REGISTRY["language_version"],))
+    return REGISTRY["language_version"]
+
+
 def _apply_positioned(document, connect, owned, position, *, preview, max_operations):
     operations, profile, semantic = _validate_batch_document(
         document, max_operations=max_operations, position=position)
-
     with (closing(connect()) if owned else nullcontext(connect())) as connection:
         connection.execute("BEGIN IMMEDIATE")
         try:
@@ -1353,6 +1371,7 @@ def _apply_positioned(document, connect, owned, position, *, preview, max_operat
             issues = _validate_connection(connection, profile)
             if issues:
                 raise ValueError("; ".join(issues))
+            raised = _raise_language_version(connection, operations)
             if semantic:
                 from .compiler import _Compiler
                 compiler = _Compiler(connection, profile)
@@ -1362,6 +1381,8 @@ def _apply_positioned(document, connect, owned, position, *, preview, max_operat
                       "aliases": {alias: node for alias, node in aliases.items()
                                   if not alias.startswith("__gubid_inline_")},
                       "nodes": created, "edges": edges, "shifts": shifts}
+            if raised:
+                result["language_version"] = raised
             if document.get("allow_unimplemented", False):
                 result["unimplemented"] = sorted(compiler.unimplemented)
             if preview:
