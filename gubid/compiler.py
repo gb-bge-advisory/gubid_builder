@@ -277,6 +277,8 @@ class _Compiler:
             for child, parent in REGISTRY["exception_parents"].items()
         }
         self.uses_catch = False
+        self.allow_unimplemented = False
+        self.unimplemented = []
 
     def node(self, node_id, expected):
         kind, active = self.nodes[node_id]
@@ -1085,7 +1087,10 @@ class _Compiler:
         if function_body:
             if self.language_version < 5 and len(statements) != 1:
                 raise CompileError("Multiple statements require language registry version 5")
-            if not statements or self.nodes[statements[-1]][0] != K.FUNCTION_CALL:
+            if not statements:
+                raise CompileError(f"Block {node_id} must end with its function's return ghost; "
+                                   "an empty body is unimplemented and needs --allow-unimplemented")
+            if self.nodes[statements[-1]][0] != K.FUNCTION_CALL:
                 raise CompileError(f"Block {node_id} must end with its function's return ghost")
             target, _ = self.children(statements[-1], (REFERENCE, CONTAINMENT))
             if target != ghost:
@@ -1262,6 +1267,20 @@ class _Compiler:
             raise CompileError("Return ghost argument does not match the function result")
         if ghost_arguments[0] <= RESERVED_NODE_ID_MAX:
             raise CompileError("The return ghost must have its own argument definition")
+        if self.allow_unimplemented and self.nodes[block][0] == K.BLOCK and not self.children(block):
+            self.node(block, K.BLOCK)
+            self.unimplemented.append(function_id)
+            params = "".join(f"{self.c_type(self.definition_types[definition])} p{index}, "
+                             for index, definition in enumerate(definitions))
+            unused = "".join(f"    (void)p{index};\n" for index in range(len(definitions)))
+            self.functions[function_id] = (
+                f"static int64_t gubid_fn_{function_id}({params}{self.c_type(return_type)} *result) {{\n"
+                + unused + "    (void)result;\n"
+                + f'    fputs("GUBID error: function {function_id} is not implemented\\n", stderr);\n'
+                + "    exit(1);\n}\n"
+            )
+            self.compiling.remove(function_id)
+            return
         saved_lines, self.lines = self.lines, []
         saved_error_label, self.error_label = self.error_label, f"function_error_{function_id}"
         saved_parameters, self.parameters = self.parameters, {
@@ -1361,6 +1380,7 @@ static int gubid_add(int64_t a, int64_t b, int64_t *result) {
             )
         return (
             "#include <stdint.h>\n#include <stddef.h>\n#include <inttypes.h>\n#include <stdio.h>\n"
+            + ("#include <stdlib.h>\n" if self.unimplemented else "")
             + "typedef struct { const unsigned char *data; size_t length; } gubid_text;\n"
             + "typedef struct { const unsigned char *data; size_t length; } gubid_bytes;\n"
             + "".join(
@@ -1429,21 +1449,31 @@ static int gubid_add(int64_t a, int64_t b, int64_t *result) {
         return self.render() + wrappers
 
 
-def compile_c(path):
+def compile_c(path, unimplemented=None):
     """Compile one consistent database snapshot to portable C source."""
-    return compile_executable(path)[0]
+    return compile_executable(path, unimplemented=unimplemented)[0]
 
 
-def compile_executable(path, include_signatures=False):
+def compile_executable(path, include_signatures=False, unimplemented=None):
+    """Compile an executable.
+
+    Passing a list as unimplemented allows empty function bodies, which fail only
+    when called, and appends (function ID, intention) for each one.
+    """
     with closing(sqlite3.connect(_uri(path, "ro"), uri=True)) as connection:
         connection.execute("BEGIN")
         _check_version(connection)
-        return _compile_executable_connection(connection, include_signatures=include_signatures)
+        return _compile_executable_connection(connection, include_signatures=include_signatures,
+                                              unimplemented=unimplemented)
 
 
-def _compile_executable_connection(connection, *, include_signatures=False):
+def _compile_executable_connection(connection, *, include_signatures=False, unimplemented=None):
     compiler = _Compiler(connection)
+    compiler.allow_unimplemented = unimplemented is not None
     source = compiler.compile()
+    for function_id in sorted(compiler.unimplemented):
+        unimplemented.append((function_id, connection.execute(
+            "SELECT intention FROM raw_nodes WHERE id = ?", (function_id,)).fetchone()[0]))
     result = source, sorted(compiler.imports_used)
     signatures = {key: compiler.external_signature(value) for key, value in compiler.user_signatures.items()}
     return (*result, signatures) if include_signatures else result

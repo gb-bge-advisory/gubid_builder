@@ -278,6 +278,10 @@ transaction. Example:
 }
 ```
 
+With semantic executable validation, `"allow_unimplemented":true` accepts
+empty function bodies and returns their IDs as `unimplemented`; see
+[IntegerSubset.md](IntegerSubset.md#development-builds-with-unimplemented-functions).
+
 `node` operations require a numeric `kind` and either an explicit numeric `id`
 or a transaction-local `as` alias for an automatically allocated ID. Optional
 fields are `intention`, `activated` and `value` for a typed constant.

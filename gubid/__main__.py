@@ -28,6 +28,13 @@ _STORE_READS = frozenset((
     "edges", "edges-batch", "graph-query-batch", "intention-graph", "intention-gaps", "build", "library-build",
 ))
 _STORE_WRITES = frozenset(("intention-set", "library-id", "library-export", "library-bind"))
+_UNIMPLEMENTED_HELP = "Development build: empty function bodies warn and fail only when called"
+
+
+def _warn_unimplemented(functions):
+    for function_id, intention in functions or ():
+        print(f"Warning: function {function_id} is not implemented: {intention or '(no intention)'}",
+              file=sys.stderr)
 
 
 def _edge_page_requests(document, max_requests, max_total_results):
@@ -213,7 +220,10 @@ def main(argv=None):
             command.add_argument("--max-scanned-edges", type=int, help="Maximum adjacent records consumed with --page")
         elif name == "import":
             command.add_argument("json_path", help="Path to interchange JSON")
+        elif name == "compile-c":
+            command.add_argument("--allow-unimplemented", action="store_true", help=_UNIMPLEMENTED_HELP)
         elif name == "build":
+            command.add_argument("--allow-unimplemented", action="store_true", help=_UNIMPLEMENTED_HELP)
             command.add_argument("--name", required=True, help="Unique test version name")
             command.add_argument("--cc", default="gcc" if os.name == "nt" else "cc",
                                  help="C compiler executable")
@@ -452,14 +462,19 @@ def _dispatch(args):
             create_control_example(args.path)
             print(f"Created control-flow example database: {args.path}")
             return 0
+        if args.command in ("compile-c", "build"):
+            unimplemented = [] if args.allow_unimplemented else None
         if args.command == "compile-c":
-            print(compile_c(args.path), end="")
+            source = compile_c(args.path, unimplemented)
+            _warn_unimplemented(unimplemented)
+            print(source, end="")
             return 0
         if args.command == "build":
             source, executable = build(
                 args.path, args.name, args.cc, args.windows, libraries=args.library, ar=args.ar,
-                linkage=args.link
+                linkage=args.link, unimplemented=unimplemented
             )
+            _warn_unimplemented(unimplemented)
             print(f"Generated data: {source}\nTest executable: {executable}")
             return 0
         if args.command == "library-build":

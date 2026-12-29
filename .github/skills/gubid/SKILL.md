@@ -106,6 +106,9 @@ shared or static GUBID libraries. Registry versions and exact grammar:
   `store-export DIRECTORY NEW.sqlite` writes it back. Read, build and authoring
   commands (`graph-apply`, `intention-set`, `library-id`, `library-export`,
   `library-bind`) accept it; `store-check DIRECTORY` verifies it.
+- To build a program that is still being written, leave missing function bodies
+  empty and use `build --allow-unimplemented` (graph batches:
+  `"allow_unimplemented":true` with semantic executable validation).
 - Check intentions with `intention-gaps DATABASE`. Set a function's parameter
   and return intentions with
   `{"op":"signature_intentions","function":ID,"parameters":[...],"result":"..."}`.

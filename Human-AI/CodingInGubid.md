@@ -37,7 +37,8 @@ database holds a limited number of them.
    the owning function and position. The `signature_intentions` graph operation
    sets a function's parameter and return intentions together.
 7. **Test at the public boundary**, table-driven, comparing with SQLite; keep
-   focused tests for failure and rollback paths.
+   focused tests for failure and rollback paths. While functions are missing,
+   leave their bodies empty and build with `--allow-unimplemented`.
 8. **Extend the helper, do not write one-off scripts.** A missing way to
    inspect or change code becomes a helper command or graph operation, so the
    next AI finds it.
@@ -90,9 +91,9 @@ registry version, compiler, helper, validation and tests in one step.
 |-------|--------|-----|------|
 | 1 | `require` node: condition and exception type | Removes the helper function and records intent | Done (registry 23) |
 | 2 | Direct record field read node, like a variable value | Makes records as cheap as arguments (rule 5) | Before records replace long signatures |
-| 3 | Named constant definitions, referenced instead of repeated | Layout sizes and limits get one definition and an intention | With item 1 |
+| 3 | Named constants | Layout sizes and limits get one definition and an intention | Already expressible: give one constant node an intention and use it everywhere |
 | 4 | Records crossing library boundaries without local redeclaration | Context records between libraries | After item 2 |
-| 5 | Incomplete-prototype development mode ([LanguageVision.md](LanguageVision.md)) | Incremental authoring of a program that does not compile yet | After the helper works on the GUBID database |
+| 5 | Incomplete-prototype development mode ([IntegerSubset.md](IntegerSubset.md#development-builds-with-unimplemented-functions)) | Incremental authoring of a program that does not compile yet | Done (`--allow-unimplemented`) |
 
 Not planned: human-readable source syntax, or features only the Python
 generators would use.

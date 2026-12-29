@@ -19,9 +19,11 @@ functions give explicit identity and scope to transfers such as each
 function's return and each loop's break/continue. Calls must not depend on
 the order in which definitions were created in the database.
 
-Explore a distinct development compilation mode that permits unimplemented
-function prototypes with warnings and produces an error only if one is
-executed. Passing a function's return ghost to another function as a nonlocal
+A distinct development build (`--allow-unimplemented`) permits unimplemented
+functions with warnings and produces an error only if one is
+executed; see
+[IntegerSubset.md](IntegerSubset.md#development-builds-with-unimplemented-functions).
+Passing a function's return ghost to another function as a nonlocal
 transfer capability is an idea for later analysis, not a defined feature.
 The existing strict compilation and control-transfer semantics remain in
 effect until an alternative is designed and implemented.

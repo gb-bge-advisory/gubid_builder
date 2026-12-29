@@ -299,6 +299,19 @@ other semantics remain unspecified. Executable builds reject databases with
 exported functions rather than silently dropping their external interface.
 Library builds and local-to-external binding are documented in `Libraries.md`.
 
+## Development builds with unimplemented functions
+
+For incremental authoring, a function with a valid prototype and return ghost
+but an **empty body block** is unimplemented. Strict builds (the default)
+reject it. `build` and `compile-c` with `--allow-unimplemented` compile it to a
+stub and print one warning, with the function's intention, for each
+unimplemented function reachable from the entry. If the stub is called, the
+program prints an error and exits with status 1. This is not a GUBID exception:
+no catch handles it and cleanup blocks do not run. Partly written bodies,
+libraries and `library-build` stay strict. A graph batch with
+`"profile":"executable", "semantic":true, "allow_unimplemented":true` checks
+the finished parts and returns the `unimplemented` function IDs.
+
 ## Generated C
 
 `python3 -m gubid build program.sqlite --name test-001` stores generated C

@@ -350,7 +350,7 @@ def _unresolved_standard_imports(imports, manifests):
 
 
 def build(database, name, cc="cc", windows=False, output_root=None, libraries=(), ar="ar",
-          linkage="static"):
+          linkage="static", unimplemented=None):
     """Generate C and a test executable without replacing previous versions."""
     if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_-]*", name):
         raise ValueError("Build name must use only letters, digits, underscores or hyphens")
@@ -361,7 +361,8 @@ def build(database, name, cc="cc", windows=False, output_root=None, libraries=()
     executable = root / "test-versions" / f"{name}{'.exe' if windows or os.name == 'nt' else ''}"
     if source.exists() or source.is_symlink() or executable.exists() or executable.is_symlink():
         raise FileExistsError(f"Build version {name!r} already exists")
-    generated, imports, signatures = compile_executable(database, include_signatures=True)
+    generated, imports, signatures = compile_executable(database, include_signatures=True,
+                                                        unimplemented=unimplemented)
     identities = {}
     for library_id, _, source_kind, bundle_version in imports:
         identity = (source_kind, bundle_version)

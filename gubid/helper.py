@@ -145,7 +145,7 @@ def _apply_batch_connection(connection, document):
 
 
 def _validate_batch_document(document, *, max_operations=None):
-    _fields(document, ("format", "version", "operations"), ("profile", "semantic"))
+    _fields(document, ("format", "version", "operations"), ("profile", "semantic", "allow_unimplemented"))
     if document["format"] != "gubid-graph-batch" or type(document["version"]) is not int or document["version"] != 1:
         raise ValueError("Unsupported graph batch format")
     operations = document["operations"]
@@ -158,6 +158,9 @@ def _validate_batch_document(document, *, max_operations=None):
             raise ValueError("Graph batch operation count exceeds limit")
     if semantic and profile not in ("executable", "library"):
         raise ValueError("Semantic validation requires an executable or library profile")
+    allow = document.get("allow_unimplemented", False)
+    if type(allow) is not bool or (allow and not (semantic and profile == "executable")):
+        raise ValueError("allow_unimplemented requires semantic executable validation")
     used_strings = set()
     if any(isinstance(item, dict) and item.get("op") in ("buffer_scope", "file_scope")
            for item in operations):
@@ -705,7 +708,9 @@ def _apply_batch(document, connect, owned, *, preview=False, max_operations=None
                 node_id = reference(value)
                 row = connection.execute("SELECT kind FROM raw_nodes WHERE id = ?", (node_id,)).fetchone()
                 if row is None or row[0] not in (K.BUILTIN_TYPE, K.AGGREGATE_TYPE):
-                    raise ValueError(f"Node {node_id} is not a built-in type or aggregate type")
+                    raise ValueError(f"Node {node_id} is not a built-in type or aggregate type"
+                                     + (" (create built-in nodes with ensure_builtins)"
+                                        if node_id <= RESERVED_NODE_ID_MAX and row is None else ""))
                 return node_id
 
             edges, shifts = ensured_edges, []
@@ -1169,9 +1174,12 @@ def _apply_batch(document, connect, owned, *, preview=False, max_operations=None
             if semantic:
                 from .compiler import _Compiler
                 compiler = _Compiler(connection, profile)
+                compiler.allow_unimplemented = document.get("allow_unimplemented", False)
                 compiler.compile() if profile == "executable" else compiler.compile_library()
             result = {"format": "gubid-graph-batch-result", "version": 1,
                       "aliases": aliases, "nodes": created, "edges": edges, "shifts": shifts}
+            if document.get("allow_unimplemented", False):
+                result["unimplemented"] = sorted(compiler.unimplemented)
             if preview:
                 connection.rollback()
                 result["preview"] = True

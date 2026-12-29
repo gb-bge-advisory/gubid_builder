@@ -2817,6 +2817,52 @@ class HelperTests(unittest.TestCase):
                                         check=True).stdout, "42\n")
 
     @unittest.skipUnless(CC, "C compiler required")
+    def test_development_build_fails_only_when_an_unimplemented_function_is_called(self):
+        operations = [
+            {"op": "ensure_builtins", "ids": [BUILTINS["int64_type"], BUILTINS["exception"],
+                                              BUILTINS["and_int64"]]},
+            {"op": "function", "as": "main", "body_as": "body", "return_as": "return",
+             "return_argument_as": "result", "result_type": BUILTINS["int64_type"], "arguments": []},
+            {"op": "function", "as": "later", "body_as": "later_body", "return_as": "later_return",
+             "return_argument_as": "later_result", "result_type": BUILTINS["int64_type"],
+             "arguments": [{"as": "input", "type": BUILTINS["int64_type"]}],
+             "intention": "Compute the pending value."},
+            {"op": "call", "as": "pending", "function": "later",
+             "arguments": [{"definition": "input", "value": "flag"}]},
+            {"op": "binary", "as": "guarded", "operator": "and", "left": "flag", "right": "pending"},
+            {"op": "try", "as": "caught", "body": "guarded",
+             "catches": [{"type": BUILTINS["exception"], "value": "answer"}], "finally": "answer"},
+            {"op": "return", "as": "done", "ghost": "return", "definition": "result",
+             "value": "caught", "block": "body", "position": 0},
+            {"op": "node", "as": "flag", "kind": int(K.INTEGER_CONSTANT), "value": 0},
+            {"op": "node", "as": "answer", "kind": int(K.INTEGER_CONSTANT), "value": 42},
+            {"op": "entry", "node": "main"},
+        ]
+        with self.assertRaisesRegex(ValueError, "unimplemented"):
+            apply_batch(self.path, self.batch(operations, profile="executable", semantic=True))
+        with self.assertRaisesRegex(ValueError, "allow_unimplemented requires"):
+            apply_batch(self.path, self.batch(operations, allow_unimplemented=True))
+        applied = apply_batch(self.path, self.batch(operations, profile="executable", semantic=True,
+                                                    allow_unimplemented=True))
+        later = applied["aliases"]["later"]
+        self.assertEqual(applied["unimplemented"], [later])
+        with self.assertRaisesRegex(ValueError, "unimplemented"):
+            build(self.path, "strict", cc=CC, output_root=self.root / "build")
+
+        def run(name):
+            warnings = []
+            _, executable = build(self.path, name, cc=CC, output_root=self.root / "build",
+                                  unimplemented=warnings)
+            self.assertEqual(warnings, [(later, "Compute the pending value.")])
+            return subprocess.run([str(executable)], capture_output=True, text=True)
+
+        self.assertEqual(run("skipped").stdout, "0\n")
+        apply_batch(self.path, self.batch([{"op": "constant", "node": applied["aliases"]["flag"], "value": 1}]))
+        called = run("called")
+        self.assertEqual((called.returncode, called.stdout), (1, ""))
+        self.assertIn(f"function {later} is not implemented", called.stderr)
+
+    @unittest.skipUnless(CC, "C compiler required")
     def test_require_statement_and_value_throw_when_condition_is_zero(self):
         operations = [
             {"op": "ensure_builtins", "ids": [BUILTINS["overflow_exception"]]},

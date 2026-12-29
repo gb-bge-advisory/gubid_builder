@@ -13,7 +13,11 @@ status changes, and keep history elsewhere.
   two-level/value-tree libraries are removed.
 - The switch from SQLite is approved and made (2026-12-29): new code is kept in
   a GUBID database directory (`store-init`; `store-export` is the way back).
-- Next: language features (roadmap phase 3).
+- Phase 3 language features done: `require` node (registry 23) and development
+  builds with empty function bodies (`--allow-unimplemented`).
+- Next: the remaining [language evolution plan](CodingInGubid.md#language-evolution-plan)
+  items (direct record field read, records across libraries) when a library
+  needs them.
 - An AI must be able to understand existing code from the database and helpers
   alone.
 - Windows publication and recovery passed native validation; durability there

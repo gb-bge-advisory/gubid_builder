@@ -111,9 +111,9 @@ cross-build or Linux-only success does not satisfy this gate.
 Once the database switch is qualified and approved, resume the broader
 language roadmap: remaining types and operations, memory and error models,
 semantic validation, libraries, optimizer, tooling and platform support.
-Retain forward references and scoped ghost identities. Investigate a separate
-warning-oriented development compilation mode for unimplemented prototypes;
-design runtime failure, signatures and interactions with strict builds before
-implementation. Treat cross-function transfer capabilities as exploratory.
+Retain forward references and scoped ghost identities. The warning-oriented
+development build for unimplemented prototypes is done (see
+[IntegerSubset.md](IntegerSubset.md#development-builds-with-unimplemented-functions)).
+Treat cross-function transfer capabilities as exploratory.
 Self-hosting and WebAssembly remain later goals. Continue updating the helper,
 skill, knowledge graph, tests and progress table with each significant step.
