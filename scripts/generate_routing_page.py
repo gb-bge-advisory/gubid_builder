@@ -9,6 +9,7 @@ HEADER = 32
 ENTRY = 16
 MAX_ENTRIES = (PAGE_SIZE - HEADER) // ENTRY
 MAX_KEY = 2**63 - 1
+NOTE = 2  # buffer note holding a validated routing page's entry count
 
 
 def build():
@@ -19,6 +20,13 @@ def build():
     g.imports.append({"local_node_id": function, "library_id": 6,
                       "external_id": 15, "source": 1, "bundle_version": 7})
     g.native[(6, 15)] = function, definitions
+    for operation, count in ((26, 2), (27, 3)):
+        function = g.node(K.EXTERNAL_FUNCTION, f"Call positioned-buffer operation {operation}.")
+        prototype, definitions = g.prototype(("int64",) * count, "int64")
+        g.edge(function, prototype, 1, 0)
+        g.imports.append({"local_node_id": function, "library_id": 6,
+                          "external_id": operation, "source": 1, "bundle_version": 7})
+        g.native[(6, operation)] = function, definitions
     fields = {}
     for operation, count in ((14, 2), (15, 3)):
         function = g.node(K.EXTERNAL_FUNCTION, f"Call page-library operation {operation}.")
@@ -92,6 +100,14 @@ def build():
     def validate(block, args):
         s = Steps(block)
         state = s.declare(c(0), "Reject malformed routing pages.")
+        noted = s.declare(g.native_call(6, 26, a(args, 0), c(NOTE)),
+                          "Reuse the result for content already validated.")
+        fresh, cached = s.branch(eq(v(noted), c(0)))
+        cached.edge(g.assign(state, v(noted)))
+        check_page(fresh, args, state)
+        return v(state), s.position
+
+    def check_page(s, args, state):
         s.require(eq(g.native_call(6, 11, a(args, 0)), c(PAGE_SIZE)), state, "bounds_exception")
         for index, byte in enumerate(MAGIC):
             s.require(eq(g.native_call(6, 12, a(args, 0), c(index)), c(byte)),
@@ -117,7 +133,8 @@ def build():
         loop.edge(g.assign(previous, v(upper)))
         loop.edge(g.assign(cursor, op("add", v(cursor), c(1))))
         s.require(eq(v(previous), c(MAX_KEY)), state, "binary_format_exception")
-        return v(count), s.position
+        s.edge(g.assign(state, v(count)))
+        s.edge(g.native_call(6, 27, a(args, 0), c(NOTE), v(count)))  # A valid count is positive.
 
     valid_fn, valid_args = g.function(2, ("int64",), "int64",
                                       "Validate a routing page and return its entry count.", validate)

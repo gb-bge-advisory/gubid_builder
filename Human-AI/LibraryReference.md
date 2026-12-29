@@ -109,8 +109,8 @@ Call an operation as `library:operation` (for example 6:28).
 | 23 | `(int64, int64, text, text, text) -> int64` | Check that locked database and journal handles match their names in one trusted directory. |
 | 24 | `(int64, int64, text, text, text) -> int64` | Remove the checked locked journal name and request directory synchronization. |
 | 25 | `(int64, text, text, text) -> int64` | Discover and exclusively lock a regular journal alongside the locked database, or return zero if absent. |
-| 26 | `(int64, int64) -> int64` | Return the caller value noted on an unchanged byte buffer for one of four kinds, or zero; any write clears notes. |
-| 27 | `(int64, int64, int64) -> int64` | Note a caller value derived from a byte buffer's current content, until the buffer is next written. |
+| 26 | `(int64, int64) -> int64` | Return the caller value noted on an unchanged byte buffer for one of four kinds, or zero; a write clears notes, and a 4096-byte page recalls notes made on identical content. |
+| 27 | `(int64, int64, int64) -> int64` | Note a caller value derived only from a byte buffer's current content. |
 | 28 | `(int64, int64) -> int64` | Read a nonnegative little-endian int64 at a checked byte-buffer offset. |
 
 ## Library 7 (`int64-vector.json`)

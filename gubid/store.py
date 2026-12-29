@@ -46,6 +46,10 @@ _SEGMENT = (_PAGE - 36) * 8
 # No single put allocates more pages than this.
 _RESERVE = 8
 _WRITE_SET_PAGES = 4096
+# Import may span transactions, and a smaller write set makes each operation on it cheaper.
+_IMPORT_WRITE_SET_PAGES = 512
+# Room left in a write set for pages staged beyond a record's own estimate.
+_WRITE_SET_MARGIN = 64
 _CACHE_PAGES = 1024
 _MAX_VALUE = 1024
 _INLINE = _MAX_VALUE - 1
@@ -109,9 +113,10 @@ def _new_bitmap(call, buffer, base, count):
 class _Session:
     """Record access to one recovered database through a private write set."""
 
-    def __init__(self, runtime, recovered, identity, directory):
+    def __init__(self, runtime, recovered, identity, directory, write_pages=_WRITE_SET_PAGES):
         self.runtime, self.cache = runtime, recovered.cache
         self.identity, self.directory = identity, directory
+        self.write_pages = write_pages
         self._resources = ExitStack()
         self._write_set = None
         self._current, self._headroom = 0, 0
@@ -148,7 +153,7 @@ class _Session:
 
     def _renew(self):
         self._release()
-        self._write_set = self._call(18, 1, self.cache, _WRITE_SET_PAGES)
+        self._write_set = self._call(18, 1, self.cache, self.write_pages)
 
     def staged(self):
         return self._call(18, 3, self._write_set)
@@ -209,8 +214,9 @@ class _Session:
         length, first = (int.from_bytes(value[at:at + 8], "little") for at in (1, 9))
         return range(first, first + (length + _MAX_VALUE - 1) // _MAX_VALUE)
 
-    def put(self, table, key, data):
-        old = self._chunks(self._get(2 + table, key))
+    def put(self, table, key, data, *, new=False):
+        """Store one record; `new` promises the key is absent, saving a lookup."""
+        old = range(0) if new else self._chunks(self._get(2 + table, key))
         count = 0 if len(data) <= _INLINE else (len(data) + _MAX_VALUE - 1) // _MAX_VALUE
         if count > len(old):
             first = int.from_bytes(self._get(_CHUNK_ROOT, 1), "little")
@@ -335,13 +341,17 @@ class Store:
             state = {"format": "gubid-store", "version": VERSION, "identity": identity,
                      "journal": "tx-0.journal", "transaction": 1}
             store._create_file(identity, _pages_for(edits))
-            with store._session(state) as session:
+            # Pages a record may stage; a split leaf keeps over 2 KiB of records.
+            needs = [len(edit["data"]) // 2048 + 1 for edit in edits]
+            capacity = min(_WRITE_SET_PAGES,
+                           max(_IMPORT_WRITE_SET_PAGES, max(needs, default=0) + 2 * _WRITE_SET_MARGIN))
+            with store._session(state, capacity) as session:
                 session.init_roots()
-                for edit in edits:
+                for edit, need in zip(edits, needs):
                     # The directory is not usable yet, so the import may span transactions.
-                    if session.staged() > _WRITE_SET_PAGES - 64:
+                    if session.staged() + need > capacity - _WRITE_SET_MARGIN:
                         store._commit(session, state)
-                    session.put(edit["table"], edit["key"], edit["data"])
+                    session.put(edit["table"], edit["key"], edit["data"], new=True)
                 store._commit(session, state)
             store._save(state)
         except BaseException:
@@ -401,12 +411,13 @@ class Store:
             os.close(directory)
 
     @contextmanager
-    def _session(self, state):
+    def _session(self, state, write_pages=_WRITE_SET_PAGES):
         with RecoveredNativeCatalog(
                 self.runtime(), str(self.database), _CACHE_PAGES, state["identity"],
                 directory_path=str(self.directory), database_name=DATABASE,
                 journal_name=state["journal"]) as recovered:
-            with _Session(self.runtime(), recovered, state["identity"], self.directory) as session:
+            with _Session(self.runtime(), recovered, state["identity"], self.directory,
+                          write_pages) as session:
                 yield session
 
     def _next_transaction(self, state):

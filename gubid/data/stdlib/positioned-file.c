@@ -113,6 +113,47 @@ static handle *handle_take(handle_table *table, int64_t id) {
     return item;
 }
 
+/*
+ * Notes are also remembered for page contents, so a page copied through larger
+ * buffers is recognized again. Only an exact content match returns them.
+ */
+#define NOTED_PAGE 4096
+#define NOTED_PAGES 1024
+
+typedef struct noted_page {
+    int64_t notes[BUFFER_NOTES];
+    unsigned char data[NOTED_PAGE];
+} noted_page;
+
+static noted_page *noted_pages[NOTED_PAGES];
+
+static size_t noted_slot(const unsigned char *data) {
+    uint64_t hash = 0;
+    for (size_t at = 0; at < NOTED_PAGE; at += sizeof(uint64_t)) {
+        uint64_t word;
+        memcpy(&word, data + at, sizeof(word));
+        hash = (hash ^ word) * UINT64_C(0x9E3779B97F4A7C15);
+        hash ^= hash >> 29;
+    }
+    return (size_t)(hash % NOTED_PAGES);
+}
+
+static void recall_notes(byte_buffer *item) {
+    if (item->length != NOTED_PAGE) return;
+    const noted_page *entry = noted_pages[noted_slot(item->data)];
+    if (entry && !memcmp(entry->data, item->data, NOTED_PAGE))
+        memcpy(item->notes, entry->notes, sizeof(item->notes));
+}
+
+static void remember_notes(const byte_buffer *item) {
+    if (item->length != NOTED_PAGE) return;
+    noted_page **entry = &noted_pages[noted_slot(item->data)];
+    /* Remembering is optional: without memory the page is validated again. */
+    if (!*entry && !(*entry = malloc(sizeof(**entry)))) return;
+    memcpy((*entry)->notes, item->notes, sizeof(item->notes));
+    memcpy((*entry)->data, item->data, NOTED_PAGE);
+}
+
 static file_handle *find(int64_t id) {
     return (file_handle *)handle_find(&files, id);
 }
@@ -544,6 +585,7 @@ int64_t gubid_lib_6_fn_20(int64_t buffer, int64_t start, gubid_bytes data, int64
 int64_t gubid_lib_6_fn_26(int64_t buffer, int64_t kind, int64_t *result) {
     byte_buffer *item = find_buffer(buffer);
     if (!item || kind < 0 || kind >= BUFFER_NOTES) return BOUNDS;
+    if (!item->notes[(size_t)kind]) recall_notes(item);
     *result = item->notes[(size_t)kind];
     return 0;
 }
@@ -553,6 +595,7 @@ int64_t gubid_lib_6_fn_27(int64_t buffer, int64_t kind, int64_t value, int64_t *
     if (!item || kind < 0 || kind >= BUFFER_NOTES) return BOUNDS;
     if (value < 0) return RANGE;
     item->notes[(size_t)kind] = value;
+    remember_notes(item);
     *result = 0;
     return 0;
 }

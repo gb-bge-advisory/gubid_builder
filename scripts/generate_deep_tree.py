@@ -120,18 +120,22 @@ def build():
 
     def fits_body(s, args):
         page, key, length = g.values(args, 0, 1, 2)
-        count = s.declare(call(13, 1, page), "Count the leaf's keys.")
-        total = s.declare(c(0), "Measure the live record bytes, including each key.")
-        current = s.declare(next_leaf_key(page, c(0)), "Visit each key in order.")
-        loop = s.loop(g.less(c(0), v(current)))
+        fits = s.declare(c(1), "Whether the leaf can take the value.")
+        # A new slot and record in the contiguous free space always fit; only a fuller leaf is measured.
+        tight, _ = s.when(g.less(call(12, 9, page), add(length, c(8 + SLOT))))
+        count = tight.declare(call(13, 1, page), "Count the leaf's keys.")
+        total = tight.declare(c(0), "Measure the live record bytes, including each key.")
+        current = tight.declare(next_leaf_key(page, c(0)), "Visit each key in order.")
+        loop = tight.loop(g.less(c(0), v(current)))
         loop.edge(g.assign(total, add(v(total), add(call(13, 3, page, v(current)), c(8)))))
         loop.edge(g.assign(current, next_leaf_key(page, v(current))))
-        present, _ = s.when(at_most(c(0), call(13, 2, page, key)))
+        present, _ = tight.when(at_most(c(0), call(13, 2, page, key)))
         present.edge(g.assign(total, sub(v(total), add(call(13, 3, page, key), c(8)))))
         present.edge(g.assign(count, sub(v(count), c(1))))
         needed = add(add(c(RECORD_HEADER), g.binary("multiply", add(v(count), c(1)), c(SLOT))),
                      add(v(total), add(length, c(8))))
-        return at_most(needed, c(PAGE_SIZE))
+        tight.edge(g.assign(fits, at_most(needed, c(PAGE_SIZE))))
+        return v(fits)
 
     fits_fn = g.helper(("Leaf page buffer.", KEY, "Value length in bytes."),
                        "Check that a compacted leaf can hold the key with a value of this length.",

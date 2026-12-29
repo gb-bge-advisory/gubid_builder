@@ -78,11 +78,15 @@ not part of the database.
 
 - POSIX only: Windows journal publication and recovery are unsupported.
 - Emptied or sparse leaves are not merged or returned to the allocator.
-- Creation and the first read after it grow with database size (minutes at
-  hundreds of thousands of nodes); reads and builds use a SQLite snapshot.
+- Creation and the first read after it grow with database size (43 s and 24 s
+  at 284,000 nodes); reads and builds use a SQLite snapshot.
 - Graph validation and queries still depend on Python and SQLite
   ([PythonAndGubid.md](PythonAndGubid.md)).
 - Platform durability, interrupted-write and randomized qualification remain.
 
 `scripts/benchmark.py` measures import, read, create, update and delete. Linux,
-seconds, at 5,000 nodes: 2.6, 1.7, 0.027, 0.023, 0.025.
+seconds, at 5,000 nodes: 1.9, 0.34, 0.036, 0.021, 0.021.
+
+Page validation costs stay low because the runtime recalls a page's validation
+notes (record, map and routing pages) whenever identical content reappears in a
+page buffer, and import uses a 512-page write set across several transactions.

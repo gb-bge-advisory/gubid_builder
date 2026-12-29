@@ -84,6 +84,19 @@ class PositionedFileRuntimeTests(unittest.TestCase):
         self.assertEqual(call(27, first, 0, -1)[0], 18)
         self.assertEqual(call(26, 0, 0)[0], 16)
 
+        # A page sliced out of a larger buffer recalls notes made on identical content.
+        page, slab, again = (call(10, size)[1] for size in (4096, 8192, 4096))
+        call(14, page, 0, 4096, 9)
+        self.assertEqual(call(26, page, 2), (0, 0))
+        call(27, page, 2, 5)
+        call(15, page, 0, slab, 100, 4096)
+        call(15, slab, 100, again, 0, 4096)
+        self.assertEqual(call(26, again, 2), (0, 5))
+        call(13, again, 4095, 8)
+        self.assertEqual(call(26, again, 2), (0, 0))
+        for handle in (page, slab, again):
+            call(17, handle)
+
         for index, byte in enumerate((2, 1, 0, 0, 0, 0, 0, 1)):
             call(13, first, 8 + index, byte)
         self.assertEqual(call(28, first, 8), (0, 2 + 256 + 256**7))
