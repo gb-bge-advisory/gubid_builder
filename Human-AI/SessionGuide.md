@@ -18,11 +18,13 @@ status changes, and keep history elsewhere.
 - Graph operations in GUBID: record handling (library 82) and the structural
   graph check used by `store-check` (library 83) are done. Applying changes and
   queries is the helper itself, so it moves with self-hosting.
-- Now: priority A (self-hosting). Priority B is in good shape: three evaluation
-  rounds, the last passed by all three models
+- Now: priority A (self-hosting), in the stages approved by the user: (1)
+  command-line programs through the `process` library (84), done; (2) a
+  read-only inspector written in GUBID (`inspector-build`), done; (3) applying
+  graph changes in GUBID, next; (4) the compiler. Priority B is in good shape:
+  three evaluation rounds, the last passed by all three models
   ([results](../evaluation/results.md)); programs are written using
-  [AuthoringGuide.md](AuthoringGuide.md). Command-line programs in GUBID work
-  through the `process` library (84). Language items stay need-driven
+  [AuthoringGuide.md](AuthoringGuide.md). Language items stay need-driven
   ([plan](CodingInGubid.md#language-evolution-plan)).
 - Questions waiting for the user: `autopilot_piloting/questions/`.
 - An AI must be able to understand existing code from the database and helpers

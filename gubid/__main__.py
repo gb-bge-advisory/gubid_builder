@@ -221,6 +221,12 @@ def main(argv=None):
     store_export = commands.add_parser("store-export", help="Write a GUBID database as a new SQLite database")
     store_export.add_argument("path", help="GUBID database directory")
     store_export.add_argument("output", help="New SQLite code database")
+    inspector = commands.add_parser("inspector-build",
+                                    help="Build the read-only database inspector written in GUBID")
+    inspector.add_argument("--output", default="build", help="Build folder (default: ./build)")
+    inspector.add_argument("--name", default="gubid-inspect", help="New executable name")
+    inspector.add_argument("--cc", help="C compiler executable")
+    inspector.add_argument("--ar", default="ar", help="Archiver executable")
     gaps = commands.add_parser("intention-gaps",
                                help="List functions, parameters and variables whose intention is missing or unclear")
     gaps.add_argument("path", help="Path to the code database")
@@ -443,6 +449,13 @@ def _dispatch(args):
             return 0
         if args.command in ("store-check", "store-export"):
             raise ValueError("Not a GUBID database directory")
+        if args.command == "inspector-build":
+            from .native_build import build_inspector
+
+            executable = build_inspector(args.output, args.name, cc=args.cc or ("gcc" if os.name == "nt" else "cc"),
+                                         ar=args.ar)
+            print(f"Inspector: {executable}")
+            return 0
         if args.command == "stdlib-list":
             print(json.dumps(catalog(), indent=2))
             return 0

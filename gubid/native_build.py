@@ -4,7 +4,8 @@ import json
 from pathlib import Path
 import re
 
-from .build import _deploy_shared, _shared_name, _target, build_library
+from .build import _deploy_shared, _shared_name, _target, build, build_library
+from .interchange import import_json
 from .stdlib import ROOT, SOURCE_LIBRARIES, import_source
 
 
@@ -44,6 +45,19 @@ def build_store_libraries(output_root, name, *, cc="cc", ar="ar"):
     builds can leave partial files; no existing build is overwritten.
     """
     return _build_catalog_libraries(output_root, name, STORE_LIBRARIES, cc=cc, ar=ar)
+
+
+def build_inspector(output_root, name="gubid-inspect", *, cc="cc", ar="ar"):
+    """Build the database inspector written in GUBID and return its executable path."""
+    root = Path(output_root)
+    libraries = (9, 11, 18, 81, 82)
+    _build_catalog_libraries(root, name, libraries, cc=cc, ar=ar)
+    database = root / "compiled-data" / f"{name}-program.sqlite"
+    import_json(database, (ROOT.parent / "tools" / "inspector.json").read_text(encoding="utf-8"))
+    _, executable = build(database, name, cc=cc, ar=ar, output_root=root, linkage="shared",
+                          libraries=[root / "compiled-data" / f"{name}-{library}.library.json"
+                                     for library in libraries])
+    return executable
 
 
 def _build_catalog_libraries(output_root, name, libraries, *, cc, ar):

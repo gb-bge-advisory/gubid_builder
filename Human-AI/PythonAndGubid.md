@@ -6,6 +6,11 @@ today. History of the earlier experiments:
 
 ## What runs in GUBID
 
+The read-only database inspector (`inspector-build`) is a whole GUBID program:
+it lists the entry and public functions and shows any node with its intention,
+value and edges, reading the stored trees itself
+(`scripts/generate_inspector.py` authors `gubid/data/tools/inspector.json`).
+
 Page I/O, journal and recovery, page cache, write set, record pages, allocation
 bitmaps, the deep B+tree and the record store above it (library 82: chunking of
 large values, choice of allocation segment, release of freed pages) and the

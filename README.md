@@ -54,6 +54,18 @@ python3 -m gubid store-export program program.sqlite   # back to SQLite
 A change is one GUBID database transaction. `python3 -m gubid store-check
 program` verifies the whole stored database.
 
+The database inspector is written in GUBID and reads the stored database
+without Python or SQLite:
+
+```sh
+python3 -m gubid inspector-build --output build/inspector
+build/inspector/test-versions/gubid-inspect program            # entry and public functions
+build/inspector/test-versions/gubid-inspect program 1000027    # one node, its value and edges
+```
+
+It never writes. It fails if another process holds the database, and it refuses
+a database left by an interrupted change until `store-check` has recovered it.
+
 For initialized locals and a while loop, run `python3 -m gubid example-control
 control.sqlite`, then build that database as above. It prints `4`; see
 [Integer subset](Human-AI/IntegerSubset.md) for graph shapes and limitations.

@@ -18,4 +18,4 @@ gubid = "gubid.__main__:main"
 packages = ["gubid"]
 
 [tool.setuptools.package-data]
-gubid = ["data/*.json", "data/stdlib/*.json", "data/stdlib/*.c"]
+gubid = ["data/*.json", "data/stdlib/*.json", "data/stdlib/*.c", "data/tools/*.json"]
