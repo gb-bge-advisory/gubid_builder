@@ -76,6 +76,13 @@ class StoreTests(unittest.TestCase):
             self.assertEqual(run("store-create", source, store)[0], 2)
             self.assertEqual((store / "code.gubid").read_bytes(), stored)
 
+    def test_killed_batches_and_recoveries_leave_old_or_new_state(self):
+        result = subprocess.run(
+            [sys.executable, str(ROOT / "scripts/qualify_store.py"), "--rounds", "8"],
+            cwd=ROOT, text=True, capture_output=True)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(json.loads(result.stdout)["rounds"], 8)
+
     def test_one_process_can_use_several_databases(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)

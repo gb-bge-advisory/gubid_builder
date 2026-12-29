@@ -1,3 +1,4 @@
+# Windows publication, the old-format removal and interrupted-write qualification.
 param([string]$ToolchainBin)
 
 $ErrorActionPreference = "Stop"

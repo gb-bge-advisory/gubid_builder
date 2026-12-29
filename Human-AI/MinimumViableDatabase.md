@@ -26,10 +26,22 @@ one format; the earlier `native-*` and `rooted-*` families were removed.
 | Hold the project's own libraries, the largest about 284,000 nodes | Held and tested |
 | Read and change cost that does not grow with database size | A change takes 0.1 s at 50,000 nodes and 0.6 s at 284,000. The first snapshot after creation reads every record (24 s at 284,000) |
 | Compile without copying the database | Reads and builds use a SQLite snapshot |
-| Windows publication and recovery | Implemented; native validation pending, not crash-tested |
+| Windows publication and recovery | Implemented; native validation pending |
+| Survive interrupted writes | `scripts/qualify_store.py`: killed processes and recoveries leave the old or new state. Power loss is not tested |
+| Return freed space | Emptied or sparse leaves are not merged or freed |
 
 ## Order
 
-1. Faster creation and snapshot. Done: 43 s and 24 s at 284,000 nodes.
-2. Read and validate without the SQLite snapshot.
-3. Windows publication and recovery. Implemented; native validation pending.
+1. Done: creation and snapshot (43 s and 24 s at 284,000 nodes), Windows
+   publication and recovery, interrupted-write qualification.
+2. Merge sparse leaves and return empty pages to the allocator, so a database
+   does not grow under repeated changes.
+3. Read without the SQLite snapshot: helper queries and the compiler read
+   records from the trees.
+4. Validate without the snapshot.
+5. Ask the user to approve the switch from SQLite, with the qualification
+   results. After that, language features (roadmap phase 3).
+
+```console
+python3 scripts/qualify_store.py --rounds 400 --seed 2
+```
