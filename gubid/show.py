@@ -10,7 +10,7 @@ import sqlite3
 
 from .compiler import BIT_SHIFTS
 from .database import CONTAINMENT, REFERENCE, _check_version, _uri
-from .spec import BUILTINS, REGISTRY, NodeKind as K
+from .spec import BUILTINS, REGISTRY, NodeKind as K, float64_value
 from .stdlib import library_entry
 
 _MAX_DEPTH = 100
@@ -23,6 +23,10 @@ _BUILTIN_RAISES = {
     "remainder_int64": ("division_by_zero_exception",),
     **{f"{name}_int64": ("numeric_range_exception",) for name in BIT_SHIFTS},
     "optional_file_get": ("bounds_exception",),
+    **{f"{name}_float64": ("numeric_range_exception",)
+       for name in ("add", "subtract", "multiply", "negate", "absolute")},
+    "divide_float64": ("division_by_zero_exception", "numeric_range_exception"),
+    "float64_to_int64": ("numeric_range_exception",),
 }
 
 
@@ -173,6 +177,9 @@ class _View:
         text = None
         if kind == K.INTEGER_CONSTANT:
             text = str(self.constants.get(node, "?"))
+        elif kind == K.FLOAT64_CONSTANT:
+            bits = self.constants.get(node)
+            text = "?" if bits is None else repr(float64_value(bits))
         elif kind == K.TEXT_CONSTANT:
             text = json.dumps(self.texts.get(node, "?"), ensure_ascii=False)
         elif kind == K.BYTES_CONSTANT:

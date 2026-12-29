@@ -83,7 +83,7 @@ def builtin_nodes(p):
     require(b, requested, "Built-in IDs must be a list")
     require(b, equal(kind_of(requested), i(ARRAY)), "Built-in IDs must be a list")
     needed = b.local("needed", call("vector", i(0)), "IDs to create, sorted.")
-    typed = b.local("typed", i(0), "Whether a typed argument is needed.")
+    typed = b.local("typed", call("vector", i(0)), "Types of the typed arguments, sorted.")
     loop, child = each(b, requested)
     value = loop.local("value", i(-1), "Requested ID.")
     number_, _ = loop.when(equal(kind_of(child), i(NUMBER)))
@@ -104,18 +104,22 @@ def builtin_nodes(p):
     step(loop, child)
     at = b.local("at", i(0), "Index.")
     loop = b.loop(less(at, call("size", needed)))
-    some, _ = loop.when(call("ga_fact_word", arg("g"), call("ga_fact", arg("g"), call("item", needed, at)),
-                             t("t")))
-    some.assign(typed, i(1))
+    type_id = loop.local("type_id", call(
+        "ga_fact_word", arg("g"), call("ga_fact", arg("g"), call("item", needed, at)), t("t")), "Argument type.")
+    some, _ = loop.when(type_id)
+    some.do("add_sorted", typed, type_id)
     loop.assign(at, add(at, i(1)))
-    some, _ = b.when(typed)
-    some.do("add_sorted", needed, builtin("int64_type"))
+    b.assign(at, i(0))
+    loop = b.loop(less(at, call("size", typed)))
+    loop.do("add_sorted", needed, call("item", typed, at))
+    loop.assign(at, add(at, i(1)))
     b.assign(at, i(0))
     loop = b.loop(less(at, call("size", needed)))
     value = loop.local("node_id", call("item", needed, at), "Built-in ID.")
     fact = loop.local("facts", call("ga_fact", arg("g"), value), "Facts.")
     kind = loop.local("expected", call("ga_fact_word", arg("g"), fact, t("k")), "Kind.")
-    with_type = loop.local("with_type", call("ga_fact_word", arg("g"), fact, t("t")), "1 when typed.")
+    with_type = loop.local("with_type", call("ga_fact_word", arg("g"), fact, t("t")),
+                           "Argument type, or 0.")
     actual = loop.local("actual", call("ga_kind", arg("g"), value), "Existing kind.")
     exists, absent = loop.when(less(i(-1), actual))
     active = exists.local("active", call("byte", record(), i(9)), "Activation.")
@@ -126,13 +130,14 @@ def builtin_nodes(p):
     require(exists, good, message, number(value), " has an incompatible shape or activation")
     absent.do("ga_create", arg("g"), value, kind, bytes_(""), i(1))
     with_edge, _ = absent.when(with_type)
-    with_edge.do("ga_add_edge", arg("g"), value, builtin("int64_type"), i(2), i(0))
+    with_edge.do("ga_add_edge", arg("g"), value, with_type, i(2), i(0))
     loop.assign(at, add(at, i(1)))
     b.do("release", needed)
+    b.do("release", typed)
     b.give(i(0))
 
     b = p.function("ga_builtin_shape", "Say whether a built-in node has the expected edges.",
-                   (G, ("id", INT, "Node ID."), ("typed", INT, "1 when an int64 type edge is expected.")),
+                   (G, ("id", INT, "Node ID."), ("typed", INT, "Type the edge refers to, or 0.")),
                    result_intention="1 when it fits.")
     sources = b.local("sources", call("word", ctx(STATE), i(8 * state_slot("SOURCES"))), "Sources.")
     targets = b.local("targets", call("word", ctx(STATE), i(8 * state_slot("TARGETS"))), "Targets.")
@@ -143,7 +148,7 @@ def builtin_nodes(p):
     plain.give(equal(end, first))
     wrong, _ = typed_.when(ne(sub(end, first), i(1)))
     wrong.give(i(0))
-    b.give(both(equal(call("item", targets, first), builtin("int64_type")),
+    b.give(both(equal(call("item", targets, first), arg("typed")),
                 equal(call("item", kinds, first), i(2))))
 
 

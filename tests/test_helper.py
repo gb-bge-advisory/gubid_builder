@@ -18,7 +18,7 @@ from gubid.helper import (_apply_batch_connection, _recursive_groups, apply_batc
                           inspect_node, inspect_nodes, search_nodes)
 from gubid.interchange import export_json
 from gubid.show import show_functions
-from gubid.spec import BUILTINS, NodeKind as K, RESERVED_NODE_ID_MAX
+from gubid.spec import BUILTINS, NodeKind as K, REGISTRY, RESERVED_NODE_ID_MAX
 from gubid.stdlib import catalog
 
 
@@ -2296,7 +2296,7 @@ class HelperTests(unittest.TestCase):
                 apply_batch(self.path, self.batch(invalid, profile="executable", semantic=True))
         self.assertEqual(export_json(self.path), before_21)
         with closing(sqlite3.connect(self.path)) as connection, connection:
-            connection.execute("UPDATE metadata SET language_version = 23")
+            connection.execute("UPDATE metadata SET language_version = ?", (REGISTRY["language_version"],))
         self.assertEqual(export_json(self.path), before)
         result = apply_batch(self.path, self.batch(operations, profile="executable", semantic=True))
         _, executable = build(self.path, "handle-aggregates", cc=CC, ar=AR, output_root=self.root / "build")
@@ -2939,10 +2939,10 @@ class HelperTests(unittest.TestCase):
             connection.execute("UPDATE metadata SET language_version = 7")
         old = export_json(self.path)
         self.assertEqual(apply_batch(self.path, self.batch(operations, profile="executable", semantic=True),
-                                     preview=True)["language_version"], 23)
+                                     preview=True)["language_version"], REGISTRY["language_version"])
         self.assertEqual(export_json(self.path), old)
         applied = apply_batch(self.path, self.batch(operations, profile="executable", semantic=True))
-        self.assertEqual(applied["language_version"], 23)
+        self.assertEqual(applied["language_version"], REGISTRY["language_version"])
         self.assertNotEqual(export_json(self.path), before)
         function = next(item for item in inspect_function(self.path, applied["aliases"]["main"])["functions"]
                         if item["node_id"] == applied["aliases"]["main"])

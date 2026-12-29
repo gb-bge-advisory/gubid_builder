@@ -6,7 +6,7 @@ import re
 import sqlite3
 
 from .database import CONTAINMENT, PROFILES, REFERENCE, _check_version, _uri, _validate_connection
-from .spec import BUILTINS, NodeKind as K, REGISTRY, RESERVED_NODE_ID_MAX
+from .spec import BUILTINS, FLOAT64_OPERATIONS, NodeKind as K, REGISTRY, RESERVED_NODE_ID_MAX, float64_bits, float64_value
 
 
 def _integer(value, label, low=0):
@@ -33,7 +33,8 @@ def _builtin_kind(node_id):
     if name is None:
         raise ValueError(f"Unknown reserved node ID {node_id}")
     if name in ("int64_type", "text_type", "bytes_type", "numeric_buffer_handle_type",
-                "byte_buffer_handle_type", "positioned_file_handle_type", "optional_positioned_file_handle_type"):
+                "byte_buffer_handle_type", "positioned_file_handle_type", "optional_positioned_file_handle_type",
+                "float64_type"):
         return K.BUILTIN_TYPE
     if name in REGISTRY["exception_parents"]:
         return K.EXCEPTION_TYPE
@@ -71,6 +72,8 @@ def _ensure_builtins(connection, requested, created, created_edges):
         needed.add(node_id)
         if name in _CONTROL_BUILTIN_ARGUMENTS:
             needed.update(BUILTINS[argument] for argument in _CONTROL_BUILTIN_ARGUMENTS[name])
+        elif name in FLOAT64_OPERATIONS:
+            needed.update(BUILTINS[argument] for argument in FLOAT64_OPERATIONS[name][0])
         elif name.endswith("_int64"):
             stem = name[:-len("_int64")]
             arguments = [argument for argument in (
@@ -82,13 +85,16 @@ def _ensure_builtins(connection, requested, created, created_edges):
             needed.update(BUILTINS[argument] for argument in arguments)
         elif _builtin_kind(node_id) == K.BUILTIN_FUNCTION:
             raise ValueError(f"Built-in {node_id} has no supported argument shape")
-    if any(_builtin_kind(node_id) == K.ARGUMENT_DEFINITION and names[node_id] not in _CONTROL_ARGUMENTS
-           for node_id in needed):
-        needed.add(BUILTINS["int64_type"])
+    argument_types = {BUILTINS[argument]: BUILTINS[source]
+                      for arguments, source, _ in FLOAT64_OPERATIONS.values() for argument in arguments}
+    typed_ids = {node_id for node_id in needed
+                 if _builtin_kind(node_id) == K.ARGUMENT_DEFINITION and names[node_id] not in _CONTROL_ARGUMENTS}
+    needed.update(argument_types.get(node_id, BUILTINS["int64_type"]) for node_id in typed_ids)
     for node_id in sorted(needed):
         kind, name = _builtin_kind(node_id), names[node_id]
-        typed = kind == K.ARGUMENT_DEFINITION and name not in _CONTROL_ARGUMENTS
-        expected = [(BUILTINS["int64_type"], REFERENCE)] if typed else []
+        typed = node_id in typed_ids
+        type_id = argument_types.get(node_id, BUILTINS["int64_type"])
+        expected = [(type_id, REFERENCE)] if typed else []
         row = connection.execute("SELECT kind, activated FROM raw_nodes WHERE id = ?", (node_id,)).fetchone()
         if row is not None:
             actual = connection.execute(
@@ -102,7 +108,7 @@ def _ensure_builtins(connection, requested, created, created_edges):
         if typed:
             edge = connection.execute(
                 "INSERT INTO edges (source_id, target_id, kind, position) VALUES (?, ?, ?, 0)",
-                (node_id, BUILTINS["int64_type"], REFERENCE))
+                (node_id, type_id, REFERENCE))
             created_edges.append(edge.lastrowid)
 
 
@@ -1457,6 +1463,9 @@ def _set_constant(connection, node_id, value):
         if type(value) is not int or not -(2**63) <= value < 2**63:
             raise ValueError("Integer constant must be a signed 64-bit integer")
         table = "integer_constants"
+    elif node[0] == K.FLOAT64_CONSTANT:
+        value = float64_bits(value)
+        table = "integer_constants"
     elif node[0] == K.TEXT_CONSTANT:
         if not isinstance(value, str):
             raise ValueError("Text constant must be a string")
@@ -1564,6 +1573,9 @@ def inspect_nodes(path, node_ids, *, max_nodes=None, max_edges=None):
                 value = connection.execute(f"SELECT value FROM {table} WHERE node_id = ?", (node_id,)).fetchone()
                 if value is not None:
                     constants[name] = value[0].hex() if name == "bytes" else value[0]
+            row = connection.execute("SELECT kind FROM raw_nodes WHERE id = ?", (node_id,)).fetchone()
+            if "integer" in constants and row[0] == K.FLOAT64_CONSTANT:
+                constants = {"float64": float64_value(constants["integer"])}
             export = connection.execute(
                 "SELECT external_id FROM public_functions WHERE node_id = ?", (node_id,)
             ).fetchone()

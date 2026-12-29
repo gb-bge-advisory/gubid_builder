@@ -5,7 +5,7 @@ from contextlib import closing
 import sqlite3
 
 from .database import CONTAINMENT, REFERENCE, _check_version, _uri, _validate_connection
-from .spec import BUILTINS, NodeKind as K, REGISTRY, RESERVED_NODE_ID_MAX
+from .spec import BUILTINS, FLOAT64_OPERATIONS, NodeKind as K, REGISTRY, RESERVED_NODE_ID_MAX
 
 
 COMPARISONS = {
@@ -125,6 +125,46 @@ static int gubid_absolute(int64_t a, int64_t *result) {
 }
 
 
+def _float64_helper(name, parameters, condition, error, value):
+    return f"""
+static int gubid_{name}({parameters}) {{
+    if ({condition}) return {error};
+    *result = {value};
+    return 0;
+}}
+"""
+
+
+# A result that is infinite or not a number is out of range.
+FLOAT64_HELPERS = {
+    **{name: _float64_helper(name, "double a, double b, double *result",
+                             f"({expression}) - ({expression}) != 0", "NUMERIC_RANGE_ID", expression)
+       for name, expression in (("add_float64", "a + b"), ("subtract_float64", "a - b"),
+                                ("multiply_float64", "a * b"))},
+    "divide_float64": """
+static int gubid_divide_float64(double a, double b, double *result) {
+    if (b == 0) return DIVISION_BY_ZERO_ID;
+    if (a / b - a / b != 0) return NUMERIC_RANGE_ID;
+    *result = a / b;
+    return 0;
+}
+""",
+    "negate_float64": _float64_helper("negate_float64", "double a, double *result",
+                                      "a - a != 0", "NUMERIC_RANGE_ID", "-a"),
+    "absolute_float64": _float64_helper("absolute_float64", "double a, double *result",
+                                        "a - a != 0", "NUMERIC_RANGE_ID", "a <= 0 ? 0.0 - a : a"),
+    "float64_to_int64": _float64_helper(
+        "float64_to_int64", "double a, int64_t *result",
+        "!(a >= -9223372036854775808.0 && a < 9223372036854775808.0)", "NUMERIC_RANGE_ID", "(int64_t)a"),
+}
+
+
+def float64_helper(name):
+    return (FLOAT64_HELPERS[name]
+            .replace("DIVISION_BY_ZERO_ID", str(BUILTINS["division_by_zero_exception"]))
+            .replace("NUMERIC_RANGE_ID", str(BUILTINS["numeric_range_exception"])))
+
+
 def _ids(*names):
     return frozenset(BUILTINS[name] for name in names)
 
@@ -147,6 +187,8 @@ _AGGREGATE_NAMES = ("aggregate_get", "aggregate_get_value_argument", "aggregate_
 _OPTIONAL_FILE_NAMES = ("optional_positioned_file_handle_type", "optional_file_present",
                         "optional_file_present_value_argument", "optional_file_get",
                         "optional_file_get_value_argument")
+_FLOAT64_NAMES = ("float64_type", *FLOAT64_OPERATIONS,
+                  *(argument for arguments, _, _ in FLOAT64_OPERATIONS.values() for argument in arguments))
 
 # Checked in this order; the first violated requirement is reported.
 VERSION_REQUIREMENTS = (
@@ -169,12 +211,16 @@ VERSION_REQUIREMENTS = (
     (19, _ids("positioned_file_handle_type"),
      "Checked positioned files require language registry version 19"),
     (16, frozenset(HANDLE_TYPES), "Checked buffer handles require language registry version 16"),
+    (24, _ids(*_FLOAT64_NAMES), "float64 requires language registry version 24"),
 )
 
 BUILTIN_KINDS = {
     **dict.fromkeys(_ids("int64_type", "text_type", "bytes_type", "numeric_buffer_handle_type",
                          "byte_buffer_handle_type", "positioned_file_handle_type",
-                         "optional_positioned_file_handle_type"), K.BUILTIN_TYPE),
+                         "optional_positioned_file_handle_type", "float64_type"), K.BUILTIN_TYPE),
+    **dict.fromkeys(_ids(*FLOAT64_OPERATIONS), K.BUILTIN_FUNCTION),
+    **dict.fromkeys(_ids(*(argument for arguments, _, _ in FLOAT64_OPERATIONS.values()
+                           for argument in arguments)), K.ARGUMENT_DEFINITION),
     **dict.fromkeys(_ids("add_int64", "if_then_else", "while_loop", "for_loop", "scoped_cleanup",
                          "try_statement", "aggregate_get", "aggregate_set",
                          "optional_file_present", "optional_file_get",
@@ -256,6 +302,7 @@ class _Compiler:
         self.next_temp = 0
         self.uses_add = False
         self.uses_arithmetic = set()
+        self.uses_float64 = set()
         self.functions = {}
         self.signatures = {}
         self.return_types = {}
@@ -350,7 +397,8 @@ class _Compiler:
                 (self.aggregate_depths.get(field, 0) for field in fields), default=0)
             self.aggregate_field_counts[type_id] = expanded
             return
-        if type_id not in (BUILTINS["int64_type"], BUILTINS["text_type"], BUILTINS["bytes_type"]):
+        if type_id not in (BUILTINS["int64_type"], BUILTINS["text_type"], BUILTINS["bytes_type"],
+                           BUILTINS["float64_type"]):
             raise CompileError(f"Node {type_id} is an unsupported type")
         if type_id == BUILTINS["bytes_type"] and self.language_version < 4:
             raise CompileError("Byte values require language registry version 4")
@@ -464,12 +512,13 @@ class _Compiler:
                 self.node(node_id, K.THROW)
                 exception_type, result_type = self.children(node_id, (REFERENCE, REFERENCE))
                 self.exception_type(exception_type)
-                if result_type not in (BUILTINS["int64_type"], BUILTINS["text_type"], BUILTINS["bytes_type"]):
+                if result_type not in (BUILTINS["int64_type"], BUILTINS["text_type"], BUILTINS["bytes_type"],
+                                       BUILTINS["float64_type"]):
                     raise CompileError("Throw expression has an unsupported result type")
                 self.leaf(result_type, K.BUILTIN_TYPE)
                 self.lines.append(f"    gubid_error = INT64_C({exception_type}); goto {self.error_label};")
-                return ("INT64_C(0)" if result_type == BUILTINS["int64_type"]
-                        else f"(({self.c_type(result_type)}){{NULL, 0}})"), result_type
+                zeros = {BUILTINS["int64_type"]: "INT64_C(0)", BUILTINS["float64_type"]: "0.0"}
+                return (zeros.get(result_type) or f"(({self.c_type(result_type)}){{NULL, 0}})"), result_type
             return self.try_expression(node_id, depth)
         if kind == K.ARGUMENT_VALUE:
             if self.language_version < 3:
@@ -489,6 +538,18 @@ class _Compiler:
             if value < 0:
                 return f"(-INT64_C({-value}))", BUILTINS["int64_type"]
             return f"INT64_C({value})", BUILTINS["int64_type"]
+        if kind == K.FLOAT64_CONSTANT:
+            if self.language_version < 24:
+                raise CompileError("float64 requires language registry version 24")
+            self.leaf(node_id, K.FLOAT64_CONSTANT)
+            if node_id not in self.constants:
+                raise CompileError(f"float64 constant {node_id} has no value")
+            bits = self.constants[node_id]
+            if bits & 0x7FF0000000000000 == 0x7FF0000000000000:
+                raise CompileError(f"float64 constant {node_id} is not finite")
+            text = ("INT64_MIN" if bits == -(2**63) else
+                    f"(-INT64_C({-bits}))" if bits < 0 else f"INT64_C({bits})")
+            return f"((union {{ int64_t i; double d; }}){{ {text} }}.d)", BUILTINS["float64_type"]
         if kind == K.TEXT_CONSTANT:
             if self.language_version < 3:
                 raise CompileError("Text values require language registry version 3")
@@ -531,6 +592,9 @@ class _Compiler:
                               f"goto {self.error_label}; }}")
             self.lines.append(f"    int64_t {temporary} = {value};")
             return temporary, BUILTINS["positioned_file_handle_type"]
+        if function_id in {BUILTINS[name] for name in FLOAT64_OPERATIONS}:
+            self.leaf(function_id, K.BUILTIN_FUNCTION)
+            return self.float64_operation(function_id, argument_list, depth)
         if function_id in (BUILTINS["aggregate_get"], BUILTINS["aggregate_set"]):
             self.leaf(function_id, K.BUILTIN_FUNCTION)
             is_set = function_id == BUILTINS["aggregate_set"]
@@ -776,13 +840,39 @@ class _Compiler:
         ])
         return temporary, result_type
 
+    def float64_operation(self, function_id, argument_list, depth):
+        name = next(name for name in FLOAT64_OPERATIONS if BUILTINS[name] == function_id)
+        argument_names, source, result = FLOAT64_OPERATIONS[name]
+        definitions = [BUILTINS[argument] for argument in argument_names]
+        for definition in definitions:
+            self.typed_definition(definition, K.ARGUMENT_DEFINITION)
+            if self.definition_types[definition] != BUILTINS[source]:
+                raise CompileError(f"{name} arguments must be {source.removesuffix('_type')}")
+        values = self.arguments(argument_list, definitions, depth)
+        result_type = BUILTINS[result]
+        temporary = f"v{self.next_temp}"
+        self.next_temp += 1
+        if name in FLOAT64_HELPERS:
+            self.uses_float64.add(name)
+            self.lines.extend([
+                f"    {self.c_type(result_type)} {temporary};",
+                f"    if ((gubid_error = gubid_{name}({', '.join(values)}, &{temporary}))) "
+                f"goto {self.error_label};",
+            ])
+        elif len(values) == 2:
+            operator = COMPARISONS[name.removesuffix("_float64")]
+            self.lines.append(f"    int64_t {temporary} = ({values[0]} {operator} {values[1]});")
+        else:
+            self.lines.append(f"    double {temporary} = (double){values[0]};")
+        return temporary, result_type
+
     def c_type(self, type_id):
         if type_id in self.aggregate_types:
             return f"gubid_aggregate_{type_id}"
         if type_id in HANDLE_TYPES:
             return "int64_t"
         return {BUILTINS["int64_type"]: "int64_t", BUILTINS["text_type"]: "gubid_text",
-                BUILTINS["bytes_type"]: "gubid_bytes"}[type_id]
+                BUILTINS["bytes_type"]: "gubid_bytes", BUILTINS["float64_type"]: "double"}[type_id]
 
     def signature_type(self, type_id):
         if type_id in self.aggregate_types:
@@ -923,7 +1013,7 @@ class _Compiler:
         self.error_label = handler_label
         insertion = len(self.lines)
         value, result_type = self.expression(body, depth + 1)
-        initial = (" = 0" if result_type == BUILTINS["int64_type"] or result_type in HANDLE_TYPES else
+        initial = (" = 0" if result_type in (BUILTINS["int64_type"], BUILTINS["float64_type"], *HANDLE_TYPES) else
                    "" if result_type in self.aggregate_types else " = {NULL, 0}")
         self.lines.insert(insertion, (
             f"    {self.c_type(result_type)} {result}{initial}; "
@@ -1335,6 +1425,7 @@ static int gubid_add(int64_t a, int64_t b, int64_t *result) {
 """
         helper += "".join(ARITHMETIC_HELPERS[name] for name in sorted(self.uses_arithmetic)).replace(
             "DIVISION_BY_ZERO_ID", str(BUILTINS["division_by_zero_exception"]))
+        helper += "".join(float64_helper(name) for name in sorted(self.uses_float64))
         prototypes = "".join(
             f"static int64_t gubid_fn_{node_id}("
             + "".join(

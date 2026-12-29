@@ -127,6 +127,18 @@ exception type of the program. To know what a call can raise, read `raises:` in
 `function-show`, or `raises` in `library-info` for a library. A variable
 declared before the statement carries the result out of the blocks.
 
+## Use floating-point numbers
+
+`float64` is a separate type: nothing converts to or from `int64` without
+`int64_to_float64` or `float64_to_int64`. Declare the needed built-ins with
+`ensure_builtins`; the operations are `add`, `subtract`, `multiply`, `divide`,
+`negate`, `absolute` and the six comparisons, each with the suffix `_float64`
+(comparisons give `int64`). A constant is a node of kind 33 whose `value` is a
+finite number or decimal text. A zero divisor raises `division_by_zero`; an
+infinite result, or a conversion that does not fit `int64`, raises
+`numeric_range`. `gubid graph-apply` cannot create float constants yet; use
+`python3 -m gubid graph-apply` for them ([Float64.md](Float64.md)).
+
 ## Write a command-line program
 
 An executable program starts at its entry function, which takes no arguments and

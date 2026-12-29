@@ -104,11 +104,11 @@ An external C compiler builds the executable;
 it prints the result or reports an unhandled error. See
 [IntegerSubset.md](IntegerSubset.md) for precise semantics and limitations.
 Node-kind and built-in IDs in `gubid/data/node-kinds.json` are provisional;
-new databases record registry version 23. Schema 1/2 migrations and version-2 JSON
+new databases record registry version 24. Schema 1/2 migrations and version-2 JSON
 imports have an unknown (`NULL`) registry version and cannot compile until
 their node IDs and meanings are reviewed and the version is explicitly set.
 Version-3 migration retains its recorded language version. Language versions
-1 to 23 are supported; imported library functions require version 2,
+1 to 24 are supported; imported library functions require version 2,
 user-function arguments require version 3, and byte values and their errors
 require version 4. Scoped initialized locals, comparisons and statement-form
 if/while require version 5; scoped cleanup requires version 6; checked
@@ -120,8 +120,9 @@ fixed aggregate values require version 14, nested aggregates version 15,
 typed checked buffer calls version 16, aggregate handle fields version 17,
 checked immutable-byte copies version 18, checked positioned files version 19,
 checked journal operations version 20, optional file handles version 21, and
-the explicit handle-library ABI version 22, and `REQUIRE` nodes version 23; see
-[IntegerSubset.md](IntegerSubset.md).
+the explicit handle-library ABI version 22, `REQUIRE` nodes version 23, and
+the `float64` type, constants and operations version 24; see
+[IntegerSubset.md](IntegerSubset.md) and [Float64.md](Float64.md).
 Full semantic rules, program graph indexes and editing APIs remain future work.
 
 ## Machine-oriented coding helper

@@ -43,12 +43,23 @@ The first release compiles and edits GUBID without Python
    values as floating point. Design and slices: [Float64.md](Float64.md). Then
    review what this taught and add worthwhile helpers or language changes to
    this plan.
-5. Release artifacts for Linux, macOS and Windows. Each archive must be enough
+5. Core language for the first release ([Questions.md](Questions.md) 29):
+   records made easy (field nodes with intentions, records across libraries,
+   optional values and variants), with the small tool fixes found by the
+   evaluations; function values without captured variables; a collections
+   library (growable list and map, text split, find, join and format,
+   directories, time).
+6. Release artifacts for Linux, macOS and Windows. Ask the user before
+   releasing. Each archive must be enough
    for an AI to code in GUBID with nothing else but a C compiler
    ([Questions.md](Questions.md) 28): a `SKILL.md` and all documents it refers
    to, describing only commands of the released `gubid` (no Python, no
    repository). Verify it with an evaluation in which fresh agents receive only
    the unpacked archive.
+7. After the release, in this order: C bindings behind GUBID libraries, CLI
+   library, HTTP library, numerics (arrays, then tables), threads, user
+   interface. They lead to the user's target program: load datasets from the
+   internet, filter and cross-join them from an interactive command line.
 
 The phases below are the earlier, longer-term order.
 

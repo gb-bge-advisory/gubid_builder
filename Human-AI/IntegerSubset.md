@@ -54,6 +54,8 @@ describe the first encountered error; they are not complete semantic analysis.
   explicit versioned ABI; see [HandleLibraryABI.md](HandleLibraryABI.md).
 - Registry version 23 adds the `REQUIRE` node; see
   [ErrorHandling.md](ErrorHandling.md).
+- Registry version 24 adds the `float64` type, constants and operations; see
+  [Float64.md](Float64.md).
 - Node IDs 1-999999 are provisionally reserved. Built-in node 1 is the int64
   type, 2 is int64 Add, and 3 and 4 are the left and right Add argument
   definitions. All four must be present in a database that calls Add. The

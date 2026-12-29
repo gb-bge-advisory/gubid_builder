@@ -10,7 +10,7 @@ import json
 
 from gubid.helper import _BINARY_OPERATORS, _CONTROL_ARGUMENTS, _CONTROL_BUILTIN_ARGUMENTS, _UNARY_OPERATORS, \
     _builtin_kind
-from gubid.spec import BUILTINS, NodeKind, RESERVED_NODE_ID_MAX, REGISTRY
+from gubid.spec import BUILTINS, FLOAT64_OPERATIONS, NodeKind, RESERVED_NODE_ID_MAX, REGISTRY
 from gubid.stdlib import ROOT, catalog
 from scripts.generate_inspector import BYTES, INT, TEXT, add, arg, call, equal, i, less, mul, sub, t
 
@@ -157,11 +157,15 @@ def copy_node(node):
 def tables_document():
     """Constant facts of the language that the command needs, as JSON."""
     names = {node: name for name, node in BUILTINS.items()}
+    float_arguments = {argument: BUILTINS[source]
+                       for arguments, source, _ in FLOAT64_OPERATIONS.values() for argument in arguments}
     builtins = {}
     for node, name in names.items():
         kind = _builtin_kind(node)
         if name in _CONTROL_BUILTIN_ARGUMENTS:
             needs = [BUILTINS[item] for item in _CONTROL_BUILTIN_ARGUMENTS[name]]
+        elif name in FLOAT64_OPERATIONS:
+            needs = [BUILTINS[item] for item in FLOAT64_OPERATIONS[name][0]]
         elif name.endswith("_int64"):
             stem = name[:-len("_int64")]
             needs = [BUILTINS[item] for item in (f"{stem}_left_argument", f"{stem}_right_argument",
@@ -171,8 +175,9 @@ def tables_document():
                 needs = -1
         else:
             needs = -1 if kind == NodeKind.BUILTIN_FUNCTION else []
+        typed = kind == NodeKind.ARGUMENT_DEFINITION and name not in _CONTROL_ARGUMENTS
         builtins[str(node)] = {"k": int(kind), "n": needs,
-                               "t": int(kind == NodeKind.ARGUMENT_DEFINITION and name not in _CONTROL_ARGUMENTS)}
+                               "t": float_arguments.get(name, BUILTINS["int64_type"]) if typed else 0}
     intentions = json.loads((ROOT / "native-intentions.json").read_text(encoding="utf-8"))
     data = catalog()
     types = {"int64": BUILTINS["int64_type"], "text": BUILTINS["text_type"], "bytes": BUILTINS["bytes_type"]}

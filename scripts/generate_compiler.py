@@ -15,10 +15,10 @@ import tempfile
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from gubid.compiler import (ARITHMETIC, ARITHMETIC_HELPERS, BITWISE, BOOLEAN, COMPARISONS, BIT_SHIFTS,
-                            CHECKED_BUFFER_OPERATIONS, CHECKED_FILE_OPERATIONS, HANDLE_TYPES,
-                            VERSION_REQUIREMENTS, compile_library)
+                            CHECKED_BUFFER_OPERATIONS, CHECKED_FILE_OPERATIONS, FLOAT64_HELPERS, HANDLE_TYPES,
+                            VERSION_REQUIREMENTS, compile_library, float64_helper)
 from gubid.interchange import import_json
-from gubid.spec import BUILTINS, REGISTRY, RESERVED_NODE_ID_MAX, NodeKind as K
+from gubid.spec import BUILTINS, FLOAT64_OPERATIONS, REGISTRY, RESERVED_NODE_ID_MAX, NodeKind as K
 from gubid.stdlib import ROOT as STDLIB, catalog
 from scripts.generate_inspector import (
     BYTES, IMPORTED, INT, STANDARD, TEXT, add, arg, call, equal, i, less, mul, open_session, sub, t)
@@ -36,8 +36,10 @@ COMPILER_IMPORTED = {
 }
 
 # Helper functions of the C program, in the order the Python compiler writes them.
-HELPERS = ("add", *sorted(ARITHMETIC))
+INT64_HELPERS = ("add", *sorted(ARITHMETIC))
+HELPERS = (*INT64_HELPERS, *sorted(FLOAT64_HELPERS))
 HELPER_SOURCES = {
+    **{name: float64_helper(name) for name in FLOAT64_HELPERS},
     "add": "\nstatic int gubid_add(int64_t a, int64_t b, int64_t *result) {\n"
            "    if ((b > 0 && a > INT64_MAX - b) || (b < 0 && a < INT64_MIN - b)) return 1;\n"
            "    *result = a + b;\n    return 0;\n}\n",
@@ -81,7 +83,11 @@ CONTAINMENT, REFERENCE = 1, 2
 INT64_TYPE = BUILTINS["int64_type"]
 TEXT_TYPE, BYTES_TYPE = BUILTINS["text_type"], BUILTINS["bytes_type"]
 # Value types: C name and the digit used in a signature code.
-VALUE_TYPES = {INT64_TYPE: ("int64_t", 1), TEXT_TYPE: ("gubid_text", 2), BYTES_TYPE: ("gubid_bytes", 3)}
+FLOAT64_TYPE = BUILTINS["float64_type"]
+VALUE_TYPES = {INT64_TYPE: ("int64_t", 1), TEXT_TYPE: ("gubid_text", 2), BYTES_TYPE: ("gubid_bytes", 3),
+               FLOAT64_TYPE: ("double", 4)}
+# Base of a signature code, larger than every value type digit.
+SIGNATURE_BASE = 5
 NESTING_LIMIT = 100
 FIELD_LIMIT = 100_000
 HANDLES = tuple(sorted(HANDLE_TYPES))
@@ -131,6 +137,7 @@ KIND_VERSIONS = {
     K.ARGUMENT_VALUE: 3, K.THROW: 3, K.TRY_CATCH_FINALLY: 3, K.TEXT_CONSTANT: 3, K.VARIABLE: 5,
     K.VARIABLE_DEFINITION: 5, K.VARIABLE_ASSIGNMENT: 5, K.VARIABLE_VALUE: 5, K.BYTES_CONSTANT: 8,
     K.AGGREGATE_TYPE: 14, K.AGGREGATE_VALUE: 14, K.CHECKED_FUNCTION_CALL: 16, K.REQUIRE: 23,
+    K.FLOAT64_CONSTANT: 24,
 }
 CHECKED_EXTERNAL_VERSIONS = {
     **{6000 + external: 20 if external in (22, 23, 24) else 21 if external == 25 else 19
@@ -181,7 +188,7 @@ def catalog_signatures():
             for function in entry["functions"]:
                 code = codes[function["result"]]
                 for position, parameter in enumerate(function["parameters"]):
-                    code += codes[parameter] * 4 ** (position + 1)
+                    code += codes[parameter] * SIGNATURE_BASE ** (position + 1)
                 signatures[(entry["library_id"], function["external_id"])] = code
     return signatures
 
@@ -773,7 +780,7 @@ def operator_functions(p):
         chosen.give(call(function, arg("s"), arg("target"), arg("given"), definitions[0],
                          definitions[1] if len(definitions) > 1 else i(0), *extra, *place()))
 
-    for name in HELPERS:
+    for name in INT64_HELPERS:
         arguments = ARITHMETIC.get(name, ("add_left_argument", "add_right_argument"))
         operation_case(name, "checked_operator", arguments, t(name), i(USES + HELPERS.index(name)))
     for name, operator in COMPARISONS.items():
@@ -786,16 +793,91 @@ def operator_functions(p):
         operation_case(name, "shift", (f"{name}_left_argument", f"{name}_right_argument"), i(position))
     b.give(i(0))
 
+    b = p.function("float64_operation", "Compile a float64 operation.",
+                   (*operation, ("source", INT, "Type of the arguments."), ("result", INT, "Type of the result."),
+                    ("text", TEXT, "C helper name or comparison operator."),
+                    ("used", INT, "State slot of the helper, or 0 when there is none."), *PLACE),
+                   result_intention="Text buffer.")
+    b.do("shape", arg("s"), arg("target"), i(int(K.BUILTIN_FUNCTION)), i(0), i(0), i(0))
+    for definition in ("first", "second"):
+        present, _ = b.when(arg(definition))
+        kind = present.local(f"{definition}_type", call(
+            "value_definition", arg("s"), arg(definition), i(int(K.ARGUMENT_DEFINITION))), "Argument type.")
+        require(present, equal(kind, arg("source")), arg(definition),
+                "the built-in operation expects another type")
+    expected = b.local("operands", i(1), "Number of arguments of the operation.")
+    binary, _ = b.when(arg("second"))
+    binary.assign(expected, i(2))
+    count = b.local("operand_count", call("list_shape", arg("s"), arg("given"), i(int(K.ARGUMENT_LIST))),
+                    "Arguments given.")
+    require(b, equal(count, expected), arg("given"), "incorrect argument count")
+    left = b.local("left", call("operand", arg("s"), arg("given"), i(0), arg("first"), *place()),
+                   "First operand.")
+    right = b.local("right", i(0), "Second operand, or 0.")
+    binary, _ = b.when(arg("second"))
+    binary.assign(right, second_operand(binary))
+    set_slot(b, TYPE, arg("result"))
+    helper, _ = b.when(arg("used"))
+    text = helper.local("helper_call", call("text_buffer"), "Call of the helper.")
+    puts(helper, text, "gubid_")
+    helper.do("put", text, call("bytes_of", arg("text")))
+    puts(helper, text, "(")
+    helper.do("append", text, left)
+    puts(helper, text, ", ")
+    both_, _ = helper.when(right)
+    both_.do("append", text, right)
+    puts(both_, text, ", ")
+    helper.do("store_word", arg("s"), mul(arg("used"), i(8)), i(1))
+    helper.give(call("checked_call", arg("s"), text, arg("out"), arg("result")))
+    temporary = b.local("float_number", call("new_temporary", arg("s")), "Temporary.")
+    comparing, converting = b.when(right)
+    puts(comparing, arg("out"), "    int64_t v")
+    number(comparing, arg("out"), temporary)
+    puts(comparing, arg("out"), " = (")
+    comparing.do("append", arg("out"), left)
+    puts(comparing, arg("out"), " ")
+    comparing.do("put", arg("out"), call("bytes_of", arg("text")))
+    puts(comparing, arg("out"), " ")
+    comparing.do("append", arg("out"), right)
+    puts(comparing, arg("out"), ");\n")
+    puts(converting, arg("out"), "    double v")
+    number(converting, arg("out"), temporary)
+    puts(converting, arg("out"), " = (double)")
+    converting.do("append", arg("out"), left)
+    puts(converting, arg("out"), ";\n")
+    b.give(call("name_text", t("v"), temporary))
+
+    b = p.function("float64_call", "Compile a call of a float64 operation.", (STATE, TARGET, GIVEN, *PLACE),
+                   result_intention="Text buffer, or 0 when the target is not a float64 operation.")
+    for name, (argument_names, source, result) in FLOAT64_OPERATIONS.items():
+        chosen, _ = b.when(equal(arg("target"), i(BUILTINS[name])))
+        definitions = [i(BUILTINS[argument]) for argument in argument_names]
+        if name in FLOAT64_HELPERS:
+            text, used = name, i(USES + HELPERS.index(name))
+        else:
+            text, used = COMPARISONS.get(name.removesuffix("_float64"), ""), i(0)
+        chosen.give(call("float64_operation", arg("s"), arg("target"), arg("given"), definitions[0],
+                         definitions[1] if len(definitions) > 1 else i(0), i(BUILTINS[source]),
+                         i(BUILTINS[result]), t(text), used, *place()))
+    b.give(i(0))
+
 
 def expression_functions(p):
-    b = p.function("constant", "Return the C text of an integer constant.", (STATE, NODE),
-                   result_intention="Text buffer.")
-    b.do("shape", arg("s"), arg("node"), i(int(K.INTEGER_CONSTANT)), i(0), i(0), i(0))
+    b = p.function("constant", "Return the C text of an integer or float64 constant.",
+                   (STATE, NODE, ("kind", INT, "Kind of the constant.")), result_intention="Text buffer.")
+    b.do("shape", arg("s"), arg("node"), arg("kind"), i(0), i(0), i(0))
     record = b.local("constant_record", slot(RECORD), "Record buffer.")
     size = b.local("constant_length", call("load", slot(SESSION), record, i(4), arg("node")), "Record length.")
     require(b, less(i(0), size), arg("node"), "the constant has no value")
     value = b.local("value", call("signed", record, i(8), i(16)), "Constant value.")
     out = b.local("constant_text", call("text_buffer"), "C text.")
+    floating = b.local("is_float64", equal(arg("kind"), i(int(K.FLOAT64_CONSTANT))), "Whether it is float64.")
+    decimal, _ = b.when(floating)
+    # The bits of infinity and of not-a-number values have every exponent bit set.
+    require(decimal, either(both(less(i(-1), value), less(value, i(0x7FF0000000000000))),
+                            both(less(value, i(0)), less(value, i(-0x0010000000000000)))),
+            arg("node"), "float64 constant must be finite")
+    puts(decimal, out, "((union { int64_t i; double d; }){ ")
     negative, positive = b.when(less(value, i(0)))
     minimum, other = negative.when(equal(value, sub(i(-9223372036854775807), i(1))))
     puts(minimum, out, "INT64_MIN")
@@ -805,6 +887,8 @@ def expression_functions(p):
     puts(positive, out, "INT64_C(")
     number(positive, out, value)
     puts(positive, out, ")")
+    decimal, _ = b.when(floating)
+    puts(decimal, out, " }.d)")
     b.give(out)
 
     b = p.function("octal", "Write a byte as a C escape of three octal digits.",
@@ -911,13 +995,13 @@ def expression_functions(p):
     typed.assign(result, call("result_type", arg("s"), prototype))
     typed.assign(total, call("edge_count", arg("s"), definitions))
     code = typed.local("actual_code", call("type_code", result), "Signature of the prototype.")
-    weight = typed.local("weight", i(4), "Weight of the next digit.")
+    weight = typed.local("weight", i(SIGNATURE_BASE), "Weight of the next digit.")
     at = typed.local("parameter_index", i(0), "Parameter being declared.")
     loop = typed.loop(less(at, total))
     kind = loop.local("parameter_type", call("type_of", arg("s"), call("child", arg("s"), definitions, at)),
                       "Parameter type.")
     loop.assign(code, add(code, mul(call("type_code", kind), weight)))
-    loop.assign(weight, mul(weight, i(4)))
+    loop.assign(weight, mul(weight, i(SIGNATURE_BASE)))
     loop.do("type_name", line, kind)
     puts(loop, line, ", ")
     loop.assign(at, add(at, i(1)))
@@ -1071,6 +1155,10 @@ def expression_functions(p):
     known, _ = b.when(operation)
     set_slot(known, TYPE, i(INT64_TYPE))
     known.give(operation)
+    decimal = b.local("float_operation", call("float64_call", arg("s"), target, given, *place()),
+                      "Value of a float64 operation, or 0.")
+    floating, _ = b.when(decimal)
+    floating.give(decimal)
     kind = b.local("target_kind", call("kind_of", arg("s"), target), "Kind of the called function.")
     library, _ = b.when(equal(kind, i(int(K.EXTERNAL_FUNCTION))))
     library.give(call("external_call", arg("s"), target, given, *place()))
@@ -1105,7 +1193,10 @@ def expression_functions(p):
     kind = b.local("expression_kind", call("kind_of", arg("s"), arg("node")), "Node kind.")
     literal, _ = b.when(equal(kind, i(int(K.INTEGER_CONSTANT))))
     set_slot(literal, TYPE, i(INT64_TYPE))
-    literal.give(call("constant", arg("s"), arg("node")))
+    literal.give(call("constant", arg("s"), arg("node"), kind))
+    decimal, _ = b.when(equal(kind, i(int(K.FLOAT64_CONSTANT))))
+    set_slot(decimal, TYPE, i(FLOAT64_TYPE))
+    decimal.give(call("constant", arg("s"), arg("node"), kind))
     for node_kind, table, type_id in ((K.TEXT_CONSTANT, 5, TEXT_TYPE), (K.BYTES_CONSTANT, 10, BYTES_TYPE)):
         chosen, _ = b.when(equal(kind, i(int(node_kind))))
         chosen.give(call("literal", arg("s"), arg("node"), i(int(node_kind)), i(table), i(type_id)))
@@ -1485,6 +1576,8 @@ def exception_functions(p):
     set_slot(b, TYPE, result)
     integer, _ = b.when(equal(result, i(INT64_TYPE)))
     integer.give(constant_text(integer, "no_number", "INT64_C(0)"))
+    decimal, _ = b.when(equal(result, i(FLOAT64_TYPE)))
+    decimal.give(constant_text(decimal, "no_decimal", "0.0"))
     out = b.local("no_value", call("text_buffer"), "C text.")
     puts(b, out, "((")
     b.do("type_name", out, result)
@@ -1514,7 +1607,9 @@ def exception_functions(p):
     puts(b, arg("out"), "    ")
     b.do("type_name", arg("out"), result)
     with_number(b, arg("out"), " v{n}")
-    integer, other = b.when(either(equal(result, i(INT64_TYPE)), call("is_handle", result)))
+    numeric = b.local("is_number", either(equal(result, i(INT64_TYPE)), equal(result, i(FLOAT64_TYPE))),
+                      "Whether the result is a number.")
+    integer, other = b.when(either(numeric, call("is_handle", result)))
     puts(integer, arg("out"), " = 0")
     text, _ = other.when(not_(call("is_aggregate", result)))
     puts(text, arg("out"), " = {NULL, 0}")

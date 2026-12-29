@@ -29,15 +29,17 @@ def _check_table_count(table_count):
 
 
 def _constant_kind_issues(connection, table_count):
-    kinds = [("integer_constants", NodeKind.INTEGER_CONSTANT), ("text_constants", NodeKind.TEXT_CONSTANT)]
+    kinds = [("integer_constants", (NodeKind.INTEGER_CONSTANT, NodeKind.FLOAT64_CONSTANT)),
+             ("text_constants", (NodeKind.TEXT_CONSTANT,))]
     if table_count == 10:
-        kinds.append(("bytes_constants", NodeKind.BYTES_CONSTANT))
+        kinds.append(("bytes_constants", (NodeKind.BYTES_CONSTANT,)))
     return [f"{table} node {node_id} has incompatible kind {kind}"
             for table, expected in kinds
             for node_id, kind in connection.execute(
                 f"SELECT c.node_id, n.kind FROM {table} AS c "
-                "JOIN raw_nodes AS n ON n.id = c.node_id WHERE n.kind != ? ORDER BY c.node_id",
-                (int(expected),))]
+                "JOIN raw_nodes AS n ON n.id = c.node_id "
+                f"WHERE n.kind NOT IN ({', '.join('?' * len(expected))}) ORDER BY c.node_id",
+                tuple(int(item) for item in expected))]
 
 
 def _record_issues(connection, *, table_count):

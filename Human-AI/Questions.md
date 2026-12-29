@@ -328,3 +328,19 @@ code in GUBID without anything else.
 - Release archives cover Linux x86_64 and arm64, Windows x86_64, and macOS
   arm64 and x86_64.
 
+## 29. Language upgrades and first release (user, 2026-12-29)
+
+- Build the shared core before libraries: records, function values, a
+  collections library, C bindings, then CLI, HTTP, numerics, threads and user
+  interface libraries.
+- 0.1.0 includes records, function values and the collections library. Ask the
+  user before releasing; there is no hurry, and the release may wait for a more
+  complete language.
+- No raw pointers and no classes.
+- C libraries are reached only through GUBID libraries, made with a generic
+  binding mechanism: the caller does not need to know that C is behind.
+- The target program loads datasets from the internet, offers an interactive
+  command-line interface with simple commands that show filtered data, and
+  cross-joins data (no full SQL). Intermediate applications on the way are
+  welcome.
+

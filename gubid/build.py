@@ -20,7 +20,7 @@ AGGREGATE_ABI = "gubid-aggregate-values-v1"
 NESTED_AGGREGATE_ABI = "gubid-aggregate-values-v2"
 HANDLE_ABI = "gubid-handle-values-v1"
 _SCALAR_TYPE_NAMES = {BUILTINS["int64_type"]: "int64", BUILTINS["text_type"]: "text",
-                      BUILTINS["bytes_type"]: "bytes"}
+                      BUILTINS["bytes_type"]: "bytes", BUILTINS["float64_type"]: "float64"}
 _HANDLE_TYPE_NAMES = {
     BUILTINS["numeric_buffer_handle_type"]: "numeric-buffer-handle",
     BUILTINS["byte_buffer_handle_type"]: "byte-buffer-handle",

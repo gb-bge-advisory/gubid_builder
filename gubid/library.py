@@ -82,14 +82,14 @@ def _manifest_signature(document, external_id):
     if (_signature_valid(signature, aggregates=True,
                          nested=document["abi"] in (NESTED_AGGREGATE_ABI, HANDLE_ABI),
                          handles=document["abi"] == HANDLE_ABI)
-            and any(isinstance(item, dict) or item not in ("int64", "text", "bytes")
+            and any(isinstance(item, dict) or item not in ("int64", "text", "bytes", "float64")
                     for item in (*signature["parameters"], signature["result"]))):
         raise ValueError("Aggregate or handle signatures require an explicitly authored local prototype")
     if (not isinstance(signature, dict)
             or set(signature) != {"parameters", "result"}
             or not isinstance(signature["parameters"], list)
-            or any(item not in ("int64", "text", "bytes") for item in signature["parameters"])
-            or signature["result"] not in ("int64", "text", "bytes")):
+            or any(item not in ("int64", "text", "bytes", "float64") for item in signature["parameters"])
+            or signature["result"] not in ("int64", "text", "bytes", "float64")):
         raise ValueError("Invalid user-library function signature in manifest")
     return signature
 
@@ -213,7 +213,7 @@ def _bind_connection(connection, local_node_id, library_id, external_id, standar
             raise ValueError("Function node already has a prototype")
         type_ids = {
             "int64": BUILTINS["int64_type"], "text": BUILTINS["text_type"],
-            "bytes": BUILTINS["bytes_type"],
+            "bytes": BUILTINS["bytes_type"], "float64": BUILTINS["float64_type"],
         }
         used_types = set(standard_function["parameters"]) | {standard_function["result"]}
         for type_id in {type_ids[name] for name in used_types}:

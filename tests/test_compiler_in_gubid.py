@@ -10,7 +10,7 @@ import unittest
 
 from gubid.compiler import CompileError, compile_c, compile_library
 from gubid.native_build import build_gubid
-from gubid.spec import BUILTINS, NodeKind as K
+from gubid.spec import BUILTINS, FLOAT64_OPERATIONS, NodeKind as K
 from scripts.generate_gubid import OUTPUT, build as generate
 from tests.store_process import StoreCreator
 
@@ -499,12 +499,72 @@ LIBRARY = [
     {"op": "export", "node": "silent", "external_id": 2**62},
 ]
 
-# The oldest language version that accepts each program; the one before must be refused.
+FLOAT = BUILTINS["float64_type"]
+
+
+def decimal(alias, value):
+    return {"op": "node", "as": alias, "kind": int(K.FLOAT64_CONSTANT), "value": value,
+            "intention": "A float64 constant."}
+
+
+def float_call(alias, name, *values):
+    return {"op": "call", "as": alias, "function": BUILTINS[name],
+            "arguments": [{"definition": BUILTINS[argument], "value": value}
+                          for argument, value in zip(FLOAT64_OPERATIONS[name][0], values)]}
+
+
+# Every float64 operation, constants of both signs, float64 parameters, fields and variables, and
+# both float64 errors caught.
+PROGRAMS["floats"] = [
+    {"op": "ensure_builtins",
+     "ids": [INT, FLOAT, *(BUILTINS[name] for name in (*FLOAT64_OPERATIONS, "division_by_zero_exception",
+                                                       "numeric_range_exception", "aggregate_get",
+                                                       "try_statement"))]},
+    {"op": "aggregate_type", "as": "point", "fields": [FLOAT, INT]},
+    function("main"), function("halve", (("x", FLOAT),), FLOAT),
+    decimal("two", 2.0), decimal("zero", 0.0), decimal("minus_zero", -0.0), decimal("tiny", "-5e-324"),
+    decimal("huge", "1.7976931348623157e308"), constant("five", 5),
+    float_call("halved", "divide_float64", {"arg": "x"}, "two"), give("halve", "halved"),
+    float_call("converted", "int64_to_float64", "five"),
+    variable("kept", "converted", "main_body", 0, kind=FLOAT),
+    {"op": "aggregate_value", "as": "made", "type": "point", "values": [{"var": "kept"}, "five"]},
+    variable("held", "made", "main_body", 1, kind="point"),
+    {"op": "aggregate_get", "as": "field", "value": {"var": "held"}, "index": {"int": 0}},
+    float_call("sum", "add_float64", "field", {"call": "halve", "args": ["huge"]}),
+    float_call("difference", "subtract_float64", "sum", "tiny"),
+    float_call("product", "multiply_float64", "minus_zero", "two"),
+    float_call("negated", "negate_float64", "product"),
+    float_call("positive", "absolute_float64", "minus_zero"),
+    float_call("by_zero", "divide_float64", "two", "zero"),
+    float_call("too_large", "multiply_float64", "huge", "two"),
+    throw("thrown", BUILTINS["numeric_range_exception"], FLOAT),
+    recover("safe", "by_zero", [(BUILTINS["division_by_zero_exception"], "too_large")], "zero"),
+    recover("saved", "safe", [(BUILTINS["numeric_range_exception"], "thrown")], "zero"),
+    recover("result", "saved", [(BUILTINS["numeric_range_exception"], "positive")], "zero"),
+    *(float_call(name, f"{name}_float64", "difference", "negated")
+      for name in ("less", "equal", "not_equal", "less_equal", "greater", "greater_equal")),
+    float_call("whole", "float64_to_int64", "result"),
+    give("main", total("whole", "less", "equal", "not_equal", "less_equal", "greater", "greater_equal"),
+         position=2),
+    {"op": "entry", "node": "main"},
+]
+
+FLOAT_LIBRARY = [
+    {"op": "ensure_builtins", "ids": [INT, FLOAT, BUILTINS["less_float64"]]},
+    function("smaller", (("a", FLOAT), ("b", FLOAT))),
+    float_call("compared", "less_float64", {"arg": "a"}, {"arg": "b"}), give("smaller", "compared"),
+    {"op": "library_id", "value": 124},
+    {"op": "export", "node": "smaller", "external_id": 1},
+]
 MINIMUM_VERSIONS = {"sum": 1, "calls": 5, "loops": 9, "operators": 12, "values": 8, "command": 5,
                     "exceptions": 23, "failing": 23, "aggregates": 15, "handles": 21, "imports": 5,
-                    "library": 22}
+                    "library": 22, "floats": 24}
 # Changes that no batch operation can make, each to be refused.
 BROKEN = {
+    "infinite float64 constant": ("floats", (
+        "UPDATE integer_constants SET value = 9218868437227405312 WHERE value = 4611686018427387904",)),
+    "not-a-number float64 constant": ("floats", (
+        "UPDATE integer_constants SET value = -1 WHERE value = 4611686018427387904",)),
     "library bundle without the function": ("values", (
         "UPDATE library_imports SET bundle_version = 1 WHERE source = 1 AND library_id = 2",)),
     "version of a later registry": ("sum", ("UPDATE metadata SET language_version = 1000",)),
@@ -552,6 +612,14 @@ class CompilerInGubidTests(unittest.TestCase):
                     self.assertEqual((done.returncode, done.stderr), (0, b""))
                     self.assertEqual(output.read_bytes().decode(),
                                      compile_c(Path(directory, f"{name}.sqlite")))
+
+            author("floatlib", FLOAT_LIBRARY, profile="library")
+            done, output = compile_both("floatlib", header=True)
+            self.assertEqual((done.returncode, done.stderr), (0, b""))
+            header = []
+            source = compile_library(Path(directory, "floatlib.sqlite"), header=header)[0]
+            self.assertEqual(output.read_bytes().decode(), source)
+            self.assertEqual(Path(directory, "floatlib.h").read_bytes().decode(), header[0])
 
             author("library", LIBRARY, profile="library")
             done, output = compile_both("library", header=True)

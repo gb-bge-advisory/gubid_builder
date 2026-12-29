@@ -1,7 +1,7 @@
 # float64: design and slices
 
-Decisions of the user: [Questions.md](Questions.md) 25 and 26. This is the
-implementation plan; nothing of it is implemented yet.
+Decisions of the user: [Questions.md](Questions.md) 25 and 26. Slice 1 is done;
+the other slices are not implemented yet.
 
 ## Design
 
@@ -28,10 +28,16 @@ Each slice passes the full suite before the next.
    compilers (`gubid/compiler.py`, `scripts/generate_compiler.py`) in one
    commit, because databases carry the version and both must accept it.
    Includes validation, interchange and migration, library signatures and
-   manifests, `graph-apply` (a constant given as decimal text), `inspect`,
-   `function-show` and `edit`.
-2. The `float64` native library in a new standard-library bundle version.
+   manifests, and in the Python tools `graph-apply`, `inspect` and
+   `function-show`. `gubid graph-apply` declares the float built-ins too.
+2. The `float64` native library in a new standard-library bundle version,
+   then with its text parsing in `gubid`: constants given to `gubid
+   graph-apply` and `gubid edit`, and the float constants shown by `gubid
+   function-show` and `gubid inspect`. Until then, create float constants with
+   `python3 -m gubid graph-apply`.
 3. Floating-point numbers in the JSON library.
 4. Review what adding the type taught (Questions.md 25).
 
-Generated programs that use it link the C math library (`-lm`) on Linux.
+In a graph batch, a float constant is a `node` of kind 33 whose `value` is a
+finite number or decimal text. Programs using only slice 1 need no extra C
+library; the native library of slice 2 will link `-lm` on Linux.
