@@ -115,6 +115,8 @@ shared or static GUBID libraries. Registry versions and exact grammar:
 - Check intentions with `intention-gaps DATABASE`. Set a function's parameter
   and return intentions with
   `{"op":"signature_intentions","function":ID,"parameters":[...],"result":"..."}`.
+- A library build writes the C header `build/test-versions/NAME.h` (signatures,
+  intentions, error codes) and, when shared, the dependencies beside the library.
 - When a way to inspect or change code is missing, add it to the helper instead
   of writing a one-off script.
 

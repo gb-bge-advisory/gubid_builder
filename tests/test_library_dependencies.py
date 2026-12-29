@@ -4,6 +4,7 @@ from pathlib import Path
 import shutil
 import sqlite3
 import subprocess
+import sys
 import tempfile
 import unittest
 
@@ -103,9 +104,16 @@ class LibraryDependencyTests(unittest.TestCase):
         create_consumer_example(caller, library_id=1234, external_id=77)
         for linkage in ("static", "shared"):
             with self.subTest(linkage=linkage):
-                _, _, _, manifest = build_library(
+                _, _, archive, manifest = build_library(
                     library, f"numeric-{linkage}", cc=CC, ar=AR,
                     output_root=self.output, linkage=linkage)
+                header = self.output / "test-versions" / f"numeric-{linkage}.h"
+                subprocess.run([CC, "-std=c99", "-Wall", "-Werror", "-fsyntax-only", "-x", "c", str(header)],
+                               check=True)
+                if linkage == "shared":
+                    # Loadable as built: the standard library sits beside it.
+                    load = "import ctypes, sys; ctypes.CDLL(sys.argv[1])"
+                    subprocess.run([sys.executable, "-c", load, str(archive)], check=True)
                 source, executable = build(caller, f"numeric-app-{linkage}", cc=CC,
                                            output_root=self.output, libraries=[manifest])
                 run = subprocess.run([str(executable)], capture_output=True, text=True, check=True)

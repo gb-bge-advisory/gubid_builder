@@ -435,17 +435,21 @@ def build_library(database, name, cc="cc", ar="ar", output_root=None, linkage="s
     source = root / "compiled-data" / f"{name}.c"
     object_file = root / "compiled-data" / f"{name}.o"
     manifest = root / "compiled-data" / f"{name}.library.json"
+    header_file = root / "test-versions" / f"{name}.h"
     if linkage not in ("static", "shared"):
         raise ValueError("Linkage must be static or shared")
+    header = []
     generated, library_id, exports, signatures, imports, import_signatures = compile_library(
-        database, bundle_version=bundle_version, include_signatures=True, include_dependencies=True)
+        database, bundle_version=bundle_version, include_signatures=True, include_dependencies=True,
+        header=header)
     if any(item[0] == library_id for item in imports):
         raise ValueError(f"Library {library_id} cannot depend on itself")
     target = _target(cc)
     artifact_name = (f"lib{name}.a" if linkage == "static" else
                      _shared_name(f"gubid-lib-{library_id}-{name}", target))
     archive = root / "test-versions" / artifact_name
-    if any(path.exists() or path.is_symlink() for path in (source, object_file, manifest, archive)):
+    if any(path.exists() or path.is_symlink()
+           for path in (source, object_file, manifest, archive, header_file)):
         raise FileExistsError(f"Build version {name!r} already exists")
     from .stdlib import library_entry, resolve
     automatic = resolve(_unresolved_standard_imports(imports, libraries),
@@ -490,6 +494,12 @@ def build_library(database, name, cc="cc", ar="ar", output_root=None, linkage="s
         for temporary, destination in ((temporary_object, object_file), (temporary_archive, archive)):
             with temporary.open("rb") as src, destination.open("xb") as dst:
                 shutil.copyfileobj(src, dst)
+    if linkage == "shared":
+        # Dependencies must sit beside the library for the loader to find them.
+        for path, _ in artifacts:
+            _deploy_shared(path, archive.parent)
+    with header_file.open("x", encoding="utf-8", newline="\n") as output:
+        output.write(header[0])
     document = {
         "format": f"gubid-{linkage}-library", "format_version": 1,
         "abi": (HANDLE_ABI if any(_signature_has_handles(signature) for signature in signatures.values()) else

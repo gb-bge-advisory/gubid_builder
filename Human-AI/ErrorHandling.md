@@ -40,6 +40,13 @@ finally runs on errors and outgoing control transfers and may replace them
 with its own error. It cannot initiate a control transfer. See
 `IntegerSubset.md` for the precise graph and scope rules.
 
+Across the C interface of a library, every function returns 0 on success and
+sets `*result`; otherwise it returns 1 for int64 overflow or the node ID of the
+exception type: 7 overflow, 8 io, 9 invalid UTF-8, 10 not found, 11 already
+exists, 12 other io, 13 allocation, 14 invalid path, 16 bounds, 17 binary
+format, 18 numeric range, 49 division by zero. A `catch` of overflow matches
+both 1 and 7. The generated header of a library repeats this list.
+
 ## A. Errors as explicit returned values
 
 A function's result is a success or a typed error value, explicitly examined

@@ -64,6 +64,13 @@ missing exports, conflicting origins, pinned-bundle mismatches and incompatible
 signatures. Shared libraries require shared dependencies. Keep manifests and
 their referenced artifacts together for subsequent builds.
 
+Callers outside GUBID include the C header `build/test-versions/NAME.h`, which
+declares each exported function with its intentions and lists the error codes.
+`int64` and handles are `int64_t`; `text` and `bytes` are a `{data, length}`
+struct passed by value; the last parameter receives the result. A shared library
+build also copies its shared dependencies into `build/test-versions/`, so that
+directory can be linked or loaded (for example with Python `ctypes`) as is.
+
 To bind an export in a caller, use
 `python3 -m gubid library-bind caller.sqlite LOCAL_ID LIBRARY_ID EXTERNAL_ID`.
 This creates or uses an unbound local external-function node and adds the
