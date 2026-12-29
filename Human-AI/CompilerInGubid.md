@@ -74,9 +74,9 @@ first of `cc`, `gcc`, `clang` that starts; a missing one is reported with the
 ways to install or name one. Programs that import user libraries are refused
 for now (use `python3 -m gubid build`), and linking is static.
 
-Next: a JSON reader and writer library written in GUBID
-([Questions.md](Questions.md) 23), then user libraries in `build`, graph batches,
-views and database creation.
+Next: graph batches in `gubid`, which read JSON with the library of
+[JsonLibrary.md](JsonLibrary.md), then views, database creation and user
+libraries in `build`.
 
 Slice 9 makes the same accept or refuse decision as the Python compiler for the
 language version, standard-library versions, database structure, types,

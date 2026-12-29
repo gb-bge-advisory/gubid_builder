@@ -31,10 +31,10 @@ status changes, and keep history elsewhere.
   itself and `bootstrap/` builds it without Python (`tool-build` still uses
   Python). The parts form one executable, `gubid`, with the commands `compile`,
   `build`, `inspect` and `edit`; `gubid build` writes and compiles an executable
-  without Python (user libraries not yet).
-  Next: a JSON reader and writer library written in GUBID
-  ([Questions.md](Questions.md) 23), then user libraries, graph batches, views
-  and database creation in GUBID.
+  without Python (user libraries not yet). A JSON reader and writer is written
+  in GUBID ([JsonLibrary.md](JsonLibrary.md), [Questions.md](Questions.md) 23).
+  Next: graph batches in `gubid` (using it), views, database creation and user
+  libraries in GUBID.
   Priority B is in good shape:
   three evaluation rounds, the last passed by all three models, and a fourth on
   using a library without its source, also passed by all three
