@@ -1,6 +1,6 @@
 {
   "format_version": 1,
-  "language_version": 22,
+  "language_version": 23,
   "status": "provisional",
   "reserved_node_id_max": 999999,
   "builtins": {
@@ -178,6 +178,7 @@
     {"id": 28, "name": "BYTES_CONSTANT"},
     {"id": 29, "name": "AGGREGATE_TYPE"},
     {"id": 30, "name": "AGGREGATE_VALUE"},
-    {"id": 31, "name": "CHECKED_FUNCTION_CALL"}
+    {"id": 31, "name": "CHECKED_FUNCTION_CALL"},
+    {"id": 32, "name": "REQUIRE"}
   ]
 }

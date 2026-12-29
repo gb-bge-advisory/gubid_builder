@@ -2283,7 +2283,7 @@ class HelperTests(unittest.TestCase):
                 apply_batch(self.path, self.batch(invalid, profile="executable", semantic=True))
         self.assertEqual(export_json(self.path), before_21)
         with closing(sqlite3.connect(self.path)) as connection, connection:
-            connection.execute("UPDATE metadata SET language_version = 22")
+            connection.execute("UPDATE metadata SET language_version = 23")
         self.assertEqual(export_json(self.path), before)
         result = apply_batch(self.path, self.batch(operations, profile="executable", semantic=True))
         _, executable = build(self.path, "handle-aggregates", cc=CC, ar=AR, output_root=self.root / "build")
@@ -2813,6 +2813,45 @@ class HelperTests(unittest.TestCase):
         self.assertEqual(constructs[applied["aliases"]["catch_list"]]["kind"], K.CATCH_LIST)
         self.assertEqual(constructs[applied["aliases"]["io_clause"]]["intention"], "Handle I/O failures.")
         _, executable = build(self.path, "exception-builders", cc=CC, output_root=self.root / "build")
+        self.assertEqual(subprocess.run([str(executable)], capture_output=True, text=True,
+                                        check=True).stdout, "42\n")
+
+    @unittest.skipUnless(CC, "C compiler required")
+    def test_require_statement_and_value_throw_when_condition_is_zero(self):
+        operations = [
+            {"op": "ensure_builtins", "ids": [BUILTINS["overflow_exception"]]},
+            {"op": "function", "as": "main", "body_as": "body", "return_as": "return",
+             "return_argument_as": "result", "result_type": BUILTINS["int64_type"], "arguments": []},
+            {"op": "require", "as": "passes", "condition": "one",
+             "exception": BUILTINS["overflow_exception"], "block": "body", "position": 0},
+            {"op": "require", "as": "fails", "condition": "zero",
+             "exception": BUILTINS["overflow_exception"], "intention": "Reject the zero condition."},
+            {"op": "try", "as": "guarded", "body": "fails",
+             "catches": [{"type": BUILTINS["overflow_exception"], "value": "answer"}], "finally": "zero"},
+            {"op": "return", "as": "done", "ghost": "return", "definition": "result",
+             "value": "guarded", "block": "body", "position": 1},
+            {"op": "node", "as": "zero", "kind": int(K.INTEGER_CONSTANT), "value": 0},
+            {"op": "node", "as": "one", "kind": int(K.INTEGER_CONSTANT), "value": 1},
+            {"op": "node", "as": "answer", "kind": int(K.INTEGER_CONSTANT), "value": 42},
+            {"op": "entry", "node": "main"},
+        ]
+        before = export_json(self.path)
+        invalid = [dict(operation) for operation in operations]
+        invalid[3] = {**invalid[3], "block": "body"}
+        with self.assertRaisesRegex(ValueError, "both block and position"):
+            apply_batch(self.path, self.batch(invalid))
+        with closing(sqlite3.connect(self.path)) as connection, connection:
+            connection.execute("UPDATE metadata SET language_version = 22")
+        with self.assertRaisesRegex(ValueError, "Require nodes require language registry version 23"):
+            apply_batch(self.path, self.batch(operations, profile="executable", semantic=True))
+        with closing(sqlite3.connect(self.path)) as connection, connection:
+            connection.execute("UPDATE metadata SET language_version = 23")
+        self.assertEqual(export_json(self.path), before)
+        applied = apply_batch(self.path, self.batch(operations, profile="executable", semantic=True))
+        function = next(item for item in inspect_function(self.path, applied["aliases"]["main"])["functions"]
+                        if item["node_id"] == applied["aliases"]["main"])
+        self.assertEqual(sum(item["kind"] == K.REQUIRE for item in function["exception_constructs"]), 2)
+        _, executable = build(self.path, "require-nodes", cc=CC, output_root=self.root / "build")
         self.assertEqual(subprocess.run([str(executable)], capture_output=True, text=True,
                                         check=True).stdout, "42\n")
 

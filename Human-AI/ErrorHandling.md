@@ -16,6 +16,7 @@ type. Supported types are int64, text and bytes.
 | --- | --- |
 | `EXCEPTION_TYPE` | Optional R parent type; an omitted parent means root exception 6. Built-in types have the parents recorded in the registry. Cycles are rejected. |
 | `THROW` | R exception type, R expression result type. |
+| `REQUIRE` | C int64 condition, R exception type (registry version 23). Int64 expression with value 0, or a block statement; throws the type when the condition is 0. |
 | `TRY_CATCH_FINALLY` | C protected expression, C `CATCH_LIST`, C finally expression. |
 | `CATCH_LIST` | One or more C catch clauses. |
 | `CATCH` | R exception type, C handler expression. |

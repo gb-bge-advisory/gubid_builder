@@ -442,6 +442,18 @@ class _Compiler:
             if variable not in self.locals:
                 raise CompileError(f"Variable value {node_id} references an out-of-scope variable {variable}")
             return f"local_{variable}", self.locals[variable]
+        if kind == K.REQUIRE:
+            if self.language_version < 23:
+                raise CompileError("Require nodes require language registry version 23")
+            self.node(node_id, K.REQUIRE)
+            condition, exception_type = self.children(node_id, (CONTAINMENT, REFERENCE))
+            self.exception_type(exception_type)
+            value, value_type = self.expression(condition, depth + 1)
+            if value_type != BUILTINS["int64_type"]:
+                raise CompileError(f"Require condition must be int64: node {condition}")
+            self.lines.append(f"    if (!({value})) {{ gubid_error = INT64_C({exception_type}); "
+                              f"goto {self.error_label}; }}")
+            return "INT64_C(0)", BUILTINS["int64_type"]
         if kind in (K.THROW, K.TRY_CATCH_FINALLY):
             if self.language_version < 3:
                 raise CompileError("Typed exceptions require language registry version 3")
@@ -1081,7 +1093,7 @@ class _Compiler:
         outer_locals = self.locals.copy()
         for statement in statements:
             kind = self.nodes[statement][0]
-            if kind == K.CHECKED_FUNCTION_CALL:
+            if kind in (K.CHECKED_FUNCTION_CALL, K.REQUIRE):
                 value, _ = self.expression(statement)
                 self.lines.append(f"    (void)({value});")
                 continue

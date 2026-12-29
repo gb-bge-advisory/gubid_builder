@@ -52,6 +52,8 @@ describe the first encountered error; they are not complete semantic analysis.
 - Registry version 21 adds optional file handles and checked journal discovery.
 - Registry version 22 permits handle-bearing library signatures under an
   explicit versioned ABI; see [HandleLibraryABI.md](HandleLibraryABI.md).
+- Registry version 23 adds the `REQUIRE` node; see
+  [ErrorHandling.md](ErrorHandling.md).
 - Node IDs 1-999999 are provisionally reserved. Built-in node 1 is the int64
   type, 2 is int64 Add, and 3 and 4 are the left and right Add argument
   definitions. All four must be present in a database that calls Add. The
@@ -80,7 +82,7 @@ Each list below is in increasing edge-position order:
 | Argument list | C arguments in signature order |
 | Argument | R corresponding argument definition, C value expression |
 | Argument value | R argument definition of the current function (registry version 3) |
-| Value expression | int64/text/bytes constant, argument value, variable value, call, throw, or try/catch/finally expression |
+| Value expression | int64/text/bytes constant, argument value, variable value, call, throw, require, or try/catch/finally expression |
 
 Add has two int64 arguments identified by built-in definitions 3 and 4. A
 return ghost call takes one argument referencing its own definition.

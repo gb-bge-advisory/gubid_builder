@@ -1,4 +1,5 @@
 # Switch to the GUBID database: store-init, store-export and authoring commands on a database directory.
+# Also covers the REQUIRE language node (registry 23).
 param([string]$ToolchainBin)
 
 $ErrorActionPreference = "Stop"

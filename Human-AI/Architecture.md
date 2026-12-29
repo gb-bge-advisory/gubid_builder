@@ -104,11 +104,11 @@ An external C compiler builds the executable;
 it prints the result or reports an unhandled error. See
 [IntegerSubset.md](IntegerSubset.md) for precise semantics and limitations.
 Node-kind and built-in IDs in `gubid/data/node-kinds.json` are provisional;
-new databases record registry version 22. Schema 1/2 migrations and version-2 JSON
+new databases record registry version 23. Schema 1/2 migrations and version-2 JSON
 imports have an unknown (`NULL`) registry version and cannot compile until
 their node IDs and meanings are reviewed and the version is explicitly set.
 Version-3 migration retains its recorded language version. Language versions
-1 to 22 are supported; imported library functions require version 2,
+1 to 23 are supported; imported library functions require version 2,
 user-function arguments require version 3, and byte values and their errors
 require version 4. Scoped initialized locals, comparisons and statement-form
 if/while require version 5; scoped cleanup requires version 6; checked
@@ -120,7 +120,7 @@ fixed aggregate values require version 14, nested aggregates version 15,
 typed checked buffer calls version 16, aggregate handle fields version 17,
 checked immutable-byte copies version 18, checked positioned files version 19,
 checked journal operations version 20, optional file handles version 21, and
-the explicit handle-library ABI version 22; see
+the explicit handle-library ABI version 22, and `REQUIRE` nodes version 23; see
 [IntegerSubset.md](IntegerSubset.md).
 Full semantic rules, program graph indexes and editing APIs remain future work.
 
@@ -229,7 +229,7 @@ edge-position/edge-ID order, including edge IDs, positions, definition
 references and value children. Multiple or missing bindings are preserved as
 arrays rather than interpreted as valid; this does not perform type checking
 or define execution order for ties. Calls still require exactly one target.
-Each function's `exception_constructs` also lists contained throws, catch
+Each function's `exception_constructs` also lists contained throws, requires, catch
 lists, catches, expression tries and statement-try calls, with activation,
 intention, ordered reference IDs and ordered containment IDs. These raw
 arrays and the ordered `edges` entries (ID, target, kind and signed position)
@@ -287,7 +287,7 @@ For byte constants, `value` is an even-length hexadecimal string.
 Node references may use numeric IDs or aliases, even before their creating
 operation. Aliases are temporary batch references, not program identifiers.
 Nodes from `node`, `ensure_builtins`, `function`, `call`, `if`, `while`, `for`, `cleanup`, `try_statement`, `local`, `local_ref`,
-`argument_ref`, `assign`, `binary`, `unary`, `return`, `exception_type`, `throw` and `try` are created before other operations, which then
+`argument_ref`, `assign`, `binary`, `unary`, `return`, `exception_type`, `throw`, `require` and `try` are created before other operations, which then
 execute in order.
 The response contains the allocated node and edge IDs.
 `{"op":"ensure_builtins","ids":[83,109]}` creates the requested known
@@ -388,6 +388,10 @@ the ghost and argument-definition node kinds but requires compiler-subset checki
 that the return ghost, argument, value and containing function match.
 Semantic validation checks supported types, signatures, control flow and
 scope; the whole batch rolls back if any check fails.
+
+`{"op":"require","as":"checked","condition":"ok","exception":10}` builds a
+`REQUIRE` node that throws the exception when the int64 condition is 0.
+Optional `block` and `position` (both or neither) also attach it as a statement.
 
 `exception_type`, `throw` and `try` build typed exceptions and expressions:
 

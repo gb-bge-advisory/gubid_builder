@@ -85,8 +85,8 @@ edge roles and exact semantics remain open.
 
 The Python/SQLite prototype uses schema 7 and compiles a subset to C99:
 int64, text and bytes, checked arithmetic, Boolean and bit operations,
-recursion (unchecked native stack), locals, if/while/for, typed exceptions and
-try/catch/finally, scoped cleanup, aggregates, buffer and file handles, and
+recursion (unchecked native stack), locals, if/while/for, typed exceptions,
+`require` checks and try/catch/finally, scoped cleanup, aggregates, buffer and file handles, and
 shared or static GUBID libraries. Registry versions and exact grammar:
 `Human-AI/IntegerSubset.md`, `Aggregates.md`, `ErrorHandling.md`,
 `Libraries.md`, `HandleLibraryABI.md`, `MemoryArchitecture.md`, `FileIO.md`,

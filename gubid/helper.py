@@ -378,11 +378,16 @@ def _apply_batch(document, connect, owned, *, preview=False, max_operations=None
                     aliases[alias] = node
                     created.append(node)
                     continue
-                if operation["op"] in ("throw", "try"):
+                if operation["op"] in ("throw", "try", "require"):
                     name = operation["op"]
                     required = (("op", "as", "exception", "result_type") if name == "throw" else
+                                ("op", "as", "condition", "exception") if name == "require" else
                                 ("op", "as", "body", "catches", "finally"))
-                    _fields(operation, required, ("intention", "catch_list_as") if name == "try" else ("intention",))
+                    extra = {"require": ("intention", "block", "position"),
+                             "try": ("intention", "catch_list_as"), "throw": ("intention",)}[name]
+                    _fields(operation, required, extra)
+                    if ("block" in operation) != ("position" in operation):
+                        raise ValueError("Require statements need both block and position")
                     alias = operation["as"]
                     if not isinstance(alias, str) or not alias or alias in aliases:
                         raise ValueError("Node aliases must be unique nonempty strings")
@@ -390,7 +395,8 @@ def _apply_batch(document, connect, owned, *, preview=False, max_operations=None
                     if not isinstance(intention, str):
                         raise ValueError("Invalid node intention")
                     node = allocate()
-                    nodes = [(node, K.THROW if name == "throw" else K.TRY_CATCH_FINALLY, intention)]
+                    kind = {"throw": K.THROW, "require": K.REQUIRE, "try": K.TRY_CATCH_FINALLY}[name]
+                    nodes = [(node, kind, intention)]
                     if name == "try":
                         clauses = operation["catches"]
                         if not isinstance(clauses, list) or not clauses:
@@ -729,6 +735,17 @@ def _apply_batch(document, connect, owned, *, preview=False, max_operations=None
                     result = typed_reference(operation["result_type"], K.BUILTIN_TYPE, "a built-in type")
                     add_edge(node, exception, REFERENCE, 0)
                     add_edge(node, result, REFERENCE, 1)
+                elif name == "require":
+                    node = aliases[operation["as"]]
+                    add_edge(node, reference(operation["condition"]), CONTAINMENT, 0)
+                    add_edge(node, typed_reference(operation["exception"], K.EXCEPTION_TYPE,
+                                                   "an exception type"), REFERENCE, 1)
+                    if "block" in operation:
+                        position = operation["position"]
+                        if type(position) is not int or not -(2**63) <= position < 2**63:
+                            raise ValueError("Edge position must be a signed 64-bit integer")
+                        add_edge(typed_reference(operation["block"], K.BLOCK, "a block"), node,
+                                 CONTAINMENT, position)
                 elif name == "try":
                     node = aliases[operation["as"]]
                     catch_list, catch_nodes = tries[node]
@@ -1499,7 +1516,7 @@ def _inspect_function_snapshot(node_id, max_nodes, max_edges, connect, owned):
                                   "target_kind": target_kind, "intention": item["intention"],
                                   "activated": item["activated"], "import": binding,
                                   "argument_lists": argument_lists})
-                is_exception = (item["kind"] in (K.THROW, K.CATCH, K.CATCH_LIST, K.TRY_CATCH_FINALLY)
+                is_exception = (item["kind"] in (K.THROW, K.REQUIRE, K.CATCH, K.CATCH_LIST, K.TRY_CATCH_FINALLY)
                                 or is_statement_try)
                 is_value = item["kind"] in (K.VARIABLE, K.VARIABLE_DEFINITION, K.VARIABLE_ASSIGNMENT,
                                              K.VARIABLE_VALUE, K.ARGUMENT_VALUE)

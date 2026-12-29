@@ -15,8 +15,10 @@ database holds a limited number of them.
 2. **One operation per family.** Variants become thin exports that call one
    internal operation with a flag or a kind. A new option does not create a new
    exported function without a stated reason.
-3. **Make `require` a call.** An inline check builds two blocks, a branch and a
-   throw at every place; `require(condition)` builds them once.
+3. **Check with the `require` node** (registry 23, helper op `require`): one
+   node holds the condition and the exception type. In libraries that declare an
+   older registry, make `require` a function instead of repeating an inline
+   block, branch and throw.
 4. **Use the existing operators** (`and`, `or`, `not`, `<=`, `>=`, `!=`) instead
    of emulating them. Each needs a minimum language registry version
    (`and`/`or`/`not`: 10); libraries currently declare 7.
@@ -86,7 +88,7 @@ registry version, compiler, helper, validation and tests in one step.
 
 | Order | Change | Why | When |
 |-------|--------|-----|------|
-| 1 | `require` node: condition and exception type | Removes the helper function and records intent | With the first library authored incrementally |
+| 1 | `require` node: condition and exception type | Removes the helper function and records intent | Done (registry 23) |
 | 2 | Direct record field read node, like a variable value | Makes records as cheap as arguments (rule 5) | Before records replace long signatures |
 | 3 | Named constant definitions, referenced instead of repeated | Layout sizes and limits get one definition and an intention | With item 1 |
 | 4 | Records crossing library boundaries without local redeclaration | Context records between libraries | After item 2 |
