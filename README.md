@@ -85,6 +85,15 @@ and nothing is written. It takes the same lock as the Python tools, recovers an 
 commits one transaction, first growing the database file in its own transaction
 when there are too few free pages.
 
+The compiler is being written in GUBID too
+([plan](Human-AI/CompilerInGubid.md)). It so far compiles programs of int64
+functions, calls, arguments, constants and `add`, and refuses anything else:
+
+```sh
+python3 -m gubid compiler-build --output build/compiler
+build/compiler/test-versions/gubid-compile program program.c
+```
+
 For initialized locals and a while loop, run `python3 -m gubid example-control
 control.sqlite`, then build that database as above. It prints `4`; see
 [Integer subset](Human-AI/IntegerSubset.md) for graph shapes and limitations.

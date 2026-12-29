@@ -57,6 +57,11 @@ def build_editor(output_root, name="gubid-edit", *, cc="cc", ar="ar"):
     return _build_tool("editor", (9, 10, 11, 18, 25, 81, 82, 83), output_root, name, cc=cc, ar=ar)
 
 
+def build_compiler(output_root, name="gubid-compile", *, cc="cc", ar="ar"):
+    """Build the compiler written in GUBID and return its executable path."""
+    return _build_tool("compiler", (7, 9, 11, 18, 81, 82), output_root, name, cc=cc, ar=ar)
+
+
 def _build_tool(tool, libraries, output_root, name, *, cc, ar):
     root = Path(output_root)
     _build_catalog_libraries(root, name, libraries, cc=cc, ar=ar)

@@ -232,6 +232,12 @@ def main(argv=None):
     editor.add_argument("--name", default="gubid-edit", help="New executable name")
     editor.add_argument("--cc", help="C compiler executable")
     editor.add_argument("--ar", default="ar", help="Archiver executable")
+    compiler = commands.add_parser("compiler-build",
+                                   help="Build the compiler written in GUBID (in development: a subset only)")
+    compiler.add_argument("--output", default="build", help="Build folder (default: ./build)")
+    compiler.add_argument("--name", default="gubid-compile", help="New executable name")
+    compiler.add_argument("--cc", help="C compiler executable")
+    compiler.add_argument("--ar", default="ar", help="Archiver executable")
     package = commands.add_parser(
         "library-package", help="Copy a built library and its dependencies into a folder, without sources")
     package.add_argument("manifest", help="The .library.json manifest written by library-build")
@@ -459,11 +465,12 @@ def _dispatch(args):
             return 0
         if args.command in ("store-check", "store-export"):
             raise ValueError("Not a GUBID database directory")
-        if args.command in ("inspector-build", "editor-build"):
-            from .native_build import build_editor, build_inspector
+        if args.command in ("inspector-build", "editor-build", "compiler-build"):
+            from .native_build import build_compiler, build_editor, build_inspector
 
-            builder, label = ((build_inspector, "Inspector") if args.command == "inspector-build"
-                              else (build_editor, "Editor"))
+            builder, label = {"inspector-build": (build_inspector, "Inspector"),
+                              "editor-build": (build_editor, "Editor"),
+                              "compiler-build": (build_compiler, "Compiler")}[args.command]
             executable = builder(args.output, args.name, cc=args.cc or ("gcc" if os.name == "nt" else "cc"),
                                  ar=args.ar)
             print(f"{label}: {executable}")

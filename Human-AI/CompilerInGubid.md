@@ -1,0 +1,52 @@
+# Plan: the compiler in GUBID
+
+Required for the first release (user decision, [Questions.md](Questions.md) 19):
+GUBID programs are compiled and edited without Python.
+
+## Design
+
+- `gubid-compile DIRECTORY OUTPUT.c` is a GUBID program. It reads the stored
+  trees itself, like the inspector (`scripts/generate_inspector.py`), and writes
+  C to a new file. The C compiler stays an external tool.
+- Oracle: for every program it accepts, the output is byte for byte the output
+  of `gubid/compiler.py` (`compile_c`). Anything it cannot compile yet is
+  refused with the node ID, before the output file is created.
+- It keeps the structure of the Python compiler (functions found from the entry,
+  temporaries numbered in traversal order, functions written in node order), so
+  that the two can be compared while both exist.
+- Text is collected in growable byte buffers (library 6); edges and compiled
+  functions are sorted vectors (library 7).
+- Until it can compile itself, it is authored by `scripts/generate_compiler.py`
+  and committed as `gubid/data/tools/compiler.json`, like the other tools.
+  `compiler-build` builds it.
+
+## Slices
+
+Each slice ends with a test that compares both compilers on programs using
+exactly what the slice adds.
+
+| # | Content |
+|---|---------|
+| 1 | Entry function, integer constants, `add`, return; program and `main` text |
+| 2 | Calls between functions, arguments, recursion |
+| 3 | Variables, `if`, `while`, `for`, comparisons |
+| 4 | Checked arithmetic, boolean, bit operations and shifts |
+| 5 | Text and bytes constants, standard-library imports |
+| 6 | `throw`, `require`, `try`/`catch`, scoped cleanup |
+| 7 | Aggregates and resource handles |
+| 8 | Libraries: exports, C header, manifest, imports of user libraries |
+| 9 | Refusal of invalid programs (the checks of the Python compiler) |
+| 10 | Compile itself; commit the generated C as the bootstrap seed |
+
+After slice 10: the build orchestration (running the C compiler and archiver),
+graph batches, views (`function-show`) and database creation and recovery move
+to GUBID, then Python is no longer needed by users.
+
+## Status
+
+Slices 1 and 2 are done (`tests/test_compiler_in_gubid.py`). Next: slice 3.
+Until slice 9, a program that the Python compiler rejects for a reason outside
+the checked shapes may not be rejected here.
+
+To do during the next slices: repeated numbers (offsets, table and node IDs)
+become one constant node with an intention, shared by all uses.

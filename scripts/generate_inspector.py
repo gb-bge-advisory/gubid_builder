@@ -404,6 +404,19 @@ def _functions(p):
     wrong, _ = b.when({"or": [less(arguments, i(1)), less(i(2), arguments)]})
     wrong.do("error", t("usage: inspector DIRECTORY [NODE]\n"))
     wrong.give(i(2))
+    session, buffer = open_session(b, "the inspector")
+    status = b.local("status", i(0), "Exit status.")
+    every, one = b.when(equal(arguments, i(1)))
+    every.do("list_program", session, buffer)
+    one.assign(status, call("show_node", session, buffer, call("parse", call("argument", i(1)))))
+    b.give(status)
+
+
+def open_session(b, tool):
+    """Author statements that open the database named by the first argument for reading.
+
+    Returns the record session and a record buffer.
+    """
     directory = b.local("directory", call("argument", i(0)), "Database directory.", TEXT)
     path = call("bytes_of", directory)
     state = b.local("state", call("read_file", call("text_of", call(
@@ -414,7 +427,7 @@ def _functions(p):
                       "Name of the current journal.", TEXT)
     database = call("text_of", call("concat", path, call("bytes_of", t("/code.gubid"))))
     # The journal check requires a writable handle (mode 1) under an exclusive lock (2);
-    # the inspector itself never writes.
+    # the tool itself never writes the database.
     file = b.local("file", call("open_file", database, i(1)), "Database file.")
     b.do("lock_file", file, i(2))
     leftover = b.local("leftover", call("find_journal", file, directory, t("code.gubid"), journal),
@@ -429,11 +442,7 @@ def _functions(p):
     # The header page declares the page count; reading records never allocates.
     session = b.local("session", call("context_new", write_set, i(0)), "Record session.")
     buffer = b.local("buffer", call("allocate", i(4096)), "Record buffer.")
-    status = b.local("status", i(0), "Exit status.")
-    every, one = b.when(equal(arguments, i(1)))
-    every.do("list_program", session, buffer)
-    one.assign(status, call("show_node", session, buffer, call("parse", call("argument", i(1)))))
-    b.give(status)
+    return session, buffer
 
 
 def operations(manifests, functions=None, standard=None, imported=None):

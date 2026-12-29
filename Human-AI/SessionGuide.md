@@ -26,7 +26,9 @@ status changes, and keep history elsewhere.
   and removes nodes and edges with the library 83 check, and grows the file;
   exports, imports and batches still go through Python; (4) the compiler in
   GUBID: required for the first release (user, 2026-12-29,
-  [Questions.md](Questions.md) 19), next to do.
+  [Questions.md](Questions.md) 19), in slices of
+  [CompilerInGubid.md](CompilerInGubid.md); slices 1 and 2 done
+  (`compiler-build`), slice 3 next.
   Priority B is in good shape:
   three evaluation rounds, the last passed by all three models, and a fourth on
   using a library without its source, also passed by all three
