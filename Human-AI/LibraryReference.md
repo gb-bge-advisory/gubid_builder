@@ -372,3 +372,4 @@ Call an operation as `library:operation` (for example 6:28).
 | 4 | `(int64, int64, int64, int64, int64, int64) -> int64` | Stage removal of a key, unlinking an emptied leaf; the caller must release the listed pages. |
 | 5 | `(int64, int64, int64, int64, int64) -> int64` | Return the smallest key above a bound; the leaf holding it stays in the page buffer. |
 | 6 | `(int64, int64, int64, int64) -> int64` | Check every leaf against its key range and count the keys. |
+| 7 | `(int64, int64, int64, int64, int64, int64) -> int64` | Copy every entry above a bound from the next leaf that has one. |

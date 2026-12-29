@@ -1,4 +1,4 @@
-# Windows publication, old-format removal, interrupted-write qualification and leaf reuse.
+# Windows publication, old-format removal, interrupted-write qualification, leaf reuse and bulk reads.
 param([string]$ToolchainBin)
 
 $ErrorActionPreference = "Stop"

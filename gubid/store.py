@@ -27,7 +27,7 @@ import time
 
 from .catalog_interchange import write_catalog_sqlite
 from .helper import _apply_batch_connection, _validate_batch_document
-from .migration import CatalogSnapshot, _preflight
+from .migration import CatalogSnapshot, _record_issues
 from .native_build import build_store_libraries
 from .native_runtime import (NativeCatalogError, NativeCatalogJournal, NativeCatalogRuntime,
                              RecoveredNativeCatalog, _Bytes, _invoke, _require_publication,
@@ -164,7 +164,7 @@ class _Session:
             self.page, self.child, self.right, self.left, self.bitmap, self.work = (
                 self._buffer(_PAGE) for _ in range(6))
             self.header, self.images = self._buffer(16), self._buffer(2 * _PAGE)
-            self.scratch = self._buffer(16)
+            self.scratch, self.entries = self._buffer(16), self._buffer(_PAGE)
             self.freed_buffer, self.freed = self._buffer(_PAGE), []
             self.source, self.value = self._buffer(_MAX_VALUE), self._buffer(_MAX_VALUE)
             self._resources.callback(self._release)
@@ -251,13 +251,18 @@ class _Session:
             self._call(26, 2, self._write_set, bitmap, page, self.bitmap)
         self.freed.clear()
 
-    def _keys(self, root):
+    def _entries(self, root):
+        """Yield every key and value of a tree, one native call per leaf."""
         key = 0
         while True:
-            key = self._call(81, 5, self._write_set, root, key, self.page, self.scratch)
-            if not key:
+            count = self._call(81, 7, self._write_set, root, key, self.page, self.scratch, self.entries)
+            if not count:
                 return
-            yield key
+            data, at = self.runtime.read_buffer(self.entries, _PAGE), 0
+            for _ in range(count):
+                key, length = (int.from_bytes(data[at + skip:at + skip + 8], "little") for skip in (0, 8))
+                at += 16 + length
+                yield key, data[at - length:at]
 
     # Records: a value is 0 + data, or 1 + int64 length + int64 first chunk key.
 
@@ -293,8 +298,7 @@ class _Session:
 
     def records(self):
         for table in TABLES:
-            for key in self._keys(2 + table):
-                value = self._get(2 + table, key)
+            for key, value in self._entries(2 + table):
                 if value[0] == 0:
                     yield table, key, value[1:]
                     continue
@@ -540,7 +544,8 @@ class Store:
                 with closing(sqlite3.connect(staged)) as connection:
                     _track_native_graph_changes(connection)
                     result = _apply_batch_connection(connection, document)
-                    issues = _preflight(connection, table_count=len(TABLES))["issues"]
+                    # The batch already validated the graph; check only what records require.
+                    issues = _record_issues(connection, table_count=len(TABLES))
                     if issues:
                         raise ValueError("; ".join(issues))
                     edits = _tracked_native_graph_edits(connection, None, table_count=len(TABLES))

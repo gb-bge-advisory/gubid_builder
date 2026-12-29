@@ -14,6 +14,7 @@ LEAF_ITEM_OVERHEAD = 16 + 8 + 32
 MAX_INLINE = PAGE_SIZE - LEAF_HEADER - LEAF_ITEM_OVERHEAD
 OVERFLOW_CAPACITY = PAGE_SIZE - 32 - 4
 MIN_EDGE_ID = -(2**63)
+_METADATA_ISSUE = "The experimental catalog requires exactly one metadata record"
 
 TABLE_NAMES = {
     1: "metadata", 2: "nodes", 3: "positive_edges", 4: "integer_constants",
@@ -25,6 +26,25 @@ TABLE_NAMES = {
 def _check_table_count(table_count):
     if type(table_count) is not int or table_count not in (9, 10):
         raise ValueError("Native catalog requires nine or ten tables")
+
+
+def _constant_kind_issues(connection, table_count):
+    kinds = [("integer_constants", NodeKind.INTEGER_CONSTANT), ("text_constants", NodeKind.TEXT_CONSTANT)]
+    if table_count == 10:
+        kinds.append(("bytes_constants", NodeKind.BYTES_CONSTANT))
+    return [f"{table} node {node_id} has incompatible kind {kind}"
+            for table, expected in kinds
+            for node_id, kind in connection.execute(
+                f"SELECT c.node_id, n.kind FROM {table} AS c "
+                "JOIN raw_nodes AS n ON n.id = c.node_id WHERE n.kind != ? ORDER BY c.node_id",
+                (int(expected),))]
+
+
+def _record_issues(connection, *, table_count):
+    """Return what a graph that passed structural validation still needs to be stored."""
+    count = connection.execute("SELECT COUNT(*) FROM metadata").fetchone()[0]
+    issues = [] if count == 1 else [_METADATA_ISSUE]
+    return issues + _constant_kind_issues(connection, table_count)
 
 
 def migration_preflight(path, *, table_count=9):
@@ -59,7 +79,7 @@ def _preflight(connection, *, table_count=9):
         metadata_count += 1
         add(1, 40)
     if metadata_count != 1:
-        issues.append("The experimental catalog requires exactly one metadata record")
+        issues.append(_METADATA_ISSUE)
 
     for _, intention in connection.execute("SELECT id, intention FROM raw_nodes"):
         add(2, 32 + len(intention.encode("utf-8")))
@@ -82,16 +102,7 @@ def _preflight(connection, *, table_count=9):
     for _, in connection.execute("SELECT local_node_id FROM library_imports"):
         add(7, 40)
 
-    kinds = [("integer_constants", NodeKind.INTEGER_CONSTANT), ("text_constants", NodeKind.TEXT_CONSTANT)]
-    if table_count == 10:
-        kinds.append(("bytes_constants", NodeKind.BYTES_CONSTANT))
-    for table, expected in kinds:
-        for node_id, kind in connection.execute(
-            f"SELECT c.node_id, n.kind FROM {table} AS c "
-            "JOIN raw_nodes AS n ON n.id = c.node_id WHERE n.kind != ? ORDER BY c.node_id",
-            (int(expected),),
-        ):
-            issues.append(f"{table} node {node_id} has incompatible kind {kind}")
+    issues += _constant_kind_issues(connection, table_count)
 
     pages = 3 + len(tables)
     for table, entry in tables.items():

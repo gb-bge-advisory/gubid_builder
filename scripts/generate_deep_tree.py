@@ -449,6 +449,35 @@ def build():
     g.export(6, (WS, ROOT, PAGE, SCRATCH), "Check every leaf against its key range and count the keys.",
              verify_body, "Total number of keys.")
 
+    def scan_body(s, args):
+        write_set, root, bound, page, scratch, output = g.values(args, *range(6))
+        s.require(at_most(c(0), bound), "numeric_range_exception")
+        lower = s.declare(bound, "Every key at or below this has been listed or excluded.")
+        count = s.declare(c(0), "Entries written to the output.")
+        position = s.declare(c(0), "Output byte offset of the next entry.")
+        searching = s.declare(g.less(bound, c(MAX_KEY)), "Cleared once a leaf yields entries or none remain.")
+        loop = s.loop(v(searching))
+        loop.edge(g.call(*locate_fn, (write_set, root, add(v(lower), c(1)), page, scratch)))
+        key = loop.declare(next_leaf_key(page, v(lower)), "Visit the later keys of this leaf in order.")
+        entries = loop.loop(g.less(c(0), v(key)))
+        length = entries.declare(call(13, 4, page, v(key), output, add(v(position), c(16))),
+                                 "Value length, copied after the entry's key and length.")
+        entries.edge(call(9, 15, output, v(position), v(key)))
+        entries.edge(call(9, 15, output, add(v(position), c(8)), v(length)))
+        entries.edge(g.assign(position, add(v(position), add(c(16), v(length)))))
+        entries.edge(g.assign(count, add(v(count), c(1))))
+        entries.edge(g.assign(key, next_leaf_key(page, v(key))))
+        found, empty = loop.when(g.less(c(0), v(count)))
+        found.edge(g.assign(searching, c(0)))
+        empty.edge(g.assign(lower, field(scratch, c(0))))
+        empty.edge(g.assign(searching, g.less(v(lower), c(MAX_KEY))))
+        return v(count)
+
+    g.export(7, (WS, ROOT, "Exclusive lower bound, zero or positive.", PAGE, SCRATCH,
+                 "Page-sized buffer receiving, per entry, int64 key, int64 length and the value bytes."),
+             "Copy every entry above a bound from the next leaf that has one.", scan_body,
+             "Number of entries copied, or 0 when there is none.")
+
     document = g.document()
     document["metadata"][0]["library_id"] = LIBRARY_ID
     return document

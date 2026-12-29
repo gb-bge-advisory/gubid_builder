@@ -55,8 +55,9 @@ page. A put takes its pages from one bitmap that still has at least eight free.
 - `put` splits full pages on the way down and restarts from the root. A full
   root is copied to a new child, so the tree grows without moving the root.
 - Operations: 1 `init`, 2 `get`, 3 `put`, 4 `delete`, 5 `next` (smallest key
-  above a bound), 6 `verify` (full check, returns the key count). Parameter and
-  return meanings are stored as intentions in the library.
+  above a bound), 6 `verify` (full check, returns the key count), 7 `scan`
+  (all entries of the next leaf in one call, used to read every record).
+  Parameter and return meanings are stored as intentions in the library.
 - `put` stages several pages; on an error, discard the whole write set.
 - `delete` unlinks a leaf it empties and shortens the tree. It lists the pages
   that left; `store.py` releases them in their bitmaps just before commit,
@@ -83,8 +84,9 @@ not part of the database.
 - Windows publication uses write-through renames instead of directory sync;
   its durability is not crash-tested.
 - Sparse leaves are not merged; only empty ones are returned to the allocator.
-- Creation and the first read after it grow with database size (43 s and 24 s
-  at 284,000 nodes); reads and builds use a SQLite snapshot.
+- Creation and changes grow with database size. On a graph of 100,000 nodes and
+  100,000 edges: creation 19 s, snapshot rebuild 2.4 s, one change 0.22 s.
+  Reads and builds use a SQLite snapshot.
 - Graph validation and queries still depend on Python and SQLite
   ([PythonAndGubid.md](PythonAndGubid.md)).
 - Platform durability, interrupted-write and randomized qualification remain.

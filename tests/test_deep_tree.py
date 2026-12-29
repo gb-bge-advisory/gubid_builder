@@ -123,6 +123,19 @@ class DeepTreeTests(unittest.TestCase):
             keys.append(key)
             bound = key
 
+    def scan(self, bound=0):
+        """Every entry above a bound, read a leaf at a time."""
+        output, entries = self.buffer(), []
+        while True:
+            count = self.ok(LIBRARY_ID, 7, self.write_set, ROOT_PAGE, bound, self.page, self.scratch, output)
+            if not count:
+                return entries
+            data, at = self.contents(output), 0
+            for _ in range(count):
+                bound, length = self.ok(9, 14, output, at), self.ok(9, 14, output, at + 8)
+                at += 16 + length
+                entries.append((bound, data[at - length:at]))
+
     def depth(self):
         levels, current = 1, ROOT_PAGE
         while True:
@@ -150,6 +163,8 @@ class DeepTreeTests(unittest.TestCase):
                 model[key] = data
         self.assertGreaterEqual(self.depth(), 2)
         self.assertEqual(self.keys(), sorted(model))
+        self.assertEqual(self.scan(), sorted(model.items()))
+        self.assertEqual(self.scan(200), sorted(item for item in model.items() if item[0] > 200))
         for key in range(1, 400, 7):
             self.assertEqual(self.get(key), model.get(key))
         self.assertEqual(self.ok(LIBRARY_ID, 6, self.write_set, ROOT_PAGE, self.page, self.scratch), len(model))
@@ -196,6 +211,8 @@ class DeepTreeTests(unittest.TestCase):
         self.assertEqual(self.get(2**63 - 1), b"last")
         self.assertEqual(self.ok(LIBRARY_ID, 5, self.write_set, ROOT_PAGE, count, self.page, self.scratch),
                          2**63 - 1)
+        self.assertEqual(self.scan(count - 1), [(count, bytes([count % 256]) * MAX_VALUE), (2**63 - 1, b"last")])
+        self.assertEqual(self.scan(2**63 - 1), [])
 
     def test_rejections(self):
         self.tree("reject", free_pages=1)

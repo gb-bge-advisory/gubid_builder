@@ -24,7 +24,7 @@ one format; the earlier `native-*` and `rooted-*` families were removed.
 | Requirement | Today |
 |-------------|-------|
 | Hold the project's own libraries, the largest about 284,000 nodes | Held and tested |
-| Read and change cost that does not grow with database size | A change takes 0.1 s at 50,000 nodes and 0.6 s at 284,000. The first snapshot after creation reads every record (24 s at 284,000) |
+| Read and change cost that does not grow with database size | Both still grow. At 100,000 nodes and 100,000 edges a change takes 0.22 s and rebuilding the snapshot 2.4 s |
 | Compile without copying the database | Reads and builds use a SQLite snapshot |
 | Windows publication and recovery | Implemented; native validation pending |
 | Survive interrupted writes | `scripts/qualify_store.py`: killed processes and recoveries leave the old or new state. Power loss is not tested |
@@ -32,14 +32,15 @@ one format; the earlier `native-*` and `rooted-*` families were removed.
 
 ## Order
 
-1. Done: creation and snapshot (43 s and 24 s at 284,000 nodes), Windows
-   publication and recovery, interrupted-write qualification, reuse of emptied
-   leaves.
-2. Read without the SQLite snapshot: helper queries and the compiler read
-   records from the trees.
-3. Validate without the snapshot.
-4. Ask the user to approve the switch from SQLite, with the qualification
-   results. After that, language features (roadmap phase 3).
+1. Done: faster creation, Windows publication and recovery, interrupted-write
+   qualification, reuse of emptied leaves, bulk record reads (81 op 7) and
+   faster changes.
+2. Ask the user to approve the switch from SQLite, with the qualification
+   results. Open question: whether the derived SQLite read snapshot may stay
+   (it is rebuilt from the trees in seconds and holds no authoritative data).
+3. If it may not: queries, validation and the compiler read records from the
+   trees, which needs adjacency indexes.
+4. After the switch, language features (roadmap phase 3).
 
 ```console
 python3 scripts/qualify_store.py --rounds 400 --seed 2
