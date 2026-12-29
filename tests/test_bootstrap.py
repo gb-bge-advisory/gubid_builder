@@ -6,8 +6,8 @@ import tempfile
 import unittest
 
 from gubid.compiler import compile_c
-from gubid.store import Store
 from scripts.make_bootstrap import SEED, seed_files
+from tests.store_process import StoreCreator
 
 ROOT = Path(__file__).resolve().parents[1]
 CC = shutil.which("cc") or shutil.which("gcc")
@@ -32,7 +32,9 @@ class BootstrapTests(unittest.TestCase):
                            cwd=ROOT, check=True)
             database = root / "tool" / "compiled-data" / "gubid-compile-program.sqlite"
             directory = root / "database"
-            Store.create(database, directory, cc=CC)
+            creator = StoreCreator()
+            self.addCleanup(creator.close)
+            creator.create(database, directory)
             output = root / "compiler.c"
             subprocess.run([str(seed), str(directory), str(output)], check=True, timeout=300)
             self.assertTrue(output.read_text(encoding="utf-8") == compile_c(database),

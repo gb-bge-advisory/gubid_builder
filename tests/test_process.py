@@ -85,6 +85,49 @@ class ProcessLibraryTests(unittest.TestCase):
                     self.assertEqual((status, output), (1, b""))
                     self.assertIn(b"exception 18", error)
 
+    def test_program_runs_another_program_without_a_shell(self):
+        # Quotes, spaces, backslashes and an empty argument must reach the child unchanged.
+        arguments = ["a b", 'say "hi"', "back\\slash\\", "", "é"]
+        script = "import sys; sys.stdout.buffer.write(repr(sys.argv[1:]).encode()); sys.exit(7)"
+
+        def operations(command):
+            return [
+                {"op": "ensure_builtins", "ids": [1, 16, 19, 23]},
+                {"op": "standard_function", "as": "run", "library_id": 84, "external_id": 8,
+                 "parameters": ["Command."], "result": "Exit status."},
+                {"op": "standard_function", "as": "bytes_of", "library_id": 3, "external_id": 10,
+                 "parameters": ["Text."], "result": "Bytes."},
+                {"op": "function", "as": "main", "body_as": "body", "return_as": "return",
+                 "return_argument_as": "returned", "result_type": 1, "arguments": [],
+                 "intention": "Run the program and return its status.",
+                 "result_intention": "Exit status.", "return_argument_intention": "Exit status."},
+                {"op": "entry", "node": "main"},
+                {"op": "return", "as": "done", "ghost": "return", "definition": "returned",
+                 "block": "body", "position": 0, "value": {"call": "run", "args": [
+                     {"call": "bytes_of", "args": [{"text": "".join(f"{part}\0" for part in command)}]}]}},
+            ]
+
+        with tempfile.TemporaryDirectory() as directory:
+            def gubid(*values):
+                subprocess.run([sys.executable, "-m", "gubid", *values], cwd=directory, check=True,
+                               capture_output=True, env={**os.environ, "PYTHONPATH": str(ROOT)})
+
+            def run(name, command):
+                gubid("store-init", name)
+                Path(directory, f"{name}.json").write_text(json.dumps(
+                    {"format": "gubid-graph-batch", "version": 1, "profile": "executable", "semantic": True,
+                     "operations": operations(command)}), encoding="utf-8")
+                gubid("graph-apply", name, f"{name}.json")
+                gubid("build", name, "--name", name)
+                program = next(Path(directory, "build", "test-versions").glob(f"{name}*"))
+                return subprocess.run([program], capture_output=True)
+
+            done = run("child", [sys.executable, "-c", script, *arguments])
+            self.assertEqual((done.returncode, done.stdout.decode()), (7, repr(arguments)))
+            done = run("missing", ["gubid-no-such-program"])
+            self.assertEqual(done.returncode, 1)
+            self.assertIn(b"exception 12", done.stderr)
+
 
 if __name__ == "__main__":
     unittest.main()

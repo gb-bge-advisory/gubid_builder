@@ -6,7 +6,8 @@
     "4": "Write text to standard error and return the number of bytes written.",
     "5": "Read all of standard input as UTF-8 text.",
     "6": "Format an integer as decimal text.",
-    "7": "Read a decimal integer with an optional minus sign; reject anything else or an out-of-range value."
+    "7": "Read a decimal integer with an optional minus sign; reject anything else or an out-of-range value.",
+    "8": "Run a program without a shell, given its name and arguments each ending with NUL; return its exit status."
   },
   "2": {
     "1": "Read an entire UTF-8 text file and reject invalid UTF-8.",

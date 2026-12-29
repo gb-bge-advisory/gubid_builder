@@ -11,9 +11,9 @@ import unittest
 from gubid.compiler import CompileError, compile_c, compile_library
 from gubid.native_build import build_compiler
 from gubid.spec import BUILTINS, NodeKind as K
-from gubid.store import Store
 from scripts.generate_compiler import OUTPUT, PROGRAM
 from scripts.generate_inspector import build as generate
+from tests.store_process import StoreCreator
 
 ROOT = Path(__file__).resolve().parents[1]
 CC = shutil.which("cc") or shutil.which("gcc")
@@ -527,6 +527,8 @@ class CompilerInGubidTests(unittest.TestCase):
                                       capture_output=True, env={**os.environ, "PYTHONPATH": str(ROOT)})
 
             compiler = build_compiler(Path(directory, "tool"), cc=CC, ar=AR)
+            creator = StoreCreator()
+            self.addCleanup(creator.close)
 
             def author(name, operations, profile="executable", semantic=True):
                 gubid("store-init", name)
@@ -578,7 +580,7 @@ class CompilerInGubidTests(unittest.TestCase):
                 connection.close()
                 # A fresh directory each time: Windows cannot always remove the previous one.
                 store = Path(tempfile.mkdtemp(dir=directory), "database")
-                Store.create(changed, store, cc=CC, ar=AR)
+                creator.create(changed, store)
                 library = name == "library"
                 outputs = [Path(directory, "changed.c")] + ([Path(directory, "changed.h")] if library else [])
                 for output in outputs:

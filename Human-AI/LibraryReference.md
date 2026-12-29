@@ -403,3 +403,4 @@ Call an operation as `library:operation` (for example 6:28).
 | 5 | `() -> text` | Read all of standard input as UTF-8 text. |
 | 6 | `(int64) -> text` | Format an integer as decimal text. |
 | 7 | `(text) -> int64` | Read a decimal integer with an optional minus sign; reject anything else or an out-of-range value. |
+| 8 | `(bytes) -> int64` | Run a program without a shell, given its name and arguments each ending with NUL; return its exit status. |

@@ -1,4 +1,6 @@
-/* Command-line arguments, standard streams and decimal integers (library 84). */
+/* Command-line arguments, standard streams, decimal integers and child processes (library 84). */
+#define _POSIX_C_SOURCE 200809L
+#define _DARWIN_C_SOURCE 1 /* _NSGetArgc and _NSGetEnviron */
 #include <stdint.h>
 #include <stddef.h>
 #include <inttypes.h>
@@ -10,11 +12,19 @@
 #include <shellapi.h>
 #include <fcntl.h>
 #include <io.h>
-#elif defined(__APPLE__)
+#else
+#include <errno.h>
+#include <spawn.h>
+#include <sys/wait.h>
+#ifdef __APPLE__
 #include <crt_externs.h>
+#else
+extern char **environ;
+#endif
 #endif
 
 typedef struct { const unsigned char *data; size_t length; } gubid_text;
+typedef struct { const unsigned char *data; size_t length; } gubid_bytes;
 enum { INVALID_UTF8 = 9, IO_ERROR = 12, ALLOCATION = 13, BOUNDS = 16, NUMERIC_RANGE = 18 };
 
 typedef struct allocation {
@@ -233,4 +243,97 @@ int64_t gubid_lib_84_fn_7(gubid_text text, int64_t *result) {
     if (!negative && value == INT64_MIN) return NUMERIC_RANGE;
     *result = negative ? value : -value;
     return 0;
+}
+
+#ifdef _WIN32
+/* Append one argument so that the Microsoft C runtime reads it back unchanged. */
+static char *quoted(char *out, const char *value) {
+    size_t slashes = 0;
+    *out++ = '"';
+    for (; *value; value++) {
+        if (*value == '"') {
+            for (size_t i = 0; i <= slashes; i++) *out++ = '\\';
+        }
+        slashes = *value == '\\' ? slashes + 1 : 0;
+        *out++ = *value;
+    }
+    for (size_t i = 0; i < slashes; i++) *out++ = '\\';
+    *out++ = '"';
+    return out;
+}
+
+static int64_t spawn(char **values, size_t count, size_t length, int64_t *result) {
+    char *line = malloc(2 * length + 3 * count);
+    if (!line) return ALLOCATION;
+    char *end = line;
+    for (size_t i = 0; i < count; i++) {
+        if (i) *end++ = ' ';
+        end = quoted(end, values[i]);
+    }
+    *end = 0;
+    int size = MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, line, -1, NULL, 0);
+    wchar_t *wide = size > 0 ? malloc((size_t)size * sizeof(wchar_t)) : NULL;
+    if (wide) MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, line, -1, wide, size);
+    free(line);
+    if (!wide) return ALLOCATION;
+    STARTUPINFOW startup;
+    PROCESS_INFORMATION process;
+    memset(&startup, 0, sizeof(startup));
+    startup.cb = sizeof(startup);
+    BOOL started = CreateProcessW(NULL, wide, NULL, NULL, TRUE, 0, NULL, NULL, &startup, &process);
+    free(wide);
+    if (!started) return IO_ERROR;
+    DWORD code = 0;
+    int ok = WaitForSingleObject(process.hProcess, INFINITE) == WAIT_OBJECT_0 &&
+             GetExitCodeProcess(process.hProcess, &code);
+    CloseHandle(process.hThread);
+    CloseHandle(process.hProcess);
+    if (!ok) return IO_ERROR;
+    *result = (int64_t)code;
+    return 0;
+}
+#else
+static int64_t spawn(char **values, size_t count, size_t length, int64_t *result) {
+    (void)count;
+    (void)length;
+#ifdef __APPLE__
+    char **environment = *_NSGetEnviron();
+#else
+    char **environment = environ;
+#endif
+    pid_t child;
+    int error = posix_spawnp(&child, values[0], NULL, NULL, values, environment);
+    if (error) return error == ENOMEM ? ALLOCATION : IO_ERROR;
+    int state;
+    while (waitpid(child, &state, 0) < 0)
+        if (errno != EINTR) return IO_ERROR;
+    *result = WIFEXITED(state) ? WEXITSTATUS(state) : 128 + WTERMSIG(state);
+    return 0;
+}
+#endif
+
+/* Run a program without a shell. `command` is its name and arguments, each ending with NUL. */
+int64_t gubid_lib_84_fn_8(gubid_bytes command, int64_t *result) {
+    if (!command.length || !command.data[0] || command.data[command.length - 1]) return BOUNDS;
+    if (!valid_utf8(command.data, command.length)) return INVALID_UTF8;
+    char *text = malloc(command.length);
+    if (!text) return ALLOCATION;
+    memcpy(text, command.data, command.length);
+    size_t count = 0;
+    for (size_t i = 0; i < command.length; i++) count += !text[i];
+    char **values = count < SIZE_MAX / sizeof(char *) ? malloc((count + 1) * sizeof(char *)) : NULL;
+    int64_t status = ALLOCATION;
+    if (values) {
+        char *next = text;
+        for (size_t i = 0; i < count; i++) {
+            values[i] = next;
+            next += strlen(next) + 1;
+        }
+        values[count] = NULL;
+        fflush(NULL);
+        status = spawn(values, count, command.length, result);
+        free(values);
+    }
+    free(text);
+    return status;
 }

@@ -243,3 +243,17 @@ The user accepted all four proposals:
 - The user installs a C compiler for now. The long-term target is to be as
   professional as other languages that need one. When it is missing, the error
   must let an AI understand the problem and solve it itself.
+
+## 22. Commands without Python (defaults applied, 2026-12-29)
+
+The user returned the advance questions without answers, so the defaults apply:
+
+- One `gubid` executable with sub-commands, not one program per task.
+- The same JSON graph batches, command names and printed results as the Python
+  tool, so the agent guide and evaluations stay valid.
+- First release: all the commands the agent guide uses to write and read a
+  program; maintenance commands stay in Python.
+- C compiler choice: `--cc`, else `GUBID_CC`, else the first of `cc`, `gcc`,
+  `clang` on the PATH. If none works, list what was tried and how to install one
+  on the current system.
+

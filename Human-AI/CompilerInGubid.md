@@ -60,7 +60,8 @@ After a change to the compiler, a library it uses or the C generation, run
 `python3 scripts/make_bootstrap.py` (a test fails while the seed is stale).
 Compiling its own 27 MB database takes about 1.5 s (Python: 0.2 s).
 
-Next: the process function, then the build orchestration.
+The process library now has a `run` function (another program, no shell).
+Next: the build orchestration.
 
 Slice 9 makes the same accept or refuse decision as the Python compiler for the
 language version, standard-library versions, database structure, types,

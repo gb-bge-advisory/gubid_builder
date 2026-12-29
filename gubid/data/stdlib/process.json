@@ -11,6 +11,7 @@
     {"external_id": 4, "label": "write_error", "parameters": ["text"], "result": "int64", "throws": [12]},
     {"external_id": 5, "label": "read_input", "parameters": [], "result": "text", "throws": [9, 12, 13]},
     {"external_id": 6, "label": "format_int64", "parameters": ["int64"], "result": "text", "throws": [13]},
-    {"external_id": 7, "label": "parse_int64", "parameters": ["text"], "result": "int64", "throws": [18]}
+    {"external_id": 7, "label": "parse_int64", "parameters": ["text"], "result": "int64", "throws": [18]},
+    {"external_id": 8, "label": "run", "parameters": ["bytes"], "result": "int64", "throws": [9, 12, 13, 16]}
   ]
 }
