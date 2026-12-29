@@ -7,7 +7,7 @@ import sys
 import tempfile
 import unittest
 
-from gubid.compiler import compile_c
+from gubid.compiler import compile_c, compile_library
 from gubid.native_build import build_compiler
 from gubid.spec import BUILTINS, NodeKind as K
 from scripts.generate_compiler import OUTPUT, PROGRAM
@@ -421,6 +421,84 @@ PROGRAMS["handles"] = [
 ]
 
 
+def imported(alias, external_id):
+    return {"op": "library_function", "as": alias, "manifest": MANIFEST, "external_id": external_id}
+
+
+# A user library to import from.
+PUBLISHED = [
+    {"op": "ensure_builtins", "ids": [BUILTINS["int64_type"], BUILTINS["text_type"]]},
+    function("tagged", ("n", ("tag", BUILTINS["text_type"])), BUILTINS["text_type"]),
+    function("answer"),
+    {"op": "node", "as": "fortytwo", "kind": 15, "value": 42, "intention": "The answer."},
+    give("tagged", {"arg": "tag"}), give("answer", "fortytwo"),
+    {"op": "library_id", "value": 77},
+    {"op": "export", "node": "tagged", "external_id": 4},
+    {"op": "export", "node": "answer", "external_id": 9},
+]
+MANIFEST = os.path.join("out", "compiled-data", "other.library.json")
+
+
+def untyped(alias, external_id):
+    return [{"op": "node", "as": alias, "kind": int(K.EXTERNAL_FUNCTION), "intention": f"Import {alias}."},
+            {"op": "import", "node": alias, "library_id": 5000, "external_id": external_id}]
+
+
+# Typed and untyped functions of user libraries, declared in the order of their library and external IDs.
+PROGRAMS["imports"] = [
+    {"op": "ensure_builtins", "ids": [INT, TEXT, BYTES]},
+    imported("tagged", 4), imported("answer", 9), *untyped("later", 8), *untyped("earlier", 2),
+    constant("one", 1), {"op": "node", "as": "word", "kind": int(K.TEXT_CONSTANT), "value": "w",
+                         "intention": "A word."},
+    function("main"),
+    {"op": "local", "as": "made", "value_as": "made_ref", "type": TEXT, "initial": "tagging",
+     "block": "main_body", "position": 0, "intention": "The bytes."},
+    call("tagging", "tagged", "one", "word"),
+    jump("first_call", "later", "main_body") | {"position": 1},
+    jump("second_call", "earlier", "main_body") | {"position": 2},
+    give("main", total("first_call", "second_call", of("answer")), position=3),
+    {"op": "entry", "node": "main"},
+]
+
+
+def described(operation, intention, *arguments):
+    operation["intention"] = intention
+    for argument, text in zip(operation["arguments"], arguments):
+        argument["intention"] = text
+    return operation
+
+
+# Exports out of external ID order, aggregate and handle signatures, imports, and intentions that need
+# escaping in the metadata and cleaning in the header comments.
+LIBRARY = [
+    {"op": "ensure_builtins",
+     "ids": [INT, TEXT, BYTES, BUILTINS["byte_buffer_handle_type"], BUILTINS["aggregate_get"],
+             BUILTINS["overflow_exception"]]},
+    {"op": "aggregate_type", "as": "nothing", "fields": []},
+    {"op": "aggregate_type", "as": "pair", "fields": [INT, TEXT]},
+    {"op": "aggregate_type", "as": "nested", "fields": ["pair", "nothing", BYTES]},
+    constant("zero", 0), constant("seven", 7), imported("answer", 9),
+    described(function("plain", ("a", "b")),
+              'Quote " slash \\ tab\t line\nbreak */ end **// é € \U0001F600 \x01 \x7f \b\f\r.',
+              "  First\u00a0operand\u3000here  ", ""),
+    described(function("wrap", (("source", "pair"), ("buffer", BUILTINS["byte_buffer_handle_type"])), "nested"),
+              "", "A pair.", "A buffer."),
+    described(function("silent"), "   "),
+    function("helper"),
+    give("helper", "seven"),
+    give("silent", total(of("helper"), of("answer"))),
+    give("plain", total({"arg": "a"}, {"arg": "b"}, of("silent"))),
+    {"op": "aggregate_value", "as": "empty", "type": "nothing", "values": []},
+    {"op": "node", "as": "raw", "kind": int(K.BYTES_CONSTANT), "value": "01", "intention": "A byte."},
+    {"op": "aggregate_value", "as": "built", "type": "nested", "values": [{"arg": "source"}, "empty", "raw"]},
+    give("wrap", "built"),
+    {"op": "library_id", "value": 123},
+    {"op": "export", "node": "plain", "external_id": 30},
+    {"op": "export", "node": "wrap", "external_id": 2},
+    {"op": "export", "node": "silent", "external_id": 2**62},
+]
+
+
 @unittest.skipUnless(CC and AR, "C toolchain required")
 class CompilerInGubidTests(unittest.TestCase):
     def test_committed_program_is_what_its_generator_authors(self):
@@ -442,12 +520,16 @@ class CompilerInGubidTests(unittest.TestCase):
                      "operations": operations}), encoding="utf-8")
                 return json.loads(gubid("graph-apply", name, f"{name}.json").stdout)["aliases"]
 
-            def compile_both(name):
+            def compile_both(name, header=False):
                 output = Path(directory, f"{name}.c")
-                done = subprocess.run([compiler, name, output.name], cwd=directory, capture_output=True)
+                done = subprocess.run([compiler, name, output.name, *([f"{name}.h"] if header else [])],
+                                      cwd=directory, capture_output=True)
+                Path(directory, f"{name}.sqlite").unlink(missing_ok=True)
                 gubid("store-export", name, f"{name}.sqlite")
                 return done, output
 
+            author("other", PUBLISHED, profile="library")
+            gubid("library-build", "other", "--name", "other", "--link", "static", "--output", "out")
             for name, operations in PROGRAMS.items():
                 with self.subTest(name):
                     author(name, operations)
@@ -456,13 +538,17 @@ class CompilerInGubidTests(unittest.TestCase):
                     self.assertEqual(output.read_bytes().decode(),
                                      compile_c(Path(directory, f"{name}.sqlite")))
 
-            author("exported", [
-                {"op": "ensure_builtins", "ids": [INT]},
-                function("main"), constant("one", 1), give("main", "one"),
-                {"op": "library_id", "value": 123},
-                {"op": "export", "node": "main", "external_id": 1},
-            ], profile="library")
-            done, output = compile_both("exported")
+            author("library", LIBRARY, profile="library")
+            done, output = compile_both("library", header=True)
+            self.assertEqual((done.returncode, done.stderr), (0, b""))
+            header = []
+            source = compile_library(Path(directory, "library.sqlite"), header=header)[0]
+            self.assertEqual(output.read_bytes().decode(), source)
+            self.assertEqual(Path(directory, "library.h").read_bytes().decode(), header[0])
+
+            # A library has no main function, so it needs the header output.
+            output.unlink()
+            done, output = compile_both("library")
             self.assertEqual(done.returncode, 1)
             self.assertIn(b"gubid-compile: node ", done.stderr)
             self.assertFalse(output.exists())

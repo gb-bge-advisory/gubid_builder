@@ -27,6 +27,7 @@ LIBRARIES = (7, 11, 18, 81, 82)
 COMPILER_STANDARD = {
     **STANDARD,
     "close": (6, 2, 1), "copy_range": (6, 15, 5), "write_range": (6, 19, 5), "copy_bytes": (6, 20, 3),
+    "set_byte": (6, 13, 3),
 }
 COMPILER_IMPORTED = {
     **IMPORTED,
@@ -56,7 +57,8 @@ SHIFT_EXPRESSIONS = {
 (SESSION, RECORD, SOURCES, TARGETS, KINDS, POSITIONS, FUNCTIONS, BODIES, TEMPORARIES, NESTING,
  LOCALS, DECLARED, BREAK_GHOST, CONTINUE_GHOST, LOOP_NUMBER, LOOP_DEPTH, LABEL_KIND, LABEL_NUMBER,
  FRAMES, FRAME_DEPTH, FRAME_KIND, FRAME_NUMBER, IN_CLEANUP, TYPE, EXTERNS, EXTERN_LINES, USES_CATCH,
- PARENTS, PARENT_VALUES, AGGREGATES, KNOWN_AGGREGATES, KNOWN_SIZES, USES) = range(33)
+ PARENTS, PARENT_VALUES, AGGREGATES, KNOWN_AGGREGATES, KNOWN_SIZES, EDGE_IDS, EXTERN_LIBRARIES,
+ STANDARD_USED, EXPORT_NODES, EXPORT_IDS, EXPORT_TARGETS, USES) = range(39)
 SLOTS = USES + len(HELPERS)
 # Values that belong to the function being compiled.
 OWN_SLOTS = (LOCALS, DECLARED, BREAK_GHOST, CONTINUE_GHOST, LOOP_NUMBER, LOOP_DEPTH, LABEL_KIND,
@@ -255,16 +257,22 @@ def tree_functions(p):
     b.do("load", slot(SESSION), record, arg("table"), arg("key"))
     source = b.local("source", call("word", record, i(24)), "Source node.")
     position = b.local("position", call("signed", record, i(9), i(48)), "Position among the edges.")
+    # Table 9 holds the two IDs that the signed tables 3 and 8 cannot use as keys.
+    identity = b.local("edge_identity", call("signed", record, i(8), i(16)), "Edge ID.")
     sources = b.local("sources", slot(SOURCES), "Edge sources.")
     at = b.local("edge_at", call("lower_bound", sources, source), "Insertion index.")
     searching = b.local("searching", i(1), "Whether a later index may be needed.")
     loop = b.loop(searching)
     inside, outside = loop.when(less(at, call("size", sources)))
     outside.assign(searching, i(0))
-    earlier, later = inside.when(both(equal(call("item", sources, at), source),
-                                      less(call("item", slot(POSITIONS), at), position)))
+    earlier, later = inside.when(both(
+        equal(call("item", sources, at), source),
+        either(less(call("item", slot(POSITIONS), at), position),
+               both(equal(call("item", slot(POSITIONS), at), position),
+                    less(call("item", slot(EDGE_IDS), at), identity)))))
     earlier.assign(at, add(at, i(1)))
     later.assign(searching, i(0))
+    b.do("insert", slot(EDGE_IDS), at, identity)
     b.do("insert", sources, at, source)
     b.do("insert", slot(TARGETS), at, call("word", record, i(32)))
     b.do("insert", slot(KINDS), at, call("word", record, i(40)))
@@ -766,7 +774,8 @@ def expression_functions(p):
     record = b.local("import_record", slot(RECORD), "Record buffer.")
     size = b.local("import_size", call("load", slot(SESSION), record, i(7), arg("target")), "Record length.")
     require(b, less(i(0), size), arg("target"), "the external function has no library binding")
-    require(b, call("byte", record, i(8)), arg("target"), "imports of user libraries are not supported yet")
+    user, _ = b.when(not_(call("byte", record, i(8))))
+    user.give(call("user_call", arg("s"), arg("target"), arg("given"), *place()))
     library = b.local("library", call("word", record, i(16)), "Library ID.")
     external = b.local("external", call("word", record, i(24)), "External function ID.")
     key = b.local("import_key", add(mul(library, i(1000)), external), "Sort key of the import.")
@@ -779,7 +788,7 @@ def expression_functions(p):
 
     definitions = b.local("external_parameters", i(0), "Argument definition list, or 0.")
     result = b.local("external_result", i(INT64_TYPE), "Result type.")
-    total = b.local("external_count", i(0), "Number of arguments.")
+    total = b.local("catalog_count", i(0), "Number of parameters.")
     untyped, typed = b.when(equal(library, i(UNTYPED_LIBRARY)))
     require(untyped, equal(call("edge_count", arg("s"), arg("target")), i(0)), arg("target"),
             "this standard function does not support a typed prototype")
@@ -807,22 +816,63 @@ def expression_functions(p):
     b.do("type_name", line, result)
     puts(b, line, " *result);\n")
 
-    b.do("register_external", arg("s"), key, line)
+    b.do("register_external", arg("s"), library, external, i(1), line)
+    b.give(call("library_call", arg("s"), name, arg("given"), definitions, result, *place()))
 
+    b = p.function("library_call", "Compile the arguments and the call of a library function.",
+                   (STATE, ("name", INT, "Text buffer with the C name and an opening parenthesis."), GIVEN,
+                    ("definitions", INT, "Argument definition list, or 0."),
+                    ("result", INT, "Result type."), *PLACE), result_intention="Text buffer.")
+    total = b.local("external_count", i(0), "Number of arguments.")
+    typed, _ = b.when(arg("definitions"))
+    typed.assign(total, call("edge_count", arg("s"), arg("definitions")))
     given = b.local("external_given", call("list_shape", arg("s"), arg("given"), i(int(K.ARGUMENT_LIST))),
                     "Arguments given.")
     require(b, equal(given, total), arg("given"), "incorrect argument count")
     at = b.local("external_at", i(0), "Argument being compiled.")
     loop = b.loop(less(at, total))
-    loop.do("append", name, call(
+    loop.do("append", arg("name"), call(
         "argument_value", arg("s"), call("child", arg("s"), arg("given"), at),
-        call("child", arg("s"), definitions, at), *place()))
-    puts(loop, name, ", ")
+        call("child", arg("s"), arg("definitions"), at), *place()))
+    puts(loop, arg("name"), ", ")
     loop.assign(at, add(at, i(1)))
     value = b.local("external_value", call(
-        "checked_call", arg("s"), name, arg("out"), result), "Result temporary.")
-    set_slot(b, TYPE, result)
+        "checked_call", arg("s"), arg("name"), arg("out"), arg("result")), "Result temporary.")
+    set_slot(b, TYPE, arg("result"))
     b.give(value)
+
+    b = p.function("user_call", "Compile a call of a function imported from a user library.",
+                   (STATE, TARGET, GIVEN, *PLACE), result_intention="Text buffer.")
+    record = b.local("user_record", slot(RECORD), "Record buffer holding the import.")
+    library = b.local("user_library", call("word", record, i(16)), "Library ID.")
+    external = b.local("user_external", call("word", record, i(24)), "External function ID.")
+    name = b.local("user_name", call("text_buffer"), "C name followed by an opening parenthesis.")
+    b.do("external_prefix", name, library, external)
+    line = b.local("user_line", call("text_buffer"), "C declaration of the imported function.")
+    puts(b, line, "extern int64_t ")
+    b.do("external_prefix", line, library, external)
+    definitions = b.local("user_parameters", i(0), "Argument definition list, or 0.")
+    result = b.local("user_result", i(INT64_TYPE), "Result type.")
+    typed, _ = b.when(call("edge_count", arg("s"), arg("target")))
+    require(typed, equal(call("edge_count", arg("s"), arg("target")), i(1)), arg("target"),
+            "unsupported edge shape")
+    typed.do("check_edge", arg("s"), arg("target"), i(0), i(CONTAINMENT))
+    prototype = typed.local("user_prototype", call("child", arg("s"), arg("target"), i(0)), "Prototype.")
+    typed.assign(definitions, call("prototype", arg("s"), prototype, i(1)))
+    typed.assign(result, call("result_type", arg("s"), prototype))
+    at = typed.local("user_at", i(0), "Parameter being declared.")
+    loop = typed.loop(less(at, call("edge_count", arg("s"), definitions)))
+    kind = loop.local("user_type", call("type_of", arg("s"), call("child", arg("s"), definitions, at)),
+                      "Parameter type.")
+    loop.do("check_type", arg("s"), kind, i(0))
+    loop.do("type_name", line, kind)
+    puts(loop, line, ", ")
+    loop.assign(at, add(at, i(1)))
+    typed.do("check_type", arg("s"), result, i(0))
+    b.do("type_name", line, result)
+    puts(b, line, " *result);\n")
+    b.do("register_external", arg("s"), library, external, i(0), line)
+    b.give(call("library_call", arg("s"), name, arg("given"), definitions, result, *place()))
 
     b = p.function("parameter", "Return the C name of the argument an argument value refers to.",
                    (STATE, NODE, PARAMETERS), result_intention="Text buffer.")
@@ -1096,19 +1146,45 @@ def aggregate_functions(p):
         b.give(chosen_type)
 
     b = p.function("register_external", "Record the C declaration of an external function once.",
-                   (STATE, ("key", INT, "Sort key of the import."),
+                   (STATE, ("library", INT, "Library ID."), ("external", INT, "External function ID."),
+                    ("standard", INT, "Whether the library is a standard one."),
                     ("line", INT, "Declaration text; released when known.")))
-    externs = b.local("externs", slot(EXTERNS), "Keys of the imports used, sorted.")
-    index = b.local("import_at", call("lower_bound", externs, arg("key")), "Index of the import.")
+    libraries = b.local("extern_libraries", slot(EXTERN_LIBRARIES), "Libraries of the imports, sorted.")
+    externals = b.local("externs", slot(EXTERNS), "Function IDs of the imports, sorted within a library.")
+    index = b.local("import_at", call("lower_bound", libraries, arg("library")), "Index of the import.")
+    searching = b.local("import_searching", i(1), "Whether a later index may be needed.")
+    loop = b.loop(searching)
+    inside, outside = loop.when(less(index, call("size", libraries)))
+    outside.assign(searching, i(0))
+    earlier, later = inside.when(both(equal(call("item", libraries, index), arg("library")),
+                                      less(call("item", externals, index), arg("external"))))
+    earlier.assign(index, add(index, i(1)))
+    later.assign(searching, i(0))
     new = b.local("new_import", i(1), "Whether this import is used for the first time.")
-    present, _ = b.when(less(index, call("size", externs)))
-    known, _ = present.when(equal(call("item", externs, index), arg("key")))
+    present, _ = b.when(less(index, call("size", libraries)))
+    known, _ = present.when(both(equal(call("item", libraries, index), arg("library")),
+                                 equal(call("item", externals, index), arg("external"))))
     known.assign(new, i(0))
     first, again = b.when(new)
-    first.do("insert", externs, index, arg("key"))
+    first.do("insert", libraries, index, arg("library"))
+    first.do("insert", externals, index, arg("external"))
     first.do("insert", slot(EXTERN_LINES), index, arg("line"))
     again.do("free", arg("line"))
+    standard, _ = b.when(arg("standard"))
+    standard.do("add_sorted", slot(STANDARD_USED), arg("library"))
     b.give(i(0))
+
+    b = p.function("add_sorted", "Add a value to a sorted vector unless it is there; return whether added.",
+                   (("vector", INT, "Sorted vector."), ("value", INT, "Value.")),
+                   result_intention="1 when it was added.")
+    index = b.local("sorted_at", call("lower_bound", arg("vector"), arg("value")), "Index of the value.")
+    new = b.local("sorted_new", i(1), "Whether it is missing.")
+    present, _ = b.when(less(index, call("size", arg("vector"))))
+    known, _ = present.when(equal(call("item", arg("vector"), index), arg("value")))
+    known.assign(new, i(0))
+    missing, _ = b.when(new)
+    missing.do("insert", arg("vector"), index, arg("value"))
+    b.give(new)
 
     b = p.function("checked_value", "Compile a checked call of a buffer or file function.", arguments,
                    result_intention="Text buffer.")
@@ -1172,7 +1248,7 @@ def aggregate_functions(p):
     puts(loop, name, ", ")
     loop.assign(rest, {"divide": [rest, i(8)]})
     loop.assign(at, add(at, i(1)))
-    b.do("register_external", arg("s"), key, line)
+    b.do("register_external", arg("s"), library, external, i(1), line)
     value = b.local("checked_result", call(
         "checked_call", arg("s"), name, arg("out"), result_type), "Result temporary.")
     set_slot(b, TYPE, result_type)
@@ -1843,15 +1919,14 @@ def function_functions(p):
 
 
 def program_functions(p):
-    b = p.function("imports", "Return whether a function of a library is used.",
+    b = p.function("imports", "Return whether a function of a standard library is used.",
                    (STATE, ("library", INT, "Library ID.")))
-    externs = b.local("used_imports", slot(EXTERNS), "Keys of the imports used, sorted.")
-    first = b.local("library_key", mul(arg("library"), i(1000)), "Smallest key of the library.")
-    at = b.local("library_at", call("lower_bound", externs, first), "Index of the first import of it.")
-    used = b.local("library_used", i(0), "Whether it is used.")
-    present, _ = b.when(less(at, call("size", externs)))
-    present.assign(used, less(call("item", externs, at), add(first, i(1000))))
-    b.give(used)
+    used = b.local("used_libraries", slot(STANDARD_USED), "Standard libraries used, sorted.")
+    at = b.local("library_at", call("lower_bound", used, arg("library")), "Index of the library.")
+    found = b.local("library_used", i(0), "Whether it is used.")
+    present, _ = b.when(less(at, call("size", used)))
+    present.assign(found, equal(call("item", used, at), arg("library")))
+    b.give(found)
 
     b = p.function("cleanups", "Write the calls that release the resources of the standard libraries.",
                    (STATE, OUT, ("indent", TEXT, "Indentation.")))
@@ -1861,8 +1936,28 @@ def program_functions(p):
         puts(chosen, arg("out"), f"gubid_{name}_cleanup();\n")
     b.give(i(0))
 
-    b = p.function("translation_unit", "Assemble the C program from the compiled functions.",
-                   (STATE, ("entry", INT, "Entry function.")), result_intention="Text buffer.")
+    b = p.function("aggregate_typedef", "Write the C declaration of an aggregate type.",
+                   (STATE, OUT, ("type", INT, "Aggregate type.")))
+    puts(b, arg("out"), "typedef struct { ")
+    count = b.local("member_count", call("edge_count", arg("s"), arg("type")), "Number of fields.")
+    empty, _ = b.when(equal(count, i(0)))
+    puts(empty, arg("out"), "unsigned char _empty;")
+    member = b.local("member_at", i(0), "Field being declared.")
+    fields = b.loop(less(member, count))
+    between, _ = fields.when(member)
+    puts(between, arg("out"), " ")
+    fields.do("type_name", arg("out"), call("child", arg("s"), arg("type"), member))
+    puts(fields, arg("out"), " f")
+    number(fields, arg("out"), member)
+    puts(fields, arg("out"), ";")
+    fields.assign(member, add(member, i(1)))
+    puts(b, arg("out"), " } gubid_aggregate_")
+    number(b, arg("out"), arg("type"))
+    puts(b, arg("out"), ";\n")
+    b.give(i(0))
+
+    b = p.function("translation_unit", "Assemble the declarations and functions of the C file.",
+                   (STATE,), result_intention="Text buffer.")
     out = b.local("unit", call("text_buffer"), "C text.")
     puts(b, out, "#include <stdint.h>\n#include <stddef.h>\n#include <inttypes.h>\n#include <stdio.h>\n"
                  "typedef struct { const unsigned char *data; size_t length; } gubid_text;\n"
@@ -1870,23 +1965,7 @@ def program_functions(p):
     aggregates = b.local("aggregates", slot(AGGREGATES), "Aggregate types, fields before their users.")
     declared_type = b.local("aggregate_at", i(0), "Type being declared.")
     loop = b.loop(less(declared_type, call("size", aggregates)))
-    type_id = loop.local("aggregate", call("item", aggregates, declared_type), "Aggregate type.")
-    puts(loop, out, "typedef struct { ")
-    count = loop.local("member_count", call("edge_count", arg("s"), type_id), "Number of fields.")
-    empty, _ = loop.when(equal(count, i(0)))
-    puts(empty, out, "unsigned char _empty;")
-    member = loop.local("member_at", i(0), "Field being declared.")
-    fields = loop.loop(less(member, count))
-    between, _ = fields.when(member)
-    puts(between, out, " ")
-    fields.do("type_name", out, call("child", arg("s"), type_id, member))
-    puts(fields, out, " f")
-    number(fields, out, member)
-    puts(fields, out, ";")
-    fields.assign(member, add(member, i(1)))
-    puts(loop, out, " } gubid_aggregate_")
-    number(loop, out, type_id)
-    puts(loop, out, ";\n")
+    loop.do("aggregate_typedef", arg("s"), out, call("item", aggregates, declared_type))
     loop.assign(declared_type, add(declared_type, i(1)))
     for position, name in enumerate(HELPERS):
         helper, _ = b.when(slot(USES + position))
@@ -1929,6 +2008,11 @@ def program_functions(p):
     puts(between, out, "\n")
     loop.do("append", out, call("item", slot(BODIES), body))
     loop.assign(body, add(body, i(1)))
+    b.give(out)
+
+    b = p.function("program_main", "Write the C main function of an executable.",
+                   (STATE, OUT, ("entry", INT, "Entry function.")))
+    out = arg("out")
     puts(b, out, "\nint main(void) {\n    int64_t result;\n    int64_t error = gubid_fn_")
     number(b, out, arg("entry"))
     puts(b, out, "(&result);\n    if (error) {\n        if (error == 1 || error == INT64_C(")
@@ -1950,7 +2034,364 @@ def program_functions(p):
     command, plain = b.when(call("imports", arg("s"), i(PROCESS_LIBRARY)))
     puts(command, out, "    return (int)result;\n}\n")
     puts(plain, out, "    return 0;\n}\n")
+    b.give(i(0))
+
+
+def put_all(b, out, *parts):
+    """Write texts and, for other values, their decimal number."""
+    for part in parts:
+        if isinstance(part, str):
+            puts(b, out, part)
+        else:
+            number(b, out, part)
+
+
+def library_functions(p):
+    """Author what a library has beyond an executable: wrappers, C header and intention metadata."""
+    buffer = ("buffer", INT, "Text buffer.")
+    record = ("record", INT, "Buffer holding UTF-8 text.")
+    at_byte = ("at", INT, "Offset of the first byte.")
+    b = p.function("put_byte", "Append one byte to a text buffer.", (buffer, ("value", INT, "Byte.")))
+    used = b.local("byte_at", call("reserve", arg("buffer"), i(1)), "Write position.")
+    b.do("set_byte", arg("buffer"), add(used, i(8)), arg("value"))
+    b.give(i(0))
+
+    b = p.function("code_point", "Decode one character of valid UTF-8.", (record, at_byte),
+                   result_intention="Code point times 8 plus the number of bytes.")
+    first = b.local("lead", call("byte", arg("record"), arg("at")), "First byte.")
+    one, _ = b.when(less(first, i(128)))
+    one.give(add(mul(first, i(8)), i(1)))
+    size = b.local("sequence", i(2), "Bytes of the character.")
+    code = b.local("point", sub(first, i(192)), "Code point read so far.")
+    three, _ = b.when(less(i(223), first))
+    three.assign(size, i(3))
+    three.assign(code, sub(first, i(224)))
+    four, _ = b.when(less(i(239), first))
+    four.assign(size, i(4))
+    four.assign(code, sub(first, i(240)))
+    index = b.local("continuation", i(1), "Continuation byte.")
+    loop = b.loop(less(index, size))
+    loop.assign(code, add(mul(code, i(64)), sub(call("byte", arg("record"), add(arg("at"), index)), i(128))))
+    loop.assign(index, add(index, i(1)))
+    b.give(add(mul(code, i(8)), size))
+
+    b = p.function("is_space", "Return whether a character is white space.", (("code", INT, "Code point."),))
+    found = b.local("space", i(0), "Whether it is.")
+    for low, high in ((9, 13), (28, 32), (133, 133), (160, 160), (5760, 5760), (8192, 8202),
+                      (8232, 8233), (8239, 8239), (8287, 8287), (12288, 12288)):
+        inside, _ = b.when(both(less(i(low - 1), arg("code")), less(arg("code"), i(high + 1))))
+        inside.assign(found, i(1))
+    b.give(found)
+
+    b = p.function("comment", "Write the intention of a node as a C comment on one line, if it has one.",
+                   (STATE, OUT, NODE))
+    data = b.local("comment_record", slot(RECORD), "Record buffer.")
+    loaded = b.local("comment_size", call("load", slot(SESSION), data, i(2), arg("node")), "Record length.")
+    length = b.local("comment_length", i(0), "Bytes of the intention.")
+    present, _ = b.when(less(i(0), loaded))
+    present.assign(length, call("word", data, i(24)))
+    words = b.local("words", call("text_buffer"), "Words separated by single spaces.")
+    at = b.local("comment_at", i(0), "Byte of the intention being read.")
+    pending = b.local("pending_space", i(0), "Whether a space separates the next word.")
+    last = b.local("last_point", i(0), "Last character written.")
+    loop = b.loop(less(at, length))
+    decoded = loop.local("decoded", call("code_point", data, add(i(32), at)), "Character and its size.")
+    code = loop.local("character", {"divide": [decoded, i(8)]}, "Code point.")
+    size = loop.local("width", {"remainder": [decoded, i(8)]}, "Its bytes.")
+    blank, solid = loop.when(call("is_space", code))
+    blank.assign(pending, less(i(0), call("word", words, i(0))))
+    spaced, _ = solid.when(pending)
+    spaced.do("put_byte", words, i(32))
+    spaced.assign(pending, i(0))
+    spaced.assign(last, i(32))
+    closing, _ = solid.when(both(equal(code, i(ord("/"))), equal(last, i(ord("*")))))
+    closing.do("put_byte", words, i(32))
+    copied = solid.local("copied", i(0), "Bytes of the character written.")
+    copy = solid.loop(less(copied, size))
+    copy.do("put_byte", words, call("byte", data, add(add(i(32), at), copied)))
+    copy.assign(copied, add(copied, i(1)))
+    solid.assign(last, code)
+    loop.assign(at, add(at, size))
+    some, none = b.when(call("word", words, i(0)))
+    puts(some, arg("out"), " /* ")
+    some.do("append", arg("out"), words)
+    puts(some, arg("out"), " */")
+    none.do("free", words)
+    b.give(i(0))
+
+    b = p.function("unicode_escape", "Write a \\u escape of a 16-bit code unit.",
+                   (buffer, ("unit", INT, "Code unit.")))
+    puts(b, arg("buffer"), "\\u")
+    divisor = b.local("divisor", i(4096), "Weight of the next hexadecimal digit.")
+    loop = b.loop(divisor)
+    digit = loop.local("digit", {"remainder": [{"divide": [arg("unit"), divisor]}, i(16)]}, "Digit.")
+    decimal, letter = loop.when(less(digit, i(10)))
+    decimal.do("put_byte", arg("buffer"), add(digit, i(ord("0"))))
+    letter.do("put_byte", arg("buffer"), add(digit, i(ord("a") - 10)))
+    loop.assign(divisor, {"divide": [divisor, i(16)]})
+    b.give(i(0))
+
+    b = p.function("json_string", "Write UTF-8 text as an ASCII JSON string.",
+                   (buffer, record, at_byte, ("length", INT, "Number of bytes.")))
+    puts(b, arg("buffer"), "\"")
+    at = b.local("json_at", i(0), "Byte being read.")
+    loop = b.loop(less(at, arg("length")))
+    decoded = loop.local("json_decoded", call("code_point", arg("record"), add(arg("at"), at)),
+                         "Character and its size.")
+    code = loop.local("json_code", {"divide": [decoded, i(8)]}, "Code point.")
+    plain = loop.local("plain", both(less(i(31), code), less(code, i(127))), "Whether it is printable ASCII.")
+    short = loop.local("short", i(0), "Letter of a two-character escape, or 0.")
+    for value, letter in ((34, '"'), (92, "\\"), (10, "n"), (13, "r"), (9, "t"), (8, "b"), (12, "f")):
+        chosen, _ = loop.when(equal(code, i(value)))
+        chosen.assign(short, i(ord(letter)))
+    escaped, unescaped = loop.when(short)
+    escaped.do("put_byte", arg("buffer"), i(ord("\\")))
+    escaped.do("put_byte", arg("buffer"), short)
+    literal, numeric = unescaped.when(plain)
+    literal.do("put_byte", arg("buffer"), code)
+    wide, narrow = numeric.when(less(i(65535), code))
+    offset = wide.local("supplementary", sub(code, i(65536)), "Offset above the basic plane.")
+    wide.do("unicode_escape", arg("buffer"), add(i(0xD800), {"divide": [offset, i(1024)]}))
+    wide.do("unicode_escape", arg("buffer"), add(i(0xDC00), {"remainder": [offset, i(1024)]}))
+    narrow.do("unicode_escape", arg("buffer"), code)
+    loop.assign(at, add(at, {"remainder": [decoded, i(8)]}))
+    puts(b, arg("buffer"), "\"")
+    b.give(i(0))
+
+    library = ("library", INT, "Library ID.")
+    b = p.function("closure", "Return the nodes reachable from the exported functions, sorted.", (STATE,),
+                   result_intention="Vector of node IDs.")
+    visited = b.local("visited", call("vector", i(0)), "Nodes found.")
+    pending = b.local("pending", call("vector", i(0)), "Nodes to visit.")
+    roots = b.local("roots", slot(EXPORT_NODES), "Exported functions.")
+    at = b.local("root_at", i(0), "Export being added.")
+    loop = b.loop(less(at, call("size", roots)))
+    loop.do("push", pending, call("item", roots, at))
+    loop.assign(at, add(at, i(1)))
+    loop = b.loop(call("size", pending))
+    top = loop.local("top", sub(call("size", pending), i(1)), "Index of the last node to visit.")
+    node = loop.local("reached", call("item", pending, top), "Node.")
+    loop.do("truncate", pending, top)
+    new, _ = loop.when(call("add_sorted", visited, node))
+    edges = new.local("leaving", call("edge_count", arg("s"), node), "Edges of the node.")
+    index = new.local("leaving_at", i(0), "Edge being followed.")
+    follow = new.loop(less(index, edges))
+    follow.do("push", pending, call("child", arg("s"), node, index))
+    follow.assign(index, add(index, i(1)))
+    b.do("release", pending)
+    b.give(visited)
+
+    b = p.function("intention_document", "Write the intention graph of the exports as compact JSON.",
+                   (STATE, library, ("language", INT, "Language version.")), result_intention="Text buffer.")
+    out = b.local("document", call("text_buffer"), "JSON text.")
+    nodes = b.local("published", call("closure", arg("s")), "Published nodes.")
+    total = b.local("published_count", call("size", nodes), "Number of nodes.")
+    data = b.local("document_record", slot(RECORD), "Record buffer.")
+    puts(b, out, '{"bundle_version":null,"edges":[')
+    written = b.local("written", i(0), "Items written in the current list.")
+    at = b.local("node_at", i(0), "Node being written.")
+    loop = b.loop(less(at, total))
+    node = loop.local("edge_source", call("item", nodes, at), "Node.")
+    first = loop.local("first", call("first_edge", arg("s"), node), "First edge of the node.")
+    edge = loop.local("edge", first, "Edge being written.")
+    edges = loop.loop(less(edge, add(first, call("edge_count", arg("s"), node))))
+    comma, _ = edges.when(written)
+    puts(comma, out, ",")
+    edges.assign(written, i(1))
+    put_all(edges, out, '{"id":', call("item", slot(EDGE_IDS), edge), ',"kind":', call("item", slot(KINDS), edge),
+            ',"position":', call("item", slot(POSITIONS), edge), ',"source_id":', node,
+            ',"target_id":', call("item", slot(TARGETS), edge), "}")
+    edges.assign(edge, add(edge, i(1)))
+    loop.assign(at, add(at, i(1)))
+    puts(b, out, '],"exports":[')
+    b.assign(at, i(0))
+    loop = b.loop(less(at, call("size", slot(EXPORT_IDS))))
+    comma, _ = loop.when(at)
+    puts(comma, out, ",")
+    put_all(loop, out, '{"external_id":', call("item", slot(EXPORT_IDS), at),
+            ',"local_node_id":', call("item", slot(EXPORT_TARGETS), at), "}")
+    loop.assign(at, add(at, i(1)))
+    puts(b, out, '],"format":"gubid-library-intentions","implementation":"gubid","imports":[')
+    b.assign(at, i(0))
+    b.assign(written, i(0))
+    loop = b.loop(less(at, total))
+    node = loop.local("bound", call("item", nodes, at), "Node.")
+    size = loop.local("binding_size", call("load", slot(SESSION), data, i(7), node), "Record length.")
+    bound, _ = loop.when(less(i(0), size))
+    comma, _ = bound.when(written)
+    puts(comma, out, ",")
+    bound.assign(written, i(1))
+    puts(bound, out, '{"bundle_version":')
+    standard, external = bound.when(call("byte", data, i(8)))
+    number(standard, out, call("word", data, i(32)))
+    puts(external, out, "null")
+    put_all(bound, out, ',"external_id":', call("word", data, i(24)), ',"library_id":', call("word", data, i(16)),
+            ',"local_node_id":', node, ',"source":')
+    standard, external = bound.when(call("byte", data, i(8)))
+    puts(standard, out, '"standard"}')
+    puts(external, out, '"external"}')
+    loop.assign(at, add(at, i(1)))
+    put_all(b, out, '],"language_version":', arg("language"), ',"library_id":', arg("library"), ',"nodes":[')
+    b.assign(at, i(0))
+    loop = b.loop(less(at, total))
+    node = loop.local("described", call("item", nodes, at), "Node.")
+    size = loop.local("node_size", call("load", slot(SESSION), data, i(2), node), "Record length.")
+    require(loop, less(i(0), size), node, "the node does not exist")
+    comma, _ = loop.when(at)
+    puts(comma, out, ",")
+    put_all(loop, out, '{"activated":', call("byte", data, i(9)), ',"id":', node, ',"intention":')
+    loop.do("json_string", out, data, i(32), call("word", data, i(24)))
+    put_all(loop, out, ',"kind":', call("signed", data, i(8), i(16)), "}")
+    loop.assign(at, add(at, i(1)))
+    puts(b, out, '],"version":1}')
+    b.do("release", nodes)
     b.give(out)
+
+    b = p.function("metadata_source", "Write the intention metadata as a C array and its accessor.",
+                   (STATE, OUT, library, ("language", INT, "Language version.")))
+    out = arg("out")
+    document = b.local("metadata_document", call(
+        "intention_document", arg("s"), arg("library"), arg("language")), "JSON text.")
+    length = b.local("payload", call("word", document, i(0)), "Bytes of the document.")
+    require(b, less(length, i(16 * 1024 * 1024 + 1)), i(0),
+            "library intention metadata above 16 MiB is not supported")
+    data = b.local("metadata", call("text_buffer"), "Magic, length and document.")
+    b.do("put_byte", data, i(0))
+    puts(b, data, "GUBID.INTENTIONS.V1")
+    b.do("put_byte", data, i(0))
+    rest = b.local("length_rest", length, "Bytes of the length still to write.")
+    at = b.local("length_at", i(0), "Byte of the length.")
+    loop = b.loop(less(at, i(8)))
+    loop.do("put_byte", data, {"remainder": [rest, i(256)]})
+    loop.assign(rest, {"divide": [rest, i(256)]})
+    loop.assign(at, add(at, i(1)))
+    b.do("append", data, document)
+    puts(b, out, "\nstatic const unsigned char gubid_intention_metadata[] = {\n")
+    total = b.local("metadata_bytes", call("word", data, i(0)), "Bytes of the array.")
+    index = b.local("metadata_at", i(0), "Byte being written.")
+    loop = b.loop(less(index, total))
+    later, _ = loop.when(index)
+    row, same = later.when(equal({"remainder": [index, i(32)]}, i(0)))
+    puts(row, out, ",\n")
+    puts(same, out, ",")
+    value = loop.local("metadata_value", call("byte", data, add(i(8), index)), "Byte.")
+    hundreds, _ = loop.when(less(i(99), value))
+    hundreds.do("put_byte", out, add(i(48), {"divide": [value, i(100)]}))
+    tens, _ = loop.when(less(i(9), value))
+    tens.do("put_byte", out, add(i(48), {"remainder": [{"divide": [value, i(10)]}, i(10)]}))
+    loop.do("put_byte", out, add(i(48), {"remainder": [value, i(10)]}))
+    loop.assign(index, add(index, i(1)))
+    b.do("free", data)
+    put_all(b, out, "\n};\nconst unsigned char *gubid_lib_", arg("library"),
+            "_intentions_v1(size_t *length) {\n"
+            "    if (length) *length = sizeof(gubid_intention_metadata);\n"
+            "    return gubid_intention_metadata;\n}\n")
+    b.give(i(0))
+
+    external = ("external", INT, "External function ID.")
+    b = p.function("wrapper", "Write the exported C function that calls a compiled function.",
+                   (STATE, OUT, library, external, NODE))
+    out = arg("out")
+    puts(b, out, "\nint64_t ")
+    b.do("external_prefix", out, arg("library"), arg("external"))
+    definitions = b.local("wrapped_parameters", call("parameter_list", arg("s"), arg("node")), "Definitions.")
+    count = b.local("wrapped_count", call("edge_count", arg("s"), definitions), "Number of arguments.")
+    at = b.local("wrapped_at", i(0), "Argument being declared.")
+    loop = b.loop(less(at, count))
+    loop.do("type_name", out, call("type_of", arg("s"), call("child", arg("s"), definitions, at)))
+    put_all(loop, out, " p", at, ", ")
+    loop.assign(at, add(at, i(1)))
+    b.do("type_name", out, call("result_type", arg("s"), call("child", arg("s"), arg("node"), i(0))))
+    put_all(b, out, " *result) {\n    return gubid_fn_", arg("node"), "(")
+    b.assign(at, i(0))
+    loop = b.loop(less(at, count))
+    put_all(loop, out, "p", at, ", ")
+    loop.assign(at, add(at, i(1)))
+    puts(b, out, "result);\n}\n")
+    b.give(i(0))
+
+    b = p.function("header_type", "Record the aggregate types a declaration needs, fields first.",
+                   (STATE, ("needed", INT, "Vector of aggregate types."), ("type", INT, "Checked type.")))
+    found = b.local("listed", not_(call("is_aggregate", arg("type"))), "Whether nothing is to be added.")
+    at = b.local("listed_at", i(0), "Type being compared.")
+    loop = b.loop(less(at, call("size", arg("needed"))))
+    same, _ = loop.when(equal(call("item", arg("needed"), at), arg("type")))
+    same.assign(found, i(1))
+    loop.assign(at, add(at, i(1)))
+    add_type, _ = b.when(not_(found))
+    count = add_type.local("needed_fields", call("edge_count", arg("s"), arg("type")), "Number of fields.")
+    member = add_type.local("needed_at", i(0), "Field being followed.")
+    loop = add_type.loop(less(member, count))
+    loop.do("header_type", arg("s"), arg("needed"), call("child", arg("s"), arg("type"), member))
+    loop.assign(member, add(member, i(1)))
+    add_type.do("push", arg("needed"), arg("type"))
+    b.give(i(0))
+
+    b = p.function("library_header", "Write the C header of the exported functions.", (STATE, library),
+                   result_intention="Text buffer.")
+    needed = b.local("needed_types", call("vector", i(0)), "Aggregate types of the declarations.")
+    declarations = b.local("declarations", call("text_buffer"), "Declarations of the exports.")
+    exports = b.local("exports_count", call("size", slot(EXPORT_IDS)), "Number of exports.")
+    at = b.local("export_at", i(0), "Export being declared.")
+    loop = b.loop(less(at, exports))
+    node = loop.local("declared_node", call("item", slot(EXPORT_TARGETS), at), "Exported function.")
+    external_id = loop.local("declared_id", call("item", slot(EXPORT_IDS), at), "Its external ID.")
+    definitions = loop.local("header_parameters", call("parameter_list", arg("s"), node), "Definitions.")
+    count = loop.local("header_count", call("edge_count", arg("s"), definitions), "Number of arguments.")
+    result = loop.local("header_result", call("result_type", arg("s"), call("child", arg("s"), node, i(0))),
+                        "Result type.")
+    put_all(loop, declarations, "\n/* Export ", external_id, ". */")
+    loop.do("comment", arg("s"), declarations, node)
+    puts(loop, declarations, "\nint64_t ")
+    loop.do("external_prefix", declarations, arg("library"), external_id)
+    index = loop.local("header_at", i(0), "Parameter being declared.")
+    parameters = loop.loop(less(index, count))
+    definition = parameters.local("header_definition", call("child", arg("s"), definitions, index),
+                                  "Argument definition.")
+    kind = parameters.local("header_kind", call("type_of", arg("s"), definition), "Its type.")
+    parameters.do("header_type", arg("s"), needed, kind)
+    puts(parameters, declarations, "\n    ")
+    parameters.do("type_name", declarations, kind)
+    put_all(parameters, declarations, " p", index, ",")
+    parameters.do("comment", arg("s"), declarations, definition)
+    parameters.assign(index, add(index, i(1)))
+    loop.do("header_type", arg("s"), needed, result)
+    puts(loop, declarations, "\n    ")
+    loop.do("type_name", declarations, result)
+    puts(loop, declarations, " *result);\n")
+    loop.assign(at, add(at, i(1)))
+    out = b.local("header", call("text_buffer"), "C header text.")
+    errors = "".join(
+        f"     {value} {name.removesuffix('_exception').replace('_', ' ')}\n"
+        for value, name in sorted((value, name) for name, value in BUILTINS.items()
+                                  if name.endswith("_exception")))
+    put_all(b, out, "/* C interface of GUBID library ", arg("library"), ", generated by the build.\n\n"
+            "   Every function returns 0 on success and sets *result; any other value is an\n"
+            "   error and leaves *result unset. The value is 1 for int64 overflow, otherwise\n"
+            "   the ID of the raised exception type:\n" + errors + " */\n")
+    put_all(b, out, "#ifndef GUBID_LIBRARY_", arg("library"), "_H\n#define GUBID_LIBRARY_", arg("library"),
+            "_H\n\n#include <stddef.h>\n#include <stdint.h>\n\n"
+            "#ifdef __cplusplus\nextern \"C\" {\n#endif\n\n"
+            "#ifndef GUBID_VALUE_TYPES\n#define GUBID_VALUE_TYPES\n"
+            "/* UTF-8 text and raw bytes, passed by value; not NUL-terminated. */\n"
+            "typedef struct { const unsigned char *data; size_t length; } gubid_text;\n"
+            "typedef struct { const unsigned char *data; size_t length; } gubid_bytes;\n"
+            "#endif\n")
+    b.assign(at, i(0))
+    loop = b.loop(less(at, call("size", needed)))
+    loop.do("aggregate_typedef", arg("s"), out, call("item", needed, at))
+    loop.assign(at, add(at, i(1)))
+    b.do("append", out, declarations)
+    puts(b, out, "\n#ifdef __cplusplus\n}\n#endif\n#endif\n")
+    b.do("release", needed)
+    b.give(out)
+
+    b = p.function("write_file", "Write a text buffer to a new file.",
+                   (("path", TEXT, "File to create."), buffer))
+    target = b.local("output_file", call("open_file", arg("path"), i(2)), "New file.")
+    b.do("write_range", target, i(0), arg("buffer"), i(8), call("word", arg("buffer"), i(0)))
+    b.do("close", target)
+    b.give(i(0))
 
 
 def _functions(p):
@@ -1967,18 +2408,21 @@ def _functions(p):
     statement_functions(p)
     function_functions(p)
     program_functions(p)
+    library_functions(p)
 
-    b = p.function("main", "Compile a GUBID database directory to a new C file.",
+    b = p.function("main", "Compile a GUBID database directory to C; with a header path, as a library.",
                    result_intention="Exit status.")
-    wrong, _ = b.when(not_(equal(call("count"), i(2))))
-    wrong.do("error", t("usage: compiler DIRECTORY OUTPUT.c\n"))
+    header = b.local("as_library", equal(call("count"), i(3)), "Whether a library is compiled.")
+    wrong, _ = b.when(not_(either(header, equal(call("count"), i(2)))))
+    wrong.do("error", t("usage: compiler DIRECTORY OUTPUT.c [HEADER.h]\n"))
     wrong.give(i(2))
     session, record = open_session(b, "the compiler")
     s = b.local("state_buffer", call("allocate", i(8 * SLOTS)), "State of the compiler.")
     b.do("store_word", s, i(8 * SESSION), session)
     b.do("store_word", s, i(8 * RECORD), record)
     for index in (SOURCES, TARGETS, KINDS, POSITIONS, FUNCTIONS, BODIES, EXTERNS, EXTERN_LINES, PARENTS,
-                  PARENT_VALUES, AGGREGATES, KNOWN_AGGREGATES, KNOWN_SIZES):
+                  PARENT_VALUES, AGGREGATES, KNOWN_AGGREGATES, KNOWN_SIZES, EDGE_IDS, EXTERN_LIBRARIES,
+                  STANDARD_USED, EXPORT_NODES, EXPORT_IDS, EXPORT_TARGETS):
         b.do("store_word", s, i(8 * index), call("vector", i(0)))
     for child, parent in EXCEPTION_PARENTS:
         b.do("push", call("word", s, i(8 * PARENTS)), i(child))
@@ -1988,11 +2432,25 @@ def _functions(p):
     require(b, less(i(0), size), i(0), "the database has no metadata")
     require(b, both(call("byte", record, i(9)), less(i(11), call("word", record, i(24)))), i(0),
             "language registry versions below 12 are not supported")
-    require(b, call("byte", record, i(8)), i(0), "the program has no entry function")
+    language = b.local("language_version", call("word", record, i(24)), "Language version.")
+    has_entry = b.local("has_entry", call("byte", record, i(8)), "Whether an entry function is set.")
     entry = b.local("entry_function", call("word", record, i(16)), "Entry function.")
+    has_library = b.local("has_library", call("byte", record, i(10)), "Whether a library ID is set.")
+    library = b.local("own_library", call("word", record, i(32)), "Library ID.")
+
+    externals = b.local("export_externals", call("vector", i(0)), "External IDs in node order.")
     exported = b.local("exported", call("first_key_after", session, i(6), i(0)), "An exported node, or 0.")
-    library, _ = b.when(exported)
-    refuse(library, exported, "libraries are not supported yet")
+    loop = b.loop(exported)
+    loop.do("load", session, record, i(6), exported)
+    require(loop, call("byte", record, i(8)), exported, "the public function has no external ID")
+    external_id = loop.local("export_external", call("word", record, i(16)), "External function ID.")
+    loop.do("push", call("word", s, i(8 * EXPORT_NODES)), exported)
+    loop.do("push", externals, external_id)
+    ordered = loop.local("ordered_at", call(
+        "lower_bound", call("word", s, i(8 * EXPORT_IDS)), external_id), "Index by external ID.")
+    loop.do("insert", call("word", s, i(8 * EXPORT_IDS)), ordered, external_id)
+    loop.do("insert", call("word", s, i(8 * EXPORT_TARGETS)), ordered, exported)
+    loop.assign(exported, call("first_key_after", session, i(6), exported))
 
     for table in (3, 8, 9):
         key = b.local("edge_key", call("first_key_after", session, i(table), i(0)), "Edge record.")
@@ -2000,15 +2458,36 @@ def _functions(p):
         loop.do("load_edge", s, i(table), key)
         loop.assign(key, call("first_key_after", session, i(table), key))
 
-    b.do("compile_function", s, entry)
-    require(b, equal(call("edge_count", s, call("parameter_list", s, entry)), i(0)), entry,
+    roots = b.local("export_nodes", call("word", s, i(8 * EXPORT_NODES)), "Exported functions.")
+    count = b.local("export_count", call("size", roots), "Number of exports.")
+    as_library, executable = b.when(header)
+
+    require(executable, not_(count), i(0), "libraries are compiled with a header output")
+    require(executable, has_entry, i(0), "the program has no entry function")
+    executable.do("compile_function", s, entry)
+    require(executable, equal(call("edge_count", s, call("parameter_list", s, entry)), i(0)), entry,
             "the entry function must take no arguments")
-    require(b, equal(call("result_type", s, call("child", s, entry, i(0))), i(INT64_TYPE)), entry,
+    require(executable, equal(call("result_type", s, call("child", s, entry, i(0))), i(INT64_TYPE)), entry,
             "the entry function must return int64")
-    unit = b.local("program", call("translation_unit", s, entry), "C text.")
-    target = b.local("output_file", call("open_file", call("argument", i(1)), i(2)), "New C file.")
-    b.do("write_range", target, i(0), unit, i(8), call("word", unit, i(0)))
-    b.do("close", target)
+    unit = executable.local("program", call("translation_unit", s), "C text.")
+    executable.do("program_main", s, unit, entry)
+    executable.do("write_file", call("argument", i(1)), unit)
+
+    require(as_library, has_library, i(0), "the library has no library ID")
+    require(as_library, count, i(0), "the library has no public function")
+    at = as_library.local("compiled_at", i(0), "Export being compiled.")
+    loop = as_library.loop(less(at, count))
+    loop.do("compile_function", s, call("item", roots, at))
+    loop.assign(at, add(at, i(1)))
+    source = as_library.local("library_unit", call("translation_unit", s), "C text.")
+    as_library.assign(at, i(0))
+    loop = as_library.loop(less(at, count))
+    loop.do("wrapper", s, source, library, call("item", externals, at), call("item", roots, at))
+    loop.assign(at, add(at, i(1)))
+    declarations = as_library.local("header_text", call("library_header", s, library), "C header.")
+    as_library.do("metadata_source", s, source, library, language)
+    as_library.do("write_file", call("argument", i(1)), source)
+    as_library.do("write_file", call("argument", i(2)), declarations)
     b.give(i(0))
 
 

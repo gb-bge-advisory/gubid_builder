@@ -44,10 +44,14 @@ to GUBID, then Python is no longer needed by users.
 
 ## Status
 
-Slices 1 to 7 are done (`tests/test_compiler_in_gubid.py`). Next: slice 8.
+Slices 1 to 8 are done (`tests/test_compiler_in_gubid.py`). Next: slice 9.
 Until slice 9, a program that the Python compiler rejects for a reason outside
 the checked shapes may not be rejected here; in particular, whether a standard
-function exists in the program's language version is not checked yet.
+function exists in the program's language version is not checked yet, and nor
+is the language version that handle types in library signatures require.
+The C file of a library carries the intention metadata, from which the Python
+build tools derive the manifest; metadata above 16 MiB is refused because the
+GUBID compiler does not compress it.
 
 Decided for slice 9 (user, 2026-12-29): the GUBID compiler makes the same
 accept or refuse decision as the Python compiler and reports the node ID with a

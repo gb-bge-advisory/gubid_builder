@@ -86,15 +86,17 @@ commits one transaction, first growing the database file in its own transaction
 when there are too few free pages.
 
 The compiler is being written in GUBID too
-([plan](Human-AI/CompilerInGubid.md)). It so far compiles programs of int64
-and text/bytes values, calls, arguments, constants, variables, `if`, loops, the
-integer operators, typed exceptions (`throw`, `require`, both `try` forms and
-scoped cleanup), aggregates, resource handles, checked calls and
-standard-library functions, and refuses anything else:
+([plan](Human-AI/CompilerInGubid.md)). It so far compiles programs and
+libraries of int64 and text/bytes values, calls, arguments, constants,
+variables, `if`, loops, the integer operators, typed exceptions (`throw`,
+`require`, both `try` forms and scoped cleanup), aggregates, resource handles,
+checked calls, standard-library and user-library functions, and refuses
+anything else. A second output path compiles a library and its C header:
 
 ```sh
 python3 -m gubid compiler-build --output build/compiler
 build/compiler/test-versions/gubid-compile program program.c
+build/compiler/test-versions/gubid-compile library library.c library.h
 ```
 
 For initialized locals and a while loop, run `python3 -m gubid example-control
