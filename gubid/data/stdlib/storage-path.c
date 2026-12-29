@@ -98,11 +98,11 @@ static int sync_directory(const path_char *path) {
     }
     struct stat status;
     int error = fstat(fd, &status) || !S_ISDIR(status.st_mode) ? IO_ERROR : 0;
-#ifdef __APPLE__
-    /* On macOS only a full sync also empties the drive cache. */
-    if (!error && fcntl(fd, F_FULLFSYNC) && fsync(fd)) error = IO_ERROR;
-#else
     if (!error && fsync(fd)) error = IO_ERROR;
+#ifdef __APPLE__
+    /* On macOS only a full sync also empties the drive cache; some file systems lack it. */
+    if (!error && fcntl(fd, F_FULLFSYNC) == -1 && errno != ENOTSUP && errno != EINVAL && errno != ENOTTY)
+        error = IO_ERROR;
 #endif
     if (close(fd) && !error) error = IO_ERROR;
     return error;

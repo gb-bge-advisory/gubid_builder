@@ -293,11 +293,12 @@ static int regular_file(int fd) {
     return fstat(fd, &info) == 0 && S_ISREG(info.st_mode);
 }
 static int sync_file(int fd) {
+    if (fsync(fd)) return -1;
 #ifdef __APPLE__
-    /* On macOS only a full sync also empties the drive cache. */
-    if (!fcntl(fd, F_FULLFSYNC)) return 0;
+    /* On macOS only a full sync also empties the drive cache; some file systems lack it. */
+    if (fcntl(fd, F_FULLFSYNC) == -1 && errno != ENOTSUP && errno != EINVAL && errno != ENOTTY) return -1;
 #endif
-    return fsync(fd);
+    return 0;
 }
 static int truncate_file(int fd, int64_t length) {
     off_t value = (off_t)length;
