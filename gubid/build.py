@@ -78,14 +78,19 @@ def _requirements(imports, signatures):
 
 
 def _tool_environment():
-    if not getattr(sys, "frozen", False) or os.name == "nt":
+    restore = getattr(sys, "frozen", False) and os.name != "nt"
+    if not restore and sys.platform != "darwin":
         return None
     environment = os.environ.copy()
-    original = environment.pop("LD_LIBRARY_PATH_ORIG", None)
-    if original is None:
-        environment.pop("LD_LIBRARY_PATH", None)
-    else:
-        environment["LD_LIBRARY_PATH"] = original
+    if sys.platform == "darwin":
+        # Apple's ar has no D flag; this zeroes member timestamps instead.
+        environment["ZERO_AR_DATE"] = "1"
+    if restore:
+        original = environment.pop("LD_LIBRARY_PATH_ORIG", None)
+        if original is None:
+            environment.pop("LD_LIBRARY_PATH", None)
+        else:
+            environment["LD_LIBRARY_PATH"] = original
     return environment
 
 
