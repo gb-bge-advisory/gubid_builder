@@ -594,6 +594,31 @@ FLOAT_LIBRARY = [
     {"op": "library_id", "value": 124},
     {"op": "export", "node": "smaller", "external_id": 1},
 ]
+
+# A library whose published metadata carries record types with named fields.
+RECORD_LIBRARY = [
+    {"op": "ensure_builtins", "ids": [INT, TEXT, BUILTINS["aggregate_get"]]},
+    {"op": "aggregate_type", "as": "item", "intention": "One stock line.",
+     "fields": [field("name", "name", TEXT), field("count", "count", INT)]},
+    {"op": "aggregate_type", "as": "box", "intention": "A labelled line.",
+     "fields": [field("held", "held", "item"), field("size", "size", INT)]},
+    function("boxed", (("label", TEXT), ("amount", INT)), "box"),
+    {"op": "aggregate_value", "as": "made_item", "type": "item", "values": ["name_read", "count_read"]},
+    {"op": "node", "as": "name_read", "kind": int(K.ARGUMENT_VALUE), "intention": "The label."},
+    {"op": "edge", "source": "name_read", "target": "label", "kind": 2, "position": 0},
+    {"op": "node", "as": "count_read", "kind": int(K.ARGUMENT_VALUE), "intention": "The count."},
+    {"op": "edge", "source": "count_read", "target": "amount", "kind": 2, "position": 0},
+    constant("seven", 7),
+    {"op": "aggregate_value", "as": "made_box", "type": "box", "values": ["made_item", "seven"]},
+    give("boxed", "made_box"),
+    function("counted", (("given", "box"),)),
+    read("inside", {"arg": "given"}, "held"), read("number", "inside", "count"),
+    read("extent", {"arg": "given"}, "size"),
+    give("counted", total("number", "extent")),
+    {"op": "library_id", "value": 125},
+    {"op": "export", "node": "boxed", "external_id": 1},
+    {"op": "export", "node": "counted", "external_id": 2},
+]
 MINIMUM_VERSIONS = {"sum": 1, "calls": 5, "loops": 9, "operators": 12, "values": 8, "command": 5,
                     "exceptions": 23, "failing": 23, "aggregates": 15, "handles": 21, "imports": 5,
                     "library": 22, "floats": 24, "float_libraries": 24, "records": 25}
@@ -657,13 +682,14 @@ class CompilerInGubidTests(unittest.TestCase):
                     self.assertEqual(output.read_bytes().decode(),
                                      compile_c(Path(directory, f"{name}.sqlite")))
 
-            author("floatlib", FLOAT_LIBRARY, profile="library")
-            done, output = compile_both("floatlib", header=True)
-            self.assertEqual((done.returncode, done.stderr), (0, b""))
-            header = []
-            source = compile_library(Path(directory, "floatlib.sqlite"), header=header)[0]
-            self.assertEqual(output.read_bytes().decode(), source)
-            self.assertEqual(Path(directory, "floatlib.h").read_bytes().decode(), header[0])
+            for name, document in (("floatlib", FLOAT_LIBRARY), ("recordlib", RECORD_LIBRARY)):
+                author(name, document, profile="library")
+                done, output = compile_both(name, header=True)
+                self.assertEqual((done.returncode, done.stderr), (0, b""))
+                header = []
+                source = compile_library(Path(directory, f"{name}.sqlite"), header=header)[0]
+                self.assertEqual(output.read_bytes().decode(), source)
+                self.assertEqual(Path(directory, f"{name}.h").read_bytes().decode(), header[0])
 
             author("library", LIBRARY, profile="library")
             done, output = compile_both("library", header=True)

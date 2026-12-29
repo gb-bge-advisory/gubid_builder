@@ -5,7 +5,7 @@ import json
 from pathlib import Path
 import sqlite3
 
-from .database import CONTAINMENT, _check_version, _uri, _writing
+from .database import CONTAINMENT, REFERENCE, _check_version, _uri, _writing
 from .spec import BUILTINS, NodeKind, REGISTRY, RESERVED_NODE_ID_MAX
 
 
@@ -69,8 +69,10 @@ def _read_manifest(manifest):
     return document
 
 
-def _manifest_signature(document, external_id):
-    """Return the int64, text and bytes signature a manifest publishes for one export."""
+def _manifest_signature(document, external_id, *, aggregates=False):
+    """Return the signature a manifest publishes for one export.
+
+    Aggregate types are accepted only for callers that can create them locally."""
     from .build import ABI, NESTED_AGGREGATE_ABI, HANDLE_ABI, _signature_valid
     if external_id not in document["exports"]:
         raise ValueError("Manifest does not describe the requested user-library function: "
@@ -84,6 +86,10 @@ def _manifest_signature(document, external_id):
                          handles=document["abi"] == HANDLE_ABI)
             and any(isinstance(item, dict) or item not in ("int64", "text", "bytes", "float64")
                     for item in (*signature["parameters"], signature["result"]))):
+        items = (*signature["parameters"], signature["result"])
+        if aggregates and all(isinstance(item, dict) or item in ("int64", "text", "bytes", "float64")
+                              for item in items):
+            return signature
         raise ValueError("Aggregate or handle signatures require an explicitly authored local prototype")
     if (not isinstance(signature, dict)
             or set(signature) != {"parameters", "result"}
@@ -128,6 +134,110 @@ def _published_intentions(manifest, document):
                    ("results", NodeKind.RETURN_DEFINITIONS_LIST, NodeKind.RETURN_DEFINITION))},
         }
     return result
+
+
+def _published_types(manifest, document, external_id):
+    """Return the publisher's type IDs of one export, with the graph that defines them."""
+    from .intention import read_library
+
+    published = read_library(Path(manifest).parent / document["archive"])
+    nodes = {node["id"]: node for node in published["nodes"]}
+    targets = {}
+    for edge in sorted(published["edges"], key=lambda item: item["position"]):
+        targets.setdefault(edge["source_id"], []).append(edge["target_id"])
+
+    def children(owner, kind):
+        return [child for child in targets.get(owner, ()) if nodes[child]["kind"] == kind]
+
+    function = next(item["local_node_id"] for item in published["exports"]
+                    if item["external_id"] == external_id)
+    prototype = children(function, NodeKind.FUNCTION_PROTOTYPE)[0]
+    types = [
+        [targets[definition][0]
+         for definition in children(children(prototype, listing)[0], kind)]
+        for listing, kind in (
+            (NodeKind.ARGUMENT_DEFINITIONS_LIST, NodeKind.ARGUMENT_DEFINITION),
+            (NodeKind.RETURN_DEFINITIONS_LIST, NodeKind.RETURN_DEFINITION))
+    ]
+    return types[0], types[1][0], nodes, targets
+
+
+def _local_record(connection, published_id, nodes, targets, records, allocate, created):
+    """Return the local aggregate type equal to a published one, creating it when absent.
+
+    Types are nominal within one program, so imports sharing a record must share its node:
+    a type with the same field names and types is reused. `records` maps shapes made by
+    the current batch, whose edges may include types without fields."""
+    if published_id <= RESERVED_NODE_ID_MAX:
+        connection.execute("INSERT OR IGNORE INTO raw_nodes (id, kind) VALUES (?, ?)",
+                           (published_id, NodeKind.BUILTIN_TYPE))
+        return published_id
+    members, shape = [], []
+    for member in targets.get(published_id, ()):
+        name = None
+        if nodes[member]["kind"] == NodeKind.RECORD_FIELD:
+            name = nodes[member].get("name")
+            if not name:
+                raise ValueError("The library does not publish its field names; rebuild it")
+        field_type = _local_record(connection, targets[member][0] if name else member,
+                                   nodes, targets, records, allocate, created)
+        members.append((name, field_type, nodes[member]["intention"]))
+        shape.append((name, field_type))
+    shape = tuple(shape)
+    if shape in records:
+        return records[shape]
+    if shape:
+        candidates = connection.execute(
+            "SELECT id FROM raw_nodes WHERE kind = ? AND activated = 1 ORDER BY id",
+            (NodeKind.AGGREGATE_TYPE,)).fetchall()
+        for (candidate,) in candidates:
+            existing = connection.execute(
+                "SELECT text.value, COALESCE(inner.target_id, edge.target_id) FROM edges AS edge "
+                "JOIN raw_nodes AS member ON member.id = edge.target_id "
+                "LEFT JOIN text_constants AS text ON text.node_id = member.id AND member.kind = ? "
+                "LEFT JOIN edges AS inner ON inner.source_id = member.id AND member.kind = ? "
+                "WHERE edge.source_id = ? ORDER BY edge.position",
+                (NodeKind.RECORD_FIELD, NodeKind.RECORD_FIELD, candidate)).fetchall()
+            if tuple(existing) == shape:
+                records[shape] = candidate
+                return candidate
+
+    def create(kind, intention):
+        node = allocate()
+        connection.execute("INSERT INTO raw_nodes (id, kind, intention) VALUES (?, ?, ?)",
+                           (node, kind, intention))
+        created.append(node)
+        return node
+
+    record = create(NodeKind.AGGREGATE_TYPE, nodes[published_id]["intention"])
+    edges = []
+    for position, (name, field_type, intention) in enumerate(members):
+        if name:
+            field = create(NodeKind.RECORD_FIELD, intention)
+            connection.execute("INSERT INTO text_constants (node_id, value) VALUES (?, ?)", (field, name))
+            edges.extend([(field, field_type, REFERENCE, 0), (record, field, REFERENCE, position)])
+        else:
+            edges.append((record, field_type, REFERENCE, position))
+    connection.executemany(
+        "INSERT INTO edges (source_id, target_id, kind, position) VALUES (?, ?, ?, ?)", edges)
+    records[shape] = record
+    return record
+
+
+def _record_aliases(connection, prefix, record):
+    """Name the fields of an imported record `prefix.field`, and nested types `prefix.field:type`."""
+    fields = connection.execute(
+        "SELECT member.id, text.value, inner.target_id, target.kind FROM edges AS edge "
+        "JOIN raw_nodes AS member ON member.id = edge.target_id AND member.kind = ? "
+        "JOIN text_constants AS text ON text.node_id = member.id "
+        "JOIN edges AS inner ON inner.source_id = member.id "
+        "JOIN raw_nodes AS target ON target.id = inner.target_id "
+        "WHERE edge.source_id = ? ORDER BY edge.position", (NodeKind.RECORD_FIELD, record)).fetchall()
+    for field, name, field_type, kind in fields:
+        yield f"{prefix}.{name}", field
+        if kind == NodeKind.AGGREGATE_TYPE:
+            yield f"{prefix}.{name}:type", field_type
+            yield from _record_aliases(connection, f"{prefix}.{name}", field_type)
 
 
 def manifest_info(manifest):
@@ -216,7 +326,8 @@ def _bind_connection(connection, local_node_id, library_id, external_id, standar
             "bytes": BUILTINS["bytes_type"], "float64": BUILTINS["float64_type"],
         }
         used_types = set(standard_function["parameters"]) | {standard_function["result"]}
-        for type_id in {type_ids[name] for name in used_types}:
+        # A number is the ID of a local aggregate type.
+        for type_id in {type_ids[name] for name in used_types if isinstance(name, str)}:
             row = connection.execute(
                 "SELECT kind FROM raw_nodes WHERE id = ?", (type_id,)
             ).fetchone()
@@ -246,14 +357,14 @@ def _bind_connection(connection, local_node_id, library_id, external_id, standar
         edges = [
             (local_node_id, prototype, 1, 0), (prototype, returns, 1, 0),
             (prototype, arguments, 1, 1), (returns, result, 1, 0),
-            (result, type_ids[standard_function["result"]], 2, 0),
+            (result, type_ids.get(standard_function["result"], standard_function["result"]), 2, 0),
         ]
         for position, (definition, type_name) in enumerate(
             zip(definitions, standard_function["parameters"])
         ):
             edges.extend([
                 (arguments, definition, 1, position),
-                (definition, type_ids[type_name], 2, 0),
+                (definition, type_ids.get(type_name, type_name), 2, 0),
             ])
         connection.executemany(
             "INSERT INTO edges (source_id, target_id, kind, position) VALUES (?, ?, ?, ?)",

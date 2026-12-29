@@ -3,8 +3,8 @@
 Decisions of the user: [Questions.md](Questions.md) 29 and 30. Starting point:
 [Aggregates.md](Aggregates.md), where a field is known only by its index, so
 programs compute offsets and indices by hand (the main obstacle left open by
-the [evaluations](../evaluation/results.md)). Slice 1 is implemented; slices 2 and 3
-are not.
+the [evaluations](../evaluation/results.md)). Slices 1 and 2 are implemented;
+slice 3 is not.
 
 ## Design
 
@@ -35,5 +35,8 @@ suite.
    both viewers and the authoring guide.
 2. Records across libraries: the manifest carries field names and intentions,
    and `library_function` with a manifest creates the local record types, so an
-   importing program no longer declares matching prototypes by hand.
+   importing program no longer declares matching prototypes by hand. The names
+   travel in the intentions compiled into the library; manifest signatures and
+   the ABI are unchanged. `graph-apply` does not support `library_function` at
+   all, with or without records.
 3. Variants and `match`, including optional values.

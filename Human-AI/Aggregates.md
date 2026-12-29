@@ -83,13 +83,14 @@ checked during builds, including transitive requirements. Scalar-only
 libraries continue using their existing ABIs; a library with aggregate
 exports may also export scalars.
 
-Local graph type IDs are not cross-library identities. An importing program
-must explicitly author an external-function prototype using its own aggregate
-types, then bind the function without `--manifest`. That prototype is the
-intentional local mapping at the boundary. The build compares its field shapes
-against the library manifest; nominal distinctions are enforced inside each
-program, not shared globally between programs. `library-bind --manifest`
-rejects aggregate signatures rather than inventing local type identity.
+Local graph type IDs are not cross-library identities. The batch operation
+`library_function` creates local record types from the field names a library
+publishes ([AuthoringGuide.md](AuthoringGuide.md)). Alternatively an importing
+program authors an external-function prototype using its own aggregate types,
+then binds the function without `--manifest`. Either way the build compares the
+field shapes against the library manifest; nominal distinctions are enforced
+inside each program, not shared globally between programs.
+`library-bind --manifest` rejects aggregate signatures.
 Generated C uses compatible untagged structures, passed by value with the
 existing error return and output-pointer convention. Producer and consumer
 must use compatible C compilers, target ABIs and options; matching the recorded

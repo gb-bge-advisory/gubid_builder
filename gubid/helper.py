@@ -326,8 +326,10 @@ def _validate_batch_document(document, *, max_operations=None, position=None):
     for operation in flattened:
         if isinstance(operation, dict) and operation.get("op") in ("standard_function", "library_function"):
             origin = ("manifest",) if operation["op"] == "library_function" else ("library_id",)
-            _fields(operation, ("op", "as", "external_id", *origin),
-                    ("intention", "parameters", "result"))
+            optional = ("intention", "parameters", "result")
+            if operation["op"] == "library_function":
+                optional += ("parameter_types_as", "result_type_as")
+            _fields(operation, ("op", "as", "external_id", *origin), optional)
             signature = {key: operation[key] for key in ("parameters", "result") if key in operation}
             expanded.append({key: value for key, value in operation.items() if key not in signature})
             if signature:
@@ -601,8 +603,11 @@ def _apply_positioned(document, connect, owned, position, *, preview, max_operat
                 _bind(node, library_id, external_id, function, data["bundle_version"], intention)
                 aliases[alias] = node
 
+            imported_records = {}
+
             def _bind_library(operation):
-                from .library import _manifest_signature, _published_intentions, _read_manifest
+                from .library import (_local_record, _manifest_signature, _published_intentions,
+                                      _published_types, _read_manifest, _record_aliases)
 
                 alias = _new_alias(operation)
                 external_id = _integer(operation["external_id"], "External function ID", 1)
@@ -610,11 +615,38 @@ def _apply_positioned(document, connect, owned, position, *, preview, max_operat
                 if not isinstance(manifest, str) or not manifest:
                     raise ValueError("Library manifest must be a path")
                 document = _read_manifest(manifest)
-                signature = _manifest_signature(document, external_id)
+                signature = _manifest_signature(document, external_id, aggregates=True)
                 published = _published_intentions(manifest, document).get(external_id, {})
                 intention = operation.get("intention", published.get("intention", ""))
                 if not isinstance(intention, str):
                     raise ValueError("Invalid node intention")
+                parameter_names = operation.get("parameter_types_as", [None] * len(signature["parameters"]))
+                if (not isinstance(parameter_names, list)
+                        or len(parameter_names) != len(signature["parameters"])):
+                    raise ValueError("parameter_types_as needs one name or null for each parameter")
+                names = [*parameter_names, operation.get("result_type_as")]
+                items = [*signature["parameters"], signature["result"]]
+                if any(name is not None and not isinstance(item, dict) for name, item in zip(names, items)):
+                    raise ValueError("Only a record type of a library can be named")
+                if any(isinstance(item, dict) for item in items):
+                    parameters, result, nodes, targets = _published_types(manifest, document, external_id)
+                    new = []
+                    for index, published_id in enumerate((*parameters, result)):
+                        if not isinstance(items[index], dict):
+                            continue
+                        items[index] = _local_record(connection, published_id, nodes, targets,
+                                                     imported_records, allocate, new)
+                        if names[index] is None:
+                            continue
+                        for name, value in ((names[index], items[index]),
+                                            *_record_aliases(connection, names[index], items[index])):
+                            if not isinstance(name, str) or not name or aliases.get(name, value) != value:
+                                raise ValueError("Node aliases must be unique nonempty strings")
+                            aliases[name] = value
+                    created.extend(new)
+                    ensured_edges.extend(row[0] for part in new for row in connection.execute(
+                        "SELECT id FROM edges WHERE source_id = ? ORDER BY position", (part,)))
+                    signature = {"parameters": items[:-1], "result": items[-1]}
                 node = allocate()
                 parts = _bind(node, document["library_id"], external_id, signature, None, intention)
                 # The publisher's parameter and result meanings travel with the prototype.
@@ -636,7 +668,8 @@ def _apply_positioned(document, connect, owned, position, *, preview, max_operat
                     _bind_standard(operation)
                     continue
                 if operation["op"] == "library_function":
-                    _fields(operation, ("op", "as", "manifest", "external_id"), ("intention",))
+                    _fields(operation, ("op", "as", "manifest", "external_id"),
+                            ("intention", "parameter_types_as", "result_type_as"))
                     _bind_library(operation)
                     continue
                 if operation["op"] == "exception_type":

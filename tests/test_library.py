@@ -14,9 +14,11 @@ from gubid.compiler import CompileError, compile_c
 from gubid.database import DEFAULT_LANGUAGE_VERSION, initialize
 from gubid.example import (create_binary_example, create_consumer_example, create_example,
                            create_io_example, create_library_example)
+from gubid.helper import apply_batch
 from gubid.interchange import export_json, import_json
 from gubid.library import bind_function, export_function, library_info, set_library_id
 from gubid.spec import BUILTINS, NodeKind, RESERVED_NODE_ID_MAX
+from test_compiler_in_gubid import RECORD_LIBRARY
 
 
 CC = shutil.which("cc") or shutil.which("gcc")
@@ -65,6 +67,52 @@ class LibraryTests(unittest.TestCase):
         )
         result = subprocess.run([str(executable)], capture_output=True, text=True, check=True)
         self.assertEqual(result.stdout, "42\n")
+
+    @unittest.skipUnless(CC and AR, "C compiler and archiver required")
+    def test_imports_record_types_with_their_field_names(self):
+        source = self.root / "records.sqlite"
+        initialize(source)
+        apply_batch(source, {"format": "gubid-graph-batch", "version": 1, "profile": "library",
+                             "semantic": True, "operations": RECORD_LIBRARY})
+        _, _, _, manifest = build_library(source, "records-v1", cc=CC, ar=AR, output_root=self.output)
+        imports = [{"op": "library_function", "as": "boxed", "manifest": str(manifest), "external_id": 1,
+                    "result_type_as": "box"},
+                   {"op": "library_function", "as": "counted", "manifest": str(manifest), "external_id": 2,
+                    "parameter_types_as": ["crate"]}]
+        program = [
+            {"op": "ensure_builtins", "ids": [BUILTINS["int64_type"], BUILTINS["text_type"],
+                                              BUILTINS["aggregate_get"]]},
+            *imports,
+            {"op": "function", "as": "main", "body_as": "main_body", "return_as": "main_return",
+             "return_argument_as": "main_result", "result_type": BUILTINS["int64_type"], "arguments": []},
+            {"op": "local", "as": "made", "type": "box", "block": "main_body", "position": 0,
+             "initial": {"call": "boxed", "args": [{"text": "bolt"}, {"int": 5}]}},
+            {"op": "aggregate_get", "as": "held", "value": {"var": "made"}, "index": "box.held"},
+            {"op": "aggregate_get", "as": "count", "value": "held", "index": "box.held.count"},
+            {"op": "return", "as": "give", "ghost": "main_return", "block": "main_body", "position": 1,
+             "definition": "main_result",
+             "value": {"add": ["count", {"call": "counted", "args": [{"var": "made"}]}]}},
+            {"op": "entry", "node": "main"},
+        ]
+        consumer = self.root / "records-consumer.sqlite"
+        initialize(consumer)
+        aliases = apply_batch(consumer, {"format": "gubid-graph-batch", "version": 1, "profile": "executable",
+                                         "semantic": True, "operations": program})["aliases"]
+        # Both imports share the record types, and every level of fields is named.
+        self.assertEqual(aliases["crate"], aliases["box"])
+        self.assertEqual({"box.held", "box.held:type", "box.held.name", "box.held.count", "box.size"}
+                         - set(aliases), set())
+        _, executable = build(consumer, "records-app", cc=CC, output_root=self.output, libraries=[manifest])
+        result = subprocess.run([str(executable)], capture_output=True, text=True, check=True)
+        self.assertEqual(result.stdout, "17\n")
+
+        # A later batch finds the same types instead of declaring others.
+        again = apply_batch(consumer, {"format": "gubid-graph-batch", "version": 1, "operations": [
+            {**imports[0], "as": "boxed_again"}]})["aliases"]
+        self.assertEqual(again["box"], aliases["box"])
+        with self.assertRaisesRegex(ValueError, "Only a record type"):
+            apply_batch(consumer, {"format": "gubid-graph-batch", "version": 1, "operations": [
+                {**imports[1], "result_type_as": "number"}]})
 
     @unittest.skipUnless(CC and AR, "C compiler and archiver required")
     def test_typed_library_arguments_and_signature_validation(self):

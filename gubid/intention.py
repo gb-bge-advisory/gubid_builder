@@ -8,6 +8,7 @@ import sqlite3
 import zlib
 
 from .database import _check_version, _uri, _writing
+from .spec import NodeKind
 
 
 MAGIC = b"\x00GUBID.INTENTIONS.V1\x00"
@@ -39,6 +40,10 @@ def graph(connection, roots, *, max_nodes=None, max_edges=None):
             raise ValueError(f"Intention graph references missing node {node_id}")
         node_id, kind, intention, active = row
         nodes[node_id] = {"id": node_id, "kind": kind, "intention": intention, "activated": active}
+        if kind == NodeKind.RECORD_FIELD:
+            name = connection.execute("SELECT value FROM text_constants WHERE node_id = ?", (node_id,)).fetchone()
+            if name is not None:
+                nodes[node_id]["name"] = name[0]
         outgoing[node_id] = []
         for edge_id, source, target, kind, position in connection.execute(
             "SELECT id, source_id, target_id, kind, position FROM edges "

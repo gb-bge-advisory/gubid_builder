@@ -20,7 +20,8 @@ from test_process import OPERATIONS
 ROOT = Path(__file__).resolve().parents[1]
 CC = shutil.which("cc") or shutil.which("gcc")
 AR = shutil.which("ar")
-ENVIRONMENT = {**os.environ, "PYTHONPATH": str(ROOT)}
+# The Python tool writes piped text in the ANSI code page on Windows; gubid writes UTF-8.
+ENVIRONMENT = {**os.environ, "PYTHONPATH": str(ROOT), "PYTHONIOENCODING": "utf-8"}
 
 
 def batch(operations, **options):

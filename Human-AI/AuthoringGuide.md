@@ -216,8 +216,24 @@ libraries you trust: their code runs inside your program.
 The helper can be run from another folder with `PYTHONPATH` set to the toolkit
 folder; `build/` is then created where you run it.
 
-Limits: `int64`, `text` and `bytes` signatures; exception types defined by a
-library cannot be caught by name in another one.
+When an export takes or returns records, `library_function` creates the record
+types in your program; do not declare them yourself. Name them to use them:
+
+```text
+{"op": "library_function", "as": "boxed", "manifest": "PATH/NAME.library.json",
+ "external_id": 1, "parameter_types_as": [null, null], "result_type_as": "box"}
+```
+
+`parameter_types_as` has one name or `null` per parameter; both keys are
+optional and only name records. With `box` named, use `box` as a type,
+`box.size` as the `index` of a field, and, for a record inside it, `box.held`
+(the field), `box.held:type` (its type) and `box.held.name` (its fields).
+Imports of records with the same field names and types share one type, so a
+value from one export can be passed to another. The library must publish its
+field names; rebuild one that does not.
+
+Limits: scalar and record signatures (not handles); exception types defined by
+a library cannot be caught by name in another one.
 
 ## A complete example
 
