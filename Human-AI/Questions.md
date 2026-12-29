@@ -335,7 +335,9 @@ code in GUBID without anything else.
   interface libraries.
 - 0.1.0 includes records, function values and the collections library. Ask the
   user before releasing; there is no hurry, and the release may wait for a more
-  complete language.
+  complete language. Put that question in `autopilot_piloting/questions/` a
+  little before the release is ready; without an answer, keep developing and
+  release later.
 - No raw pointers and no classes.
 - C libraries are reached only through GUBID libraries, made with a generic
   binding mechanism: the caller does not need to know that C is behind.
