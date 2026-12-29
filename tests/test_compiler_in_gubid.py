@@ -304,6 +304,123 @@ PROGRAMS["failing"] = [
 ]
 
 
+# Aggregate types (nested, empty, shared between types), values, field reads and replacements.
+def read(alias, value, index):
+    return {"op": "aggregate_get", "as": alias, "value": value, "index": index}
+
+
+def checked(alias, function_alias, *values, block=None, position=0):
+    operation = {"op": "checked_call", "as": alias, "function": function_alias,
+                 "arguments": [{"value": value} for value in values]}
+    if block:
+        operation.update(block=block, position=position)
+    return operation
+
+
+PROGRAMS["aggregates"] = [
+    {"op": "ensure_builtins",
+     "ids": [BUILTINS[name] for name in ("int64_type", "text_type", "bytes_type", "aggregate_get", "aggregate_set",
+                                         "overflow_exception")]},
+    {"op": "aggregate_type", "as": "nothing", "fields": []},
+    {"op": "aggregate_type", "as": "pair", "fields": [INT, TEXT]},
+    {"op": "aggregate_type", "as": "nested", "fields": ["pair", BYTES, "nothing", "pair"]},
+    {"op": "aggregate_type", "as": "outer", "fields": ["nested", INT]},
+    constant("zero", 0), constant("one", 1), constant("three", 3),
+    {"op": "node", "as": "word", "kind": int(K.TEXT_CONSTANT), "value": "word", "intention": "A word."},
+    {"op": "node", "as": "raw", "kind": int(K.BYTES_CONSTANT), "value": "00ff", "intention": "Two bytes."},
+    function("main"), function("make", ("n",), "outer"), function("measure", (("value", "outer"),)),
+    {"op": "aggregate_value", "as": "empty", "type": "nothing", "values": []},
+    {"op": "aggregate_value", "as": "base", "type": "pair", "values": [{"arg": "n"}, "word"]},
+    {"op": "aggregate_value", "as": "middle", "type": "nested", "values": ["base", "raw", "empty", "base"]},
+    {"op": "aggregate_value", "as": "built", "type": "outer", "values": ["middle", "three"]},
+    give("make", "built"),
+    read("inside", {"arg": "value"}, "zero"), read("first", "inside", "zero"), read("number", "first", "zero"),
+    read("extra", {"arg": "value"}, "one"),
+    give("measure", {"add": ["number", "extra"]}),
+    {"op": "local", "as": "held", "value_as": "held_ref", "type": "outer", "initial": "made",
+     "block": "main_body", "position": 0, "intention": "The value."},
+    call("made", "make", "three"),
+    {"op": "aggregate_set", "as": "changed", "value": "held_ref", "index": "one", "field": "one"},
+    assign("replace", "held", "changed", "main_body", 1),
+    {"op": "throw", "as": "failure", "exception": BUILTINS["overflow_exception"], "result_type": INT},
+    {"op": "aggregate_value", "as": "broken", "type": "pair", "values": ["failure", "word"]},
+    {"op": "aggregate_value", "as": "spare", "type": "pair", "values": ["one", "word"]},
+    {"op": "try", "as": "guarded", "body": "broken",
+     "catches": [{"type": BUILTINS["overflow_exception"], "value": "spare"}], "finally": "zero"},
+    read("kept", "guarded", "zero"),
+    call("measured", "measure", {"var": "held"}),
+    give("main", {"add": ["measured", "kept"]}, position=2),
+    {"op": "entry", "node": "main"},
+]
+
+NUMERIC, BYTE, FILE, OPTIONAL = (BUILTINS[f"{name}_handle_type"] for name in (
+    "numeric_buffer", "byte_buffer", "positioned_file", "optional_positioned_file"))
+
+# Checked calls on typed handles, scopes, optional files and handles passed and stored.
+PROGRAMS["handles"] = [
+    {"op": "ensure_builtins",
+     "ids": [BUILTINS["int64_type"], BUILTINS["optional_file_present"], BUILTINS["optional_file_get"],
+             NUMERIC, BYTE, FILE, OPTIONAL, BUILTINS["aggregate_get"], BUILTINS["if_then_else"], BYTES,
+             BUILTINS["bounds_exception"]]},
+    standard("numbers", 5, 1), standard("put_number", 5, 4), standard("number_at", 5, 3),
+    standard("drop_numbers", 5, 7),
+    standard("bytes", 6, 10), standard("copy_into", 6, 20), standard("drop_bytes", 6, 17),
+    standard("open", 6, 1), standard("close", 6, 2), standard("size", 6, 5), standard("discover", 6, 25),
+    {"op": "aggregate_type", "as": "owned", "fields": [NUMERIC, INT]},
+    function("main"), function("total", (("data", NUMERIC),)), function("spare", result=NUMERIC),
+    function("length", (("handle", FILE),)),
+    constant("zero", 0), constant("one", 1), constant("two", 2), constant("eight", 8),
+    {"op": "node", "as": "path", "kind": int(K.TEXT_CONSTANT), "value": "data.bin", "intention": "A path."},
+    {"op": "node", "as": "raw", "kind": int(K.BYTES_CONSTANT), "value": "01020304", "intention": "Bytes."},
+    checked("first_number", "number_at", {"arg": "data"}, "zero"),
+    give("total", "first_number"),
+    checked("fresh", "numbers", "two"),
+    give("spare", "fresh"),
+    checked("measured_size", "size", {"arg": "handle"}),
+    give("length", "measured_size"),
+    *blocks("numbers_body", "bytes_body", "file_body", "found_body", "missing_body"),
+    {"op": "buffer_scope", "as": "number_scope", "resource_as": "held", "value_as": "held_ref",
+     "family": "numeric", "allocate": "numbers", "free": "drop_numbers", "length": "two",
+     "body": "numbers_body", "block": "main_body", "position": 0},
+    checked("written", "put_number", "held_ref", "zero", "eight", block="numbers_body"),
+    {"op": "aggregate_value", "as": "record", "type": "owned", "values": ["held_ref", "one"]},
+    read("stored", "record", "zero"),
+    call("summed", "total", "stored", block="numbers_body", position=1),
+    {"op": "local", "as": "kept", "value_as": "kept_ref", "type": NUMERIC, "initial": "made",
+     "block": "main_body", "position": 1, "intention": "A second buffer."},
+    call("made", "spare"),
+    checked("released", "drop_numbers", "kept_ref", block="main_body", position=2),
+    {"op": "buffer_scope", "as": "byte_scope", "resource_as": "text", "value_as": "text_ref",
+     "family": "bytes", "allocate": "bytes", "free": "drop_bytes", "length": "eight",
+     "body": "bytes_body", "block": "main_body", "position": 3},
+    checked("copied", "copy_into", "text_ref", "zero", "raw", block="bytes_body"),
+    {"op": "file_scope", "as": "file_scoped", "resource_as": "database", "value_as": "database_ref",
+     "open": "open", "close": "close", "path": "path", "mode": "two", "body": "file_body",
+     "block": "main_body", "position": 4},
+    checked("found", "discover", "database_ref", "path", "path", "path"),
+    {"op": "local", "as": "maybe", "value_as": "maybe_ref", "type": OPTIONAL, "initial": "found",
+     "block": "file_body", "position": 0, "intention": "A file that may be absent."},
+    {"op": "optional_file_present", "as": "present", "value": "maybe_ref"},
+    statement("if", "there", "file_body", 1, condition="present", then="found_body",
+              **{"else": "missing_body"}),
+    {"op": "optional_file_get", "as": "unwrapped", "value": "maybe_ref"},
+    call("measured", "length", "unwrapped", block="found_body", position=0),
+    checked("own", "size", "database_ref", block="missing_body"),
+    standard("chunk", 6, 3),
+    checked("first_try", "numbers", "one"), checked("second_try", "numbers", "two"),
+    {"op": "try", "as": "either", "body": "first_try",
+     "catches": [{"type": BUILTINS["bounds_exception"], "value": "second_try"}], "finally": "zero"},
+    {"op": "local", "as": "chosen", "value_as": "chosen_ref", "type": NUMERIC, "initial": "either",
+     "block": "main_body", "position": 5, "intention": "Whichever buffer was allocated."},
+    checked("chosen_free", "drop_numbers", "chosen_ref", block="main_body", position=6),
+    checked("piece", "chunk", "database_ref", "zero", "two"),
+    {"op": "local", "as": "slice", "value_as": "slice_ref", "type": BYTES, "initial": "piece",
+     "block": "missing_body", "position": 1, "intention": "The bytes read."},
+    give("main", {"int": 0}, position=7),
+    {"op": "entry", "node": "main"},
+]
+
+
 @unittest.skipUnless(CC and AR, "C toolchain required")
 class CompilerInGubidTests(unittest.TestCase):
     def test_committed_program_is_what_its_generator_authors(self):
@@ -318,10 +435,10 @@ class CompilerInGubidTests(unittest.TestCase):
 
             compiler = build_compiler(Path(directory, "tool"), cc=CC, ar=AR)
 
-            def author(name, operations):
+            def author(name, operations, profile="executable"):
                 gubid("store-init", name)
                 Path(directory, f"{name}.json").write_text(json.dumps(
-                    {"format": "gubid-graph-batch", "version": 1, "profile": "executable", "semantic": True,
+                    {"format": "gubid-graph-batch", "version": 1, "profile": profile, "semantic": True,
                      "operations": operations}), encoding="utf-8")
                 return json.loads(gubid("graph-apply", name, f"{name}.json").stdout)["aliases"]
 
@@ -339,18 +456,15 @@ class CompilerInGubidTests(unittest.TestCase):
                     self.assertEqual(output.read_bytes().decode(),
                                      compile_c(Path(directory, f"{name}.sqlite")))
 
-            author("guarded", [
-                {"op": "ensure_builtins", "ids": [INT, BUILTINS["aggregate_get"]]},
-                {"op": "aggregate_type", "as": "pair", "fields": [INT, INT]},
-                function("main"), constant("one", 1),
-                {"op": "aggregate_value", "as": "both", "type": "pair", "values": ["one", "one"]},
-                {"op": "aggregate_get", "as": "first", "value": "both", "index": "one"},
-                give("main", "first"), {"op": "entry", "node": "main"},
-            ])
-            done, output = compile_both("guarded")
+            author("exported", [
+                {"op": "ensure_builtins", "ids": [INT]},
+                function("main"), constant("one", 1), give("main", "one"),
+                {"op": "library_id", "value": 123},
+                {"op": "export", "node": "main", "external_id": 1},
+            ], profile="library")
+            done, output = compile_both("exported")
             self.assertEqual(done.returncode, 1)
             self.assertIn(b"gubid-compile: node ", done.stderr)
-            self.assertIn(b"not supported", done.stderr)
             self.assertFalse(output.exists())
 
 

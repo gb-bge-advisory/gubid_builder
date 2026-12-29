@@ -44,11 +44,16 @@ to GUBID, then Python is no longer needed by users.
 
 ## Status
 
-Slices 1 to 6 are done (`tests/test_compiler_in_gubid.py`). Next: slice 7.
+Slices 1 to 7 are done (`tests/test_compiler_in_gubid.py`). Next: slice 8.
 Until slice 9, a program that the Python compiler rejects for a reason outside
 the checked shapes may not be rejected here; in particular, whether a standard
 function exists in the program's language version is not checked yet.
-Aggregate and handle types of standard functions come with slice 7.
+
+Decided for slice 9 (user, 2026-12-29): the GUBID compiler makes the same
+accept or refuse decision as the Python compiler and reports the node ID with a
+short reason of its own; the message texts need not be identical. After slice
+10, one process function (a program and its argument list, no shell, returns the
+exit status) is added so that the build can run the C compiler and archiver.
 
 To do during the next slices: repeated numbers (offsets, table and node IDs)
 become one constant node with an intention, shared by all uses.

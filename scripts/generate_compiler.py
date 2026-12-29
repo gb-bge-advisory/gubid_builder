@@ -13,7 +13,8 @@ import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from gubid.compiler import ARITHMETIC, ARITHMETIC_HELPERS, BITWISE, BOOLEAN, COMPARISONS, BIT_SHIFTS
+from gubid.compiler import (ARITHMETIC, ARITHMETIC_HELPERS, BITWISE, BOOLEAN, COMPARISONS, BIT_SHIFTS,
+                            CHECKED_BUFFER_OPERATIONS, CHECKED_FILE_OPERATIONS, HANDLE_TYPES)
 from gubid.spec import BUILTINS, REGISTRY, RESERVED_NODE_ID_MAX, NodeKind as K
 from gubid.stdlib import catalog
 from scripts.generate_inspector import (
@@ -55,7 +56,7 @@ SHIFT_EXPRESSIONS = {
 (SESSION, RECORD, SOURCES, TARGETS, KINDS, POSITIONS, FUNCTIONS, BODIES, TEMPORARIES, NESTING,
  LOCALS, DECLARED, BREAK_GHOST, CONTINUE_GHOST, LOOP_NUMBER, LOOP_DEPTH, LABEL_KIND, LABEL_NUMBER,
  FRAMES, FRAME_DEPTH, FRAME_KIND, FRAME_NUMBER, IN_CLEANUP, TYPE, EXTERNS, EXTERN_LINES, USES_CATCH,
- PARENTS, PARENT_VALUES, USES) = range(30)
+ PARENTS, PARENT_VALUES, AGGREGATES, KNOWN_AGGREGATES, KNOWN_SIZES, USES) = range(33)
 SLOTS = USES + len(HELPERS)
 # Values that belong to the function being compiled.
 OWN_SLOTS = (LOCALS, DECLARED, BREAK_GHOST, CONTINUE_GHOST, LOOP_NUMBER, LOOP_DEPTH, LABEL_KIND,
@@ -79,6 +80,40 @@ TEXT_TYPE, BYTES_TYPE = BUILTINS["text_type"], BUILTINS["bytes_type"]
 # Value types: C name and the digit used in a signature code.
 VALUE_TYPES = {INT64_TYPE: ("int64_t", 1), TEXT_TYPE: ("gubid_text", 2), BYTES_TYPE: ("gubid_bytes", 3)}
 NESTING_LIMIT = 100
+FIELD_LIMIT = 100_000
+HANDLES = tuple(sorted(HANDLE_TYPES))
+
+# Checked calls: the digit of each type, and the C ABI type of each digit (handles are int64).
+CHECKED_DIGITS = {"int64": 1, "text": 2, "bytes": 3, "numeric_buffer_handle": 4, "byte_buffer_handle": 5,
+                  "positioned_file_handle": 6, "optional_positioned_file_handle": 7}
+CHECKED_ABI = {digit: name if digit < 4 else "int64" for name, digit in CHECKED_DIGITS.items()}
+CHECKED_TYPES = {digit: BUILTINS[f"{name}_type"] for name, digit in CHECKED_DIGITS.items()}
+
+
+def checked_rules():
+    """Return the type code of every checked standard function, by library and external ID.
+
+    The digits, in base 8, are the result type followed by the parameter types.
+    """
+    rules = {}
+    for (library, external), (handle, positions, returns_handle, count) in CHECKED_BUFFER_OPERATIONS.items():
+        names = ["bytes" if (library, external, index) == (6, 20, 2) else "int64" for index in range(count)]
+        name = handle.removesuffix("_type")
+        rules[(library, external)] = (
+            [name if index in positions else parameter for index, parameter in enumerate(names)],
+            name if returns_handle else "int64")
+    for external, (parameters, result) in CHECKED_FILE_OPERATIONS.items():
+        rules[(6, external)] = (list(parameters), result)
+    declared = {(entry["library_id"], function["external_id"]): function
+                for entry in catalog()["libraries"] for function in entry["functions"]}
+    codes = {}
+    for key, (parameters, result) in rules.items():
+        digits = [CHECKED_DIGITS[name] for name in (result, *parameters)]
+        abi = [CHECKED_ABI[digit] for digit in digits]
+        if key not in declared or [declared[key]["result"], *declared[key]["parameters"]] != abi:
+            continue
+        codes[key] = sum(digit * 8 ** position for position, digit in enumerate(digits))
+    return codes
 
 PROCESS_LIBRARY = 84
 # Standard libraries with resources to release, in the order of the Python compiler.
@@ -194,6 +229,13 @@ def text_functions(p):
     b.do("copy_bytes", arg("buffer"), add(used, i(8)), arg("data"))
     b.give(i(0))
 
+    b = p.function("repeat", "Append the text of one buffer to another and keep it.",
+                   (buffer, ("source", INT, "Text buffer appended.")))
+    count = b.local("repeated_count", call("word", arg("source"), i(0)), "Bytes appended.")
+    used = b.local("repeated_at", call("reserve", arg("buffer"), count), "Write position.")
+    b.do("copy_range", arg("source"), i(8), arg("buffer"), add(used, i(8)), count)
+    b.give(i(0))
+
     b = p.function("append", "Append the text of one buffer to another and release it.",
                    (buffer, ("tail", INT, "Text buffer appended and released.")))
     count = b.local("tail_count", call("word", arg("tail"), i(0)), "Bytes appended.")
@@ -307,17 +349,72 @@ def declaration_functions(p):
         chosen.assign(code, i(digit))
     b.give(code)
 
-    b = p.function("type_name", "Write the C name of a value type.", (OUT, TYPED))
+    b = p.function("is_handle", "Return whether a type is a resource handle.", (TYPED,))
+    found = b.local("handle", i(0), "Whether it is a handle.")
+    for type_id in HANDLES:
+        chosen, _ = b.when(equal(arg("type"), i(type_id)))
+        chosen.assign(found, i(1))
+    b.give(found)
+
+    b = p.function("is_aggregate", "Return whether a checked type is an aggregate.", (TYPED,))
+    b.give(less(i(RESERVED_NODE_ID_MAX), arg("type")))
+
+    b = p.function("type_name", "Write the C name of a checked type.", (OUT, TYPED))
     for type_id, (name, _) in VALUE_TYPES.items():
         chosen, _ = b.when(equal(arg("type"), i(type_id)))
         puts(chosen, arg("out"), name)
+    handle, _ = b.when(call("is_handle", arg("type")))
+    puts(handle, arg("out"), "int64_t")
+    aggregate, _ = b.when(call("is_aggregate", arg("type")))
+    puts(aggregate, arg("out"), "gubid_aggregate_")
+    number(aggregate, arg("out"), arg("type"))
     b.give(i(0))
+
+    b = p.function("check_type", "Check a type and record the aggregate types it needs, fields first.",
+                   (STATE, TYPED, DEPTH), result_intention="Number of fields it holds, nested ones included.")
+    plain, _ = b.when(either(call("type_code", arg("type")), call("is_handle", arg("type"))))
+    plain.do("shape", arg("s"), arg("type"), i(int(K.BUILTIN_TYPE)), i(0), i(0), i(0))
+    plain.give(i(0))
+    require(b, equal(call("kind_of", arg("s"), arg("type")), i(int(K.AGGREGATE_TYPE))), arg("type"),
+            "this type is not supported")
+    known = b.local("known_types", slot(KNOWN_AGGREGATES), "Aggregate types checked, sorted.")
+    at = b.local("known_at", call("lower_bound", known, arg("type")), "Index of the type.")
+    present, _ = b.when(less(at, call("size", known)))
+    found, _ = present.when(equal(call("item", known, at), arg("type")))
+    size = found.local("known_size", call("item", slot(KNOWN_SIZES), at), "Depth and field count.")
+    require(found, less(add(arg("depth"), {"divide": [size, i(1000000)]}), i(101)), arg("type"),
+            "aggregate type nesting exceeds the limit of 100")
+    found.give({"remainder": [size, i(1000000)]})
+    # A recursive definition also ends here.
+    require(b, less(arg("depth"), i(100)), arg("type"), "aggregate type nesting exceeds the limit of 100")
+    b.do("check_node", arg("s"), arg("type"), i(int(K.AGGREGATE_TYPE)))
+    count = b.local("field_count", call("edge_count", arg("s"), arg("type")), "Number of fields.")
+    expanded = b.local("expanded", count, "Fields, nested ones included.")
+    deepest = b.local("deepest", i(0), "Depth of the deepest aggregate field.")
+    at = b.local("field_at", i(0), "Field being checked.")
+    loop = b.loop(less(at, count))
+    loop.do("check_edge", arg("s"), arg("type"), at, i(REFERENCE))
+    field = loop.local("field_type", call("child", arg("s"), arg("type"), at), "Field type.")
+    inner = loop.local("inner", call("check_type", arg("s"), field, add(arg("depth"), i(1))), "Nested fields.")
+    loop.assign(expanded, add(expanded, inner))
+    nested, _ = loop.when(call("is_aggregate", field))
+    field_size = nested.local("field_size", call("item", slot(KNOWN_SIZES), call(
+        "lower_bound", slot(KNOWN_AGGREGATES), field)), "Depth and field count of the field.")
+    deeper, _ = nested.when(less(deepest, {"divide": [field_size, i(1000000)]}))
+    deeper.assign(deepest, {"divide": [field_size, i(1000000)]})
+    loop.assign(at, add(at, i(1)))
+    require(b, less(expanded, i(FIELD_LIMIT + 1)), arg("type"),
+            "the aggregate type exceeds the expanded field limit")
+    index = b.local("new_at", call("lower_bound", known, arg("type")), "Insertion index.")
+    b.do("insert", known, index, arg("type"))
+    b.do("insert", slot(KNOWN_SIZES), index, add(mul(add(deepest, i(1)), i(1000000)), expanded))
+    b.do("push", slot(AGGREGATES), arg("type"))
+    b.give(expanded)
 
     b = p.function("value_type", "Check the type of a definition or variable and return it.", (STATE, NODE),
                    result_intention="Type node.")
     found = b.local("found_type", call("type_of", arg("s"), arg("node")), "Type node.")
-    require(b, call("type_code", found), arg("node"), "this type is not supported yet")
-    b.do("shape", arg("s"), found, i(int(K.BUILTIN_TYPE)), i(0), i(0), i(0))
+    b.do("check_type", arg("s"), found, i(0))
     b.give(found)
 
     b = p.function("value_definition", "Check an argument or return definition and return its type.",
@@ -710,16 +807,7 @@ def expression_functions(p):
     b.do("type_name", line, result)
     puts(b, line, " *result);\n")
 
-    externs = b.local("externs", slot(EXTERNS), "Keys of the imports used, sorted.")
-    index = b.local("import_at", call("lower_bound", externs, key), "Index of the import.")
-    new = b.local("new_import", i(1), "Whether this import is used for the first time.")
-    present, _ = b.when(less(index, call("size", externs)))
-    known, _ = present.when(equal(call("item", externs, index), key))
-    known.assign(new, i(0))
-    first, again = b.when(new)
-    first.do("insert", externs, index, key)
-    first.do("insert", slot(EXTERN_LINES), index, line)
-    again.do("free", line)
+    b.do("register_external", arg("s"), key, line)
 
     given = b.local("external_given", call("list_shape", arg("s"), arg("given"), i(int(K.ARGUMENT_LIST))),
                     "Arguments given.")
@@ -757,14 +845,20 @@ def expression_functions(p):
     b = p.function("argument_value", "Compile an argument node that must refer to a definition.",
                    (STATE, NODE, ("definition", INT, "Definition the argument must refer to."),
                     PARAMETERS, OUT, FUNCTION, DEPTH), result_intention="Text buffer with the value.")
+    b.give(call("argument_as", arg("s"), arg("node"), arg("definition"),
+                call("type_of", arg("s"), arg("definition")), *place()))
+
+    b = p.function("argument_as", "Compile an argument node whose value must have a given type.",
+                   (STATE, NODE, ("definition", INT, "Definition the argument must refer to."),
+                    ("expected", INT, "Required type of the value."), PARAMETERS, OUT, FUNCTION, DEPTH),
+                   result_intention="Text buffer with the value.")
     b.do("shape", arg("s"), arg("node"), i(int(K.ARGUMENT)), i(REFERENCE), i(CONTAINMENT), i(0))
     require(b, equal(call("child", arg("s"), arg("node"), i(0)), arg("definition")), arg("node"),
             "the argument refers to the wrong definition")
     value = b.local("argument_result", call(
         "expression", arg("s"), call("child", arg("s"), arg("node"), i(1)), arg("parameters"),
         arg("out"), arg("function"), arg("depth")), "Value.")
-    require(b, equal(slot(TYPE), call("type_of", arg("s"), arg("definition"))), arg("node"),
-            "the argument has an incompatible type")
+    require(b, equal(slot(TYPE), arg("expected")), arg("node"), "the argument has an incompatible type")
     b.give(value)
 
     b = p.function("call_value", "Compile a call: write its lines and return the temporary holding the result.",
@@ -772,6 +866,12 @@ def expression_functions(p):
     b.do("shape", arg("s"), arg("node"), i(int(K.FUNCTION_CALL)), i(REFERENCE), i(CONTAINMENT), i(0))
     target = b.local("callee", call("child", arg("s"), arg("node"), i(0)), "Called function.")
     given = b.local("given", call("child", arg("s"), arg("node"), i(1)), "Argument list.")
+    for position, name in enumerate(("aggregate_get", "aggregate_set")):
+        chosen, _ = b.when(equal(target, i(BUILTINS[name])))
+        chosen.give(call("aggregate_access", arg("s"), target, given, i(position), *place()))
+    for position, name in enumerate(("optional_file_present", "optional_file_get")):
+        chosen, _ = b.when(equal(target, i(BUILTINS[name])))
+        chosen.give(call("optional_file", arg("s"), target, given, i(position), *place()))
     operation = b.local("operation", call("builtin_call", arg("s"), target, given, *place()),
                         "Value of a built-in operation, or 0.")
     known, _ = b.when(operation)
@@ -820,13 +920,263 @@ def expression_functions(p):
     variable, _ = b.when(equal(kind, i(int(K.VARIABLE_VALUE))))
     variable.give(call("variable_value", arg("s"), arg("node")))
     for node_kind, function in ((K.REQUIRE, "require_value"), (K.THROW, "throw_value"),
-                                (K.TRY_CATCH_FINALLY, "try_value")):
+                                (K.TRY_CATCH_FINALLY, "try_value"), (K.CHECKED_FUNCTION_CALL, "checked_value"),
+                                (K.AGGREGATE_VALUE, "aggregate_value")):
         chosen, _ = b.when(equal(kind, i(int(node_kind))))
         chosen.give(call(function, arg("s"), arg("node"), arg("parameters"), arg("out"), arg("function"),
                          add(arg("depth"), i(1))))
     require(b, equal(kind, i(int(K.FUNCTION_CALL))), arg("node"), "this expression is not supported yet")
     b.give(call("call_value", arg("s"), arg("node"), arg("parameters"), arg("out"), arg("function"),
                 add(arg("depth"), i(1))))
+
+
+def aggregate_functions(p):
+    TYPED = ("type", INT, "Type node.")
+    arguments = (STATE, NODE, *PLACE)
+
+    def child(index):
+        return call("child", arg("s"), arg("node"), i(index))
+
+    def evaluate(b, node):
+        return call("expression", arg("s"), node, arg("parameters"), arg("out"), arg("function"), arg("depth"))
+
+    def declare(b, type_id, temporary):
+        puts(b, arg("out"), "    ")
+        b.do("type_name", arg("out"), type_id)
+        puts(b, arg("out"), " v")
+        number(b, arg("out"), temporary)
+
+    def set_field(b, temporary, index, value):
+        puts(b, arg("out"), "    v")
+        number(b, arg("out"), temporary)
+        puts(b, arg("out"), ".f")
+        number(b, arg("out"), index)
+        puts(b, arg("out"), " = ")
+        b.do("append", arg("out"), value)
+        puts(b, arg("out"), ";\n")
+
+    b = p.function("aggregate_value", "Compile the construction of an aggregate.", arguments,
+                   result_intention="Text buffer.")
+    b.do("check_node", arg("s"), arg("node"), i(int(K.AGGREGATE_VALUE)))
+    edges = b.local("value_edges", call("edge_count", arg("s"), arg("node")), "Type and field values.")
+    require(b, edges, arg("node"), "the aggregate value has no type")
+    b.do("check_edge", arg("s"), arg("node"), i(0), i(REFERENCE))
+    at = b.local("checked_field", i(1), "Edge being checked.")
+    loop = b.loop(less(at, edges))
+    loop.do("check_edge", arg("s"), arg("node"), at, i(CONTAINMENT))
+    loop.assign(at, add(at, i(1)))
+    built = b.local("built_type", child(0), "Aggregate type.")
+    b.do("check_type", arg("s"), built, i(0))
+    require(b, call("is_aggregate", built), arg("node"), "an aggregate type is required")
+    count = b.local("built_count", call("edge_count", arg("s"), built), "Number of fields.")
+    require(b, equal(add(count, i(1)), edges), arg("node"), "incorrect field count")
+    temporary = b.local("built", call("new_temporary", arg("s")), "Temporary.")
+    declare(b, built, temporary)
+    puts(b, arg("out"), ";\n")
+    empty, _ = b.when(equal(count, i(0)))
+    puts(empty, arg("out"), "    v")
+    number(empty, arg("out"), temporary)
+    puts(empty, arg("out"), "._empty = 0;\n")
+    at = b.local("built_at", i(0), "Field being set.")
+    loop = b.loop(less(at, count))
+    value = loop.local("field_value", evaluate(loop, call("child", arg("s"), arg("node"), add(at, i(1)))),
+                       "Field value.")
+    require(loop, equal(slot(TYPE), call("child", arg("s"), built, at)), arg("node"),
+            "a field has an incompatible type")
+    set_field(loop, temporary, at, value)
+    loop.assign(at, add(at, i(1)))
+    set_slot(b, TYPE, built)
+    b.give(call("name_text", t("v"), temporary))
+
+    control = (STATE, TARGET, GIVEN, ("writing", INT, "Whether a field is replaced."), *PLACE)
+    b = p.function("aggregate_access", "Compile reading or replacing a field of an aggregate.", control,
+                   result_intention="Text buffer.")
+    count = b.local("access_count", add(i(2), arg("writing")), "Number of arguments.")
+    b.do("control_list", arg("s"), arg("target"), arg("given"), count)
+
+    def operand(b, name, position, definition):
+        return b.local(name, call("control_argument", arg("s"), arg("given"), i(position), definition),
+                       "Argument value node.")
+
+    definitions = {}
+    for position, field in enumerate(("value", "index")):
+        definitions[field] = b.local(
+            f"{field}_definition", i(BUILTINS[f"aggregate_get_{field}_argument"]), "Argument definition.")
+    definitions["field"] = i(BUILTINS["aggregate_set_field_argument"])
+    writing, _ = b.when(arg("writing"))
+    for field, variable in list(definitions.items())[:2]:
+        writing.assign(variable, i(BUILTINS[f"aggregate_set_{field}_argument"]))
+    source = operand(b, "source", 0, definitions["value"])
+    index_node = operand(b, "index_node", 1, definitions["index"])
+    replacement = b.local("replacement", i(0), "New field value node.")
+    writing, _ = b.when(arg("writing"))
+    writing.assign(replacement, call("control_argument", arg("s"), arg("given"), i(2), definitions["field"]))
+    value = b.local("accessed", evaluate(b, source), "Aggregate value.")
+    accessed = b.local("accessed_type", slot(TYPE), "Type of the value.")
+    require(b, call("is_aggregate", accessed), arg("given"), "an aggregate value is required")
+    b.do("shape", arg("s"), index_node, i(int(K.INTEGER_CONSTANT)), i(0), i(0), i(0))
+    record = b.local("index_record", slot(RECORD), "Record buffer.")
+    size = b.local("index_length", call("load", slot(SESSION), record, i(4), index_node), "Record length.")
+    require(b, less(i(0), size), index_node, "the aggregate index has no value")
+    index = b.local("field_index", call("signed", record, i(8), i(16)), "Field index.")
+    require(b, both(less(i(-1), index), less(index, call("edge_count", arg("s"), accessed))), index_node,
+            "no field at this index")
+    field = b.local("accessed_field", call("child", arg("s"), accessed, index), "Field type.")
+    temporary = b.local("access_result", call("new_temporary", arg("s")), "Temporary.")
+    replaced, read = b.when(arg("writing"))
+    declare(replaced, accessed, temporary)
+    puts(replaced, arg("out"), " = ")
+    replaced.do("append", arg("out"), value)
+    puts(replaced, arg("out"), ";\n")
+    new_value = replaced.local("new_value", evaluate(replaced, replacement), "New field value.")
+    require(replaced, equal(slot(TYPE), field), arg("given"), "a field has an incompatible type")
+    set_field(replaced, temporary, index, new_value)
+    set_slot(replaced, TYPE, accessed)
+    declare(read, field, temporary)
+    puts(read, arg("out"), " = ")
+    read.do("append", arg("out"), value)
+    puts(read, arg("out"), ".f")
+    number(read, arg("out"), index)
+    puts(read, arg("out"), ";\n")
+    set_slot(read, TYPE, field)
+    b.give(call("name_text", t("v"), temporary))
+
+    control = (STATE, TARGET, GIVEN, ("taking", INT, "Whether the handle is taken."), *PLACE)
+    b = p.function("optional_file", "Compile the test or the use of an optional file handle.", control,
+                   result_intention="Text buffer.")
+    b.do("control_list", arg("s"), arg("target"), arg("given"), i(1))
+    definition = b.local("optional_definition",
+                         i(BUILTINS["optional_file_present_value_argument"]), "Argument definition.")
+    taking, _ = b.when(arg("taking"))
+    taking.assign(definition, i(BUILTINS["optional_file_get_value_argument"]))
+    source = b.local("optional_source", call(
+        "control_argument", arg("s"), arg("given"), i(0), definition), "Argument value node.")
+    value = b.local("optional_value", evaluate(b, source), "Optional handle.")
+    require(b, equal(slot(TYPE), i(BUILTINS["optional_positioned_file_handle_type"])), arg("given"),
+            "an optional file handle is required")
+    temporary = b.local("optional_result", call("new_temporary", arg("s")), "Temporary.")
+    taking, testing = b.when(arg("taking"))
+    taking.do("check_type", arg("s"), i(BUILTINS["positioned_file_handle_type"]), i(0))
+    puts(taking, arg("out"), "    if (!")
+    taking.do("repeat", arg("out"), value)
+    puts(taking, arg("out"), f") {{ gubid_error = INT64_C({BUILTINS['bounds_exception']}); ")
+    taking.do("jump_to_error", arg("s"), arg("out"))
+    puts(taking, arg("out"), "; }\n    int64_t v")
+    number(taking, arg("out"), temporary)
+    puts(taking, arg("out"), " = ")
+    taking.do("append", arg("out"), value)
+    puts(taking, arg("out"), ";\n")
+    set_slot(taking, TYPE, i(BUILTINS["positioned_file_handle_type"]))
+    puts(testing, arg("out"), "    int64_t v")
+    number(testing, arg("out"), temporary)
+    puts(testing, arg("out"), " = (")
+    testing.do("append", arg("out"), value)
+    puts(testing, arg("out"), " != 0);\n")
+    set_slot(testing, TYPE, i(INT64_TYPE))
+    b.give(call("name_text", t("v"), temporary))
+
+    b = p.function("checked_rule", "Return the type code of a checked standard function, or 0.",
+                   (("key", INT, "Library ID times 1000 plus external ID."),), result_intention="Code.")
+    code = b.local("rule_code", i(0), "Code.")
+    for (library, external), value in sorted(checked_rules().items()):
+        chosen, _ = b.when(equal(arg("key"), i(library * 1000 + external)))
+        chosen.assign(code, i(value))
+    b.give(code)
+
+    for function, types, intention in (("checked_type", CHECKED_TYPES, "Type of a checked call digit."),
+                                       ("abi_type", {digit: BUILTINS[f"{name}_type"]
+                                                     for digit, name in CHECKED_ABI.items()},
+                                        "C ABI type of a checked call digit.")):
+        b = p.function(function, intention, (("digit", INT, "Digit of the type."),),
+                       result_intention="Type node.")
+        chosen_type = b.local(f"{function}_id", i(0), "Type node.")
+        for digit, type_id in types.items():
+            chosen, _ = b.when(equal(arg("digit"), i(digit)))
+            chosen.assign(chosen_type, i(type_id))
+        b.give(chosen_type)
+
+    b = p.function("register_external", "Record the C declaration of an external function once.",
+                   (STATE, ("key", INT, "Sort key of the import."),
+                    ("line", INT, "Declaration text; released when known.")))
+    externs = b.local("externs", slot(EXTERNS), "Keys of the imports used, sorted.")
+    index = b.local("import_at", call("lower_bound", externs, arg("key")), "Index of the import.")
+    new = b.local("new_import", i(1), "Whether this import is used for the first time.")
+    present, _ = b.when(less(index, call("size", externs)))
+    known, _ = present.when(equal(call("item", externs, index), arg("key")))
+    known.assign(new, i(0))
+    first, again = b.when(new)
+    first.do("insert", externs, index, arg("key"))
+    first.do("insert", slot(EXTERN_LINES), index, arg("line"))
+    again.do("free", arg("line"))
+    b.give(i(0))
+
+    b = p.function("checked_value", "Compile a checked call of a buffer or file function.", arguments,
+                   result_intention="Text buffer.")
+    b.do("shape", arg("s"), arg("node"), i(int(K.CHECKED_FUNCTION_CALL)), i(REFERENCE), i(CONTAINMENT), i(0))
+    target = b.local("checked_target", child(0), "Called function.")
+    given = b.local("checked_given", child(1), "Argument list.")
+    b.do("check_node", arg("s"), target, i(int(K.EXTERNAL_FUNCTION)))
+    record = b.local("checked_record", slot(RECORD), "Record buffer.")
+    size = b.local("checked_size", call("load", slot(SESSION), record, i(7), target), "Record length.")
+    require(b, both(less(i(0), size), call("byte", record, i(8))), arg("node"),
+            "a checked call requires a standard function")
+    library = b.local("checked_library", call("word", record, i(16)), "Library ID.")
+    external = b.local("checked_external", call("word", record, i(24)), "External function ID.")
+    key = b.local("checked_key", add(mul(library, i(1000)), external), "Sort key of the import.")
+    code = b.local("rule", call("checked_rule", key), "Type code of the rule.")
+    require(b, code, arg("node"), "this function cannot be called checked")
+    require(b, equal(call("edge_count", arg("s"), target), i(1)), target, "unsupported edge shape")
+    b.do("check_edge", arg("s"), target, i(0), i(CONTAINMENT))
+    prototype = b.local("checked_prototype", call("child", arg("s"), target, i(0)), "Prototype.")
+    definitions = b.local("checked_parameters", call("prototype", arg("s"), prototype, i(1)), "Definitions.")
+    total = b.local("checked_count", call("edge_count", arg("s"), definitions), "Number of parameters.")
+    result = b.local("result_digit", {"remainder": [code, i(8)]}, "Digit of the result.")
+    name = b.local("checked_name", call("text_buffer"), "C name followed by an opening parenthesis.")
+    b.do("external_prefix", name, library, external)
+    line = b.local("checked_line", call("text_buffer"), "C declaration of the external function.")
+    puts(b, line, "extern int64_t ")
+    b.do("external_prefix", line, library, external)
+    rest = b.local("remaining", {"divide": [code, i(8)]}, "Digits of the parameters left.")
+    at = b.local("checked_at", i(0), "Parameter being checked.")
+    loop = b.loop(less(at, total))
+    require(loop, rest, arg("node"), "the checked function has an incompatible prototype")
+    abi = loop.local("abi", call("abi_type", {"remainder": [rest, i(8)]}), "Type of the parameter.")
+    require(loop, equal(call("type_of", arg("s"), call("child", arg("s"), definitions, at)), abi),
+            arg("node"), "the checked function has an incompatible prototype")
+    loop.do("type_name", line, abi)
+    puts(loop, line, ", ")
+    loop.assign(rest, {"divide": [rest, i(8)]})
+    loop.assign(at, add(at, i(1)))
+    require(b, equal(rest, i(0)), arg("node"), "the checked function has an incompatible prototype")
+    result_abi = b.local("result_abi", call("abi_type", result), "C type of the result.")
+    require(b, equal(call("result_type", arg("s"), prototype), result_abi), arg("node"),
+            "the checked function has an incompatible prototype")
+    b.do("type_name", line, result_abi)
+    puts(b, line, " *result);\n")
+    result_type = b.local("checked_result_type", call("checked_type", result), "Type of the result.")
+    given_count = b.local("checked_given_count", call(
+        "list_shape", arg("s"), given, i(int(K.ARGUMENT_LIST))), "Arguments given.")
+    require(b, equal(given_count, total), given, "incorrect argument count")
+    # The handle types of the call must exist in the program.
+    b.do("check_type", arg("s"), result_type, i(0))
+    rest = b.local("handle_digits", {"divide": [code, i(8)]}, "Digits of the parameters left.")
+    loop = b.loop(rest)
+    loop.do("check_type", arg("s"), call("checked_type", {"remainder": [rest, i(8)]}), i(0))
+    loop.assign(rest, {"divide": [rest, i(8)]})
+    rest = b.local("argument_digits", {"divide": [code, i(8)]}, "Digits of the parameters left.")
+    at = b.local("argument_index", i(0), "Argument being compiled.")
+    loop = b.loop(less(at, total))
+    loop.do("append", name, call(
+        "argument_as", arg("s"), call("child", arg("s"), given, at), call("child", arg("s"), definitions, at),
+        call("checked_type", {"remainder": [rest, i(8)]}), *place()))
+    puts(loop, name, ", ")
+    loop.assign(rest, {"divide": [rest, i(8)]})
+    loop.assign(at, add(at, i(1)))
+    b.do("register_external", arg("s"), key, line)
+    value = b.local("checked_result", call(
+        "checked_call", arg("s"), name, arg("out"), result_type), "Result temporary.")
+    set_slot(b, TYPE, result_type)
+    b.give(value)
 
 
 def exception_functions(p):
@@ -927,7 +1277,6 @@ def exception_functions(p):
     inner = b.local("tried_lines", call("text_buffer"), "Lines of the tried expression.")
     value = b.local("tried_value", evaluate(b, tried, inner), "Tried value.")
     result = b.local("try_type", slot(TYPE), "Type of the result.")
-    require(b, call("type_code", result), arg("node"), "this type is not supported yet")
 
     def with_number(b, out, text):
         template(b, out, text, n=lambda block, target: number(block, target, n))
@@ -935,9 +1284,10 @@ def exception_functions(p):
     puts(b, arg("out"), "    ")
     b.do("type_name", arg("out"), result)
     with_number(b, arg("out"), " v{n}")
-    integer, other = b.when(equal(result, i(INT64_TYPE)))
+    integer, other = b.when(either(equal(result, i(INT64_TYPE)), call("is_handle", result)))
     puts(integer, arg("out"), " = 0")
-    puts(other, arg("out"), " = {NULL, 0}")
+    text, _ = other.when(not_(call("is_aggregate", result)))
+    puts(text, arg("out"), " = {NULL, 0}")
     with_number(b, arg("out"), "; if (0) goto catch_{n}; if (0) goto after_finally_{n};\n")
     b.do("append", arg("out"), inner)
     with_number(b, arg("out"), "    v{n} = ")
@@ -1363,7 +1713,7 @@ def statement_functions(p):
         chosen, _ = b.when(equal(kind, i(int(node_kind))))
         chosen.do(name, arg("s"), arg("node"), arg("parameters"), arg("out"), arg("function"))
         chosen.give(i(0))
-    needs, _ = b.when(equal(kind, i(int(K.REQUIRE))))
+    needs, _ = b.when(either(equal(kind, i(int(K.REQUIRE))), equal(kind, i(int(K.CHECKED_FUNCTION_CALL)))))
     checked = needs.local("checked", call(
         "expression", arg("s"), arg("node"), arg("parameters"), arg("out"), arg("function"), i(0)), "Value.")
     puts(needs, arg("out"), "    (void)(")
@@ -1517,6 +1867,27 @@ def program_functions(p):
     puts(b, out, "#include <stdint.h>\n#include <stddef.h>\n#include <inttypes.h>\n#include <stdio.h>\n"
                  "typedef struct { const unsigned char *data; size_t length; } gubid_text;\n"
                  "typedef struct { const unsigned char *data; size_t length; } gubid_bytes;\n")
+    aggregates = b.local("aggregates", slot(AGGREGATES), "Aggregate types, fields before their users.")
+    declared_type = b.local("aggregate_at", i(0), "Type being declared.")
+    loop = b.loop(less(declared_type, call("size", aggregates)))
+    type_id = loop.local("aggregate", call("item", aggregates, declared_type), "Aggregate type.")
+    puts(loop, out, "typedef struct { ")
+    count = loop.local("member_count", call("edge_count", arg("s"), type_id), "Number of fields.")
+    empty, _ = loop.when(equal(count, i(0)))
+    puts(empty, out, "unsigned char _empty;")
+    member = loop.local("member_at", i(0), "Field being declared.")
+    fields = loop.loop(less(member, count))
+    between, _ = fields.when(member)
+    puts(between, out, " ")
+    fields.do("type_name", out, call("child", arg("s"), type_id, member))
+    puts(fields, out, " f")
+    number(fields, out, member)
+    puts(fields, out, ";")
+    fields.assign(member, add(member, i(1)))
+    puts(loop, out, " } gubid_aggregate_")
+    number(loop, out, type_id)
+    puts(loop, out, ";\n")
+    loop.assign(declared_type, add(declared_type, i(1)))
     for position, name in enumerate(HELPERS):
         helper, _ = b.when(slot(USES + position))
         puts(helper, out, HELPER_SOURCES[name])
@@ -1590,6 +1961,7 @@ def _functions(p):
     declaration_functions(p)
     operator_functions(p)
     expression_functions(p)
+    aggregate_functions(p)
     exception_functions(p)
     cleanup_functions(p)
     statement_functions(p)
@@ -1606,7 +1978,7 @@ def _functions(p):
     b.do("store_word", s, i(8 * SESSION), session)
     b.do("store_word", s, i(8 * RECORD), record)
     for index in (SOURCES, TARGETS, KINDS, POSITIONS, FUNCTIONS, BODIES, EXTERNS, EXTERN_LINES, PARENTS,
-                  PARENT_VALUES):
+                  PARENT_VALUES, AGGREGATES, KNOWN_AGGREGATES, KNOWN_SIZES):
         b.do("store_word", s, i(8 * index), call("vector", i(0)))
     for child, parent in EXCEPTION_PARENTS:
         b.do("push", call("word", s, i(8 * PARENTS)), i(child))
