@@ -109,6 +109,24 @@ already exists, `16` bounds, `18` numeric range. Inline operators add their own.
 - `intention`: `node`, `value`. `signature_intentions`: `function`,
   `parameters`, `result`.
 
+## Handle an error
+
+Catch what a statement block raises with `try_statement`. It adds its own
+built-ins; `finally` is an optional block that always runs.
+
+```text
+{"op": "node", "as": "protected", "kind": 4},
+{"op": "node", "as": "handler", "kind": 4},
+... statements in "protected" and "handler" ...
+{"op": "try_statement", "as": "guard", "body": "protected",
+ "catches": [{"type": 11, "block": "handler"}], "block": "body", "position": 1}
+```
+
+A catch `type` is a built-in exception ID (`6` matches any) or the node of an
+exception type of the program. To know what a call can raise, read `raises:` in
+`function-show`, or `raises` in `library-info` for a library. A variable
+declared before the statement carries the result out of the blocks.
+
 ## Write a command-line program
 
 An executable program starts at its entry function, which takes no arguments and
@@ -142,17 +160,21 @@ No source database is needed.
 
 ```text
 python3 -m gubid library-info PATH/NAME.library.json
-python3 -m gubid library-build PROGRAM --name NEW-NAME --library PATH/NAME.library.json
+python3 -m gubid build PROGRAM --name NEW-NAME --library PATH/NAME.library.json
 ```
 
-`library-info` lists each export with its intention, parameter and result types.
+`library-info` lists each export with its intention, parameter and result types,
+and in `raises` the errors it can raise.
 In a batch, `{"op": "library_function", "as": "name", "manifest":
 "PATH/NAME.library.json", "external_id": 1}` imports one export with the
-publisher's intentions; call it like any function (`{"call": "name", "args":
-[...]}`). The path is relative to the current folder. Give `--library` to
-`library-build` for each library the program imports; its link kind (`--link
-static` or `shared`) must match the published one. Only use libraries you
-trust: their code runs inside your program.
+publisher's intentions; call it like any function (`{"call": "name",
+"args": [...]}`). The path is relative to the current folder. Give `--library`
+to `build` (or `library-build`) for each library the program imports; its link
+kind (`--link static` or `shared`) must match the published one. Only use
+libraries you trust: their code runs inside your program.
+
+The helper can be run from another folder with `PYTHONPATH` set to the toolkit
+folder; `build/` is then created where you run it.
 
 Limits: `int64`, `text` and `bytes` signatures; exception types defined by a
 library cannot be caught by name in another one.

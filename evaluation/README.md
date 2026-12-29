@@ -28,3 +28,8 @@ Use three different models, at least one of them small.
 every check; the unsolved program must fail `fix`, `restock` and `low_stock`.
 
 Results are recorded in `results.md`.
+
+Library use: `library-task.md` is a second prompt. Give the agent `ROOT/kit` and
+`ROOT/package`, the `library-package` of the library built from
+`prepare.py --solved`, and nothing of the library's source. The program must
+print 37011.

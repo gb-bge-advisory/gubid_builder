@@ -64,8 +64,13 @@ missing exports, conflicting origins, pinned-bundle mismatches and incompatible
 signatures. Shared libraries require shared dependencies. Keep manifests and
 their referenced artifacts together for subsequent builds.
 
+The manifest's `errors` lists, for each export, the exception types it can raise
+(found by following its calls); `library-info` shows them as `raises`. An error
+of a further third-party import appears as `any of library N`.
+
 Callers outside GUBID include the C header `build/test-versions/NAME.h`, which
-declares each exported function with its intentions and lists the error codes.
+declares each exported function with its intentions and the errors it may raise,
+and lists the error codes.
 `int64` and handles are `int64_t`; `text` and `bytes` are a `{data, length}`
 struct passed by value; the last parameter receives the result. A shared library
 build also copies its shared dependencies into `build/test-versions/`, so that

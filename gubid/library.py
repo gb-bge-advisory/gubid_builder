@@ -61,6 +61,11 @@ def _read_manifest(manifest):
             or len(set(document["exports"])) != len(document["exports"])
             or document.get("abi") not in (ABI, TYPED_ABI, AGGREGATE_ABI, NESTED_AGGREGATE_ABI, HANDLE_ABI)):
         raise ValueError(f"Not a user-library manifest: {manifest}")
+    errors = document.get("errors", {})
+    if (not isinstance(errors, dict)
+            or any(not isinstance(names, list) or not all(isinstance(name, str) for name in names)
+                   for names in errors.values())):
+        raise ValueError(f"Invalid library manifest errors: {manifest}")
     return document
 
 
@@ -143,6 +148,8 @@ def manifest_info(manifest):
                 for index, kind in enumerate(signature["parameters"])
             ],
             "result": {"type": signature["result"], "intention": " ".join(texts["results"])},
+            # Absent in manifests built before errors were published.
+            "raises": document.get("errors", {}).get(str(external_id)),
         })
     return {"library_id": document["library_id"], "target": document.get("target"),
             "format": document["format"], "exports": exports}

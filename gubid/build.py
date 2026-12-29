@@ -191,7 +191,7 @@ def _libraries(manifests, required, cc, expected_abis=None, expected_signatures=
                     "library_id", "exports", "archive"} <= set(document)
             or set(document) - {"format", "format_version", "abi", "target", "library_id",
                                 "exports", "archive", "signatures", "dependencies", "requirements",
-                                "bundle_version"}
+                                "bundle_version", "errors"}
             or document["format"] not in ("gubid-static-library", "gubid-shared-library")
             or type(document["format_version"]) is not int
             or document["format_version"] != 1
@@ -494,6 +494,7 @@ def build_library(database, name, cc="cc", ar="ar", output_root=None, linkage="s
     if any(path.exists() or path.is_symlink()
            for path in (source, object_file, manifest, archive, header_file)):
         raise FileExistsError(f"Build version {name!r} already exists")
+    from .show import export_errors
     from .stdlib import library_entry, resolve
     automatic = resolve(_unresolved_standard_imports(imports, libraries),
                         root, cc, ar, linkage=linkage)
@@ -541,8 +542,15 @@ def build_library(database, name, cc="cc", ar="ar", output_root=None, linkage="s
         # Dependencies must sit beside the library for the loader to find them.
         for path, _ in artifacts:
             _deploy_shared(path, archive.parent)
+    errors = export_errors(database)
+    declarations = header[0]
+    for external_id, names in errors.items():
+        if names:
+            declarations = declarations.replace(
+                f"/* Export {external_id}. */",
+                f"/* Export {external_id}. May raise: {', '.join(names)}. */")
     with header_file.open("x", encoding="utf-8", newline="\n") as output:
-        output.write(header[0])
+        output.write(declarations)
     document = {
         "format": f"gubid-{linkage}-library", "format_version": 1,
         "abi": (HANDLE_ABI if any(_signature_has_handles(signature) for signature in signatures.values()) else
@@ -560,6 +568,7 @@ def build_library(database, name, cc="cc", ar="ar", output_root=None, linkage="s
     if document["abi"] in (TYPED_ABI, AGGREGATE_ABI, NESTED_AGGREGATE_ABI, HANDLE_ABI):
         document["signatures"] = {str(key): _signature_document(value)
                                   for key, value in signatures.items()}
+    document["errors"] = errors
     if bundle_version is not None:
         document["bundle_version"] = bundle_version
     if dependency_manifests or imports:

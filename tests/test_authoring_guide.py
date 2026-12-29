@@ -107,6 +107,9 @@ class AuthoringGuideTests(unittest.TestCase):
             self.assertEqual(offered["parameters"],
                              [{"type": "int64", "intention": "Number of squares, not negative."}])
             self.assertEqual((offered["external_id"], offered["result"]["intention"]), (1, "The sum."))
+            self.assertIn("numeric_range", offered["raises"])
+            self.assertRegex(Path(directory, "out", "test-versions", "squares.h").read_text(encoding="utf-8"),
+                             r"Export 1\. May raise: .*numeric_range")
 
             gubid("store-init", "consumer")
             names = apply("consumer", [
@@ -120,18 +123,30 @@ class AuthoringGuideTests(unittest.TestCase):
                  "result_intention": "Twice the sum.", "return_argument_intention": "Twice the sum."},
                 {"op": "export", "node": "twice", "external_id": 1},
                 {"op": "return", "as": "done", "ghost": "return", "definition": "returned",
-                 "value": {"multiply": [{"call": "squares", "args": [{"arg": "count"}]}, {"int": 2}]},
+                 "value": {"var": "answer"}, "block": "body", "position": 2},
+                {"op": "local", "as": "answer", "type": 1, "initial": {"int": 0},
                  "block": "body", "position": 0},
+                {"op": "node", "as": "protected", "kind": 4},
+                {"op": "node", "as": "handler", "kind": 4},
+                {"op": "assign", "as": "doubled", "variable": "answer",
+                 "value": {"multiply": [{"call": "squares", "args": [{"arg": "count"}]}, {"int": 2}]},
+                 "block": "protected", "position": 0},
+                {"op": "assign", "as": "rejected", "variable": "answer", "value": {"int": -1},
+                 "block": "handler", "position": 0},
+                {"op": "try_statement", "as": "guard", "body": "protected",
+                 "catches": [{"type": 18, "block": "handler"}], "block": "body", "position": 1},
             ])
             shown = gubid("function-show", "consumer", names["twice"])
+            self.assertIn("catch numeric_range:", shown)
+            self.assertNotIn("finally", shown)
             self.assertIn("Sum the squares of 1 to count", gubid("node-inspect", "consumer", names["squares"]))
-            self.assertIn("twice", shown.lower())
 
             gubid("library-build", "consumer", "--name", "consumer", "--link", "shared",
                   "--library", manifest, "--output", "out")
             library = next(Path(directory, "out", "test-versions").glob("gubid-lib-7002-consumer.*"))
-            self.assertEqual(run(directory, "-c", CALL.replace("7001", "7002"), str(library), "3").split(),
-                             ["0", "28"])
+            call = CALL.replace("7001", "7002")
+            self.assertEqual(run(directory, "-c", call, str(library), "3").split(), ["0", "28"])
+            self.assertEqual(run(directory, "-c", call, str(library), "-1").split(), ["0", "-1"])
 
     def test_inline_expression_errors_name_the_operation_and_change_nothing(self):
         with tempfile.TemporaryDirectory() as directory:

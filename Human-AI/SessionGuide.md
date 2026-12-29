@@ -28,7 +28,8 @@ status changes, and keep history elsewhere.
   started: question 2 of `self-hosting-stages-3-4.md` is unanswered and its
   default puts performance and library use first.
   Priority B is in good shape:
-  three evaluation rounds, the last passed by all three models
+  three evaluation rounds, the last passed by all three models, and a fourth on
+  using a library without its source, also passed by all three
   ([results](../evaluation/results.md)); programs are written using
   [AuthoringGuide.md](AuthoringGuide.md). Language items stay need-driven
   ([plan](CodingInGubid.md#language-evolution-plan)).
@@ -45,8 +46,11 @@ status changes, and keep history elsewhere.
   rights reserved for now; ask again when others could start coding in GUBID.
 - Target (user, 2026-12-29): programmers can use third-party GUBID libraries.
   Any compiled library is discovered with `library-info` and imported with the
-  `library_function` builder. Library 82 is not published: it is internal
-  storage machinery, not a usable record API.
+  `library_function` builder. `library-package` hands a built library to
+  another programmer without its sources. Library 82 is not published: it is
+  internal storage machinery, not a usable record API.
+- Speed (measured 2026-12-29): a numeric program runs close to hand-written C
+  and database operations take milliseconds; no optimizer work is needed now.
 - Size: 284,000 nodes tested.
 - Native Windows results and checkpoints: [Progress.md](Progress.md).
 

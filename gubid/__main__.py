@@ -301,6 +301,7 @@ def main(argv=None):
             command.add_argument("--ar", default="ar", help="Archiver for standard libraries")
             command.add_argument("--link", choices=("shared", "static"), default="shared",
                                  help="Standard-library linkage (default: shared)")
+            command.add_argument("--output", help="Build folder (default: ./build)")
         elif name == "library-build":
             command.add_argument("--name", required=True, help="Unique library build name")
             command.add_argument("--cc", default="gcc" if os.name == "nt" else "cc",
@@ -562,7 +563,7 @@ def _dispatch(args):
         if args.command == "build":
             source, executable = build(
                 args.path, args.name, args.cc, args.windows, libraries=args.library, ar=args.ar,
-                linkage=args.link, unimplemented=unimplemented
+                linkage=args.link, unimplemented=unimplemented, output_root=args.output
             )
             _warn_unimplemented(unimplemented)
             print(f"Generated data: {source}\nTest executable: {executable}")

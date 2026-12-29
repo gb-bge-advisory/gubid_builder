@@ -30,8 +30,7 @@ Imports report their local and external IDs; `--library` can be repeated to
 resolve published descriptions against the same library ID and, for standard
 libraries, pinned bundle version. Unprovided or mismatched libraries are
 marked unresolved rather than guessed. The helper does not discover binaries
-automatically, and user-library-to-library dependencies are not yet supported
-by the compiler.
+automatically.
 
 `--max-nodes` limits distinct reachable local nodes and `--max-edges` limits
 their outgoing edges; exceeding either fails without partial output. They do

@@ -193,6 +193,10 @@ _BINARY_OPERATORS = (
     "bit_shift_right_arithmetic", "bit_rotate_left", "bit_rotate_right",
 )
 _UNARY_OPERATORS = ("negate", "absolute", "not", "evaluate_bool", "bit_not")
+_EXCEPTION_IDS = {node_id for name, node_id in BUILTINS.items()
+                  if name == "exception" or name.endswith("_exception")}
+
+
 # Fields of each operation whose value is an expression, so may be written inline.
 _OPERANDS = {
     "binary": ("left", "right"), "unary": ("value",), "return": ("value",), "local": ("initial",),
@@ -311,6 +315,16 @@ def _validate_batch_document(document, *, max_operations=None, position=None):
             if signature:
                 expanded.append({"op": "signature_intentions", "function": operation["as"], **signature})
             continue
+        if isinstance(operation, dict) and operation.get("op") == "try_statement":
+            catches = operation.get("catches")
+            caught = [clause["type"] for clause in catches
+                      if isinstance(clause, dict) and type(clause.get("type")) is int
+                      and clause["type"] in _EXCEPTION_IDS] if isinstance(catches, list) else []
+            expanded.append({"op": "ensure_builtins", "ids": [BUILTINS["try_statement"], *caught]})
+            if "finally" not in operation:
+                empty = internal_alias("finally", "try")
+                expanded.append({"op": "node", "as": empty, "kind": int(K.BLOCK)})
+                operation = {**operation, "finally": empty}
         if isinstance(operation, dict) and operation.get("op") in ("buffer_scope", "file_scope"):
             scope = operation["op"]
             is_file = scope == "file_scope"

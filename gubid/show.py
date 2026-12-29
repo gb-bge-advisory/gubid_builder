@@ -159,8 +159,11 @@ class _View:
                     changed = True
         return known
 
+    def error_names(self, raised):
+        return sorted(error if isinstance(error, str) else self.exception(error) for error in raised)
+
     def raises_line(self, raised):
-        names = sorted(error if isinstance(error, str) else self.exception(error) for error in raised)
+        names = self.error_names(raised)
         return [f"    raises: {', '.join(names)}"] if names else []
 
     def expression(self, node, depth=0):
@@ -272,8 +275,9 @@ class _View:
                 caught, handler = self.pair(clause)
                 lines.append(f"{indent}catch {self.exception(caught)}:")
                 nested(handler)
-            lines.append(f"{indent}finally:")
-            nested(values[2])
+            if self.all(values[2]):
+                lines.append(f"{indent}finally:")
+                nested(values[2])
         else:
             emit(self.expression(node))
 
@@ -301,6 +305,17 @@ class _View:
             else:
                 self.block(block, "    ", {of_kind[K.GHOST_FUNCTION]: "return"}, lines, 0)
         return "\n".join(lines)
+
+
+def export_errors(path):
+    """Map each external ID, as text, to the exception types its function can raise."""
+    with closing(sqlite3.connect(_uri(path, "ro"), uri=True)) as connection:
+        connection.execute("BEGIN")
+        _check_version(connection)
+        view = _View(connection, False)
+    return {str(external): view.error_names(view.import_raises(node) if node in view.imports
+                                            else view.can_raise.get(node, set()))
+            for node, external in view.exports.items()}
 
 
 def show_functions(path, function_ids=(), *, export_ids=(), show_ids=False):

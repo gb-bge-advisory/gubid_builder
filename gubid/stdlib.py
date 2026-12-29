@@ -172,6 +172,8 @@ def resolve(required, root, cc, ar, linkage="static"):
                     for item in (database, source, obj, archive):
                         shutil.copyfile(item, stage / item.name)
                     document["archive"] = archive.name
+                    # The catalog already names what standard functions raise.
+                    del document["errors"]
                 elif (library_id, abi) in (
                     (2, "gubid-text-io-v1"), (3, "gubid-bytes-v1"),
                     (4, "gubid-binary-file-v1"),
