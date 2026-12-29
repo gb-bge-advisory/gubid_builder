@@ -127,6 +127,9 @@ cc -std=c99 -O2 -o gubid @bootstrap/sources.txt -lm
 ./gubid build program --name demo
 ```
 
+Add `--library MANIFEST` to link a user library built with
+`python3 -m gubid library-build`.
+
 For initialized locals and a while loop, run `python3 -m gubid example-control
 control.sqlite`, then build that database as above. It prints `4`; see
 [Integer subset](Human-AI/IntegerSubset.md) for graph shapes and limitations.

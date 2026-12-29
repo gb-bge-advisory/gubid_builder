@@ -64,15 +64,22 @@ The process library now has a `run` function (another program, no shell), and
 `gubid` builds executables itself:
 
 ```sh
-gubid build DATABASE_DIR --name NAME [--output build] [--cc CC]
+gubid build DATABASE_DIR --name NAME [--library MANIFEST]... [--output build] [--cc CC]
 ```
 
 It writes `compiled-data/NAME.c` and `test-versions/NAME` under the output
 folder, never replacing a version, and links the standard libraries whose C is
 embedded in the compiler. The C compiler is `--cc`, else `GUBID_CC`, else the
 first of `cc`, `gcc`, `clang` that starts; a missing one is reported with the
-ways to install or name one. Programs that import user libraries are refused
-for now (use `python3 -m gubid build`), and linking is static.
+ways to install or name one.
+
+`--library` links a built user library, static or shared, from its manifest.
+`scripts/generate_linking.py` authors the port of the Python checks: nested
+dependencies, signatures, error requirements, cycles and the target of the C
+compiler. A standard library provided by the libraries' dependencies is linked
+from there; shared libraries are copied beside the executable.
+`tests/test_gubid_link.py` links libraries built by Python. Building a library
+still needs `python3 -m gubid library-build`.
 
 ## Database creation and views
 
@@ -92,7 +99,7 @@ result and exported tables with the Python tool. Differences: semantic refusals
 use the wording of the GUBID compiler, the failing operation is always named,
 and `allow_unimplemented` is not supported yet.
 
-Next: user libraries in `build`.
+Next: `library-build`.
 
 Slice 9 makes the same accept or refuse decision as the Python compiler for the
 language version, standard-library versions, database structure, types,

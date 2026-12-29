@@ -408,3 +408,4 @@ Call an operation as `library:operation` (for example 6:28).
 | 8 | `(bytes) -> int64` | Run a program without a shell, given its name and arguments each ending with NUL; return its exit status. |
 | 9 | `(text) -> text` | Return the value of an environment variable, or empty text when it is not set. |
 | 10 | `() -> int64` | Return a random positive number below 2 to the power 62. |
+| 11 | `(bytes) -> text` | Run a program that must end with status 0 and return its standard output as UTF-8 text. |

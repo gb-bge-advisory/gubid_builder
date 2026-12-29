@@ -64,7 +64,8 @@ class ViewTests(unittest.TestCase):
         done = subprocess.run([sys.executable, "-m", "gubid", *arguments], cwd=self.root, capture_output=True,
                               env=ENVIRONMENT)
         self.assertEqual(done.returncode, 0, done.stderr)
-        return done.stdout
+        # Python prints platform line endings; gubid prints LF everywhere.
+        return done.stdout.replace(os.linesep.encode(), b"\n")
 
     def gubid(self, *arguments, status=0):
         done = subprocess.run([str(self.program), *arguments], cwd=self.root, capture_output=True)

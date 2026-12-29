@@ -27,6 +27,7 @@ COMPILER_STANDARD = {
     **STANDARD,
     "close": (6, 2, 1), "copy_range": (6, 15, 5), "write_range": (6, 19, 5), "copy_bytes": (6, 20, 3),
     "set_byte": (6, 13, 3), "make_directory": (8, 5, 1), "run": (84, 8, 1), "environment": (84, 9, 1),
+    "run_output": (84, 11, 1),
 }
 COMPILER_IMPORTED = {
     **IMPORTED,
@@ -2565,7 +2566,7 @@ def library_functions(p):
 
 
 USAGE = ("usage: gubid compile DIRECTORY OUTPUT.c [HEADER.h]\n"
-         "       gubid build DIRECTORY --name NAME [--output ROOT] [--cc CC]\n")
+         "       gubid build DIRECTORY --name NAME [--library MANIFEST] [--output ROOT] [--cc CC]\n")
 BUILD_FLAGS = ("-std=c99", "-O2", "-Wall", "-Wextra", "-Werror")
 C_COMPILERS = ("cc", "gcc", "clang")
 SOURCE_CHUNK = 1000
@@ -2590,6 +2591,9 @@ def standard_sources():
 
 def build_functions(p):
     """Author the build command: compile, write the C files and run the C compiler."""
+    from scripts import generate_linking as link
+
+    version = catalog()["bundle_version"]
     sources = standard_sources()
     for library, source in sources.items():
         b = p.function(f"source_{library}", f"Write the C source of standard library {library}.",
@@ -2660,13 +2664,70 @@ def build_functions(p):
     body.assign(status, call("run", arg("command")))
     b.give(status)
 
-    b = p.function("build_command", "Run build DIRECTORY --name NAME [--output ROOT] [--cc CC].",
+    b = p.function("compiler_target", "Return the target a C compiler builds for, or empty bytes.",
+                   (("compiler", TEXT, "C compiler."),), result=BYTES, result_intention="Target.")
+    found = b.local("target", call("bytes_of", t("")), "Target.", BYTES)
+    body, _ = b.attempt(BUILTINS["other_io_exception"])
+    body.assign(found, call("bytes_of", call("run_output", call(
+        "argument_of", call("argument_of", call("bytes_of", t("")), arg("compiler")), t("-dumpmachine")))))
+    size = b.local("size", call("length", found), "Length.")
+    ending = b.local("ending", less(i(0), size), "Whether a line end remains.")
+    loop = b.loop(ending)
+    byte = loop.local("byte", call("get", found, sub(size, i(1))), "Last byte.")
+    loop.assign(ending, either(equal(byte, i(10)), equal(byte, i(13))))
+    trimmed, _ = loop.when(ending)
+    trimmed.assign(size, sub(size, i(1)))
+    trimmed.assign(ending, less(i(0), size))
+    b.give(call("slice", found, i(0), size))
+
+    b = p.function("target_has", "Return whether a compiler target contains a word.",
+                   (("target", BYTES, "Target."), ("word", TEXT, "Word.")))
+    word = b.local("sought", call("bytes_of", arg("word")), "Bytes sought.", BYTES)
+    found = b.local("found", i(0), "Whether it is there.")
+    at = b.local("at", i(0), "Offset.")
+    loop = b.loop(less(at, add(sub(call("length", arg("target")), call("length", word)), i(1))))
+    same, _ = loop.when(call("equals", call("slice", arg("target"), at, call("length", word)), word))
+    same.assign(found, i(1))
+    loop.assign(at, add(at, i(1)))
+    b.give(found)
+
+    b = p.function("deploy_library", "Put a shared library beside the program, refusing a different one.",
+                   (("source", BYTES, "Built library."), ("program", BYTES, "Executable."),
+                    ("write", INT, "Whether to copy, not only to check.")))
+    start = b.local("name_at", call("folder_length", arg("source")), "Start of the file name.")
+    target = b.local("destination", call("text_of", call(
+        "concat", call("slice", arg("program"), i(0), call("folder_length", arg("program"))),
+        call("slice", arg("source"), start, sub(call("length", arg("source")), start)))),
+        "Path beside the program.", TEXT)
+    data = b.local("data", call("read_file", call("text_of", arg("source"))), "Library.", BYTES)
+    present, absent = b.when(call("file_exists", target))
+    different, _ = present.when(not_(call("equals", call("read_file", target), data)))
+    different.do("link_fail", call("concat", call("bytes_of", t("Conflicting shared library: ")),
+                                   call("bytes_of", target)))
+    copy, _ = absent.when(arg("write"))
+    copy.do("replace_file", target, data)
+    b.give(i(0))
+
+    b = p.function("deploy_libraries", "Put every shared library of the graph beside the program.",
+                   (("registry", INT, "Library graph."), ("program", BYTES, "Executable."),
+                    ("write", INT, "Whether to copy, not only to check.")))
+    archives = b.local("archives", call("word", arg("registry"), i(8 * link.ARCHIVES)), "Binaries.")
+    at = b.local("at", i(0), "Library.")
+    loop = b.loop(less(at, call("size", archives)))
+    shared, _ = loop.when(call("item", call("word", arg("registry"), i(8 * link.SHARED)), at))
+    shared.do("deploy_library", call("held", call("item", archives, at)), arg("program"), arg("write"))
+    loop.assign(at, add(at, i(1)))
+    b.give(i(0))
+
+    b = p.function("build_command",
+                   "Run build DIRECTORY --name NAME [--library MANIFEST] [--output ROOT] [--cc CC].",
                    result_intention="Exit status.")
     count = b.local("count", call("count"), "Number of arguments.")
     name = b.local("build_name", t(""), "Build name.", TEXT)
     root = b.local("build_root", t("build"), "Output folder.", TEXT)
     compiler = b.local("chosen_compiler", t(""), "C compiler asked for.", TEXT)
     valid = b.local("options_valid", less(i(1), count), "Whether the options are understood.")
+    manifests = b.local("manifests", call("vector", i(0)), "Paths of the library manifests.")
     at = b.local("option_at", i(2), "Option being read.")
     loop = b.loop(less(at, count))
     option = loop.local("option", call("bytes_of", call("argument", at)), "Option name.", BYTES)
@@ -2676,6 +2737,9 @@ def build_functions(p):
         matching, _ = complete.when(call("equals", option, call("bytes_of", t(flag))))
         matching.assign(variable, call("argument", add(at, i(1))))
         matching.assign(known, i(1))
+    given, _ = complete.when(call("equals", option, call("bytes_of", t("--library"))))
+    given.do("push", manifests, call("hold", call("bytes_of", call("argument", add(at, i(1))))))
+    given.assign(known, i(1))
     loop.assign(valid, both(valid, known))
     loop.assign(at, add(at, i(2)))
     wrong, _ = b.when(not_(both(valid, call("length", call("bytes_of", name)))))
@@ -2707,49 +2771,113 @@ def build_functions(p):
     existing.give(i(1))
 
     s = b.local("compiled", call("compile_database", call("argument", i(1)), i(0)), "State.")
-    linked, _ = b.when(call("size", call("word", s, i(8 * USER_SIGNATURES))))
-    linked.do("error", t("gubid: build does not link user libraries yet; use "
-                         "python3 -m gubid build DATABASE --name NAME --library MANIFEST\n"))
-    linked.give(i(1))
-    b.do("make_parents", call("bytes_of", source))
-    b.do("make_parents", program)
-    b.do("write_file", source, call("word", s, i(8 * UNIT)))
-
-    flags = b.local("command_tail", call("bytes_of", t("")), "Arguments after the compiler.", BYTES)
-    for flag in BUILD_FLAGS:
-        b.assign(flags, call("argument_of", flags, t(flag)))
-    b.assign(flags, call("argument_of", flags, source))
-    used = b.local("linked_libraries", call("word", s, i(8 * STANDARD_USED)), "Standard libraries used.")
-    at = b.local("linked_at", i(0), "Library being written.")
-    loop = b.loop(less(at, call("size", used)))
-    library = loop.local("linked_library", call("item", used, at), "Library ID.")
-    path = loop.local("linked_path", call("text_of", call("concat", base_name, call(
-        "concat", call("bytes_of", t(".lib-")), call(
-            "concat", call("bytes_of", call("format", library)), call("bytes_of", t(".c")))))),
-        "C file of the library.", TEXT)
-    loop.do("write_file", path, call("standard_source", library))
-    loop.assign(flags, call("argument_of", flags, path))
-    loop.assign(at, add(at, i(1)))
-    b.assign(flags, call("argument_of", flags, t("-o")))
-    b.assign(flags, call("argument_of", flags, executable))
-    b.assign(flags, call("argument_of", flags, t("-lm")))
 
     asked = b.local("asked", compiler, "C compiler from --cc or GUBID_CC.", TEXT)
     silent, _ = b.when(not_(call("length", call("bytes_of", asked))))
     silent.assign(asked, call("environment", t("GUBID_CC")))
     fixed = b.local("fixed", less(i(0), call("length", call("bytes_of", asked))),
                     "Whether a compiler was asked for.")
-    status = b.local("status", i(-1), "Exit status of the compiler.")
     candidate = b.local("candidate", asked, "Compiler being tried.", TEXT)
-    at = b.local("candidate_at", i(0), "Candidate number.")
     total = b.local("candidates", i(len(C_COMPILERS)), "Number of candidates.")
     only, _ = b.when(fixed)
     only.assign(total, i(1))
+
+    used = b.local("linked_libraries", call("word", s, i(8 * STANDARD_USED)), "Standard libraries used.")
+    embedded = b.local("embedded", call("vector", i(0)), "Standard libraries to compile, sorted.")
+    at = b.local("linked_at", i(0), "Library being listed.")
+    loop = b.loop(less(at, call("size", used)))
+    loop.do("add_sorted", embedded, call("item", used, at))
+    loop.assign(at, add(at, i(1)))
+    unit = b.local("unit", call("word", s, i(8 * UNIT)), "C text of the program.")
+    registry = b.local("registry", i(0), "Library graph, or 0.")
+    target = b.local("target", call("bytes_of", t("")), "Target of the compiler.", BYTES)
+    linking, _ = b.when(either(call("size", manifests),
+                               call("size", call("word", s, i(8 * USER_SIGNATURES)))))
+    attempt_at = linking.local("target_at", i(0), "Candidate number.")
+    trying = linking.loop(less(attempt_at, total))
+    unset, _ = trying.when(not_(fixed))
+    for index, value in enumerate(C_COMPILERS):
+        matching, _ = unset.when(equal(attempt_at, i(index)))
+        matching.assign(candidate, t(value))
+    trying.assign(target, call("compiler_target", candidate))
+    trying.assign(attempt_at, add(attempt_at, i(1)))
+    answered, _ = trying.when(call("length", target))
+    answered.assign(attempt_at, total)
+    unknown, _ = linking.when(not_(call("length", target)))
+    unknown.do("error", t("gubid: no C compiler could tell its target (tried "))
+    asked_for, defaults = unknown.when(fixed)
+    asked_for.do("error", asked)
+    defaults.do("error", t(", ".join(C_COMPILERS)))
+    unknown.do("error", t("); name one with --cc or the GUBID_CC variable.\n"))
+    unknown.give(i(1))
+    # The link uses the compiler whose target the libraries were checked against.
+    linking.assign(asked, candidate)
+    linking.assign(fixed, i(1))
+    linking.assign(total, i(1))
+    body, refused = linking.attempt(BUILTINS["not_found_exception"])
+    refused.give(i(1))
+    body.assign(registry, call(
+        "link_libraries", s, manifests, call("text_of", target), call("word", s, i(8 * USER_SIGNATURES)),
+        used, call("word", s, i(8 * EXTERN_LIBRARIES)), call("word", s, i(8 * EXTERNS)), i(version)))
+    extra = body.local("extra", call("word", registry, i(8 * link.EXTRA)), "Libraries only libraries use.")
+    extra_at = body.local("extra_at", i(0), "Library being listed.")
+    loop = body.loop(less(extra_at, call("size", extra)))
+    loop.do("add_sorted", embedded, call("item", extra, extra_at))
+    loop.assign(extra_at, add(extra_at, i(1)))
+    body.assign(unit, call("add_cleanups", unit, call("word", registry, i(8 * link.CLEANUP))))
+    body.do("deploy_libraries", registry, program, i(0))
+
+    b.do("make_parents", call("bytes_of", source))
+    b.do("make_parents", program)
+    b.do("write_file", source, unit)
+
+    flags = b.local("command_tail", call("bytes_of", t("")), "Arguments after the compiler.", BYTES)
+    for flag in BUILD_FLAGS:
+        b.assign(flags, call("argument_of", flags, t(flag)))
+    b.assign(flags, call("argument_of", flags, source))
+    b.assign(at, i(0))
+    loop = b.loop(less(at, call("size", embedded)))
+    library = loop.local("linked_library", call("item", embedded, at), "Library ID.")
+    needed = loop.local("needed", i(1), "Whether no library of the graph provides it.")
+    graph, _ = loop.when(registry)
+    graph.assign(needed, less(call("library_index", registry, library), i(0)))
+    writing, _ = loop.when(needed)
+    path = writing.local("linked_path", call("text_of", call("concat", base_name, call(
+        "concat", call("bytes_of", t(".lib-")), call(
+            "concat", call("bytes_of", call("format", library)), call("bytes_of", t(".c")))))),
+        "C file of the library.", TEXT)
+    writing.do("write_file", path, call("standard_source", library))
+    writing.assign(flags, call("argument_of", flags, path))
+    loop.assign(at, add(at, i(1)))
+    shared = b.local("any_shared", i(0), "Whether a shared library is linked.")
+    graph, _ = b.when(registry)
+    order = graph.local("order", call("word", registry, i(8 * link.ORDER)), "Libraries, dependencies first.")
+    left = graph.local("left", call("size", order), "Libraries still to list.")
+    loop = graph.loop(less(i(0), left))
+    loop.assign(left, sub(left, i(1)))
+    entry = loop.local("entry", call("item", order, left), "Registry index.")
+    loop.assign(flags, call("argument_of", flags, call("text_of", call("held", call(
+        "item", call("word", registry, i(8 * link.ARCHIVES)), entry)))))
+    loop.assign(shared, either(shared, call("item", call("word", registry, i(8 * link.SHARED)), entry)))
+    rpath, _ = b.when(shared)
+    mac, other = rpath.when(call("target_has", target, t("darwin")))
+    mac.assign(flags, call("argument_of", flags, t("-Wl,-rpath,@loader_path")))
+    unix, _ = other.when(not_(either(call("target_has", target, t("mingw")),
+                                     call("target_has", target, t("windows")))))
+    unix.assign(flags, call("argument_of", flags, t("-Wl,-rpath,$ORIGIN")))
+    b.assign(flags, call("argument_of", flags, t("-o")))
+    b.assign(flags, call("argument_of", flags, executable))
+    b.assign(flags, call("argument_of", flags, t("-lm")))
+
+    status = b.local("status", i(-1), "Exit status of the compiler.")
+    at = b.local("candidate_at", i(0), "Candidate number.")
     loop = b.loop(less(at, total))
     unset, _ = loop.when(not_(fixed))
     for index, value in enumerate(C_COMPILERS):
         matching, _ = unset.when(equal(at, i(index)))
         matching.assign(candidate, t(value))
+    single, _ = loop.when(fixed)
+    single.assign(candidate, asked)
     loop.assign(status, call("run_compiler", call(
         "concat", call("argument_of", call("bytes_of", t("")), candidate), flags)))
     loop.assign(at, add(at, i(1)))
@@ -2770,6 +2898,10 @@ def build_functions(p):
     failed, _ = b.when(status)
     failed.do("error", t("gubid: C compiler failed\n"))
     failed.give(i(1))
+    graph, _ = b.when(registry)
+    body, refused = graph.attempt(BUILTINS["not_found_exception"])
+    refused.give(i(1))
+    body.do("deploy_libraries", registry, program, i(1))
     b.write("Generated data: ", source, "\nTest executable: ", executable, "\n")
     b.give(i(0))
 

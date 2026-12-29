@@ -17,6 +17,7 @@
 #include <errno.h>
 #include <spawn.h>
 #include <sys/wait.h>
+#include <unistd.h>
 #ifdef __APPLE__
 #include <crt_externs.h>
 #else
@@ -263,7 +264,9 @@ static char *quoted(char *out, const char *value) {
     return out;
 }
 
-static int64_t spawn(char **values, size_t count, size_t length, int64_t *result) {
+/* With `out` set, also collect the standard output of the program. */
+static int64_t spawn(char **values, size_t count, size_t length, int64_t *result,
+                     unsigned char **out, size_t *out_length) {
     char *line = malloc(2 * length + 3 * count);
     if (!line) return ALLOCATION;
     char *end = line;
@@ -281,20 +284,52 @@ static int64_t spawn(char **values, size_t count, size_t length, int64_t *result
     PROCESS_INFORMATION process;
     memset(&startup, 0, sizeof(startup));
     startup.cb = sizeof(startup);
+    HANDLE source = NULL, sink = NULL;
+    if (out) {
+        SECURITY_ATTRIBUTES inherited = {sizeof(inherited), NULL, TRUE};
+        if (!CreatePipe(&source, &sink, &inherited, 0) ||
+            !SetHandleInformation(source, HANDLE_FLAG_INHERIT, 0)) {
+            free(wide);
+            return IO_ERROR;
+        }
+        startup.dwFlags = STARTF_USESTDHANDLES;
+        startup.hStdInput = GetStdHandle(STD_INPUT_HANDLE);
+        startup.hStdOutput = sink;
+        startup.hStdError = GetStdHandle(STD_ERROR_HANDLE);
+    }
     BOOL started = CreateProcessW(NULL, wide, NULL, NULL, TRUE, 0, NULL, NULL, &startup, &process);
     free(wide);
-    if (!started) return IO_ERROR;
+    if (sink) CloseHandle(sink);
+    if (!started) {
+        if (source) CloseHandle(source);
+        return IO_ERROR;
+    }
+    int64_t status = 0;
+    if (out) {
+        int descriptor = _open_osfhandle((intptr_t)source, _O_RDONLY | _O_BINARY);
+        FILE *stream = descriptor < 0 ? NULL : _fdopen(descriptor, "rb");
+        if (stream) {
+            status = read_all(stream, out, out_length);
+            fclose(stream);
+        } else {
+            if (descriptor < 0) CloseHandle(source);
+            else _close(descriptor);
+            status = IO_ERROR;
+        }
+    }
     DWORD code = 0;
     int ok = WaitForSingleObject(process.hProcess, INFINITE) == WAIT_OBJECT_0 &&
              GetExitCodeProcess(process.hProcess, &code);
     CloseHandle(process.hThread);
     CloseHandle(process.hProcess);
+    if (status) return status;
     if (!ok) return IO_ERROR;
     *result = (int64_t)code;
     return 0;
 }
 #else
-static int64_t spawn(char **values, size_t count, size_t length, int64_t *result) {
+static int64_t spawn(char **values, size_t count, size_t length, int64_t *result,
+                     unsigned char **out, size_t *out_length) {
     (void)count;
     (void)length;
 #ifdef __APPLE__
@@ -302,12 +337,39 @@ static int64_t spawn(char **values, size_t count, size_t length, int64_t *result
 #else
     char **environment = environ;
 #endif
+    int ends[2] = {-1, -1};
+    posix_spawn_file_actions_t actions;
+    if (out) {
+        if (pipe(ends)) return IO_ERROR;
+        if (posix_spawn_file_actions_init(&actions)) {
+            close(ends[0]);
+            close(ends[1]);
+            return ALLOCATION;
+        }
+        posix_spawn_file_actions_adddup2(&actions, ends[1], 1);
+        posix_spawn_file_actions_addclose(&actions, ends[0]);
+        posix_spawn_file_actions_addclose(&actions, ends[1]);
+    }
     pid_t child;
-    int error = posix_spawnp(&child, values[0], NULL, NULL, values, environment);
+    int error = posix_spawnp(&child, values[0], out ? &actions : NULL, NULL, values, environment);
+    int64_t status = 0;
+    if (out) {
+        posix_spawn_file_actions_destroy(&actions);
+        close(ends[1]);
+        FILE *stream = error ? NULL : fdopen(ends[0], "rb");
+        if (stream) {
+            status = read_all(stream, out, out_length);
+            fclose(stream);
+        } else {
+            close(ends[0]);
+            status = IO_ERROR;
+        }
+    }
     if (error) return error == ENOMEM ? ALLOCATION : IO_ERROR;
     int state;
     while (waitpid(child, &state, 0) < 0)
         if (errno != EINTR) return IO_ERROR;
+    if (status) return status;
     *result = WIFEXITED(state) ? WEXITSTATUS(state) : 128 + WTERMSIG(state);
     return 0;
 }
@@ -379,7 +441,7 @@ int64_t gubid_lib_84_fn_9(gubid_text name, gubid_text *result) {
 }
 
 /* Run a program without a shell. `command` is its name and arguments, each ending with NUL. */
-int64_t gubid_lib_84_fn_8(gubid_bytes command, int64_t *result) {
+static int64_t run(gubid_bytes command, int64_t *result, unsigned char **out, size_t *out_length) {
     if (!command.length || !command.data[0] || command.data[command.length - 1]) return BOUNDS;
     if (!valid_utf8(command.data, command.length)) return INVALID_UTF8;
     char *text = malloc(command.length);
@@ -397,9 +459,27 @@ int64_t gubid_lib_84_fn_8(gubid_bytes command, int64_t *result) {
         }
         values[count] = NULL;
         fflush(NULL);
-        status = spawn(values, count, command.length, result);
+        status = spawn(values, count, command.length, result, out, out_length);
         free(values);
     }
     free(text);
     return status;
+}
+
+int64_t gubid_lib_84_fn_8(gubid_bytes command, int64_t *result) {
+    return run(command, result, NULL, NULL);
+}
+
+/* The standard output of a program that must end with status 0. */
+int64_t gubid_lib_84_fn_11(gubid_bytes command, gubid_text *result) {
+    unsigned char *data = NULL;
+    size_t length = 0;
+    int64_t code = 0;
+    int64_t status = run(command, &code, &data, &length);
+    if (!status && code) status = IO_ERROR;
+    if (status) {
+        free(data);
+        return status;
+    }
+    return keep(data, length, result);
 }

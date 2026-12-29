@@ -305,3 +305,14 @@ Answers given in advance, for the tasks they concern.
 - The license is Apache-2.0; add it before publishing release artifacts.
 - `allow_unimplemented` comes to `gubid graph-apply` after the first release.
 
+## 27. Publishing the first release (user, 2026-12-29)
+
+Answers given in advance, for the release step.
+
+- When everything passes, the assistant also creates the tag and the GitHub
+  release.
+- The first version is 0.1.0.
+- One archive per system: the `gubid` executable, the standard libraries it
+  needs, README, license and authoring guide. No C compiler.
+- License Apache-2.0; the NOTICE names "The GUBID authors from BGE Advisory".
+

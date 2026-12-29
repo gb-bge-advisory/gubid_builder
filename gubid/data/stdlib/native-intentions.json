@@ -9,7 +9,8 @@
     "7": "Read a decimal integer with an optional minus sign; reject anything else or an out-of-range value.",
     "8": "Run a program without a shell, given its name and arguments each ending with NUL; return its exit status.",
     "9": "Return the value of an environment variable, or empty text when it is not set.",
-    "10": "Return a random positive number below 2 to the power 62."
+    "10": "Return a random positive number below 2 to the power 62.",
+    "11": "Run a program that must end with status 0 and return its standard output as UTF-8 text."
   },
   "2": {
     "1": "Read an entire UTF-8 text file and reject invalid UTF-8.",

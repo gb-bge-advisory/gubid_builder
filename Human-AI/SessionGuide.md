@@ -32,9 +32,9 @@ status changes, and keep history elsewhere.
   Python). The parts form one executable, `gubid`, with the commands
   `store-init`, `check`, `compile`, `build`, `inspect`, `functions`,
   `function-show`, `edit` and `graph-apply`; `gubid build` writes and compiles an executable
-  without Python (user libraries not yet). A JSON reader and writer is written
-  in GUBID ([JsonLibrary.md](JsonLibrary.md), [Questions.md](Questions.md) 23).
-  Next: user libraries in GUBID, then `float64`.
+  without Python and links user libraries (`--library`). A JSON reader and writer
+  is written in GUBID ([JsonLibrary.md](JsonLibrary.md), [Questions.md](Questions.md) 23).
+  Next: `library-build` in GUBID, then `float64`.
   Priority B is in good shape:
   three evaluation rounds, the last passed by all three models, and a fourth on
   using a library without its source, also passed by all three
