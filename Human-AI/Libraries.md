@@ -131,8 +131,11 @@ python3 -m gubid library-package build/compiled-data/library-001.library.json --
 The folder holds the manifests of the library and of its dependencies, their
 binaries and C headers; the command prints the manifest to pass to
 `--library` or `library_function`. It can be moved as a whole. A package works
-only for the compiler target it was built for, and two packages that each carry
-a standard library built by different toolchains cannot be linked together.
+only for the compiler target it was built for. The consumer build compiles its
+own standard libraries, which replace the copies in the packages, so packages
+built by different toolchains or with different standard functions can be used
+together. A standard library named with `--library` is used as it is, and a
+package made by another GUBID version may need rebuilding by its author.
 The consumer build copies a shared library next to the executable if needed;
 include both when distributing the executable. User libraries with typed exports use `gubid-values-v2`, with parameter and
 result types for each external ID in the manifest. No-argument int64-only

@@ -24,9 +24,9 @@ status changes, and keep history elsewhere.
   graph changes in GUBID, done for single changes: the editor (`editor-build`,
   `scripts/generate_editor.py`) changes intentions and constant values, adds
   and removes nodes and edges with the library 83 check, and grows the file;
-  exports, imports and batches still go through Python; (4) the compiler, not
-  started: question 2 of `self-hosting-stages-3-4.md` is unanswered and its
-  default puts performance and library use first.
+  exports, imports and batches still go through Python; (4) the compiler in
+  GUBID: required for the first release (user, 2026-12-29,
+  [Questions.md](Questions.md) 19), next to do.
   Priority B is in good shape:
   three evaluation rounds, the last passed by all three models, and a fourth on
   using a library without its source, also passed by all three
@@ -42,8 +42,9 @@ status changes, and keep history elsewhere.
 - Priority after the database (user, 2026-12-29): B measure and improve AI
   authoring and understanding (evaluations may spend a few agents per round,
   with different models, one of them small), then A self-hosting, then C
-  performance. Python stays the CLI host for the first release. License: all
-  rights reserved for now; ask again when others could start coding in GUBID.
+  performance. The first release compiles and edits GUBID without Python
+  (user, 2026-12-29). License: all rights reserved for now; ask again when
+  others could start coding in GUBID.
 - Target (user, 2026-12-29): programmers can use third-party GUBID libraries.
   Any compiled library is discovered with `library-info` and imported with the
   `library_function` builder. `library-package` hands a built library to

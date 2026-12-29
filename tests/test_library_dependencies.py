@@ -127,7 +127,8 @@ class LibraryDependencyTests(unittest.TestCase):
         graph.entry(graph.call(1, [graph.new(K.INTEGER_CONSTANT, 3)], library_id=5))
         set_library_id(numeric, 1234)
         export_function(numeric, self.base, 77)
-        for name, linkage in (("chain", "shared"), ("chain", "static"), ("native", "shared")):
+        for name, linkage in (("chain", "shared"), ("chain", "static"),
+                              ("native", "shared"), ("native", "static")):
             with self.subTest(name=name, linkage=linkage):
                 author = self.root / f"author-{name}-{linkage}"
                 if name == "chain":
@@ -146,6 +147,14 @@ class LibraryDependencyTests(unittest.TestCase):
                 self.assertEqual([path for path in received.rglob("*")
                                   if path.suffix in (".sqlite", ".c", ".o")], [])
                 self.assertEqual(len(list(received.rglob("parent.h"))), 1)
+                if name == "native":
+                    # The consumer's own standard library replaces the packaged copy.
+                    copies = [path.parent / document["archive"]
+                              for path in received.rglob("*.json")
+                              for document in [json.loads(path.read_text())]
+                              if document.get("library_id") == 5]
+                    self.assertEqual(len(copies), 1)
+                    copies[0].write_bytes(b"a copy from another toolchain")
                 _, executable = build(caller, "app", cc=CC, ar=AR, libraries=[manifest],
                                       output_root=self.root / f"consumer-{name}-{linkage}")
                 run = subprocess.run([str(executable)], capture_output=True, text=True, check=True)

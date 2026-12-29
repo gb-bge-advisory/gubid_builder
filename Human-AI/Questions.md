@@ -207,3 +207,16 @@ resource limits are required?
 concurrency and sandboxing policies before executing generated programs.
 
 **Answer:** ok with proposal but don't loose time and don't ad complexity for concurrency management if it's complicated.
+
+## 19. Self-hosting scope, library sharing and license (2026-12-29)
+
+- Stage 3 (writing in GUBID): small complete slices, checked against Python.
+  **Answer:** ok with proposal.
+- Is full self-hosting needed for the first release? **Answer:** yes (A): the
+  first release compiles and edits GUBID without Python. "You have time to do
+  good since the beginning."
+- GUBID language features to ease self-hosting: the user does not agree yet;
+  the goal is that no names are needed. Explanation asked (open question).
+- Two packages with different copies of a standard library. **Answer:** the
+  program's own build of the standard library replaces the packaged copies.
+- License: **Answer:** all rights reserved for now.

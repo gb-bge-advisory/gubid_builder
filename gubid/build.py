@@ -164,7 +164,12 @@ def _target(cc):
 
 
 def _libraries(manifests, required, cc, expected_abis=None, expected_signatures=None,
-               include_requirements=False, root_requirements=()):
+               include_requirements=False, root_requirements=(), own=()):
+    """Check a library graph and return its artifacts in link order.
+
+    Each standard library in ``own``, built for this program, replaces the copies
+    that other libraries bring along.
+    """
     if not manifests and not required:
         return ([], []) if include_requirements else []
     target = _target(cc)
@@ -175,6 +180,11 @@ def _libraries(manifests, required, cc, expected_abis=None, expected_signatures=
     visiting = set()
     visited = set()
     order = []
+    replacements = {}
+    for path in own:
+        document = json.loads(Path(path).read_text(encoding="utf-8"))
+        replacements[(document["library_id"], document["bundle_version"])] = (Path(path).resolve(), document)
+    manifests = sorted(manifests, key=lambda item: item not in own)
 
     def visit(path):
         manifest_path = Path(path)
@@ -245,6 +255,17 @@ def _libraries(manifests, required, cc, expected_abis=None, expected_signatures=
                         and not _signature_valid(item["signature"], aggregates=True, nested=True, handles=True))):
                 raise ValueError(f"Invalid or incompatible library manifest: {path}")
         library_id = document["library_id"]
+        replacement = replacements.get((library_id, document.get("bundle_version")))
+        if replacement is not None and replacement[0] != canonical:
+            if document["format"] == "gubid-shared-library":
+                # A shared library loads this one by its file name.
+                if replacement[1]["format"] != "gubid-shared-library":
+                    raise ValueError("A shared library needs shared standard libraries; use --link shared")
+                if Path(document["archive"]).name != Path(replacement[1]["archive"]).name:
+                    raise ValueError(f"Library {path} needs a standard library of another GUBID version")
+            visiting.remove(canonical)
+            visited.add(canonical)
+            return
         archive = manifest_path.parent / document["archive"]
         if not archive.is_file():
             raise ValueError(f"Library archive not found: {archive}")
@@ -356,6 +377,65 @@ def _unresolved_standard_imports(imports, manifests):
             if item[2] != 1 or item[1] not in available.get((item[0], item[3]), set())]
 
 
+def _catalog_provides(library_id, external_id, version):
+    from .stdlib import library_entry
+
+    try:
+        entry = library_entry(library_id, version)
+    except ValueError:
+        return False
+    return entry is not None and any(item["external_id"] == external_id for item in entry["functions"])
+
+
+def _standard_imports(imports, manifests):
+    """Return the standard functions that this build has to provide itself.
+
+    They are those of the program and of every library it links, so that one
+    build of each standard library serves the whole program. A standard library
+    supplied directly is used as it is. Also tell whether the graph holds shared
+    standard libraries, which only shared ones can replace.
+    """
+    visited, needed, supplied, shared = set(), list(imports), set(), False
+
+    def visit(path, direct):
+        nonlocal shared
+        path = Path(path).resolve()
+        if path in visited:
+            return
+        visited.add(path)
+        try:
+            document = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return
+        if not isinstance(document, dict):
+            return
+        library_id, version = document.get("library_id"), document.get("bundle_version")
+        if type(library_id) is int and type(version) is int:
+            if direct:
+                supplied.add((library_id, version))
+            shared = shared or document.get("format") == "gubid-shared-library"
+        requirements, dependencies = document.get("requirements", []), document.get("dependencies", [])
+        if isinstance(requirements, list):
+            needed.extend((item["library_id"], item["external_id"], 1, item["bundle_version"])
+                          for item in requirements
+                          if isinstance(item, dict) and item.get("source") == 1
+                          and all(type(item.get(key)) is int
+                                  for key in ("library_id", "external_id", "bundle_version")))
+        if isinstance(dependencies, list):
+            for dependency in dependencies:
+                if isinstance(dependency, str) and dependency and not Path(dependency).is_absolute():
+                    visit(path.parent / dependency, False)
+
+    for path in manifests:
+        visit(path, True)
+    standard = [item for item in needed if item[2] == 1]
+    provided = [item for item in standard
+                if (item[0], item[3]) not in supplied and _catalog_provides(item[0], item[1], item[3])]
+    # What this toolkit does not build must come with the supplied manifests.
+    remaining = [item for item in imports if item[2] == 1 and item not in provided]
+    return provided + _unresolved_standard_imports(remaining, manifests), shared
+
+
 def build(database, name, cc="cc", windows=False, output_root=None, libraries=(), ar="ar",
           linkage="static", unimplemented=None):
     """Generate C and a test executable without replacing previous versions."""
@@ -377,8 +457,8 @@ def build(database, name, cc="cc", windows=False, output_root=None, libraries=()
             raise ValueError(f"Conflicting library sources for ID {library_id}")
         identities[library_id] = identity
     from .stdlib import library_entry, resolve
-    automatic = resolve(_unresolved_standard_imports(imports, libraries),
-                        root, cc, ar, linkage=linkage)
+    standard, shared_standard = _standard_imports(imports, libraries)
+    automatic = resolve(standard, root, cc, ar, linkage="shared" if shared_standard else linkage)
     expected_abis = {
         library_id: library_entry(library_id, bundle_version).get("abi", ABI)
         for library_id, _, source_kind, bundle_version in imports
@@ -389,6 +469,7 @@ def build(database, name, cc="cc", windows=False, output_root=None, libraries=()
         [(library_id, external_id) for library_id, external_id, _, _ in imports],
         cc, expected_abis, signatures, include_requirements=True,
         root_requirements=_requirements(imports, signatures),
+        own=automatic,
     )
     cleanup_names = {2: "gubid_io_cleanup", 3: "gubid_bytes_cleanup",
                      4: "gubid_binary_file_cleanup", 5: "gubid_numeric_buffer_cleanup",
@@ -496,8 +577,8 @@ def build_library(database, name, cc="cc", ar="ar", output_root=None, linkage="s
         raise FileExistsError(f"Build version {name!r} already exists")
     from .show import export_errors
     from .stdlib import library_entry, resolve
-    automatic = resolve(_unresolved_standard_imports(imports, libraries),
-                        root, cc, ar, linkage=linkage)
+    standard, shared_standard = _standard_imports(imports, libraries)
+    automatic = resolve(standard, root, cc, ar, linkage="shared" if shared_standard else linkage)
     expected_abis = {
         dependency_id: library_entry(dependency_id, version).get("abi", ABI)
         for dependency_id, _, source_kind, version in imports if source_kind == 1
@@ -508,6 +589,7 @@ def build_library(database, name, cc="cc", ar="ar", output_root=None, linkage="s
         [(dependency_id, external_id) for dependency_id, external_id, _, _ in imports],
         cc, expected_abis, import_signatures,
         root_requirements=_requirements(imports, import_signatures),
+        own=automatic,
     )
     if linkage == "shared" and any(not shared for _, shared in artifacts):
         raise ValueError("Shared libraries require shared dependencies")
