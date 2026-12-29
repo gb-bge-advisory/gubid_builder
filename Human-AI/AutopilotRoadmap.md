@@ -42,7 +42,12 @@ The first release compiles and edits GUBID without Python
    ([Questions.md](Questions.md) 24, 25), in both compilers, then JSON number
    values as floating point. Then review what this taught and add worthwhile
    helpers or language changes to this plan.
-5. Release artifacts for Linux, macOS and Windows.
+5. Release artifacts for Linux, macOS and Windows. Each archive must be enough
+   for an AI to code in GUBID with nothing else but a C compiler
+   ([Questions.md](Questions.md) 28): a `SKILL.md` and all documents it refers
+   to, describing only commands of the released `gubid` (no Python, no
+   repository). Verify it with an evaluation in which fresh agents receive only
+   the unpacked archive.
 
 The phases below are the earlier, longer-term order.
 

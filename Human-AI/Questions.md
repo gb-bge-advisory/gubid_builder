@@ -315,4 +315,11 @@ Answers given in advance, for the release step.
 - One archive per system: the `gubid` executable, the standard libraries it
   needs, README, license and authoring guide. No C compiler.
 - License Apache-2.0; the NOTICE names "The GUBID authors from BGE Advisory".
+- 0.1.0 is published unsigned, with SHA-256 checksums and a README note on how
+  to allow the program.
+
+## 28. Release content for an AI (user, 2026-12-29)
+
+The release includes a skill and/or all required documents, so that an AI can
+code in GUBID without anything else.
 
