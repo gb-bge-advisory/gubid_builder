@@ -27,4 +27,5 @@ See the layer table in [DatabaseArchitecture.md](DatabaseArchitecture.md#layers)
 2. Read and validate the graph directly from the trees, so that edits and builds
    no longer need a SQLite snapshot.
 3. Make the compiler and helper GUBID programs (self-hosting, a later goal).
-4. Keep SQLite as a reference and test oracle until the switch is approved.
+4. Keep SQLite for interchange and as a test oracle (new code is kept in the
+   GUBID database since 2026-12-29).

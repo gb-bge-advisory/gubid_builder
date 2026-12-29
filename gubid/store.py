@@ -3,8 +3,8 @@
 The stored program is one native file: an allocation bitmap, one deep B+tree
 (library 81) per record table, and a chunk tree for records larger than one
 value. Read commands run on a SQLite snapshot of it, cached by content hash.
-A graph batch is one native transaction. SQLite remains the reference
-implementation. Works on Windows and POSIX, like native publication.
+A change is one native transaction. The directory is the normal place for new
+code; `Store.export` returns it to SQLite. Works on Windows and POSIX, like native publication.
 
 Opening trusts committed pages, and a commit relies on the graph rules checked
 on the staged snapshot; `Store.check` verifies the whole stored database.
@@ -23,9 +23,11 @@ from pathlib import Path
 import secrets
 import shutil
 import sqlite3
+import tempfile
 import time
 
 from .catalog_interchange import write_catalog_sqlite
+from .database import initialize
 from .helper import _apply_batch_connection, _validate_batch_document
 from .migration import CatalogSnapshot, _record_issues
 from .native_build import build_store_libraries
@@ -418,6 +420,24 @@ class Store:
             raise
         return len(edits)
 
+    @classmethod
+    def initialize(cls, directory, *, cc=None, ar="ar"):
+        """Create an empty GUBID database directory."""
+        with tempfile.TemporaryDirectory() as temporary:
+            source = Path(temporary) / "empty.sqlite"
+            initialize(source)
+            cls.create(source, directory, cc=cc, ar=ar)
+
+    def export(self, destination):
+        """Write a complete SQLite code database; never replace an existing file."""
+        with self.snapshot() as snapshot, open(snapshot, "rb") as source:
+            with open(destination, "xb") as output:
+                try:
+                    shutil.copyfileobj(source, output)
+                except BaseException:
+                    os.unlink(destination)
+                    raise
+
     def runtime(self):
         """Load the database libraries, building them once per toolchain version.
 
@@ -535,6 +555,10 @@ class Store:
     def apply(self, document, *, max_operations=None):
         """Commit one graph batch and return the helper's result."""
         _validate_batch_document(document, max_operations=max_operations)
+        return self.transact(lambda connection: _apply_batch_connection(connection, document))
+
+    def transact(self, edit):
+        """Run `edit` on a staged SQLite copy and commit the rows it changed."""
         with self._locked():
             state = self._state()
             current = self._snapshot(state)
@@ -543,8 +567,9 @@ class Store:
             try:
                 with closing(sqlite3.connect(staged)) as connection:
                     _track_native_graph_changes(connection)
-                    result = _apply_batch_connection(connection, document)
-                    # The batch already validated the graph; check only what records require.
+                    result = edit(connection)
+                    connection.commit()
+                    # The edit keeps the graph rules; check only what records require.
                     issues = _record_issues(connection, table_count=len(TABLES))
                     if issues:
                         raise ValueError("; ".join(issues))

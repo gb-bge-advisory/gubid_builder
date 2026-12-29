@@ -5,7 +5,7 @@ import json
 from pathlib import Path
 import sqlite3
 
-from .database import _check_version, _uri
+from .database import _check_version, _uri, _writing
 from .spec import BUILTINS, NodeKind, REGISTRY, RESERVED_NODE_ID_MAX
 
 
@@ -16,7 +16,7 @@ def _positive(value, label):
 
 def set_library_id(path, library_id):
     _positive(library_id, "Library ID")
-    with closing(sqlite3.connect(_uri(path, "rw"), uri=True)) as connection, connection:
+    with _writing(path) as connection:
         _check_version(connection)
         if not connection.execute(
             "UPDATE metadata SET library_id = ? WHERE singleton = 1", (library_id,)
@@ -27,7 +27,7 @@ def set_library_id(path, library_id):
 def export_function(path, node_id, external_id):
     _positive(node_id, "Function node ID")
     _positive(external_id, "External function ID")
-    with closing(sqlite3.connect(_uri(path, "rw"), uri=True)) as connection, connection:
+    with _writing(path) as connection:
         _check_version(connection)
         metadata = connection.execute(
             "SELECT library_id FROM metadata WHERE singleton = 1"
@@ -98,7 +98,7 @@ def bind_function(path, local_node_id, library_id, external_id, standard=False, 
                            for item in standard_function["parameters"])
                     or standard_function["result"] not in ("int64", "text", "bytes")):
                 raise ValueError("Invalid user-library function signature in manifest")
-    with closing(sqlite3.connect(_uri(path, "rw"), uri=True)) as connection, connection:
+    with _writing(path) as connection:
         _check_version(connection)
         metadata = connection.execute(
             "SELECT language_version FROM metadata WHERE singleton = 1"

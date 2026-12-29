@@ -1,6 +1,6 @@
 """Create, migrate and structurally inspect experimental code databases."""
 
-from contextlib import closing
+from contextlib import closing, contextmanager
 from pathlib import Path
 import re
 import sqlite3
@@ -97,6 +97,16 @@ PRAGMA user_version = {SCHEMA_VERSION};
 
 def _uri(path, mode):
     return Path(path).resolve().as_uri() + f"?mode={mode}"
+
+
+@contextmanager
+def _writing(target):
+    """A writable connection for a database path, or the caller's open transaction."""
+    if isinstance(target, sqlite3.Connection):
+        yield target
+    else:
+        with closing(sqlite3.connect(_uri(target, "rw"), uri=True)) as connection, connection:
+            yield connection
 
 
 def initialize(path):

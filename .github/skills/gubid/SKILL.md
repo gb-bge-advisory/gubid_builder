@@ -53,7 +53,8 @@ every project commit (append new table entries at the bottom). Follow
 - When building a standard library, cover the classic useful operations.
 - The database goal is a GUBID engine with its own format and SQLite import and
   export, with a structured numeric-ID and graph interface (SQL optional).
-  SQLite stays authoritative until validation and explicit user approval.
+  The user approved the switch on 2026-12-29: new code is kept in a GUBID
+  database directory; SQLite is the interchange format and test oracle.
 
 ## Described node shapes
 
@@ -100,10 +101,11 @@ shared or static GUBID libraries. Registry versions and exact grammar:
 - Builders cover functions, locals, control flow, calls (`call_inferred`,
   `checked_call`), unary and binary operations, aggregates, `buffer_scope`,
   `file_scope`, `ensure_builtins`, activation, edge moves, library bindings.
-- `store-create SOURCE DIRECTORY` turns a SQLite code database into a GUBID
-  database directory (POSIX). Read, build and `graph-apply` commands accept it;
-  `graph-apply` is the only way to change it. `store-check DIRECTORY` verifies
-  the whole stored database.
+- Keep new code in a GUBID database directory: `store-init DIRECTORY` creates an
+  empty one, `store-create SOURCE DIRECTORY` imports SQLite and
+  `store-export DIRECTORY NEW.sqlite` writes it back. Read, build and authoring
+  commands (`graph-apply`, `intention-set`, `library-id`, `library-export`,
+  `library-bind`) accept it; `store-check DIRECTORY` verifies it.
 - Check intentions with `intention-gaps DATABASE`. Set a function's parameter
   and return intentions with
   `{"op":"signature_intentions","function":ID,"parameters":[...],"result":"..."}`.

@@ -39,19 +39,18 @@ test executables in `build/test-versions/`. Each build name must be new; build
 outputs are not tracked by Git. A failed build may leave its generated C for
 inspection.
 
-On Linux, a program can be kept in a GUBID database directory instead of the
-SQLite file. `validate`, `compile-c`, `build`, inspection, search and
-`graph-apply` accept the directory:
+New code is kept in a GUBID database directory (Linux and Windows; a C
+compiler and `ar` are required). `validate`, `compile-c`, `build`, inspection,
+search and the authoring commands accept the directory:
 
 ```sh
-python3 -m gubid store-create example.sqlite program
-python3 -m gubid compile-c program
+python3 -m gubid store-init program                    # or: store-create example.sqlite program
 python3 -m gubid graph-apply program batch.json
+python3 -m gubid store-export program program.sqlite   # back to SQLite
 ```
 
-A change is one GUBID database transaction. Other commands that write are not
-supported on a directory. `python3 -m gubid store-check program` verifies the
-whole stored database.
+A change is one GUBID database transaction. `python3 -m gubid store-check
+program` verifies the whole stored database.
 
 For initialized locals and a while loop, run `python3 -m gubid example-control
 control.sqlite`, then build that database as above. It prints `4`; see

@@ -10,17 +10,14 @@ status changes, and keep history elsewhere.
   (`store-create`, `gubid/store.py`), and library 28 is authored through it.
 - Done: one database format (deep B+trees of library 81, several bitmaps,
   trusted commits, `store-check`); the `native-*`, `rooted-*` and old
-  two-level/value-tree libraries are removed. Also done: emptied leaves are
-  reused and records are read a leaf at a time. Next: the user's answer in
-  `autopilot_piloting/questions/switch-from-sqlite.md` and the pending Windows
-  batch decide the switch from SQLite; see
-  [MinimumViableDatabase.md](MinimumViableDatabase.md#order).
+  two-level/value-tree libraries are removed.
+- The switch from SQLite is approved and made (2026-12-29): new code is kept in
+  a GUBID database directory (`store-init`; `store-export` is the way back).
+- Next: language features (roadmap phase 3).
 - An AI must be able to understand existing code from the database and helpers
   alone.
-- SQLite stays authoritative until the gates in
-  [AutopilotRoadmap.md](AutopilotRoadmap.md) pass and the user approves.
-- Windows publication and recovery are implemented; native validation is
-  pending, and durability there is not crash-tested.
+- Windows publication and recovery passed native validation; durability there
+  is not crash-tested.
 - Size: 284,000 nodes tested.
 - Native Windows results and checkpoints: [Progress.md](Progress.md).
 

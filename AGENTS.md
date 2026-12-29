@@ -46,7 +46,9 @@ The database is currently for GUBID's internal use: prioritize an efficient,
 structured machine-oriented interface over human-readable SQL. The database
 technology must eventually be implemented in GUBID and optimized for storing,
 querying and modifying GUBID code, not necessarily every SQLite use case.
-SQLite remains authoritative until the roadmap gates and explicit approval.
+The GUBID database directory is the normal place for new code (approved
+2026-12-29): create it with `store-init`, return to SQLite with `store-export`.
+SQLite remains the interchange format and test oracle.
 
 Ghost functions represent scoped control transfers such as a specific
 function's return or loop's break/continue. Preserve their explicit identity

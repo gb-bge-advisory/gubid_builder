@@ -12,10 +12,12 @@ import unittest
 
 from gubid.audit import intention_gaps
 from gubid.compiler import compile_c
+from gubid.database import initialize
 from gubid.example import create_example
 from gubid.helper import apply_batch
 from gubid.interchange import export_json, import_json
 from gubid.spec import RESERVED_NODE_ID_MAX, NodeKind
+from gubid.stdlib import catalog
 from scripts.export_library import library_document
 from scripts.generate_page_io import print_document
 
@@ -33,6 +35,43 @@ def run(*arguments):
 
 @unittest.skipUnless(CC and AR, "C toolchain required")
 class StoreTests(unittest.TestCase):
+    def test_new_program_is_written_in_the_database_and_exports_to_sqlite(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            store, reference, exported = root / "program", root / "reference.sqlite", root / "exported.sqlite"
+            code, _, errors = run("store-init", store)
+            self.assertEqual(code, 0, errors)
+            initialize(reference)
+            batch = root / "batch.json"
+            document = {"format": "gubid-graph-batch", "version": 1, "operations": [
+                {"op": "node", "as": "f", "kind": int(NodeKind.FUNCTION_DEFINITION)}]}
+            batch.write_text(json.dumps(document), encoding="utf-8")
+            code, output, errors = run("graph-apply", store, batch)
+            self.assertEqual(code, 0, errors)
+            function = json.loads(output)["aliases"]["f"]
+            apply_batch(reference, document)
+
+            imported = next(item for item in catalog()["libraries"] if item["library_id"] == 2)
+            for command in (("library-id", 500), ("library-export", function, 1),
+                            ("intention-set", function, "Return seven."),
+                            ("library-bind", function + 1, 2, imported["functions"][0]["external_id"],
+                             "--standard")):
+                name, *values = command
+                expected = run(name, reference, *values)
+                self.assertEqual(expected[0], 0, expected[2])
+                self.assertEqual(run(name, store, *values), expected, name)
+            # A failing write leaves the database unchanged.
+            stored = (store / "code.gubid").read_bytes()
+            self.assertEqual(run("library-export", store, function + 999, 2)[0], 2)
+            self.assertEqual((store / "code.gubid").read_bytes(), stored)
+
+            self.assertEqual(run("store-check", store)[0], 0)
+            code, _, errors = run("store-export", store, exported)
+            self.assertEqual(code, 0, errors)
+            self.assertEqual(export_json(exported), export_json(reference))
+            self.assertEqual(run("store-export", store, exported)[0], 2)
+            self.assertEqual(export_json(exported), export_json(reference))
+
     def test_commands_on_database_directory_match_sqlite(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
@@ -68,9 +107,9 @@ class StoreTests(unittest.TestCase):
                 "format": "gubid-graph-batch", "version": 1,
                 "operations": [{"op": "constant", "node": 999999999, "value": 1}]}), encoding="utf-8")
             self.assertEqual(run("graph-apply", store, batch)[0], 2)
-            code, _, errors = run("intention-set", store, constant, "x")
+            code, _, errors = run("migrate", store)
             self.assertEqual(code, 2)
-            self.assertIn("graph-apply", errors)
+            self.assertIn("store-export", errors)
             self.assertEqual((store / "code.gubid").read_bytes(), stored)
 
             self.assertEqual(run("store-create", source, store)[0], 2)

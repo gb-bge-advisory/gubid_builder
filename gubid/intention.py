@@ -7,7 +7,7 @@ from pathlib import Path
 import sqlite3
 import zlib
 
-from .database import _check_version, _uri
+from .database import _check_version, _uri, _writing
 
 
 MAGIC = b"\x00GUBID.INTENTIONS.V1\x00"
@@ -134,7 +134,7 @@ def _published_graph(document, root):
 
 
 def set_intention(path, node_id, intention):
-    with closing(sqlite3.connect(_uri(path, "rw"), uri=True)) as connection, connection:
+    with _writing(path) as connection:
         _check_version(connection)
         if not connection.execute("UPDATE raw_nodes SET intention = ? WHERE id = ?",
                                   (intention, node_id)).rowcount:

@@ -73,6 +73,10 @@ remaining language features not needed by the database stay in phase 3.
 
 ## 2. Finish the database and qualify the switch
 
+The switch is done: the user approved it on 2026-12-29 after a passing native
+Windows batch. Items below that are still open (GUBID-side graph operations,
+macOS, power-loss testing) continue as improvements and do not block phase 3.
+
 The user confirmed this is a first build: compatibility with experimental
 formats is optional, not a goal in itself. Prioritize moving database
 coordination and graph operations from Python/SQLite into GUBID-authored

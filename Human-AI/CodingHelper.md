@@ -6,7 +6,8 @@ The coding helper is the API between an AI author and a GUBID code database.
 It supplies structured operations and inspection rather than requiring an
 agent to edit SQL tables or arrange human-oriented source files. Programs
 contain numeric node IDs and ordered edges; intentions explain meaning to an
-agent unfamiliar with the program. The current authoritative store is SQLite.
+agent unfamiliar with the program. New code is kept in a GUBID database
+directory (`store-init`); the same commands also work on a SQLite database.
 
 ## What works now
 
@@ -76,10 +77,11 @@ all requested page sizes count toward the batch result limit.
 provided library metadata. Limits often bound counts, not all bytes, work or
 memory; inspection is not proof of semantic correctness.
 
-These commands also accept a GUBID database directory (`store-create`), where
-`graph-apply` commits one database transaction. Platform and recovery limits
-are in [DatabaseArchitecture.md](DatabaseArchitecture.md); SQLite stays
-authoritative.
+These commands also accept a GUBID database directory. There `graph-apply`,
+`intention-set`, `library-id`, `library-export` and `library-bind` each commit
+one database transaction, and `store-export` writes the program back to SQLite.
+Platform and recovery limits are in
+[DatabaseArchitecture.md](DatabaseArchitecture.md).
 
 ## Target
 

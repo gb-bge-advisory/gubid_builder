@@ -1,6 +1,8 @@
 """Command-line entry point for the experimental structural helper."""
 
 import argparse
+from contextlib import redirect_stdout
+import io
 import json
 import os
 import sqlite3
@@ -25,6 +27,7 @@ _STORE_READS = frozenset((
     "compile-c", "function-inspect", "node-inspect", "nodes-inspect", "nodes-search", "validate", "export",
     "edges", "edges-batch", "graph-query-batch", "intention-graph", "intention-gaps", "build", "library-build",
 ))
+_STORE_WRITES = frozenset(("intention-set", "library-id", "library-export", "library-bind"))
 
 
 def _edge_page_requests(document, max_requests, max_total_results):
@@ -160,8 +163,15 @@ def main(argv=None):
     store_create.add_argument("directory", help="New GUBID database directory")
     store_create.add_argument("--cc", help="C compiler executable")
     store_create.add_argument("--ar", default="ar", help="Archiver executable")
+    store_init = commands.add_parser("store-init", help="Create an empty GUBID database directory")
+    store_init.add_argument("directory", help="New GUBID database directory")
+    store_init.add_argument("--cc", help="C compiler executable")
+    store_init.add_argument("--ar", default="ar", help="Archiver executable")
     store_check = commands.add_parser("store-check", help="Verify a whole GUBID database directory")
     store_check.add_argument("path", help="GUBID database directory")
+    store_export = commands.add_parser("store-export", help="Write a GUBID database as a new SQLite database")
+    store_export.add_argument("path", help="GUBID database directory")
+    store_export.add_argument("output", help="New SQLite code database")
     gaps = commands.add_parser("intention-gaps",
                                help="List functions, parameters and variables whose intention is missing or unclear")
     gaps.add_argument("path", help="Path to the code database")
@@ -306,9 +316,15 @@ def _run_on_store(args):
                     document = json.load(source)
             print(json.dumps(store.apply(document, max_operations=args.max_operations), indent=2))
             return 0
+        if args.command == "store-export":
+            store.export(args.output)
+            print(f"Exported SQLite database: {args.output}")
+            return 0
+        if args.command in _STORE_WRITES:
+            return _write_store(store, args)
         if args.command not in _STORE_READS and args.command != "graph-apply":
             raise ValueError(f"{args.command} is not supported on a GUBID database; "
-                             "change it with graph-apply")
+                             "export it with store-export")
         with store.snapshot() as snapshot:
             args.path = snapshot
             return _dispatch(args)
@@ -317,8 +333,34 @@ def _run_on_store(args):
         return 2
 
 
+def _write_store(store, args):
+    """Run a SQLite write command as one transaction of a GUBID database."""
+    class Rejected(Exception):
+        pass
+
+    def edit(connection):
+        args.path = connection
+        if _dispatch(args):
+            raise Rejected
+
+    output = io.StringIO()
+    try:
+        with redirect_stdout(output):
+            store.transact(edit)
+    except Rejected:
+        return 2
+    print(output.getvalue(), end="")
+    return 0
+
+
 def _dispatch(args):
     try:
+        if args.command == "store-init":
+            from .store import Store
+
+            Store.initialize(args.directory, cc=args.cc, ar=args.ar)
+            print(f"Created GUBID database: {args.directory}")
+            return 0
         if args.command == "store-create":
             from .store import Store
 
@@ -326,7 +368,7 @@ def _dispatch(args):
             print(json.dumps({"format": "gubid-store-result", "version": 1,
                               "directory": args.directory, "records": records}, indent=2))
             return 0
-        if args.command == "store-check":
+        if args.command in ("store-check", "store-export"):
             raise ValueError("Not a GUBID database directory")
         if args.command == "stdlib-list":
             print(json.dumps(catalog(), indent=2))

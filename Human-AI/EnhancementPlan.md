@@ -2,7 +2,7 @@
 
 The user accepted all proposals of the 2026-12-28 review. This plan is the current
 work order; [AutopilotRoadmap.md](AutopilotRoadmap.md) still defines the gates
-(notably: SQLite stays authoritative until the gates pass and the user approves).
+(the switch from SQLite was approved and made on 2026-12-29, after phases A to D).
 
 | Phase | Content | Done when |
 |-------|---------|-----------|

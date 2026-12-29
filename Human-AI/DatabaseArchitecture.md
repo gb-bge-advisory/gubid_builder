@@ -12,8 +12,14 @@ has its own on-disk format with SQLite import and export, and a structured
 numeric-ID and graph interface; SQL is not required now.
 
 One format exists: the **database directory**. It works with the helper and
-compiler. SQLite stays authoritative until the gates in
-[AutopilotRoadmap.md](AutopilotRoadmap.md) pass and the user approves.
+compiler and is the normal place for new code: the user approved the switch on
+2026-12-29, after a passing native Windows batch, and accepted the derived
+SQLite read snapshot. SQLite remains the interchange format and test oracle.
+
+`store-init DIRECTORY` creates an empty database, `store-create` imports a
+SQLite database and `store-export DIRECTORY NEW.sqlite` is the way back.
+`graph-apply`, `intention-set`, `library-id`, `library-export` and
+`library-bind` each commit one transaction.
 
 ## Database directory layout
 
@@ -35,7 +41,7 @@ page. A put takes its pages from one bitmap that still has at least eight free.
 - A tree value is `0` followed by the record bytes, or, above 1,023 bytes, `1`,
   the length and the first chunk key. Chunks of 1,024 bytes have consecutive
   keys; chunk key 1 holds the next unused key.
-- A graph batch is applied to a copy of the snapshot, checked there, and its
+- A change is applied to a copy of the snapshot, checked there, and its
   changed records are committed as one library 18 transaction. When free pages
   may not suffice, the file first grows in its own transaction.
 - Opening trusts committed pages, and a commit relies on the graph rules checked

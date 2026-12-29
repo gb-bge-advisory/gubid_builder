@@ -10,8 +10,8 @@ to human source syntax, not to making AI authoring unnecessarily difficult.
 
 The database technology must eventually be implemented in GUBID and optimized
 for storing, inspecting and editing GUBID code. It need not outperform or
-replace SQLite for unrelated workloads. SQLite remains the current authority
-until the recorded qualification gates and explicit switch approval are met.
+replace SQLite for unrelated workloads. The GUBID database became the normal
+place for new code on 2026-12-29; SQLite remains for interchange and tests.
 
 Intentions should be understandable to an AI with no prior knowledge;
 document definitions and prototype arguments and returns clearly. Ghost
