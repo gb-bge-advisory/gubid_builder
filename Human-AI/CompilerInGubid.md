@@ -44,7 +44,7 @@ to GUBID, then Python is no longer needed by users.
 
 ## Status
 
-Slices 1 and 2 are done (`tests/test_compiler_in_gubid.py`). Next: slice 3.
+Slices 1 to 4 are done (`tests/test_compiler_in_gubid.py`). Next: slice 5.
 Until slice 9, a program that the Python compiler rejects for a reason outside
 the checked shapes may not be rejected here.
 

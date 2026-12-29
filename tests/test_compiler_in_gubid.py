@@ -9,6 +9,7 @@ import unittest
 
 from gubid.compiler import compile_c
 from gubid.native_build import build_compiler
+from gubid.spec import BUILTINS
 from scripts.generate_compiler import OUTPUT, PROGRAM
 from scripts.generate_inspector import build as generate
 
@@ -66,6 +67,91 @@ PROGRAMS = {
 }
 
 
+def statement(op, alias, block, position, **fields):
+    return {"op": op, "as": alias, "block": block, "position": position, "intention": f"Statement {alias}.",
+            **fields}
+
+
+def blocks(*names):
+    return [{"op": "node", "as": name, "kind": 4} for name in names]
+
+
+def jump(alias, function_alias, block):
+    return {"op": "call", "as": alias, "function": function_alias, "arguments": [], "block": block,
+            "position": 0}
+
+
+def assign(alias, variable, value, block, position):
+    return statement("assign", alias, block, position, variable=variable, value=value)
+
+
+def variable(alias, value, block, position):
+    return statement("local", alias, block, position, type=INT, initial=value)
+
+
+# Variables, nested loops with their own break and continue, a for loop without initialization,
+# a return inside a loop and branches that are empty.
+PROGRAMS["loops"] = [
+    function("main"), function("search", ("limit",)),
+    {"op": "ensure_builtins",
+     "ids": [BUILTINS[name] for name in ("if_then_else", "while_loop", "for_loop")]},
+    *blocks("outer", "skip", "none", "stop_block", "empty", "before", "after", "inner", "leave",
+            "nothing", "bare_before", "bare_after", "bare_body", "found", "missing"),
+    variable("total", {"int": 0}, "main_body", 0),
+    variable("n", {"int": 0}, "main_body", 1),
+    statement("while", "counting", "main_body", 2, condition={"less": [{"var": "n"}, {"int": 10}]},
+              body="outer", break_as="stop", continue_as="again"),
+    assign("step", "n", {"add": [{"var": "n"}, {"int": 1}]}, "outer", 0),
+    statement("if", "odd", "outer", 1, condition={"equal": [{"var": "n"}, {"int": 3}]},
+              then="skip", **{"else": "none"}),
+    jump("skipped", "again", "skip"),
+    statement("if", "enough", "outer", 2, condition={"less": [{"int": 7}, {"var": "n"}]},
+              then="stop_block", **{"else": "empty"}),
+    jump("stopped", "stop", "stop_block"),
+    statement("for", "digits", "outer", 3, before="before", after="after",
+              condition={"less": [{"var": "n"}, {"add": [{"var": "n"}, {"int": 1}]}]},
+              body="inner", break_as="inner_stop", continue_as="inner_again"),
+    variable("j", {"var": "n"}, "before", 0),
+    assign("advance", "total", {"add": [{"var": "total"}, {"var": "j"}]}, "after", 0),
+    jump("left", "inner_stop", "inner"),
+    statement("for", "bare", "main_body", 3, before="bare_before", after="bare_after",
+              condition={"int": 0}, body="bare_body", break_as="bare_stop", continue_as="bare_again"),
+    jump("unreached", "bare_again", "bare_body"),
+    give("main", {"add": [{"var": "total"}, {"call": "search", "args": [{"var": "n"}]}]}, position=4),
+    variable("i", {"int": 0}, "search_body", 0),
+    statement("while", "seeking", "search_body", 1, condition={"less": [{"var": "i"}, {"arg": "limit"}]},
+              body="found", break_as="seek_stop", continue_as="seek_again"),
+    assign("seek", "i", {"add": [{"var": "i"}, {"int": 1}]}, "found", 0),
+    statement("if", "early", "found", 1, condition={"equal": [{"var": "i"}, {"int": 4}]},
+              then="leave", **{"else": "missing"}),
+    {"op": "return", "as": "early_give", "ghost": "search_return", "block": "leave", "position": 0,
+     "definition": "search_result", "value": {"var": "i"}},
+    give("search", {"var": "i"}, position=2),
+    {"op": "entry", "node": "main"},
+]
+
+# Every integer operator, with nested operands so temporaries and short circuits are numbered in order.
+X, Y = {"var": "x"}, {"var": "y"}
+OPERATIONS = [
+    {name: [X, Y]} for name in (
+        "add", "subtract", "multiply", "divide", "remainder", "less", "less_equal", "equal", "not_equal",
+        "greater", "greater_equal", "bit_and", "bit_or", "bit_xor", "bit_shift_left", "bit_shift_right",
+        "bit_shift_right_arithmetic", "bit_rotate_left", "bit_rotate_right")
+] + [{name: X} for name in ("negate", "absolute", "not", "evaluate_bool", "bit_not")] + [
+    {"and": [{"less": [X, Y]}, {"or": [{"divide": [X, Y]}, {"not": {"add": [X, X]}}]}]},
+    {"or": [{"and": [X, {"remainder": [X, Y]}]}, {"bit_shift_left": [{"add": [Y, Y]}, {"int": 3}]}]},
+]
+PROGRAMS["operators"] = [
+    function("main"),
+    variable("x", {"int": 9}, "main_body", 0),
+    variable("y", {"int": 2}, "main_body", 1),
+    *(assign(f"operation{index}", "x", value, "main_body", index + 2)
+      for index, value in enumerate(OPERATIONS)),
+    give("main", X, position=len(OPERATIONS) + 2),
+    {"op": "entry", "node": "main"},
+]
+
+
 @unittest.skipUnless(CC and AR, "C toolchain required")
 class CompilerInGubidTests(unittest.TestCase):
     def test_committed_program_is_what_its_generator_authors(self):
@@ -101,13 +187,14 @@ class CompilerInGubidTests(unittest.TestCase):
                     self.assertEqual(output.read_bytes().decode(),
                                      compile_c(Path(directory, f"{name}.sqlite")))
 
-            author("loop", [
-                {"op": "ensure_builtins", "ids": [INT]}, function("main"),
-                {"op": "local", "as": "count", "type": INT, "initial": {"int": 1}, "block": "main_body",
-                 "position": 0, "intention": "A variable."},
-                give("main", {"var": "count"}, position=1), {"op": "entry", "node": "main"},
+            author("guarded", [
+                {"op": "ensure_builtins", "ids": [INT, BUILTINS["overflow_exception"]]},
+                function("main"),
+                {"op": "require", "as": "guard", "condition": {"int": 1}, "block": "main_body", "position": 0,
+                 "exception": BUILTINS["overflow_exception"], "intention": "A check."},
+                give("main", {"int": 0}, position=1), {"op": "entry", "node": "main"},
             ])
-            done, output = compile_both("loop")
+            done, output = compile_both("guarded")
             self.assertEqual(done.returncode, 1)
             self.assertIn(b"gubid-compile: node ", done.stderr)
             self.assertIn(b"not supported", done.stderr)

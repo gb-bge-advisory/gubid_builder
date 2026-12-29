@@ -27,8 +27,8 @@ status changes, and keep history elsewhere.
   exports, imports and batches still go through Python; (4) the compiler in
   GUBID: required for the first release (user, 2026-12-29,
   [Questions.md](Questions.md) 19), in slices of
-  [CompilerInGubid.md](CompilerInGubid.md); slices 1 and 2 done
-  (`compiler-build`), slice 3 next.
+  [CompilerInGubid.md](CompilerInGubid.md); slices 1 to 4 done
+  (`compiler-build`), slice 5 next.
   Priority B is in good shape:
   three evaluation rounds, the last passed by all three models, and a fourth on
   using a library without its source, also passed by all three
