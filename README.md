@@ -90,8 +90,9 @@ The compiler is being written in GUBID too
 libraries of int64 and text/bytes values, calls, arguments, constants,
 variables, `if`, loops, the integer operators, typed exceptions (`throw`,
 `require`, both `try` forms and scoped cleanup), aggregates, resource handles,
-checked calls, standard-library and user-library functions, and refuses
-anything else. A second output path compiles a library and its C header:
+checked calls, standard-library and user-library functions, and refuses the
+programs that the Python compiler refuses. A second output path compiles a
+library and its C header:
 
 ```sh
 python3 -m gubid compiler-build --output build/compiler

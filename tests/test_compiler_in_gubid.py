@@ -2,14 +2,16 @@ import json
 import os
 from pathlib import Path
 import shutil
+import sqlite3
 import subprocess
 import sys
 import tempfile
 import unittest
 
-from gubid.compiler import compile_c, compile_library
+from gubid.compiler import CompileError, compile_c, compile_library
 from gubid.native_build import build_compiler
 from gubid.spec import BUILTINS, NodeKind as K
+from gubid.store import Store
 from scripts.generate_compiler import OUTPUT, PROGRAM
 from scripts.generate_inspector import build as generate
 
@@ -498,6 +500,19 @@ LIBRARY = [
     {"op": "export", "node": "silent", "external_id": 2**62},
 ]
 
+# The oldest language version that accepts each program; the one before must be refused.
+MINIMUM_VERSIONS = {"sum": 1, "calls": 5, "loops": 9, "operators": 12, "values": 8, "command": 5,
+                    "exceptions": 23, "failing": 23, "aggregates": 15, "handles": 21, "imports": 5,
+                    "library": 22}
+# Changes that no batch operation can make, each to be refused.
+BROKEN = {
+    "library bundle without the function": ("values", (
+        "UPDATE library_imports SET bundle_version = 1 WHERE source = 1 AND library_id = 2",)),
+    "version of a later registry": ("sum", ("UPDATE metadata SET language_version = 1000",)),
+    "two signatures for one external function": ("imports", (
+        "UPDATE library_imports SET library_id = 77, external_id = 4 WHERE local_node_id = 1000012",)),
+}
+
 
 @unittest.skipUnless(CC and AR, "C toolchain required")
 class CompilerInGubidTests(unittest.TestCase):
@@ -513,10 +528,10 @@ class CompilerInGubidTests(unittest.TestCase):
 
             compiler = build_compiler(Path(directory, "tool"), cc=CC, ar=AR)
 
-            def author(name, operations, profile="executable"):
+            def author(name, operations, profile="executable", semantic=True):
                 gubid("store-init", name)
                 Path(directory, f"{name}.json").write_text(json.dumps(
-                    {"format": "gubid-graph-batch", "version": 1, "profile": profile, "semantic": True,
+                    {"format": "gubid-graph-batch", "version": 1, "profile": profile, "semantic": semantic,
                      "operations": operations}), encoding="utf-8")
                 return json.loads(gubid("graph-apply", name, f"{name}.json").stdout)["aliases"]
 
@@ -552,6 +567,63 @@ class CompilerInGubidTests(unittest.TestCase):
             self.assertEqual(done.returncode, 1)
             self.assertIn(b"gubid-compile: node ", done.stderr)
             self.assertFalse(output.exists())
+
+            def compare(name, statements, refused):
+                changed = Path(directory, "changed.sqlite")
+                shutil.copy(Path(directory, f"{name}.sqlite"), changed)
+                connection = sqlite3.connect(changed)
+                for statement in statements:
+                    connection.execute(statement)
+                connection.commit()
+                connection.close()
+                store = Path(directory, "changed")
+                shutil.rmtree(store, ignore_errors=True)
+                Store.create(changed, store, cc=CC, ar=AR)
+                library = name == "library"
+                outputs = [Path(directory, "changed.c")] + ([Path(directory, "changed.h")] if library else [])
+                for output in outputs:
+                    output.unlink(missing_ok=True)
+                done = subprocess.run([compiler, store, *outputs], capture_output=True)
+                header = []
+                try:
+                    source = compile_library(changed, header=header)[0] if library else compile_c(changed)
+                except CompileError as error:
+                    self.assertTrue(refused, error)
+                    self.assertEqual(done.returncode, 1)
+                    self.assertIn(b"gubid-compile: node ", done.stderr)
+                    return
+                self.assertFalse(refused)
+                self.assertEqual((done.returncode, done.stderr), (0, b""))
+                self.assertEqual([output.read_bytes().decode() for output in outputs], [source, *header])
+
+            for name, minimum in MINIMUM_VERSIONS.items():
+                for version in (minimum, minimum - 1):
+                    with self.subTest(name, version=version):
+                        compare(name, (f"UPDATE metadata SET language_version = {version}",),
+                                refused=version < minimum)
+            for case, (name, statements) in BROKEN.items():
+                with self.subTest(case):
+                    compare(name, statements, refused=True)
+            with self.subTest("one external function imported twice with one signature"):
+                compare("imports", ("UPDATE library_imports SET library_id = 77, external_id = 9 "
+                                    "WHERE local_node_id = 1000012",), refused=False)
+
+            # A returned value is already one level deep, so 99 additions reach the limit of 100.
+            for additions, refused in ((99, False), (100, True)):
+                with self.subTest("expression nesting", additions=additions):
+                    value = {"int": 1}
+                    for _ in range(additions):
+                        value = {"add": [value, {"int": 1}]}
+                    name = f"nested{additions}"
+                    author(name, [{"op": "ensure_builtins", "ids": [INT]}, function("main"),
+                                  give("main", value), {"op": "entry", "node": "main"}], semantic=False)
+                    done, output = compile_both(name)
+                    self.assertEqual(done.returncode, int(refused))
+                    if refused:
+                        self.assertRaises(CompileError, compile_c, Path(directory, f"{name}.sqlite"))
+                    else:
+                        self.assertEqual(output.read_bytes().decode(),
+                                         compile_c(Path(directory, f"{name}.sqlite")))
 
 
 if __name__ == "__main__":

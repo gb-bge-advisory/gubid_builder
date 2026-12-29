@@ -39,16 +39,20 @@ exactly what the slice adds.
 | 10 | Compile itself; commit the generated C as the bootstrap seed |
 
 After slice 10: the build orchestration (running the C compiler and archiver),
-graph batches, views (`function-show`) and database creation and recovery move
-to GUBID, then Python is no longer needed by users.
+graph batches, views (`function-show`) and database creation move to GUBID, then
+Python is no longer needed to program. Recovery of a damaged database,
+migration and test scripts may stay in Python (user, 2026-12-29,
+[Questions.md](Questions.md) 21). A missing C compiler must be reported with an
+error that an AI can act on.
 
 ## Status
 
-Slices 1 to 8 are done (`tests/test_compiler_in_gubid.py`). Next: slice 9.
-Until slice 9, a program that the Python compiler rejects for a reason outside
-the checked shapes may not be rejected here; in particular, whether a standard
-function exists in the program's language version is not checked yet, and nor
-is the language version that handle types in library signatures require.
+Slices 1 to 9 are done (`tests/test_compiler_in_gubid.py`). Next: slice 10.
+Slice 9 makes the same accept or refuse decision as the Python compiler for the
+language version, standard-library versions, database structure, types,
+signatures and nesting limits. It was compared on random mutations of the test
+programs and on programs written to break single rules; this is strong evidence,
+not a proof.
 The C file of a library carries the intention metadata, from which the Python
 build tools derive the manifest; metadata above 16 MiB is refused because the
 GUBID compiler does not compress it.

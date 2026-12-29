@@ -14,7 +14,8 @@ import sys
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from gubid.compiler import (ARITHMETIC, ARITHMETIC_HELPERS, BITWISE, BOOLEAN, COMPARISONS, BIT_SHIFTS,
-                            CHECKED_BUFFER_OPERATIONS, CHECKED_FILE_OPERATIONS, HANDLE_TYPES)
+                            CHECKED_BUFFER_OPERATIONS, CHECKED_FILE_OPERATIONS, HANDLE_TYPES,
+                            VERSION_REQUIREMENTS)
 from gubid.spec import BUILTINS, REGISTRY, RESERVED_NODE_ID_MAX, NodeKind as K
 from gubid.stdlib import catalog
 from scripts.generate_inspector import (
@@ -58,7 +59,8 @@ SHIFT_EXPRESSIONS = {
  LOCALS, DECLARED, BREAK_GHOST, CONTINUE_GHOST, LOOP_NUMBER, LOOP_DEPTH, LABEL_KIND, LABEL_NUMBER,
  FRAMES, FRAME_DEPTH, FRAME_KIND, FRAME_NUMBER, IN_CLEANUP, TYPE, EXTERNS, EXTERN_LINES, USES_CATCH,
  PARENTS, PARENT_VALUES, AGGREGATES, KNOWN_AGGREGATES, KNOWN_SIZES, EDGE_IDS, EXTERN_LIBRARIES,
- STANDARD_USED, EXPORT_NODES, EXPORT_IDS, EXPORT_TARGETS, USES) = range(39)
+ STANDARD_USED, EXPORT_NODES, EXPORT_IDS, EXPORT_TARGETS, VERSION, LIBRARY_OUTPUT, USER_SIGNATURES,
+ USES) = range(42)
 SLOTS = USES + len(HELPERS)
 # Values that belong to the function being compiled.
 OWN_SLOTS = (LOCALS, DECLARED, BREAK_GHOST, CONTINUE_GHOST, LOOP_NUMBER, LOOP_DEPTH, LABEL_KIND,
@@ -122,6 +124,53 @@ PROCESS_LIBRARY = 84
 CLEANUPS = {2: "io", 3: "bytes", 4: "binary_file", 5: "numeric_buffer", 6: "positioned_file",
             PROCESS_LIBRARY: "process"}
 UNTYPED_LIBRARY = 1
+
+CURRENT_VERSION = REGISTRY["language_version"]
+BUNDLE_VERSIONS = range(1, 8)
+# Kinds of node that older language versions do not have.
+KIND_VERSIONS = {
+    K.ARGUMENT_VALUE: 3, K.THROW: 3, K.TRY_CATCH_FINALLY: 3, K.TEXT_CONSTANT: 3, K.VARIABLE: 5,
+    K.VARIABLE_DEFINITION: 5, K.VARIABLE_ASSIGNMENT: 5, K.VARIABLE_VALUE: 5, K.BYTES_CONSTANT: 8,
+    K.AGGREGATE_TYPE: 14, K.AGGREGATE_VALUE: 14, K.CHECKED_FUNCTION_CALL: 16, K.REQUIRE: 23,
+}
+CHECKED_EXTERNAL_VERSIONS = {
+    **{6000 + external: 20 if external in (22, 23, 24) else 21 if external == 25 else 19
+       for external in CHECKED_FILE_OPERATIONS},
+    6020: 18,
+}
+
+
+def reserved_versions():
+    """Return the ranges of reserved IDs that need a language version, as (first, last, version)."""
+    needed = {BUILTINS[name]: 4 for name in
+              ("bytes_type", "bounds_exception", "binary_format_exception", "numeric_range_exception")}
+    needed[BUILTINS["text_type"]] = 3
+    for version, nodes, _ in VERSION_REQUIREMENTS:
+        for node in nodes:
+            needed[node] = max(version, needed.get(node, 0))
+    ranges = []
+    for node, version in sorted(needed.items()):
+        if ranges and ranges[-1][1] == node - 1 and ranges[-1][2] == version:
+            ranges[-1][1] = node
+        else:
+            ranges.append([node, node, version])
+    return ranges
+
+
+def standard_versions():
+    """Return the first library bundle version of every standard function and library.
+
+    Functions are keyed by library ID times 1000 plus external ID, libraries by their ID times 1000.
+    """
+    first = {}
+    for version in BUNDLE_VERSIONS:
+        for entry in catalog(version)["libraries"]:
+            keys = [entry["library_id"] * 1000]
+            if entry.get("abi"):
+                keys += [entry["library_id"] * 1000 + item["external_id"] for item in entry["functions"]]
+            for key in keys:
+                first.setdefault(key, version)
+    return first
 
 
 def catalog_signatures():
@@ -300,11 +349,33 @@ def tree_functions(p):
     require(b, less(i(0), size), arg("node"), "the node does not exist")
     b.give(call("signed", slot(RECORD), i(8), i(16)))
 
+    b = p.function("require_version", "Refuse the node unless the language version is at least the given one.",
+                   (STATE, NODE, ("needed", INT, "First language version that has the feature.")))
+    require(b, less(sub(arg("needed"), i(1)), slot(VERSION)), arg("node"),
+            "this feature requires a newer language version")
+    b.give(i(0))
+
+    b = p.function("check_version", "Refuse a node that the language version does not have yet.",
+                   (STATE, NODE, ("kind", INT, "Node kind.")))
+    current, _ = b.when(less(i(CURRENT_VERSION - 1), slot(VERSION)))
+    current.give(i(0))
+    needed = b.local("needed_version", i(0), "First language version that has the node.")
+    for kind, version in sorted(KIND_VERSIONS.items()):
+        chosen, _ = b.when(equal(arg("kind"), i(int(kind))))
+        chosen.assign(needed, i(version))
+    reserved, _ = b.when(less(arg("node"), i(RESERVED_NODE_ID_MAX + 1)))
+    for first, last, version in reserved_versions():
+        chosen, _ = reserved.when(both(less(i(first - 1), arg("node")), less(arg("node"), i(last + 1))))
+        chosen.assign(needed, i(version))
+    b.do("require_version", arg("s"), arg("node"), needed)
+    b.give(i(0))
+
     b = p.function("check_node", "Refuse a node that does not have the expected kind or is inactive.",
                    (STATE, NODE, ("kind", INT, "Expected node kind.")))
     require(b, equal(call("kind_of", arg("s"), arg("node")), arg("kind")), arg("node"),
             "this node is not supported here yet")
     require(b, call("byte", slot(RECORD), i(9)), arg("node"), "inactive nodes are not supported")
+    b.do("check_version", arg("s"), arg("node"), arg("kind"))
     b.give(i(0))
 
     b = p.function("check_edge", "Refuse an edge of the wrong kind or tied with the previous one.",
@@ -380,11 +451,15 @@ def declaration_functions(p):
 
     b = p.function("check_type", "Check a type and record the aggregate types it needs, fields first.",
                    (STATE, TYPED, DEPTH), result_intention="Number of fields it holds, nested ones included.")
+    handle_field, _ = b.when(both(arg("depth"), call("is_handle", arg("type"))))
+    handle_field.do("require_version", arg("s"), arg("type"), i(17))
     plain, _ = b.when(either(call("type_code", arg("type")), call("is_handle", arg("type"))))
     plain.do("shape", arg("s"), arg("type"), i(int(K.BUILTIN_TYPE)), i(0), i(0), i(0))
     plain.give(i(0))
     require(b, equal(call("kind_of", arg("s"), arg("type")), i(int(K.AGGREGATE_TYPE))), arg("type"),
             "this type is not supported")
+    nested_type, _ = b.when(arg("depth"))
+    nested_type.do("require_version", arg("s"), arg("type"), i(15))
     known = b.local("known_types", slot(KNOWN_AGGREGATES), "Aggregate types checked, sorted.")
     at = b.local("known_at", call("lower_bound", known, arg("type")), "Index of the type.")
     present, _ = b.when(less(at, call("size", known)))
@@ -418,6 +493,19 @@ def declaration_functions(p):
     b.do("insert", slot(KNOWN_SIZES), index, add(mul(add(deepest, i(1)), i(1000000)), expanded))
     b.do("push", slot(AGGREGATES), arg("type"))
     b.give(expanded)
+
+    b = p.function("contains_handle", "Return whether a checked type is a handle or holds one.",
+                   (STATE, TYPED))
+    found = b.local("has_handle", call("is_handle", arg("type")), "Whether a handle was found.")
+    holder, _ = b.when(call("is_aggregate", arg("type")))
+    at = holder.local("handle_field_at", i(0), "Field being looked at.")
+    loop = holder.loop(less(at, call("edge_count", arg("s"), arg("type"))))
+    inner = loop.local("field_handle", call(
+        "contains_handle", arg("s"), call("child", arg("s"), arg("type"), at)), "Whether the field has one.")
+    chosen, _ = loop.when(inner)
+    chosen.assign(found, i(1))
+    loop.assign(at, add(at, i(1)))
+    b.give(found)
 
     b = p.function("value_type", "Check the type of a definition or variable and return it.", (STATE, NODE),
                    result_intention="Type node.")
@@ -768,6 +856,23 @@ def expression_functions(p):
     puts(b, arg("out"), "(")
     b.give(i(0))
 
+    b = p.function("check_bundle", "Refuse a standard function that its library bundle does not have.",
+                   (STATE, TARGET, ("key", INT, "Library ID times 1000 plus external ID, or 0."),
+                    ("bundle", INT, "Library bundle version of the import.")))
+    since = b.local("since_bundle", call("standard_since", arg("key")), "First bundle version with it.")
+    require(b, since, arg("target"), "unknown standard function")
+    require(b, both(less(sub(since, i(1)), arg("bundle")), less(arg("bundle"), i(BUNDLE_VERSIONS.stop))),
+            arg("target"), "the library bundle version does not have this function")
+    b.give(i(0))
+
+    b = p.function("standard_since", "Return the first bundle version of a standard function, or 0.",
+                   (("key", INT, "Library ID times 1000 plus external ID."),), result_intention="Version.")
+    code = b.local("since_version", i(0), "Version.")
+    for key, version in sorted(standard_versions().items()):
+        chosen, _ = b.when(equal(arg("key"), i(key)))
+        chosen.assign(code, i(version))
+    b.give(code)
+
     b = p.function("external_call", "Compile a call of a standard-library function.",
                    (STATE, TARGET, GIVEN, *PLACE), result_intention="Text buffer.")
     b.do("check_node", arg("s"), arg("target"), i(int(K.EXTERNAL_FUNCTION)))
@@ -779,6 +884,8 @@ def expression_functions(p):
     library = b.local("library", call("word", record, i(16)), "Library ID.")
     external = b.local("external", call("word", record, i(24)), "External function ID.")
     key = b.local("import_key", add(mul(library, i(1000)), external), "Sort key of the import.")
+    bundle = b.local("import_bundle", call("word", record, i(32)), "Library bundle version.")
+    require(b, less(library, i(1000)), arg("target"), "unknown standard function")
 
     name = b.local("external_name", call("text_buffer"), "C name followed by an opening parenthesis.")
     b.do("external_prefix", name, library, external)
@@ -792,6 +899,9 @@ def expression_functions(p):
     untyped, typed = b.when(equal(library, i(UNTYPED_LIBRARY)))
     require(untyped, equal(call("edge_count", arg("s"), arg("target")), i(0)), arg("target"),
             "this standard function does not support a typed prototype")
+    untyped.do("check_bundle", arg("s"), arg("target"), mul(library, i(1000)), bundle)
+    require(typed, less(external, i(1000)), arg("target"), "unknown standard function")
+    typed.do("check_bundle", arg("s"), arg("target"), key, bundle)
     expected = typed.local("expected_code", call("catalog_signature", key), "Signature of the catalog.")
     require(typed, expected, arg("target"), "unknown standard function")
     require(typed, equal(call("edge_count", arg("s"), arg("target")), i(1)), arg("target"),
@@ -853,6 +963,9 @@ def expression_functions(p):
     b.do("external_prefix", line, library, external)
     definitions = b.local("user_parameters", i(0), "Argument definition list, or 0.")
     result = b.local("user_result", i(INT64_TYPE), "Result type.")
+    signature = b.local("user_signature", call("vector", i(0)), "Library, function and parameter types.")
+    b.do("push", signature, library)
+    b.do("push", signature, external)
     typed, _ = b.when(call("edge_count", arg("s"), arg("target")))
     require(typed, equal(call("edge_count", arg("s"), arg("target")), i(1)), arg("target"),
             "unsupported edge shape")
@@ -865,14 +978,46 @@ def expression_functions(p):
     kind = loop.local("user_type", call("type_of", arg("s"), call("child", arg("s"), definitions, at)),
                       "Parameter type.")
     loop.do("check_type", arg("s"), kind, i(0))
+    holds_handle, _ = loop.when(call("contains_handle", arg("s"), kind))
+    holds_handle.do("require_version", arg("s"), arg("target"), i(22))
     loop.do("type_name", line, kind)
     puts(loop, line, ", ")
+    loop.do("push", signature, kind)
     loop.assign(at, add(at, i(1)))
     typed.do("check_type", arg("s"), result, i(0))
+    gives_handle, _ = typed.when(call("contains_handle", arg("s"), result))
+    gives_handle.do("require_version", arg("s"), arg("target"), i(22))
     b.do("type_name", line, result)
     puts(b, line, " *result);\n")
+    b.do("push", signature, result)
+    b.do("check_signature", arg("s"), arg("target"), signature)
     b.do("register_external", arg("s"), library, external, i(0), line)
     b.give(call("library_call", arg("s"), name, arg("given"), definitions, result, *place()))
+
+    b = p.function("check_signature", "Refuse a user function imported with two different signatures.",
+                   (STATE, TARGET, ("signature", INT, "Library, function and types; kept or released.")))
+    seen = b.local("signatures", slot(USER_SIGNATURES), "Signatures imported so far.")
+    new = b.local("new_signature", i(1), "Whether the function is imported for the first time.")
+    at = b.local("signature_at", i(0), "Signature being compared.")
+    loop = b.loop(less(at, call("size", seen)))
+    old = loop.local("old_signature", call("item", seen, at), "Earlier signature.")
+    same, _ = loop.when(both(
+        equal(call("item", old, i(0)), call("item", arg("signature"), i(0))),
+        equal(call("item", old, i(1)), call("item", arg("signature"), i(1)))))
+    same.assign(new, i(0))
+    total = same.local("signature_size", call("size", old), "Number of values.")
+    require(same, equal(call("size", arg("signature")), total), arg("target"),
+            "conflicting signatures for an external function")
+    part = same.local("signature_part", i(2), "Value being compared.")
+    parts = same.loop(less(part, total))
+    require(parts, equal(call("item", old, part), call("item", arg("signature"), part)), arg("target"),
+            "conflicting signatures for an external function")
+    parts.assign(part, add(part, i(1)))
+    loop.assign(at, add(at, i(1)))
+    first, again = b.when(new)
+    first.do("push", seen, arg("signature"))
+    again.do("release", arg("signature"))
+    b.give(i(0))
 
     b = p.function("parameter", "Return the C name of the argument an argument value refers to.",
                    (STATE, NODE, PARAMETERS), result_intention="Text buffer.")
@@ -1199,8 +1344,15 @@ def aggregate_functions(p):
     library = b.local("checked_library", call("word", record, i(16)), "Library ID.")
     external = b.local("checked_external", call("word", record, i(24)), "External function ID.")
     key = b.local("checked_key", add(mul(library, i(1000)), external), "Sort key of the import.")
+    bundle = b.local("checked_bundle", call("word", record, i(32)), "Library bundle version.")
+    require(b, both(less(library, i(1000)), less(external, i(1000))), arg("node"),
+            "this function cannot be called checked")
     code = b.local("rule", call("checked_rule", key), "Type code of the rule.")
     require(b, code, arg("node"), "this function cannot be called checked")
+    for gated, version in sorted(CHECKED_EXTERNAL_VERSIONS.items()):
+        chosen, _ = b.when(equal(key, i(gated)))
+        chosen.do("require_version", arg("s"), arg("node"), i(version))
+    b.do("check_bundle", arg("s"), target, key, bundle)
     require(b, equal(call("edge_count", arg("s"), target), i(1)), target, "unsupported edge shape")
     b.do("check_edge", arg("s"), target, i(0), i(CONTAINMENT))
     prototype = b.local("checked_prototype", call("child", arg("s"), target, i(0)), "Prototype.")
@@ -1259,6 +1411,8 @@ def exception_functions(p):
     b = p.function("exception_type", "Check an exception type and record its parent for the matcher.",
                    (STATE, NODE, ("steps", INT, "Parents already followed.")))
     require(b, less(arg("steps"), i(101)), arg("node"), "cyclic or too deep exception type hierarchy")
+    foreign = both(slot(LIBRARY_OUTPUT), less(i(RESERVED_NODE_ID_MAX), arg("node")))
+    require(b, not_(foreign), arg("node"), "user exception types cannot cross library boundaries")
     b.do("check_node", arg("s"), arg("node"), i(int(K.EXCEPTION_TYPE)))
     known = b.local("parents", slot(PARENTS), "Exception types with a known parent, sorted.")
     count = b.local("parent_edges", call("edge_count", arg("s"), arg("node")), "Edges of the type.")
@@ -1565,6 +1719,8 @@ def statement_functions(p):
     count = b.local("statement_count", call("list_shape", arg("s"), arg("node"), i(int(K.BLOCK))), "Count.")
     body, _ = b.when(arg("body"))
     require(body, less(i(0), count), arg("node"), "the function body is empty")
+    several, _ = body.when(not_(equal(count, i(1))))
+    several.do("require_version", arg("s"), arg("node"), i(5))
     last = body.local("last", call("child", arg("s"), arg("node"), sub(count, i(1))), "Last statement.")
     body.do("shape", arg("s"), last, i(int(K.FUNCTION_CALL)), i(REFERENCE), i(CONTAINMENT), i(0))
     require(body, equal(call("child", arg("s"), last, i(0)), arg("ghost")), arg("node"),
@@ -1807,7 +1963,7 @@ def statement_functions(p):
     require(gives, equal(amount, i(1)), given, "incorrect argument count")
     value = gives.local("result", call(
         "argument_value", arg("s"), call("child", arg("s"), given, i(0)), arg("returned"),
-        arg("parameters"), arg("out"), arg("function"), i(0)), "Returned value.")
+        arg("parameters"), arg("out"), arg("function"), i(1)), "Returned value.")
     puts(gives, arg("out"), "    *result = ")
     gives.do("append", arg("out"), value)
     puts(gives, arg("out"), ";\n")
@@ -1877,6 +2033,8 @@ def function_functions(p):
     ghost = b.local("return_ghost", call("child", arg("s"), arg("node"), i(2)), "Return function.")
     parameters = b.local("own_parameters", call("prototype", arg("s"), prototype, i(1)), "Definitions.")
     count = b.local("own_count", call("edge_count", arg("s"), parameters), "Number of arguments.")
+    takes, _ = b.when(count)
+    takes.do("require_version", arg("s"), prototype, i(3))
     b.do("shape", arg("s"), ghost, i(int(K.GHOST_FUNCTION)), i(CONTAINMENT), i(0), i(0))
     returns = b.local("return_parameters", call(
         "prototype", arg("s"), call("child", arg("s"), ghost, i(0)), i(0)), "Return arguments.")
@@ -2289,6 +2447,20 @@ def library_functions(p):
     b.give(i(0))
 
     external = ("external", INT, "External function ID.")
+    b = p.function("check_export", "Refuse a public signature that the language version does not allow.",
+                   (STATE, NODE))
+    definitions = b.local("public_parameters", call("parameter_list", arg("s"), arg("node")), "Definitions.")
+    at = b.local("public_at", i(0), "Argument being checked.")
+    loop = b.loop(less(at, call("edge_count", arg("s"), definitions)))
+    handle, _ = loop.when(call("contains_handle", arg("s"), call(
+        "type_of", arg("s"), call("child", arg("s"), definitions, at))))
+    handle.do("require_version", arg("s"), arg("node"), i(22))
+    loop.assign(at, add(at, i(1)))
+    handle, _ = b.when(call("contains_handle", arg("s"), call(
+        "result_type", arg("s"), call("child", arg("s"), arg("node"), i(0)))))
+    handle.do("require_version", arg("s"), arg("node"), i(22))
+    b.give(i(0))
+
     b = p.function("wrapper", "Write the exported C function that calls a compiled function.",
                    (STATE, OUT, library, external, NODE))
     out = arg("out")
@@ -2394,11 +2566,78 @@ def library_functions(p):
     b.give(i(0))
 
 
+def database_functions(p):
+    b = p.function("check_containment", "Refuse a graph whose containment edges form a cycle.", (STATE,))
+    sources = b.local("all_sources", slot(SOURCES), "Edge sources, sorted.")
+    total = b.local("edge_total", call("size", sources), "Number of edges.")
+    visited = b.local("visited", call("vector", i(0)), "Nodes reached, sorted.")
+    done = b.local("finished", call("vector", i(0)), "Nodes left, sorted.")
+    path = b.local("path", call("vector", i(0)), "Nodes being walked through.")
+    cursors = b.local("cursors", call("vector", i(0)), "Next edge of each of those nodes.")
+    start_at = b.local("start_at", i(0), "Edge giving the next starting node.")
+    starts = b.loop(less(start_at, total))
+    start = starts.local("start", call("item", sources, start_at), "Starting node.")
+    fresh, _ = starts.when(both(start, call("add_sorted", visited, start)))
+    fresh.do("push", path, start)
+    fresh.do("push", cursors, call("first_edge", arg("s"), start))
+    walk = fresh.loop(call("size", path))
+    top = walk.local("top", sub(call("size", path), i(1)), "Depth of the walk.")
+    node = walk.local("walked", call("item", path, top), "Node being walked through.")
+    at = walk.local("cursor", call("item", cursors, top), "Edge to follow.")
+    walk.do("truncate", cursors, top)
+    more = walk.local("more", i(0), "Whether the node has that edge.")
+    inside, _ = walk.when(less(at, total))
+    inside.assign(more, equal(call("item", sources, at), node))
+    follow, leave = walk.when(more)
+    follow.do("push", cursors, add(at, i(1)))
+    contained, _ = follow.when(equal(call("item", slot(KINDS), at), i(CONTAINMENT)))
+    child = contained.local("contained", call("item", slot(TARGETS), at), "Contained node.")
+    new, old = contained.when(call("add_sorted", visited, child))
+    new.do("push", path, child)
+    new.do("push", cursors, call("first_edge", arg("s"), child))
+    require(old, call("holds", done, child), child, "containment edges form a cycle")
+    leave.do("truncate", path, top)
+    leave.do("add_sorted", done, node)
+    starts.assign(start_at, add(start_at, i(1)))
+    for vector in (visited, done, path, cursors):
+        b.do("release", vector)
+    b.give(i(0))
+
+    b = p.function("check_database", "Refuse references to missing nodes and inconsistent bindings.",
+                   (STATE, ("has_entry", INT, "Whether an entry function is set."),
+                    ("entry", INT, "Entry function.")))
+    session = slot(SESSION)
+    bound = b.local("bound", call("first_key_after", session, i(7), i(0)), "A node with a library binding.")
+    loop = b.loop(bound)
+    loop.do("require_version", arg("s"), bound, i(2))
+    require(loop, equal(call("kind_of", arg("s"), bound), i(int(K.EXTERNAL_FUNCTION))), bound,
+            "the library binding is not on an external function")
+    loop.assign(bound, call("first_key_after", session, i(7), bound))
+    for table in (4, 5, 10):
+        constant = b.local("constant_node", call("first_key_after", session, i(table), i(0)),
+                           "A node with a constant.")
+        loop = b.loop(constant)
+        loop.do("kind_of", arg("s"), constant)
+        loop.assign(constant, call("first_key_after", session, i(table), constant))
+    entry, _ = b.when(arg("has_entry"))
+    entry.do("kind_of", arg("s"), arg("entry"))
+    at = b.local("checked_edge", i(0), "Edge being checked.")
+    loop = b.loop(less(at, call("size", slot(SOURCES))))
+    source = loop.local("edge_source", call("item", slot(SOURCES), at), "Source node, or 0.")
+    owned, _ = loop.when(source)
+    owned.do("kind_of", arg("s"), source)
+    loop.do("kind_of", arg("s"), call("item", slot(TARGETS), at))
+    loop.assign(at, add(at, i(1)))
+    b.do("check_containment", arg("s"))
+    b.give(i(0))
+
+
 def _functions(p):
     """Author the functions of the compiler; `main` is the entry."""
     shared_functions(p)
     text_functions(p)
     tree_functions(p)
+    database_functions(p)
     declaration_functions(p)
     operator_functions(p)
     expression_functions(p)
@@ -2422,7 +2661,7 @@ def _functions(p):
     b.do("store_word", s, i(8 * RECORD), record)
     for index in (SOURCES, TARGETS, KINDS, POSITIONS, FUNCTIONS, BODIES, EXTERNS, EXTERN_LINES, PARENTS,
                   PARENT_VALUES, AGGREGATES, KNOWN_AGGREGATES, KNOWN_SIZES, EDGE_IDS, EXTERN_LIBRARIES,
-                  STANDARD_USED, EXPORT_NODES, EXPORT_IDS, EXPORT_TARGETS):
+                  STANDARD_USED, EXPORT_NODES, EXPORT_IDS, EXPORT_TARGETS, USER_SIGNATURES):
         b.do("store_word", s, i(8 * index), call("vector", i(0)))
     for child, parent in EXCEPTION_PARENTS:
         b.do("push", call("word", s, i(8 * PARENTS)), i(child))
@@ -2430,9 +2669,12 @@ def _functions(p):
 
     size = b.local("metadata_length", call("load", session, record, i(1), i(1)), "Metadata length.")
     require(b, less(i(0), size), i(0), "the database has no metadata")
-    require(b, both(call("byte", record, i(9)), less(i(11), call("word", record, i(24)))), i(0),
-            "language registry versions below 12 are not supported")
+    require(b, call("byte", record, i(9)), i(0), "the database has no language version")
     language = b.local("language_version", call("word", record, i(24)), "Language version.")
+    require(b, both(less(i(0), language), less(language, i(CURRENT_VERSION + 1))), i(0),
+            "unsupported language registry version")
+    b.do("store_word", s, i(8 * VERSION), language)
+    b.do("store_word", s, i(8 * LIBRARY_OUTPUT), header)
     has_entry = b.local("has_entry", call("byte", record, i(8)), "Whether an entry function is set.")
     entry = b.local("entry_function", call("word", record, i(16)), "Entry function.")
     has_library = b.local("has_library", call("byte", record, i(10)), "Whether a library ID is set.")
@@ -2457,6 +2699,7 @@ def _functions(p):
         loop = b.loop(key)
         loop.do("load_edge", s, i(table), key)
         loop.assign(key, call("first_key_after", session, i(table), key))
+    b.do("check_database", s, has_entry, entry)
 
     roots = b.local("export_nodes", call("word", s, i(8 * EXPORT_NODES)), "Exported functions.")
     count = b.local("export_count", call("size", roots), "Number of exports.")
@@ -2478,6 +2721,7 @@ def _functions(p):
     at = as_library.local("compiled_at", i(0), "Export being compiled.")
     loop = as_library.loop(less(at, count))
     loop.do("compile_function", s, call("item", roots, at))
+    loop.do("check_export", s, call("item", roots, at))
     loop.assign(at, add(at, i(1)))
     source = as_library.local("library_unit", call("translation_unit", s), "C text.")
     as_library.assign(at, i(0))

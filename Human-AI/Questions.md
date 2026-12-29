@@ -233,3 +233,13 @@ The user accepted all four proposals:
   committed JSON export. Ask again before removing the Python authoring script.
 - The GUBID compiler compiles every database with the current rules and reports
   errors with the node ID and a short reason.
+
+## 21. Scope without Python and the C compiler (user, 2026-12-29)
+
+- First release, in GUBID: create a database, edit it (including exports,
+  imports and graph batches), view functions, check and compile, build the
+  executable or library. May stay in Python: recovery of a damaged database,
+  migration, test and evaluation scripts, an agent help server if added.
+- The user installs a C compiler for now. The long-term target is to be as
+  professional as other languages that need one. When it is missing, the error
+  must let an AI understand the problem and solve it itself.
