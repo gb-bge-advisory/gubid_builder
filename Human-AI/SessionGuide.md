@@ -18,7 +18,8 @@ status changes, and keep history elsewhere.
 - Graph operations in GUBID: record handling (library 82) and the structural
   graph check used by `store-check` (library 83) are done. Applying changes and
   queries is the helper itself, so it moves with self-hosting.
-- Now: the AI authoring and understanding evaluation (priority B below). Language
+- Now: priority B below. Evaluation round 1 passed (3 of 3 agents); the obstacles
+  they reported are being removed ([results](../evaluation/results.md)). Language
   items stay need-driven ([plan](CodingInGubid.md#language-evolution-plan)).
 - Questions waiting for the user: `autopilot_piloting/questions/`.
 - An AI must be able to understand existing code from the database and helpers
@@ -45,6 +46,7 @@ status changes, and keep history elsewhere.
 | Python/SQLite dependencies still to replace | [PythonAndGubid.md](PythonAndGubid.md) |
 | Library operations (generated) | [LibraryReference.md](LibraryReference.md) |
 | How to write GUBID code; language plan | [CodingInGubid.md](CodingInGubid.md), `scripts/builder.py` |
+| AI authoring evaluation | `evaluation/` |
 | Database scope for the helper and compiler | [MinimumViableDatabase.md](MinimumViableDatabase.md) |
 | Compiler and helper | `gubid/` |
 | Database libraries | `scripts/generate_*.py` write `gubid/data/stdlib/*.json`; library 28 is authored through the helper (`scripts/export_library.py`) |
