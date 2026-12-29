@@ -8,7 +8,7 @@ from .build import _deploy_shared, _shared_name, _target, build_library
 from .stdlib import ROOT, SOURCE_LIBRARIES, import_source
 
 
-STORE_LIBRARIES = (9, 10, 11, 18, 25, 81)
+STORE_LIBRARIES = (9, 10, 11, 18, 25, 81, 82)
 
 
 def _source_order(libraries=STORE_LIBRARIES):

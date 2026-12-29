@@ -20,6 +20,7 @@ from gubid.spec import RESERVED_NODE_ID_MAX, NodeKind
 from gubid.stdlib import catalog
 from scripts.export_library import library_document
 from scripts.generate_page_io import print_document
+from scripts.generate_record_store import build as generate_record_store
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -164,6 +165,48 @@ for name in ("first", "second"):
             subprocess.run([sys.executable, "-c", script, str(source), str(root)],
                            cwd=ROOT, check=True, capture_output=True, text=True)
 
+    def test_records_of_every_size_are_replaced_and_removed(self):
+        # A separate process, so that Windows can delete the loaded libraries afterwards.
+        script = """
+import sys
+from gubid.store import Store
+Store.initialize(sys.argv[1])
+store = Store(sys.argv[1])
+with store._locked():
+    state = store._state()
+    with store._session(state) as session:
+        base = session.check()
+        free = session.free_pages()
+    model = {}
+    # Inline and chunked sizes, growing, shrinking, emptying and removing.
+    for step, sizes in enumerate((
+            (0, 1, 1023, 1024, 1025, 5000), (5000, 1025, 0, 3000, 1, 1023),
+            (1024, 9000, 2048, 0, 2049, 7), (None, None, 1, 4096, None, None))):
+        with store._session(state) as session:
+            for index, size in enumerate(sizes):
+                key = 100 + index
+                if size is None:
+                    session.delete(2, key)
+                    model.pop(key, None)
+                else:
+                    model[key] = bytes([step * 16 + index]) * size
+                    session.put(2, key, model[key])
+            store._commit(session, state)
+        with store._session(state) as session:
+            assert {key: data for table, key, data in session.records() if table == 2} == model, step
+    with store._session(state) as session:
+        for key in (102, 103, 999):
+            session.delete(2, key)
+        store._commit(session, state)
+    with store._session(state) as session:
+        assert session.check() == base
+        assert session.free_pages() == free, (session.free_pages(), free)
+"""
+        with tempfile.TemporaryDirectory() as directory:
+            result = subprocess.run([sys.executable, "-c", script, str(Path(directory) / "program")],
+                                    cwd=ROOT, capture_output=True, text=True)
+            self.assertEqual(result.returncode, 0, result.stderr)
+
     def test_database_larger_than_one_page_of_every_structure(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
@@ -241,6 +284,14 @@ for name in ("first", "second"):
 
 
 class AuthoredLibraryTests(unittest.TestCase):
+    def test_record_store_library_is_generated_and_understandable(self):
+        source = ROOT / "gubid/data/stdlib/record-store.json"
+        self.assertEqual(json.loads(source.read_text(encoding="utf-8")), generate_record_store())
+        with tempfile.TemporaryDirectory() as directory:
+            database = Path(directory) / "library.sqlite"
+            import_json(database, source.read_text(encoding="utf-8"))
+            self.assertEqual(intention_gaps(database)["total"], 0)
+
     def test_authored_library_source_is_its_database_export(self):
         source = ROOT / "gubid/data/stdlib/utf8.json"
         with tempfile.TemporaryDirectory() as directory:

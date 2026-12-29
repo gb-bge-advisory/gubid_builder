@@ -23,6 +23,7 @@ from pathlib import Path
 import secrets
 import shutil
 import sqlite3
+import struct
 import tempfile
 import time
 
@@ -42,8 +43,10 @@ TABLES = tuple(range(1, 11))
 _PAGE = 4096
 _BITMAP = 2
 _CHUNK_ROOT = 3 + len(TABLES)
-_ROOTS = (*range(3, _CHUNK_ROOT), _CHUNK_ROOT)
 _FIRST_MANAGED = _CHUNK_ROOT + 1
+# The int64 words of library 82's context buffer, in order.
+CONTEXT = ("write_set", "page", "child", "right", "left", "bitmap", "work", "header", "images", "scratch",
+           "value", "source", "freed_page", "freed", "pages", "segment", "current", "headroom", "freed_count")
 # Pages covered by one bitmap.
 _SEGMENT = (_PAGE - 36) * 8
 # No single put allocates more pages than this.
@@ -55,7 +58,6 @@ _IMPORT_WRITE_SET_PAGES = 512
 _WRITE_SET_MARGIN = 64
 _CACHE_PAGES = 1024
 _MAX_VALUE = 1024
-_INLINE = _MAX_VALUE - 1
 # These take no part in building the database libraries.
 _NOT_BUILD_INPUTS = ("__main__.py", "audit.py", "helper.py", "native_runtime.py", "store.py")
 _RUNTIMES = {}
@@ -160,17 +162,24 @@ class _Session:
         self.identity, self.directory = identity, directory
         self.write_pages = write_pages
         self._resources = ExitStack()
-        self._write_set = None
-        self._current, self._headroom = 0, 0
+        self._write_set, self.context = None, None
+        self._data, self._data_size = None, 0
         try:
-            self.page, self.child, self.right, self.left, self.bitmap, self.work = (
-                self._buffer(_PAGE) for _ in range(6))
-            self.header, self.images = self._buffer(16), self._buffer(2 * _PAGE)
-            self.scratch, self.entries = self._buffer(16), self._buffer(_PAGE)
-            self.freed_buffer, self.freed = self._buffer(_PAGE), []
-            self.source, self.value = self._buffer(_MAX_VALUE), self._buffer(_MAX_VALUE)
+            buffers = {name: self._buffer(_PAGE) for name in (
+                "page", "child", "right", "left", "bitmap", "work", "freed_page")}
+            buffers.update(header=self._buffer(16), images=self._buffer(2 * _PAGE), scratch=self._buffer(16),
+                           value=self._buffer(_MAX_VALUE), source=self._buffer(_MAX_VALUE))
+            self.page, self.bitmap, self.scratch = buffers["page"], buffers["bitmap"], buffers["scratch"]
+            self.entries = self._buffer(_PAGE)
             self._resources.callback(self._release)
             self._renew()
+            pages = self.pages()
+            # A transaction frees a page at most once, so this list cannot overflow.
+            buffers.update(freed=self._buffer(8 * pages), write_set=self._write_set,
+                           pages=pages, segment=_SEGMENT, current=0, headroom=0, freed_count=0)
+            self.context = self._buffer(8 * len(CONTEXT))
+            self.runtime.write_buffer(self.context, struct.pack(
+                f"<{len(CONTEXT)}q", *(buffers[name] for name in CONTEXT)))
         except BaseException:
             self._resources.close()
             raise
@@ -197,61 +206,44 @@ class _Session:
     def _renew(self):
         self._release()
         self._write_set = self._call(18, 1, self.cache, self.write_pages)
+        if self.context is not None:
+            self._set("write_set", self._write_set)
+
+    def _set(self, name, value):
+        self._call(9, 15, self.context, 8 * CONTEXT.index(name), value)
+
+    def _record_buffer(self, size):
+        """Return a buffer of at least `size` bytes, reused between records."""
+        if self._data is None or size > self._data_size:
+            self._data_size = max(size, 2 * self._data_size, _MAX_VALUE)
+            self._data = self._buffer(self._data_size)
+        return self._data
 
     def staged(self):
         return self._call(18, 3, self._write_set)
 
-    # Trees
+    # Records: library 82 keeps them in the trees, chunking the large ones.
 
     def init_roots(self):
-        for root in _ROOTS:
-            self._call(81, 1, self._write_set, root, self.page)
-        self._put(_CHUNK_ROOT, 1, (2).to_bytes(8, "little"))
+        self._call(82, 1, self.context)
 
-    def _get(self, root, key):
-        length = self._call(81, 2, self._write_set, root, key, self.page, self.scratch, self.value, 0)
-        return None if length < 0 else self.runtime.read_buffer(self.value, length)
+    def put(self, table, key, data, *, new=False):
+        """Store one record; `new` promises the key is absent, saving a lookup."""
+        buffer = self._record_buffer(len(data))
+        if data:
+            self.runtime.write_buffer(buffer, data)
+        self._call(82, 2, self.context, table, key, buffer, len(data), int(new))
+
+    def delete(self, table, key):
+        self._call(82, 3, self.context, table, key)
+
+    def check(self):
+        """Verify every tree and return the number of stored keys."""
+        return self._call(82, 6, self.context)
 
     def _bitmap_free(self, page):
         self._call(18, 4, self._write_set, page, self.bitmap)
         return self._call(25, 2, self.bitmap)
-
-    def _bitmap_for_put(self):
-        """Choose a bitmap with room for one more put."""
-        if not self._headroom:
-            bitmaps = _bitmaps(self.pages())
-            for step in range(len(bitmaps)):
-                index = (self._current + step) % len(bitmaps)
-                free = self._bitmap_free(bitmaps[index][0])
-                if free >= _RESERVE:
-                    self._current, self._headroom = index, free // _RESERVE
-                    break
-            else:
-                return bitmaps[self._current][0]
-        self._headroom -= 1
-        return _bitmaps(self.pages())[self._current][0]
-
-    def _put(self, root, key, data):
-        bitmap = self._bitmap_for_put()
-        self.runtime.write_buffer(self.source, data)
-        self._call(81, 3, self._write_set, bitmap, root, key, self.source, 0, len(data), self.page,
-                   self.child, self.right, self.left, self.bitmap, self.work, self.header, self.images)
-
-    def _delete(self, root, key):
-        removed = self._call(81, 4, self._write_set, root, key, self.page, self.scratch, self.freed_buffer)
-        count = int.from_bytes(self.runtime.read_buffer(self.freed_buffer, 8), "little")
-        if count:
-            listed = self.runtime.read_buffer(self.freed_buffer, 8 + 8 * count)
-            self.freed.extend(int.from_bytes(listed[at:at + 8], "little") for at in range(8, len(listed), 8))
-        return removed
-
-    def _release_freed(self):
-        # Only at commit: a page already staged in this transaction cannot be claimed again.
-        bitmaps = _bitmaps(self.pages())
-        for page in self.freed:
-            bitmap = next(bitmap for bitmap, base in reversed(bitmaps) if base <= page)
-            self._call(26, 2, self._write_set, bitmap, page, self.bitmap)
-        self.freed.clear()
 
     def _entries(self, root):
         """Yield every key and value of a tree, one native call per leaf."""
@@ -266,52 +258,17 @@ class _Session:
                 at += 16 + length
                 yield key, data[at - length:at]
 
-    # Records: a value is 0 + data, or 1 + int64 length + int64 first chunk key.
-
-    @staticmethod
-    def _chunks(value):
-        if value is None or value[0] == 0:
-            return range(0)
-        length, first = (int.from_bytes(value[at:at + 8], "little") for at in (1, 9))
-        return range(first, first + (length + _MAX_VALUE - 1) // _MAX_VALUE)
-
-    def put(self, table, key, data, *, new=False):
-        """Store one record; `new` promises the key is absent, saving a lookup."""
-        old = range(0) if new else self._chunks(self._get(2 + table, key))
-        count = 0 if len(data) <= _INLINE else (len(data) + _MAX_VALUE - 1) // _MAX_VALUE
-        if count > len(old):
-            first = int.from_bytes(self._get(_CHUNK_ROOT, 1), "little")
-            self._put(_CHUNK_ROOT, 1, (first + count).to_bytes(8, "little"))
-            unused = old
-        else:
-            first, unused = old.start, old[count:]
-        for chunk in unused:
-            self._delete(_CHUNK_ROOT, chunk)
-        for index in range(count):
-            self._put(_CHUNK_ROOT, first + index, data[index * _MAX_VALUE:(index + 1) * _MAX_VALUE])
-        value = (b"\1" + len(data).to_bytes(8, "little") + first.to_bytes(8, "little")
-                 if count else b"\0" + data)
-        self._put(2 + table, key, value)
-
-    def delete(self, table, key):
-        for chunk in self._chunks(self._get(2 + table, key)):
-            self._delete(_CHUNK_ROOT, chunk)
-        self._delete(2 + table, key)
-
     def records(self):
         for table in TABLES:
             for key, value in self._entries(2 + table):
                 if value[0] == 0:
                     yield table, key, value[1:]
                     continue
-                data = b"".join(self._get(_CHUNK_ROOT, chunk) or b"" for chunk in self._chunks(value))
-                if len(data) != int.from_bytes(value[1:9], "little"):
+                length = int.from_bytes(value[1:9], "little")
+                buffer = self._record_buffer(length)
+                if self._call(82, 4, self.context, table, key, buffer) != length:
                     raise ValueError(f"Damaged record {key} in table {table}")
-                yield table, key, data
-
-    def check(self):
-        """Verify every tree and return the number of stored keys."""
-        return sum(self._call(81, 6, self._write_set, root, self.page, self.scratch) for root in _ROOTS)
+                yield table, key, self.runtime.read_buffer(buffer, length)
 
     # Transactions
 
@@ -347,7 +304,7 @@ class _Session:
 
     def commit(self, name, transaction):
         """Journal the staged pages; `name` must be listed for recovery beforehand."""
-        self._release_freed()
+        self._call(82, 5, self.context)
         staged = self.staged()
         with self._temporaries(_PAGE, staged * 8, staged * _PAGE) as buffers:
             self._publish(name, 7, transaction, *buffers)
@@ -378,7 +335,8 @@ class _Session:
                 self._call(6, 15, self.bitmap, 0, images, (1 + staged + page - pages) * _PAGE, _PAGE)
             self._publish(name, 10, transaction, scratch, indexes, images, new_pages)
         self._renew()
-        self._headroom = 0
+        self._set("pages", new_pages)
+        self._set("headroom", 0)
 
 
 class Store:

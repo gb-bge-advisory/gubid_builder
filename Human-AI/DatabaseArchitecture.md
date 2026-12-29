@@ -41,6 +41,11 @@ page. A put takes its pages from one bitmap that still has at least eight free.
 - A tree value is `0` followed by the record bytes, or, above 1,023 bytes, `1`,
   the length and the first chunk key. Chunks of 1,024 bytes have consecutive
   keys; chunk key 1 holds the next unused key.
+- Library 82 (`scripts/generate_record_store.py`) reads, writes and removes
+  records in these trees. A session passes it one context buffer holding its
+  work buffers, the page and segment sizes, the current bitmap and the list of
+  freed pages. Operations: 1 `initialize`, 2 `put`, 3 `delete`, 4 `get`,
+  5 release freed pages (just before commit), 6 verify all trees.
 - A change is applied to a copy of the snapshot, checked there, and its
   changed records are committed as one library 18 transaction. When free pages
   may not suffice, the file first grows in its own transaction.
@@ -66,7 +71,7 @@ page. A put takes its pages from one bitmap that still has at least eight free.
   Parameter and return meanings are stored as intentions in the library.
 - `put` stages several pages; on an error, discard the whole write set.
 - `delete` unlinks a leaf it empties and shortens the tree. It lists the pages
-  that left; `store.py` releases them in their bitmaps just before commit,
+  that left; library 82 releases them in their bitmaps just before commit,
   because a page already staged in a transaction cannot be claimed again.
   The file itself does not shrink; freed pages are reused.
 
@@ -78,7 +83,8 @@ page. A put takes its pages from one bitmap that still has at least eight free.
 | Record pages, page maps, routing pages | GUBID | libraries 12, 13, 14 (and dependencies) |
 | Allocation bitmap | GUBID | libraries 25, 26 |
 | Record and chunk trees | GUBID | library 81 |
-| Record encoding, allocation segments, open and commit coordination | Python | `store.py`, `native_runtime.py`, `migration.py` |
+| Record put, get and delete, chunking, choice of bitmap, release of freed pages | GUBID | library 82 |
+| Row encoding, file growth, open and commit coordination | Python | `store.py`, `native_runtime.py`, `migration.py` |
 | Graph rules, queries, compiler | Python over the SQLite snapshot | `helper.py`, `build.py` |
 
 `STORE_LIBRARIES` in `gubid/native_build.py` lists what is built. The other
