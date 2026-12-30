@@ -28,8 +28,16 @@ class BehaviourCaseTests(unittest.TestCase):
         self.addCleanup(temporary.cleanup)
         self.root = Path(temporary.name)
 
-    def run_cases(self, path):
-        return subprocess.run([self.program, "test", str(path), "--cc", CC], cwd=self.root, capture_output=True)
+    def run_cases(self, path, cc=CC):
+        return subprocess.run([self.program, "test", str(path), "--cc", cc], cwd=self.root, capture_output=True)
+
+    @unittest.skipUnless(shutil.which("clang"), "clang required")
+    def test_collection_programs_compile_with_clang(self):
+        # clang, unlike GCC, rejects the unused static inline runtime functions under -Werror
+        for name in ("lists.json", "maps.json"):
+            with self.subTest(name):
+                done = self.run_cases(CASES / name, shutil.which("clang"))
+                self.assertEqual(done.returncode, 0, done.stdout.decode(errors="replace"))
 
     def test_every_committed_case_passes(self):
         for path in sorted(CASES.glob("*.json")):

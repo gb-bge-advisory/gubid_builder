@@ -162,7 +162,7 @@ library boundaries. They need language version 27 and the compiler of this
 repository (the frozen Python tools do not read them). Examples:
 [tests/cases/functions.json](../tests/cases/functions.json).
 
-## Lists
+### Lists
 
 A list type names its element type. Each operation is one `list` operation,
 used as an expression or, with `block` and `position`, as a statement:
@@ -190,9 +190,42 @@ Indexes start at 0. An index outside the list, or any use of a released list,
 raises `bounds` (`16`). Assigning or passing a list shares it; `copy` is shallow,
 so lists inside are still shared. Release each list you create when done with
 it. Elements may be numbers, booleans, text, bytes, records, variants,
-function values or lists, never file or buffer handles. Lists cannot cross
+function values, lists or maps, never file or buffer handles. Lists cannot cross
 library boundaries. They need language version 28 and the compiler of this
 repository. Examples: [tests/cases/lists.json](../tests/cases/lists.json).
+
+### Maps
+
+A map type names its key type, int64 (`1`) or text (`5`), and its value type.
+Each operation is one `map` operation:
+
+```text
+{"op":"map_type","as":"counts","key":5,"value":1,"intention":"Count by word."}
+{"op":"map","as":"made","do":"new","type":"counts","args":[]}
+{"op":"local","as":"words","type":"counts","initial":"made","block":"body","position":0,"intention":"Words."}
+{"op":"map","as":"add","do":"set","type":"counts","args":[{"var":"words"},{"text":"bolt"},{"int":1}],"block":"body","position":1}
+{"op":"map","as":"held","do":"get","type":"counts","args":[{"var":"words"},{"text":"bolt"}]}
+```
+
+| `do` | `args` | Value |
+|------|--------|-------|
+| `new` | none | an empty map |
+| `set` | map, key, value | 0; adds the key or replaces its value |
+| `get` | map, key | the value |
+| `contains` | map, key | 1 or 0 |
+| `length` | map | number of keys |
+| `remove` | map, key | 0 |
+| `copy` | map | a new map with the same entries |
+| `release` | map | 0 |
+| `key_at` | map, index | the key at that index, from 0 |
+
+A missing key in `get` or `remove`, an index outside `key_at`, or any use of a
+released map raises `bounds` (`16`). To visit every entry, loop over `key_at`
+from 0 to `length` - 1. The order is unspecified, and `remove` may change it, so
+do not remove inside such a loop unless the loop runs from the last index down.
+Sharing, `copy`, `release`, the allowed values and the library boundary are as
+for lists. Maps need language version 29. Examples:
+[tests/cases/maps.json](../tests/cases/maps.json).
 
 ### Functions, exports and imports
 

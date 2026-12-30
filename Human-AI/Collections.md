@@ -1,8 +1,7 @@
 # Lists and maps: design
 
 Decisions of the user: [Questions.md](Questions.md) 30 and 33. Written once, in
-GUBID ([PythonFreeze.md](PythonFreeze.md)). Lists are implemented; maps are
-not yet.
+GUBID ([PythonFreeze.md](PythonFreeze.md)). Lists and maps are implemented.
 
 ## Semantics
 
@@ -22,12 +21,14 @@ Kinds, so that each new operation costs no new kind:
 | Kind | ID | Edges by position | Meaning |
 |------|----|-------------------|---------|
 | `LIST_TYPE` | 42 | references: 0 the element type | A list type |
-| `MAP_TYPE` | 43 | references: 0 the key type, 1 the value type | A map type (not implemented) |
+| `MAP_TYPE` | 43 | references: 0 the key type, 1 the value type | A map type |
 | `COLLECTION_CALL` | 44 | reference: 0 the collection type; containment: 1 an operation code, 2..n the arguments | One list or map operation |
 
 List operation codes: 0 new, 1 push, 2 get, 3 set, 4 length, 5 remove, 6 copy,
-7 release. Map operations (planned): new, set, get, contains, remove, length,
-keys (a list), copy, release.
+7 release. Map operation codes: 0 new, 1 set, 2 get, 3 contains, 4 length,
+5 remove, 6 copy, 7 release, 8 key_at. The two tables are aligned so that one
+rule gives the exceptions of both. `key_at` replaces the planned `keys`: it
+needs no list type for the keys and costs constant time.
 
 ## C
 
@@ -37,11 +38,16 @@ and a stale handle raises `bounds`. Elements are stored as fixed-size byte
 blocks, so one runtime serves every element type; the compiler emits one
 `typedef` per list type.
 
+A map is a hash table with linear probing over entries kept dense in two arrays
+(keys, values), so `key_at` is an index. Removal shifts back the following
+slots and moves the last entry into the freed place. A key is passed to the
+runtime by value, as a number or as the bytes of a text.
+
 ## Slices
 
 1. Runtime and lists, with `graph-apply` operations, `function-show` and cases.
    **Done** (language version 28; [AuthoringGuide.md](AuthoringGuide.md)).
-2. Maps.
+2. Maps. **Done** (language version 29).
 3. Sorting, filtering and mapping with function values.
 4. Closures (see [FunctionValues.md](FunctionValues.md)): handles released
    explicitly ([Questions.md](Questions.md) 34). Design first a way of releasing
