@@ -25,7 +25,7 @@ Kinds, so that each new operation costs no new kind:
 | `COLLECTION_CALL` | 44 | reference: 0 the collection type; containment: 1 an operation code, 2..n the arguments | One list or map operation |
 
 List operation codes: 0 new, 1 push, 2 get, 3 set, 4 length, 5 remove, 6 copy,
-7 release, 8 sort, 9 filter, 10 map. Map operation codes: 0 new, 1 set, 2 get,
+7 release, 8 sort, 9 filter, 10 map, 11 split, 12 join. Map operation codes: 0 new, 1 set, 2 get,
 3 contains, 4 length, 5 remove, 6 copy, 7 release, 8 key_at. Codes 0 to 7 of the
 two tables are aligned so that one rule gives the exceptions of both; `sort`,
 `filter` and `map` also raise what a function named by a value may raise. `key_at` replaces the planned `keys`: it
@@ -50,6 +50,10 @@ copy of the elements: the runtime returns the next two elements to compare, the
 program calls `before` and gives back the answer, so the function needs no
 adapter. The list is replaced only when the sort ends.
 
+`split` and `join` work on lists of text and are runtime functions. The pieces
+of `split` point into the text split. The texts that `join` makes are freed when
+the program ends.
+
 ## Slices
 
 1. Runtime and lists, with `graph-apply` operations, `function-show` and cases.
@@ -62,4 +66,6 @@ adapter. The list is replaced only when the sort ends.
    block ends. **Done.** It is a `graph-apply` builder over the existing
    `scoped_cleanup` statement, so no new node kind and no language change.
 5. Closures (see [FunctionValues.md](FunctionValues.md)): handles released
-   explicitly or with `owned`.
+   explicitly or with `owned`. **Done.**
+6. Text `split` and `join` ([Questions.md](Questions.md) 36). **Done**, with the
+   same nodes, so the language version stays 29.

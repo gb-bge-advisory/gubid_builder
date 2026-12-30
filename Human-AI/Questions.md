@@ -399,3 +399,8 @@ code in GUBID without anything else.
 - The `owned` builder is the easy way to release.
 - No 0.1.0 release yet: it comes after the text functions and C bindings.
 
+## 36. Text split and join (user, 2026-12-30)
+
+- `split` and `join` are built-in list operations, not GUBID library functions
+  ([Collections.md](Collections.md)).
+

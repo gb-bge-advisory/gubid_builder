@@ -198,6 +198,20 @@ used as an expression or, with `block` and `position`, as a statement:
 | `sort` | list, function `before(a, b)` returning int64 | 0; sorts the list itself |
 | `filter` | list, function `keep(x)` returning int64 | a new list of the elements for which `keep` is not 0 |
 | `map` | list, function | a new list of the function's results |
+| `split` | text, separator | a new list of the pieces between separators |
+| `join` | list, separator | the elements as one text, separator between them |
+
+`split` and `join` take a list of text type as `type`. `split` keeps empty
+pieces, so an empty text gives one empty piece; an empty separator raises
+`bounds`. Release the list it returns. Its pieces are views of the text split,
+not copies. `join` makes a new text that lasts until the program ends.
+
+```text
+{"op":"list_type","as":"words","element":5,"intention":"Words."}
+{"op":"list","as":"cut","do":"split","type":"words","args":[{"arg":"line"},{"text":";"}]}
+{"op":"local","as":"parts","type":"words","initial":"cut","block":"body","position":0,"intention":"Fields."}
+{"op":"list","as":"joined","do":"join","type":"words","args":[{"var":"parts"},{"text":", "}]}
+```
 
 `sort`, `filter` and `map` take a function value. `before(a, b)` returns a
 value other than 0 when `a` must come first; the sort is stable. For `filter`
@@ -220,8 +234,9 @@ so lists inside are still shared. Release each list you create when done with
 it. Elements may be numbers, booleans, text, bytes, records, variants,
 function values, lists or maps, never file or buffer handles. Lists cannot cross
 library boundaries. They need language version 28 and the compiler of this
-repository. Examples: [tests/cases/lists.json](../tests/cases/lists.json) and
-[tests/cases/list_functions.json](../tests/cases/list_functions.json).
+repository. Examples: [tests/cases/lists.json](../tests/cases/lists.json),
+[tests/cases/list_functions.json](../tests/cases/list_functions.json) and
+[tests/cases/text_lists.json](../tests/cases/text_lists.json).
 
 ### Maps
 
