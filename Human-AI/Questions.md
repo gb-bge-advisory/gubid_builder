@@ -414,3 +414,12 @@ code in GUBID without anything else.
   raw pointers.
 - Proven with SQLite and the C math library.
 
+## 38. Threads, release and order of work (user, 2026-12-30)
+
+- Threads offer `start`/`wait` and channels. A task function may capture only
+  numbers, texts and records of them ([ThreadsDesign.md](ThreadsDesign.md)).
+- No release, and do not ask about one until the user raises it.
+- Order: threads, numerical array library, user interface (full-screen command
+  line and window library), HTTP POST, headers and status, CSV separator
+  detection and Latin-1, Unix-style options, compact `gubid.json`.
+

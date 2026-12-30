@@ -42,7 +42,15 @@ typedef struct allocation {
     void *data;
     struct allocation *next;
 } allocation;
-static allocation *allocations;
+/* Each thread of a program with tasks has its own. */
+#ifndef GUBID_THREAD
+#ifdef _MSC_VER
+#define GUBID_THREAD __declspec(thread)
+#else
+#define GUBID_THREAD __thread
+#endif
+#endif
+static GUBID_THREAD allocation *allocations;
 
 void gubid_process_cleanup(void) {
     while (allocations) {
@@ -735,7 +743,7 @@ int64_t gubid_lib_84_fn_15(gubid_bytes command, gubid_text directory, gubid_text
 /* The absolute path of the running program. */
 int64_t gubid_lib_84_fn_16(gubid_text *result) {
 #ifdef _WIN32
-    static wchar_t wide[32768];
+    static GUBID_THREAD wchar_t wide[32768];
     DWORD used = GetModuleFileNameW(NULL, wide, 32768);
     if (!used || used >= 32768) return IO_ERROR;
     int size = WideCharToMultiByte(CP_UTF8, WC_ERR_INVALID_CHARS, wide, (int)used, NULL, 0, NULL, NULL);

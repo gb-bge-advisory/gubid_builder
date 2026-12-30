@@ -65,10 +65,18 @@ typedef struct byte_buffer {
     int64_t notes[BUFFER_NOTES];
 } byte_buffer;
 
-static handle_table files;
-static allocation *allocations;
-static handle_table buffers;
-static int64_t next_id = 1;
+/* Each thread of a program with tasks has its own. */
+#ifndef GUBID_THREAD
+#ifdef _MSC_VER
+#define GUBID_THREAD __declspec(thread)
+#else
+#define GUBID_THREAD __thread
+#endif
+#endif
+static GUBID_THREAD handle_table files;
+static GUBID_THREAD allocation *allocations;
+static GUBID_THREAD handle_table buffers;
+static GUBID_THREAD int64_t next_id = 1;
 
 /* Call before insertion. A failed growth only lengthens the chains. */
 static int handle_reserve(handle_table *table) {
@@ -128,7 +136,7 @@ typedef struct noted_page {
     unsigned char data[NOTED_PAGE];
 } noted_page;
 
-static noted_page *noted_pages[NOTED_PAGES];
+static GUBID_THREAD noted_page *noted_pages[NOTED_PAGES];
 
 static size_t noted_slot(const unsigned char *data) {
     /* Four independent lanes let the processor hash them side by side. */

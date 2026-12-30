@@ -499,6 +499,48 @@ cannot be written raises `other_io` (`12`); a failed `download` may leave a
 partial file. `get` needs a writable current folder. Requests are GET only. On
 Windows, give `download` an ASCII path.
 
+## Run work on other threads
+
+A task runs one `function(text) -> text` on its own thread. Tasks and channels
+are built in: each operation is one `task` operation, used as an expression or,
+with `block` and `position`, as a statement. Ensure builtin `5` (text).
+
+```text
+{"op":"function_type","as":"job","parameters":[5],"result":5,"intention":"Work of a task."}
+{"op":"function_value","as":"fetch_value","function":"fetch","type":"job"}
+{"op":"task","as":"started","do":"start","args":["fetch_value",{"text":"a.csv"}]}
+{"op":"local","as":"first","type":1,"initial":"started","block":"body","position":0,"intention":"Task."}
+{"op":"task","as":"got","do":"wait","args":[{"var":"first"}]}
+```
+
+| `do` | `args` | Value |
+|------|--------|-------|
+| `start` | a `function_value` node, input text | a task (integer); the function runs on a new thread |
+| `wait` | task | the function's text; raises here what the function raised |
+| `channel` | none | a new channel (integer), a queue of texts without limit |
+| `send` | channel, text | 0; `bounds` when the channel is closed |
+| `receive` | channel | the oldest text, waiting for one; `bounds` when closed and empty |
+| `close` | channel | 0; no more texts can be sent |
+| `pending` | channel | number of texts not yet received |
+
+- The first argument of `start` is the `function_value` node itself, not a
+  variable holding one. The function may read numbers, texts, bytes and records
+  or variants of them from around it; it gets copies made at the start. Reading a
+  list, map or function value is refused when the program is built.
+- Channel numbers are integers, so a task reads them like any number. Tasks share
+  nothing else: exchange texts.
+- Wait for a task once; waiting again, or for an unknown task, raises `bounds`.
+  When the program ends, every channel is closed and the tasks not waited for are
+  waited for, so a task blocked in `receive` gets `bounds`.
+- Handles of the number, file and map libraries, lists and maps belong to the
+  thread that made them; another thread cannot use them. Memory that library
+  operations allocate in a task stays until the program ends.
+- Tasks and channels belong to one compiled program or library.
+- Nothing detects a deadlock, such as two tasks each waiting to receive from the
+  other.
+
+Examples: [tests/cases/tasks.json](../tests/cases/tasks.json).
+
 ## Read CSV and work with tables
 
 The table library, written in GUBID, needs no C library. Build it from

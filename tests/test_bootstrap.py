@@ -17,6 +17,20 @@ AR = shutil.which("ar")
 
 
 class EmbeddedSourceTests(unittest.TestCase):
+    def test_gubid_embeds_the_current_task_runtime(self):
+        constants = set()
+        pending = [json.loads((ROOT / "gubid/data/tools/gubid.json").read_text(encoding="utf-8"))]
+        while pending:
+            value = pending.pop()
+            if isinstance(value, str):
+                constants.add(value)
+            elif isinstance(value, (dict, list)):
+                pending.extend(value.values() if isinstance(value, dict) else value)
+        for name in ("channels.c", "tasks.c"):
+            with self.subTest(name):
+                text = (ROOT / "gubid/data/runtime" / name).read_text(encoding="utf-8")
+                self.assertTrue(text in constants, f"{name} differs from the text constant in gubid.json")
+
     def test_gubid_embeds_the_current_native_sources(self):
         program = Program()
         for library, source in native_sources().items():

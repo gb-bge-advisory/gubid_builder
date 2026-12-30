@@ -13,10 +13,18 @@ typedef struct buffer {
 } buffer;
 
 /* Chained hash table giving constant-time lookup of never-reused ids. */
-static buffer **slots;
-static size_t slot_count;
-static size_t buffer_count;
-static int64_t next_id = 1;
+/* Each thread of a program with tasks has its own. */
+#ifndef GUBID_THREAD
+#ifdef _MSC_VER
+#define GUBID_THREAD __declspec(thread)
+#else
+#define GUBID_THREAD __thread
+#endif
+#endif
+static GUBID_THREAD buffer **slots;
+static GUBID_THREAD size_t slot_count;
+static GUBID_THREAD size_t buffer_count;
+static GUBID_THREAD int64_t next_id = 1;
 
 static buffer **slot(int64_t id) {
     return &slots[(uint64_t)id & (slot_count - 1)];

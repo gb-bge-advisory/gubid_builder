@@ -12,7 +12,15 @@ typedef struct allocation {
     void *data;
     struct allocation *next;
 } allocation;
-static allocation *allocations;
+/* Each thread of a program with tasks has its own. */
+#ifndef GUBID_THREAD
+#ifdef _MSC_VER
+#define GUBID_THREAD __declspec(thread)
+#else
+#define GUBID_THREAD __thread
+#endif
+#endif
+static GUBID_THREAD allocation *allocations;
 
 void gubid_bytes_cleanup(void) {
     while (allocations) {

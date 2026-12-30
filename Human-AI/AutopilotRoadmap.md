@@ -58,10 +58,15 @@ The first release compiles and edits GUBID without Python
    repository). Verify it with an evaluation in which fresh agents receive only
    the unpacked archive.
 7. C bindings behind GUBID libraries are done ([CBindings.md](CBindings.md),
-   done before the release, Questions.md 35). After the release, in this order:
-   CLI library, HTTP library, numerics (arrays, then tables), threads, user
-   interface. They lead to the user's target program: load datasets from the
-   internet, filter and cross-join them from an interactive command line.
+   done before the release, Questions.md 35). The CLI, HTTP and table libraries
+   and the data shell that loads, filters and joins datasets from the internet
+   (the user's target program) are done. Next, in this order
+   ([Questions.md](Questions.md) 38): threads ([done](ThreadsDesign.md)), a
+   numerical array library then typed table columns, a user interface
+   (full-screen command line and window library), HTTP POST, headers and status
+   code, CSV separator detection and Latin-1, Unix-style options
+   (`--name value`, `-n 5`, keeping `name=value`), and a compact `gubid.json`
+   with one record per line. Do not ask about a release until the user raises it.
 
 The phases below are the earlier, longer-term order.
 

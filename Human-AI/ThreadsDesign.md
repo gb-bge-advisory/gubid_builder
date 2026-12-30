@@ -1,32 +1,35 @@
-# Threads: proposed design
+# Threads
 
-Status: proposal, nothing implemented. Accepted direction: separate memory per
-thread and message passing (step 8 of the language evolution).
+Separate memory per thread and message passing (step 8 of the language
+evolution; [Questions.md](Questions.md) 38). Usage is in
+[AuthoringGuide.md](AuthoringGuide.md#run-work-on-other-threads).
 
-## Operations (new native library 86, `tasks`)
+## Design
 
-| Operation | Meaning |
-|---|---|
-| `start(f, input) -> task` | run `f`, a `function(text) -> text`, on a new thread |
-| `wait(task) -> text` | wait for the result; raise here what `f` raised; free the task |
+- Tasks and channels are built-in operations of the `task` builder (`start`,
+  `wait`, `channel`, `send`, `receive`, `close`, `pending`), stored as collection
+  call nodes like the list operations. They need no new node kind.
+- The only messages are texts, copied when they cross threads. A task gets copies
+  of the numbers, texts, bytes and records its function reads; anything that could
+  be shared is refused when the program is built.
+- The runtime is C written in [gubid/data/runtime](../gubid/data/runtime):
+  `channels.c`, emitted when a program uses any task operation, and `tasks.c`,
+  emitted when it uses `start`. The compiler stores both as text constants. They
+  use `pthread` on Linux and macOS and Win32 threads on Windows.
+- The global variables of the list runtime and of the native libraries are
+  thread-local. Errors already travel through return values.
+- The end of a program closes every channel and waits for the remaining tasks,
+  so libraries are cleaned up after the last thread.
 
-The only messages are the input and the result, both immutable texts. A closure
-given to `start` may only have read `int64`, `float64`, `text` and records made
-of them; lists, maps, buffers and files are refused when the program is built.
-Channels between running tasks can be added later without changing these two.
+## Testing
 
-## What has to change
+[tests/cases/tasks.json](../tests/cases/tasks.json) covers results, captures,
+channels, errors and refusals. The generated programs were also run with
+ThreadSanitizer and AddressSanitizer.
 
-- The self-hosted compiler only (the Python compiler is frozen): accept a
-  function value as an argument of a native operation, and check the capture rule.
-- Runtime: the native libraries keep their allocations and handles in global
-  variables (`bytes.c`, `text-file.c`, `binary-file.c`, `process.c`,
-  `numeric-buffer.c`, `positioned-file.c`); they become thread-local. The code the
-  compiler emits for lists, maps and closures must be checked for shared state.
-  Errors already travel through return values, not global variables.
-- Threads are `pthread` on Linux and macOS and Win32 threads on Windows.
-- Tests: results, errors and many tasks at once, also with ThreadSanitizer.
+## Possible later work
 
-## First use
-
-The data shell could download several datasets at once.
+- A text queue has no limit; bounded channels and waiting on several channels
+  would need new operations.
+- Release at the end of a task what its library calls allocated.
+- The data shell could download several datasets at once.
