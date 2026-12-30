@@ -517,6 +517,12 @@ command-line library displays it as it is.
 | 7 | `sort(table, column)` | the rows in ascending order |
 | 8 | `head(table, count)` | the first rows |
 | 9 | `cross_join(left, right)` | every left row joined to every right row |
+| 10 | `summarize(table, column, by)` | count, sum, mean, min and max of a column |
+
+`summarize` gives one row for the whole table when `by` is empty, else one row
+for each value of the `by` column, in order of first appearance. Only cells that
+are numbers are counted; without any, mean, min and max are empty. Sum, mean,
+min and max are float64 text, such as `10.0`.
 
 `from_csv` takes a one-byte separator, honors double quotes and doubled quotes,
 skips a leading byte order mark and blank lines, and pads or cuts each row to the

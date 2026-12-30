@@ -58,6 +58,9 @@ class DataShellTests(unittest.TestCase):
                 "load gone http://127.0.0.1:1/",
                 "dance",
                 "",
+                "stats all qty",
+                "stats all qty by=city as=c",
+                "show c",
                 "quit",
             )) + "\n"
             result = subprocess.run([str(executable)], input=typed.encode(), cwd=directory, capture_output=True,
@@ -83,6 +86,10 @@ class DataShellTests(unittest.TestCase):
             "unknown command: dance (type help)\n",
             "",
         ])
+        self.assertEqual(answers[15].splitlines()[1].split(), ["2", "6.0", "3.0", "3.0", "3.0"])
+        self.assertEqual(answers[16], "c: 2 rows\n")
+        self.assertEqual([line.split()[:3] for line in answers[17].splitlines()[1:3]],
+                         [["Lille", "1", "3.0"], ["Nice", "1", "3.0"]])
 
 
 if __name__ == "__main__":

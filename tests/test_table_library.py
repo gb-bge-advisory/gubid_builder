@@ -13,7 +13,8 @@ ROOT = Path(__file__).resolve().parents[1]
 CC = shutil.which("cc") or shutil.which("gcc")
 AR = shutil.which("ar")
 MANIFEST = "out/compiled-data/table.library.json"
-EXPORTS = ("from_csv", "rows", "columns", "cell", "select", "filter", "sort", "head", "cross_join")
+EXPORTS = ("from_csv", "rows", "columns", "cell", "select", "filter", "sort", "head", "cross_join",
+           "summarize")
 CSV = ('\ufeffname;city;qty\r\n'
        '"Durand; Léa";Paris;10\r\n'
        '\r\n'
@@ -48,6 +49,8 @@ def client():
     shown.append(call("select", call("head", data(), {"int": 2}), text("qty,name")))
     cities = call("from_csv", text("city,area\nParis,105\nLyon,48\n"), text(","))
     shown.append(call("cross_join", call("head", data(), {"int": 1}), cities))
+    shown.append(call("summarize", data(), text("qty"), text("")))
+    shown.append(call("summarize", data(), text("qty"), text("city")))
     statements = [{"op": "local", "as": "data", "type": 5, "initial": call("from_csv", text(CSV), text(";")),
                    "intention": "The table."}]
     for index, value in enumerate(shown):
@@ -97,6 +100,12 @@ class TableLibraryTests(unittest.TestCase):
             "name\tcity\tqty\tcity_2\tarea\n"
             "Durand; Léa\tParis\t10\tParis\t105\n"
             "Durand; Léa\tParis\t10\tLyon\t48\n",
+            "count\tsum\tmean\tmin\tmax\n3\t21.5\t7.166666666666667\t2.5\t10.0\n",
+            "city\tcount\tsum\tmean\tmin\tmax\n"
+            "Paris\t1\t10.0\t10.0\t10.0\t10.0\n"
+            "Lyon Sud\t1\t9.0\t9.0\t9.0\t9.0\n"
+            "Nice\t0\t0.0\t\t\t\n"
+            "Lyon\t1\t2.5\t2.5\t2.5\t2.5\n",
         ]
         parts = output.split("--\n")
         for index, (got, wanted) in enumerate(zip(parts, expected)):
