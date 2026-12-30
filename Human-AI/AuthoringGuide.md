@@ -446,6 +446,39 @@ Limits: only int64, text, bytes and float64 signatures can be imported (not
 records or handles); exception types defined by a library cannot be caught by
 name in another one.
 
+## Write an interactive command line
+
+The command-line library, written in GUBID, reads and splits what the user types
+and aligns output. Build it once, from its batch
+[libraries/cli.json](../libraries/cli.json):
+
+```text
+gubid store-init cli-source
+gubid graph-apply cli-source libraries/cli.json
+gubid library-build cli-source --name cli
+```
+
+Then import what the program needs and give the manifest to `build`:
+
+```text
+{"op":"library_function","as":"command","manifest":"build/compiled-data/cli.library.json","external_id":1}
+gubid build PROGRAM --name NEW-NAME --library build/compiled-data/cli.library.json
+```
+
+| ID | Function | Result |
+|---|---|---|
+| 1 | `command(prompt)` | the line typed after the prompt; `quit` at the end of input |
+| 2 | `ask(question)` | the answer; empty text at the end of input |
+| 3 | `word_count(line)` | the number of words |
+| 4 | `word(line, index)` | one word from 0, or empty text |
+| 5 | `option(line, name)` | the value of a `name=value` word, or empty text |
+| 6 | `table(rows)` | rows (newlines) of cells (tabs) aligned in columns |
+
+Words are separated by spaces or tabs; double quotes keep spaces in a word, as
+in `name="John Smith"`. The program decides what each command does: loop while
+the command is not `quit`, and compare `word(line, 0)` with the command names
+using bytes operation `8` (`equals`), or keep a map from name to function.
+
 ## A complete example
 
 In an empty database (`store-init program`), this batch creates a library that

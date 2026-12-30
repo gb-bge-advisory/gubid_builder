@@ -45,8 +45,10 @@ def native_reference():
 def release_documents():
     """The text files of the archive, with links that point inside it."""
     guide = (ROOT / "Human-AI" / "AuthoringGuide.md").read_text(encoding="utf-8")
+    guide = guide.replace("../tests/cases", "examples").replace("tests/cases", "examples")
     documents = {
-        "AUTHORING.md": guide.replace("../tests/cases", "examples").replace("tests/cases", "examples"),
+        "AUTHORING.md": guide.replace("../libraries/", "libraries/"),
+        "libraries/cli.json": (ROOT / "libraries" / "cli.json").read_text(encoding="utf-8"),
         "LibraryReference.md": native_reference(),
         "CBindings.md": (ROOT / "Human-AI" / "CBindings.md").read_text(encoding="utf-8"),
     }
@@ -86,6 +88,7 @@ def package(output, *, cc=None):
     with tempfile.TemporaryDirectory() as temp:
         folder = Path(temp, name)
         (folder / "examples").mkdir(parents=True)
+        (folder / "libraries").mkdir()
         for relative, text in release_documents().items():
             (folder / relative).write_text(text, encoding="utf-8", newline="\n")
         compile_gubid(folder / EXECUTABLE, cc)
@@ -132,8 +135,11 @@ def verify(archive):
             print(run(gubid, "test", path.relative_to(folder)), end="")
         (folder / "every-operation.json").write_text(json.dumps(import_every_operation(folder)),
                                                      encoding="utf-8")
-        run(gubid, "store-init", "libraries")
-        run(gubid, "graph-apply", "libraries", "every-operation.json", "--preview", "--brief")
+        run(gubid, "store-init", "imports")
+        run(gubid, "graph-apply", "imports", "every-operation.json", "--preview", "--brief")
+        run(gubid, "store-init", "cli-source")
+        run(gubid, "graph-apply", "cli-source", "libraries/cli.json", "--brief")
+        run(gubid, "library-build", "cli-source", "--name", "cli")
 
 
 def import_every_operation(folder):

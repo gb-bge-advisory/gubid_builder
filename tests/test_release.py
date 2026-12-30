@@ -38,8 +38,9 @@ class ReleaseArchiveTests(unittest.TestCase):
             batch = import_every_operation(folder)
             self.assertIn(85, {operation["library_id"] for operation in batch["operations"]})
             (folder / "every-operation.json").write_text(json.dumps(batch), encoding="utf-8")
-            gubid("store-init", "libraries")
-            gubid("graph-apply", "libraries", "every-operation.json", "--preview", "--brief")
+            gubid("store-init", "imports")
+            gubid("graph-apply", "imports", "every-operation.json", "--preview", "--brief")
+            self.assertTrue((folder / "libraries" / "cli.json").is_file())
             with self.assertRaisesRegex(SystemExit, "already exists"):
                 package(Path(temp, "out"), cc=CC)
 

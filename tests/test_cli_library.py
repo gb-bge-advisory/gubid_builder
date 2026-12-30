@@ -1,0 +1,78 @@
+"""The command-line library shipped in libraries/cli.json, used by an interactive program."""
+import json
+from pathlib import Path
+import shutil
+import subprocess
+import tempfile
+import unittest
+
+from tests.seed import build_gubid
+from tests.test_c_bindings import Workspace, call, program, say
+
+
+ROOT = Path(__file__).resolve().parents[1]
+CC = shutil.which("cc") or shutil.which("gcc")
+AR = shutil.which("ar")
+EXPORTS = {"command": 1, "ask": 2, "word_count": 3, "word": 4, "option": 5, "table": 6}
+
+
+def repl():
+    """Echo each command's words and options until `quit`, then print a table."""
+    def show(name, block, position, value):
+        return {**say(name, value), "block": block, "position": position}
+
+    setup = [
+        {"op": "ensure_builtins", "ids": [19, 23]},
+        {"op": "standard_function", "as": "as_bytes", "library_id": 3, "external_id": 10},
+        {"op": "standard_function", "as": "equals", "library_id": 3, "external_id": 8},
+        {"op": "node", "as": "turn", "kind": 4},
+    ]
+    command = {"var": "typed"}
+    turn = [
+        show("first", "turn", 1, call("word", command, {"int": 1})),
+        show("sep1", "turn", 2, {"text": "|"}),
+        show("named", "turn", 3, call("option", command, {"text": "limit"})),
+        show("sep2", "turn", 4, {"text": "|"}),
+        show("counted", "turn", 5, call("format", call("word_count", command))),
+        show("end", "turn", 6, {"text": "\n"}),
+    ]
+    condition = {"equal": [call("equals", call("as_bytes", command), call("as_bytes", {"text": "quit"})),
+                           {"int": 0}]}
+    statements = [
+        {"op": "local", "as": "typed", "type": 5, "initial": call("command", {"text": "> "}),
+         "intention": "Command being run."},
+        {"op": "while", "as": "loop", "condition": condition, "body": "turn", "break_as": "stop",
+         "continue_as": "next"},
+        say("asked", call("ask", {"text": "Name? "})),
+        say("gap", {"text": "\n"}),
+        say("aligned", call("table", {"text": "name\tqty\néclair\t3\nx\t12\n"})),
+    ]
+    again = {"op": "assign", "as": "reread", "variable": "typed", "value": call("command", {"text": "> "}),
+             "block": "turn", "position": 7}
+    batch = program(statements, [(name, "out/compiled-data/cli.library.json", number)
+                                 for name, number in EXPORTS.items()], setup)
+    batch["operations"] += [*turn, again]
+    return batch
+
+
+@unittest.skipUnless(CC and AR, "C toolchain required")
+class CliLibraryTests(unittest.TestCase):
+    def test_interactive_program(self):
+        with tempfile.TemporaryDirectory() as directory:
+            tool = build_gubid(Path(directory, "tool"), cc=CC, ar=AR)
+            workspace = Workspace(directory, tool)
+            library = json.loads((ROOT / "libraries" / "cli.json").read_text(encoding="utf-8"))
+            manifest = workspace.library("cli", library)
+            workspace.gubid("store-init", "app")
+            workspace.apply("app", repl())
+            workspace.gubid("build", "app", "--name", "app", "--output", "out", "--library", manifest)
+            executable = next(p for p in Path(directory, "out", "test-versions").iterdir()
+                              if p.stem.endswith("app") and p.suffix in ("", ".exe"))
+            typed = 'show "big red" limit=5 x\r\n\nlimit= a="b c" limit=7\nquit\nAda'
+            result = subprocess.run([str(executable)], input=typed.encode(), capture_output=True, check=True)
+            self.assertEqual(result.stdout.decode().replace("\r\n", "\n"),
+                             "> big red|5|4\n"
+                             "> ||0\n"
+                             "> a=b c|7|3\n"
+                             "> Name? Ada\n"
+                             "name    qty\néclair  3\nx       12\n")

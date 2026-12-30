@@ -172,6 +172,25 @@ class StandardLibraryTests(unittest.TestCase):
                 "SELECT id FROM raw_nodes WHERE id = ?", (local_id,)
             ).fetchone())
 
+    def test_native_compiler_manifests_list_every_catalog_function(self):
+        # The compiler holds each export list as a constant; adding a function must extend it.
+        document = json.loads((Path(__file__).resolve().parents[1] / "gubid" / "data" / "tools"
+                               / "gubid.json").read_text(encoding="utf-8"))
+        listed = {}
+        for constant in document["text_constants"]:
+            value = constant["value"]
+            if value.startswith('"abi":"gubid-') and '"exports":' in value:
+                item = json.loads("{" + value + "}")
+                listed[item["abi"]] = item["exports"]
+        checked = set()
+        for entry in catalog()["libraries"]:
+            if entry.get("abi") in listed:
+                checked.add(entry["library_id"])
+                with self.subTest(library=entry["library_id"]):
+                    self.assertEqual(listed[entry["abi"]],
+                                     sorted(item["external_id"] for item in entry["functions"]))
+        self.assertLessEqual({3, 6, 84, 85}, checked)
+
     def test_buffer_functions_are_available_only_in_bundle_seven(self):
         for version, expected in ((5, False), (6, False), (7, True)):
             entry = next(item for item in catalog(version)["libraries"] if item["library_id"] == 6)
