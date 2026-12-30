@@ -48,12 +48,13 @@ def release_documents():
     guide = guide.replace("../tests/cases", "examples").replace("tests/cases", "examples")
     documents = {
         "AUTHORING.md": guide.replace("../libraries/", "libraries/"),
-        "libraries/cli.json": (ROOT / "libraries" / "cli.json").read_text(encoding="utf-8"),
         "LibraryReference.md": native_reference(),
         "CBindings.md": (ROOT / "Human-AI" / "CBindings.md").read_text(encoding="utf-8"),
     }
     for name in ("README.md", "SKILL.md", "hello.json"):
         documents[name] = (ROOT / "release" / name).read_text(encoding="utf-8")
+    for path in sorted((ROOT / "libraries").glob("*.json")):
+        documents[f"libraries/{path.name}"] = path.read_text(encoding="utf-8")
     for path in sorted((ROOT / "tests" / "cases").glob("*.json")):
         documents[f"examples/{path.name}"] = path.read_text(encoding="utf-8")
     for name in ("LICENSE", "NOTICE"):
@@ -137,9 +138,11 @@ def verify(archive):
                                                      encoding="utf-8")
         run(gubid, "store-init", "imports")
         run(gubid, "graph-apply", "imports", "every-operation.json", "--preview", "--brief")
-        run(gubid, "store-init", "cli-source")
-        run(gubid, "graph-apply", "cli-source", "libraries/cli.json", "--brief")
-        run(gubid, "library-build", "cli-source", "--name", "cli")
+        # Only the CLI library builds without a third-party C library; the others are only checked.
+        for path in sorted((folder / "libraries").glob("*.json")):
+            run(gubid, "store-init", f"source-{path.stem}")
+            run(gubid, "graph-apply", f"source-{path.stem}", f"libraries/{path.name}", "--brief")
+        run(gubid, "library-build", "source-cli", "--name", "cli")
 
 
 def import_every_operation(folder):

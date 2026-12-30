@@ -479,6 +479,25 @@ in `name="John Smith"`. The program decides what each command does: loop while
 the command is not `quit`, and compare `word(line, 0)` with the command names
 using bytes operation `8` (`equals`), or keep a map from name to function.
 
+## Download from the internet
+
+The HTTP library, written in GUBID, calls `libcurl`. Building it, or a program
+that imports it, needs the `libcurl` development files: `libcurl4-openssl-dev`
+on Debian and Ubuntu, `mingw-w64-ucrt-x86_64-curl` in MSYS2; macOS has them.
+Build it from [libraries/http.json](../libraries/http.json) as the command-line
+library above (`--name http`).
+
+| ID | Function | Result |
+|---|---|---|
+| 1 | `download(url, path)` | 0; writes the answer to the file, replacing it |
+| 2 | `read_text(path)` | the whole UTF-8 file |
+| 3 | `get(url)` | the answer as text |
+
+Redirects are followed. An HTTP error status, a network error or a file that
+cannot be written raises `other_io` (`12`); a failed `download` may leave a
+partial file. `get` needs a writable current folder. Requests are GET only. On
+Windows, give `download` an ASCII path.
+
 ## A complete example
 
 In an empty database (`store-init program`), this batch creates a library that

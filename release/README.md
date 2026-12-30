@@ -15,7 +15,7 @@ compiles it to native code through C.
 | `LibraryReference.md` | The standard library operations |
 | `CBindings.md` | Calling C functions from a GUBID library |
 | `hello.json`, `examples/` | Batches and test cases |
-| `libraries/` | Libraries written in GUBID: the command-line library |
+| `libraries/` | Libraries written in GUBID: command line and HTTP |
 | `LICENSE`, `NOTICE` | Apache License 2.0 |
 
 ## Requirements
@@ -27,6 +27,8 @@ and `ar`:
 - macOS: the Xcode command line tools (`xcode-select --install`).
 - Windows: MinGW-w64 GCC, for example from MSYS2 (UCRT64), with its `bin` folder
   on `PATH`.
+
+Programs that use the HTTP library also need `libcurl` (see `AUTHORING.md`).
 
 ## First program
 
