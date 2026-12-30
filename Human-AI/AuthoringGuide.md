@@ -593,6 +593,41 @@ An unknown column or operator raises `not_found` (`10`); a row that does not
 exist or a longer separator raises `bounds` (`16`). A comma cannot be part of a
 name given to `select`.
 
+## Compute with numerical arrays
+
+The array library, written in GUBID, needs no C library. Build it from
+[libraries/array.json](../libraries/array.json) as the command-line library
+above (`--name array`). An array is an int64 handle on a fixed number of
+float64 elements; positions count from 0.
+
+| ID | Function | Result |
+|---|---|---|
+| 1 | `array(count)` | a new array of zeros |
+| 2 | `length_of(a)` | the number of elements |
+| 3 | `get_at(a, index)` | one element |
+| 4 | `set_at(a, index, value)` | changes one element |
+| 5 | `release(a)` | frees the array |
+| 6 | `range(start, step, count)` | `start`, `start + step`, ... |
+| 7 | `from_text(text, separator)` | the numbers of a text; empty text gives an empty array |
+| 8 | `to_text(a, separator)` | the numbers in their shortest exact form |
+| 9–12 | `add_arrays`, `subtract_arrays`, `multiply_arrays`, `divide_arrays` `(a, b)` | element by element |
+| 13–14 | `add_number`, `multiply_number` `(a, number)` | the number applied to every element |
+| 15–18 | `sum`, `mean`, `minimum`, `maximum` `(a)` | one number |
+| 19 | `dot(a, b)` | the sum of the element products |
+| 20 | `deviation(a)` | the population standard deviation |
+| 21 | `cumulative_sum(a)` | running totals |
+| 22 | `slice(a, start, count)` | a copy of consecutive elements |
+| 23 | `sorted(a)` | a copy in ascending order |
+| 24 | `mask(a, operator, number)` | 1 where `element operator number` is true, else 0 (`=`, `!=`, `<`, `<=`, `>`, `>=`) |
+| 25 | `select(a, mask)` | the elements where the mask is not 0 |
+| 26 | `apply(a, name)` | `negate`, `abs`, `sqrt`, `exp`, `log`, `floor`, `ceiling` or `round` on every element |
+
+Every function that returns an array makes a new one; release it when it is no
+longer used. A position outside the array, or two arrays of different lengths,
+raises `bounds` (`16`); `mean`, `minimum` and `maximum` of an empty array too.
+An unknown operator or function name raises `not_found` (`10`), and `sqrt` or
+`log` outside their domain raise as the float64 functions do.
+
 ## A complete application: the data shell
 
 [applications/data_shell.json](../applications/data_shell.json) is a program
