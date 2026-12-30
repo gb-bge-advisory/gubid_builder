@@ -52,6 +52,9 @@ its exports.
 | `bytes` | `bytes` | a copy of `result_length` bytes |
 | `void` | `int64` | 0, or the `out_handle` |
 
+`TYPE` is a C type name, or `struct NAME` for a structure without a `typedef`
+(`handle:struct curl_slist`).
+
 A handle is an `int64` that carries the C type. Using a released handle, or a
 handle of another type, raises `bounds`. A library that wraps something that
 must be released exports a function for it that uses `close:TYPE`.

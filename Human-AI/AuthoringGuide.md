@@ -491,7 +491,7 @@ in `name="John Smith"`. The program decides what each command does: loop while
 the command is not `quit`, and compare `word(line, 0)` with the command names
 using bytes operation `8` (`equals`), or keep a map from name to function.
 
-## Download from the internet
+## Download from the internet and call web services
 
 The HTTP library, written in GUBID, calls `libcurl`. Building it, or a program
 that imports it, needs the `libcurl` development files: `libcurl4-openssl-dev`
@@ -504,11 +504,20 @@ library above (`--name http`).
 | 1 | `download(url, path)` | 0; writes the answer to the file, replacing it |
 | 2 | `read_text(path)` | the whole UTF-8 file |
 | 3 | `get(url)` | the answer as text |
+| 4 | `send(method, url, headers, body)` | an answer (text) to read with 5 to 7 |
+| 5 | `status(answer)` | the status, such as `200` or `404` |
+| 6 | `header(answer, name)` | a response header, in any case; empty when absent |
+| 7 | `body(answer)` | the body of the answer |
+| 8 | `post(url, content_type, body)` | the body answered to a POST |
 
-Redirects are followed. An HTTP error status, a network error or a file that
-cannot be written raises `other_io` (`12`); a failed `download` may leave a
-partial file. `get` needs a writable current folder. Requests are GET only. On
-Windows, give `download` an ASCII path.
+`method` is `GET`, `POST`, `PUT`, `PATCH`, `DELETE` or `HEAD`; `headers` is
+lines such as `Accept: text/csv` separated by newlines, or empty; an empty
+`body` sends none. Redirects are followed. A network error or a file that cannot
+be written raises `other_io` (`12`). An HTTP error status raises it for
+`download`, `get` and `post`, not for `send`: test `status`. A failed
+`download` may leave a partial file. `get`, `send` and `post` need a writable
+current folder, and answers must be UTF-8 text without NUL (use `download` for
+binary files). On Windows, give `download` an ASCII path.
 
 ## Run work on other threads
 
