@@ -61,10 +61,15 @@ class DataShellTests(unittest.TestCase):
                 "stats all qty",
                 "stats all qty by=city as=c",
                 "show c",
+                "save c out.csv",
+                "save c missing/out.csv",
                 "quit",
             )) + "\n"
             result = subprocess.run([str(executable)], input=typed.encode(), cwd=directory, capture_output=True,
                                     check=True, env={**os.environ, "no_proxy": "127.0.0.1"})
+            saved = Path(directory, "out.csv").read_text(encoding="utf-8").splitlines()
+        self.assertEqual([line.split(",")[:3] for line in saved],
+                         [["city", "count", "sum"], ["Lille", "1", "3.0"], ["Nice", "1", "3.0"]])
         output = result.stdout.decode().replace("\r\n", "\n").split("data> ")
         self.assertEqual(output[0], "GUBID data shell. Type help.\n")
         answers = output[1:]
@@ -90,6 +95,7 @@ class DataShellTests(unittest.TestCase):
         self.assertEqual(answers[16], "c: 2 rows\n")
         self.assertEqual([line.split()[:3] for line in answers[17].splitlines()[1:3]],
                          [["Lille", "1", "3.0"], ["Nice", "1", "3.0"]])
+        self.assertEqual(answers[18:20], ["out.csv: 2 rows written\n", "cannot write it\n"])
 
 
 if __name__ == "__main__":

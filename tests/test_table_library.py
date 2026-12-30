@@ -14,7 +14,7 @@ CC = shutil.which("cc") or shutil.which("gcc")
 AR = shutil.which("ar")
 MANIFEST = "out/compiled-data/table.library.json"
 EXPORTS = ("from_csv", "rows", "columns", "cell", "select", "filter", "sort", "head", "cross_join",
-           "summarize")
+           "summarize", "to_csv")
 CSV = ('\ufeffname;city;qty\r\n'
        '"Durand; Léa";Paris;10\r\n'
        '\r\n'
@@ -51,6 +51,9 @@ def client():
     shown.append(call("cross_join", call("head", data(), {"int": 1}), cities))
     shown.append(call("summarize", data(), text("qty"), text("")))
     shown.append(call("summarize", data(), text("qty"), text("city")))
+    # to_csv then from_csv gives the table back; commas, quotes and a lone empty cell need quotes.
+    shown.append(call("from_csv", call("to_csv", data()), text(",")))
+    shown.append(call("to_csv", text('a\nx,y\nsay "hi"\n\n')))
     statements = [{"op": "local", "as": "data", "type": 5, "initial": call("from_csv", text(CSV), text(";")),
                    "intention": "The table."}]
     for index, value in enumerate(shown):
@@ -106,6 +109,8 @@ class TableLibraryTests(unittest.TestCase):
             "Lyon Sud\t1\t9.0\t9.0\t9.0\t9.0\n"
             "Nice\t0\t0.0\t\t\t\n"
             "Lyon\t1\t2.5\t2.5\t2.5\t2.5\n",
+            TABLE,
+            'a\n"x,y"\n"say ""hi"""\n""\n',
         ]
         parts = output.split("--\n")
         for index, (got, wanted) in enumerate(zip(parts, expected)):

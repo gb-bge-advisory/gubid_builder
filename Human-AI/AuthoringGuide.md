@@ -307,7 +307,8 @@ Examples: [tests/cases/owned.json](../tests/cases/owned.json).
 - `c_call` (libraries only, `gubid graph-apply`): call a C function;
   arguments and modes in [CBindings.md](CBindings.md).
 - `intention`: `node`, `value`. `signature_intentions`: `function`,
-  `parameters`, `result`.
+  `parameters`, `result`. `constant`: `node`, `value` (replaces the stored
+  value of a constant or field node).
 - `replace_body` (`gubid graph-apply` only): `function` (its ID), `body_as`;
   optional `return_as`, `return_argument_as` and `arguments` (one alias per
   parameter). It deletes the statements of the function's body so that the
@@ -518,6 +519,7 @@ command-line library displays it as it is.
 | 8 | `head(table, count)` | the first rows |
 | 9 | `cross_join(left, right)` | every left row joined to every right row |
 | 10 | `summarize(table, column, by)` | count, sum, mean, min and max of a column |
+| 11 | `to_csv(table)` | the table as comma-separated CSV, quoted where needed |
 
 `summarize` gives one row for the whole table when `by` is empty, else one row
 for each value of the `by` column, in order of first appearance. Only cells that
@@ -541,7 +543,8 @@ name given to `select`.
 
 [applications/data_shell.json](../applications/data_shell.json) is a program
 written in GUBID that uses the three libraries above: it loads CSV from the web
-or from files and explores it from a command line. Build the libraries as
+or from files, explores it from a command line and saves results with
+`save NAME FILE`. Type `help` for all commands. Build the libraries as
 `cli`, `http` and `table`, then in the same folder:
 
 ```text
@@ -623,7 +626,8 @@ exports one function using a temporary buffer.
 
 - **Insert a statement** before position `P` of a block: first
   `{"op":"shift_edges","source":BLOCK,"start":P,"delta":1}`, then add the
-  statement at position `P`.
+  statement at position `P`. `function-show --ids` names the blocks;
+  `gubid inspect PROGRAM BLOCK` lists their statements with positions.
 - **Replace an expression** of a node: find its edge ID with
   `gubid inspect PROGRAM NODE` (lines `edge ID kind K position P -> node N`),
   then `{"op":"remove_edge","id":EDGE}` and
