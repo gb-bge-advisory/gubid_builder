@@ -86,10 +86,10 @@ class InspectorTests(unittest.TestCase):
                         lines.append({"integer": f"value: {value}", "text": f'value: "{value}"',
                                       "bytes": f"value: bytes {value.hex() if label == 'bytes' else ''}"}[label])
                 edges = []
-                for edge_kind, position, target in connection.execute(
-                        "SELECT kind, position, target_id FROM edges WHERE source_id = ?", (node,)):
+                for edge_id, edge_kind, position, target in connection.execute(
+                        "SELECT id, kind, position, target_id FROM edges WHERE source_id = ?", (node,)):
                     text = values("SELECT intention FROM raw_nodes WHERE id = ?", target)[0]
-                    edges.append(f"edge kind {edge_kind} position {position} -> node {target}: {text}")
+                    edges.append(f"edge {edge_id} kind {edge_kind} position {position} -> node {target}: {text}")
                 status, output, error = inspect(str(node))
                 output = output.split("\n")[:-1]
                 self.assertEqual((status, output[:len(lines)], sorted(output[len(lines):]), error),
