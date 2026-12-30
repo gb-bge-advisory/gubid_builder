@@ -39,6 +39,21 @@ class BehaviourCaseTests(unittest.TestCase):
                 self.assertEqual(done.returncode, 0, done.stdout.decode(errors="replace"))
                 self.assertIn(f"{count} cases, 0 failed".encode(), done.stdout)
 
+    def test_binding_a_standard_function_keeps_a_newer_language_version(self):
+        def apply(operations):
+            batch = {"format": "gubid-graph-batch", "version": 1, "profile": "executable", "semantic": True,
+                     "operations": operations}
+            (self.root / "batch.json").write_text(json.dumps(batch), encoding="utf-8")
+            done = subprocess.run([self.program, "graph-apply", "program", "batch.json"], cwd=self.root,
+                                  capture_output=True)
+            self.assertEqual(done.returncode, 0, done.stderr.decode(errors="replace"))
+
+        subprocess.run([self.program, "store-init", "program"], cwd=self.root, check=True, capture_output=True)
+        cases = json.loads((CASES / "lists.json").read_text(encoding="utf-8"))["cases"]
+        apply(cases[0]["batch"]["operations"])
+        apply([{"op": "standard_function", "as": "format", "library_id": 84, "external_id": 6,
+                "parameters": ["Number."], "result": "Text."}])
+
     def test_reports_each_way_a_case_fails(self):
         program = json.loads((CASES / "language.json").read_text(encoding="utf-8"))["cases"][0]["batch"]
         cases = [

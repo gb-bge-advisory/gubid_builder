@@ -1,7 +1,8 @@
 # Lists and maps: design
 
 Decisions of the user: [Questions.md](Questions.md) 30 and 33. Written once, in
-GUBID ([PythonFreeze.md](PythonFreeze.md)). Not implemented yet.
+GUBID ([PythonFreeze.md](PythonFreeze.md)). Lists are implemented; maps are
+not yet.
 
 ## Semantics
 
@@ -16,27 +17,30 @@ GUBID ([PythonFreeze.md](PythonFreeze.md)). Not implemented yet.
 
 ## Nodes
 
-Three new kinds, so that each new operation costs no new kind:
+Kinds, so that each new operation costs no new kind:
 
 | Kind | ID | Edges by position | Meaning |
 |------|----|-------------------|---------|
 | `LIST_TYPE` | 42 | references: 0 the element type | A list type |
-| `MAP_TYPE` | 43 | references: 0 the key type, 1 the value type | A map type |
+| `MAP_TYPE` | 43 | references: 0 the key type, 1 the value type | A map type (not implemented) |
 | `COLLECTION_CALL` | 44 | reference: 0 the collection type; containment: 1 an operation code, 2..n the arguments | One list or map operation |
 
-List operations: new, push, get, set, length, remove, copy, release. Map
-operations: new, set, get, contains, remove, length, keys (a list), copy,
-release.
+List operation codes: 0 new, 1 push, 2 get, 3 set, 4 length, 5 remove, 6 copy,
+7 release. Map operations (planned): new, set, get, contains, remove, length,
+keys (a list), copy, release.
 
 ## C
 
-One native runtime stores elements as fixed-size byte blocks, so it serves every
-element type; the compiler emits a `typedef` per element type and copies values
-in and out. Handles use the existing stale-handle detection of numeric buffers.
+The runtime is written as C text into the program that has a list type. A list
+value is a pointer to a store plus its generation; released stores are reused
+and a stale handle raises `bounds`. Elements are stored as fixed-size byte
+blocks, so one runtime serves every element type; the compiler emits one
+`typedef` per list type.
 
 ## Slices
 
 1. Runtime and lists, with `graph-apply` operations, `function-show` and cases.
+   **Done** (language version 28; [AuthoringGuide.md](AuthoringGuide.md)).
 2. Maps.
 3. Sorting, filtering and mapping with function values.
 4. Closures (see [FunctionValues.md](FunctionValues.md)): handles released

@@ -103,9 +103,9 @@ A record is an aggregate type with named fields. Declare the fields inside
 `aggregate_get` and `aggregate_set`, so no program counts positions:
 
 ```text
-{"op":"ensure_builtins","ids":[1,3,113,116]}
+{"op":"ensure_builtins","ids":[1,5,113,116]}
 {"op":"aggregate_type","as":"item","intention":"One stock line.","fields":[
-  {"as":"item_name","name":"name","type":3,"intention":"Product name."},
+  {"as":"item_name","name":"name","type":5,"intention":"Product name."},
   {"as":"item_count","name":"count","type":1,"intention":"Units in stock."}]}
 {"op":"aggregate_value","as":"first","type":"item","values":["some_text","some_int"]}
 {"op":"aggregate_get","as":"held","value":"first","index":"item_count"}
@@ -124,7 +124,7 @@ A variant value is exactly one of the named cases of its type; a case may carry
 data of one type. An optional value is a variant with two cases:
 
 ```text
-{"op":"ensure_builtins","ids":[1,3,113,116]}
+{"op":"ensure_builtins","ids":[1,113,116]}
 {"op":"variant_type","as":"maybe","intention":"A count, or nothing.","cases":[
   {"as":"none_case","name":"none","intention":"No count."},
   {"as":"some_case","name":"some","type":1,"intention":"The count."}]}
@@ -161,6 +161,38 @@ values cannot capture variables yet, cannot be compared, and cannot cross
 library boundaries. They need language version 27 and the compiler of this
 repository (the frozen Python tools do not read them). Examples:
 [tests/cases/functions.json](../tests/cases/functions.json).
+
+## Lists
+
+A list type names its element type. Each operation is one `list` operation,
+used as an expression or, with `block` and `position`, as a statement:
+
+```text
+{"op":"list_type","as":"numbers","element":1,"intention":"Numbers."}
+{"op":"list","as":"made","do":"new","type":"numbers","args":[]}
+{"op":"local","as":"values","type":"numbers","initial":"made","block":"body","position":0,"intention":"Values."}
+{"op":"list","as":"add","do":"push","type":"numbers","args":[{"var":"values"},{"int":7}],"block":"body","position":1}
+{"op":"list","as":"head","do":"get","type":"numbers","args":[{"var":"values"},{"int":0}]}
+```
+
+| `do` | `args` | Value |
+|------|--------|-------|
+| `new` | none | an empty list |
+| `push` | list, element | 0 |
+| `get` | list, index | the element |
+| `set` | list, index, element | 0 |
+| `length` | list | number of elements |
+| `remove` | list, index | 0 |
+| `copy` | list | a new list with the same elements |
+| `release` | list | 0 |
+
+Indexes start at 0. An index outside the list, or any use of a released list,
+raises `bounds` (`16`). Assigning or passing a list shares it; `copy` is shallow,
+so lists inside are still shared. Release each list you create when done with
+it. Elements may be numbers, booleans, text, bytes, records, variants,
+function values or lists, never file or buffer handles. Lists cannot cross
+library boundaries. They need language version 28 and the compiler of this
+repository. Examples: [tests/cases/lists.json](../tests/cases/lists.json).
 
 ### Functions, exports and imports
 
