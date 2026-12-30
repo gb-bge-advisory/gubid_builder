@@ -16,6 +16,7 @@ compiles it to native code through C.
 | `CBindings.md` | Calling C functions from a GUBID library |
 | `hello.json`, `examples/` | Batches and test cases |
 | `libraries/` | Libraries written in GUBID: command line, HTTP, CSV and tables |
+| `applications/` | A program written in GUBID: the interactive data shell |
 | `LICENSE`, `NOTICE` | Apache License 2.0 |
 
 ## Requirements

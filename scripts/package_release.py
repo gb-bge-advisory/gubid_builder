@@ -47,7 +47,7 @@ def release_documents():
     guide = (ROOT / "Human-AI" / "AuthoringGuide.md").read_text(encoding="utf-8")
     guide = guide.replace("../tests/cases", "examples").replace("tests/cases", "examples")
     documents = {
-        "AUTHORING.md": guide.replace("../libraries/", "libraries/"),
+        "AUTHORING.md": guide.replace("../libraries/", "libraries/").replace("../applications/", "applications/"),
         "LibraryReference.md": native_reference(),
         "CBindings.md": (ROOT / "Human-AI" / "CBindings.md").read_text(encoding="utf-8"),
     }
@@ -55,6 +55,8 @@ def release_documents():
         documents[name] = (ROOT / "release" / name).read_text(encoding="utf-8")
     for path in sorted((ROOT / "libraries").glob("*.json")):
         documents[f"libraries/{path.name}"] = path.read_text(encoding="utf-8")
+    for path in sorted((ROOT / "applications").glob("*.json")):
+        documents[f"applications/{path.name}"] = path.read_text(encoding="utf-8")
     for path in sorted((ROOT / "tests" / "cases").glob("*.json")):
         documents[f"examples/{path.name}"] = path.read_text(encoding="utf-8")
     for name in ("LICENSE", "NOTICE"):
@@ -90,6 +92,7 @@ def package(output, *, cc=None):
         folder = Path(temp, name)
         (folder / "examples").mkdir(parents=True)
         (folder / "libraries").mkdir()
+        (folder / "applications").mkdir()
         for relative, text in release_documents().items():
             (folder / relative).write_text(text, encoding="utf-8", newline="\n")
         compile_gubid(folder / EXECUTABLE, cc)

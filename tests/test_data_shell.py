@@ -1,0 +1,89 @@
+"""The target program in applications/data_shell.json: web datasets explored from a command line."""
+from http.server import ThreadingHTTPServer
+import json
+import os
+from pathlib import Path
+import shutil
+import subprocess
+import tempfile
+import threading
+import unittest
+
+from tests.seed import build_gubid
+from tests.test_c_bindings import Workspace, headers_present
+from tests.test_http_library import BODY, Handler
+
+
+ROOT = Path(__file__).resolve().parents[1]
+CC = shutil.which("cc") or shutil.which("gcc")
+AR = shutil.which("ar")
+LIBRARIES = ("cli", "http", "table")
+
+
+@unittest.skipUnless(CC and AR and headers_present("curl/curl.h", ["curl"]), "C toolchain and libcurl required")
+class DataShellTests(unittest.TestCase):
+    def test_session(self):
+        server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        self.addCleanup(server.server_close)
+        self.addCleanup(server.shutdown)
+        self.assertEqual(BODY.decode(), "name;qty\néclair;3\n")
+        with tempfile.TemporaryDirectory() as directory:
+            workspace = Workspace(directory, build_gubid(Path(directory, "tool"), cc=CC, ar=AR))
+            manifests = []
+            for name in LIBRARIES:
+                workspace.gubid("store-init", name + "-source")
+                workspace.gubid("graph-apply", name + "-source", str(ROOT / "libraries" / f"{name}.json"))
+                workspace.gubid("library-build", name + "-source", "--name", name)
+                manifests += ["--library", f"build/compiled-data/{name}.library.json"]
+            workspace.gubid("store-init", "app")
+            workspace.gubid("graph-apply", "app", str(ROOT / "applications" / "data_shell.json"), "--brief")
+            workspace.gubid("build", "app", "--name", "app", *manifests)
+            executable = next(p for p in Path(directory, "build", "test-versions").iterdir()
+                              if p.stem.endswith("app") and p.suffix in ("", ".exe"))
+            Path(directory, "shops.csv").write_text("shop,city\nNord,Lille\nSud,Nice\n", encoding="utf-8")
+            typed = "\n".join((
+                f"load stock http://127.0.0.1:{server.server_port}/data.csv sep=;",
+                "load shops shops.csv",
+                "join stock shops as=all",
+                "filter all city = Nice",
+                "filter all qty > 2 as=big",
+                "sort all shop",
+                "select big name,shop",
+                "show all rows=1",
+                "list",
+                "show nothing",
+                "sort all price",
+                "show all rows=many",
+                "load gone http://127.0.0.1:1/",
+                "dance",
+                "",
+                "quit",
+            )) + "\n"
+            result = subprocess.run([str(executable)], input=typed.encode(), cwd=directory, capture_output=True,
+                                    check=True, env={**os.environ, "no_proxy": "127.0.0.1"})
+        output = result.stdout.decode().replace("\r\n", "\n").split("data> ")
+        self.assertEqual(output[0], "GUBID data shell. Type help.\n")
+        answers = output[1:]
+        self.assertEqual(answers[0], "stock: 1 rows, columns name,qty\n")
+        self.assertEqual(answers[1], "shops: 2 rows, columns shop,city\n")
+        self.assertEqual(answers[2], "all: 2 rows\n")
+        self.assertEqual(answers[3], "name    qty  shop  city\néclair  3    Sud   Nice\n(1 rows)\n")
+        self.assertEqual(answers[4], "big: 2 rows\n")
+        self.assertEqual(answers[5].splitlines()[1].split(), ["éclair", "3", "Nord", "Lille"])
+        self.assertEqual(answers[6], "name    shop\néclair  Nord\néclair  Sud\n(2 rows)\n")
+        self.assertEqual(answers[7], "name    qty  shop  city\néclair  3    Nord  Lille\n(2 rows)\n")
+        self.assertEqual(sorted(line.split(":")[0] for line in answers[8].splitlines()),
+                         ["all", "big", "shops", "stock"])
+        self.assertEqual(answers[9:15], [
+            "unknown table, column or operator\n",
+            "unknown table, column or operator\n",
+            "missing or invalid argument\n",
+            "cannot download or read it\n",
+            "unknown command: dance (type help)\n",
+            "",
+        ])
+
+
+if __name__ == "__main__":
+    unittest.main()

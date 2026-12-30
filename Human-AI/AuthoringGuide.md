@@ -519,8 +519,8 @@ command-line library displays it as it is.
 | 9 | `cross_join(left, right)` | every left row joined to every right row |
 
 `from_csv` takes a one-byte separator, honors double quotes and doubled quotes,
-skips blank lines, and pads or cuts each row to the number of names; a tab or
-newline inside a field becomes a space. The `filter` operators are `=`, `!=`,
+skips a leading byte order mark and blank lines, and pads or cuts each row to the
+number of names; a tab or newline inside a field becomes a space. The `filter` operators are `=`, `!=`,
 `<`, `<=`, `>`, `>=` and `contains`; two numbers are compared by value, two
 texts as bytes, and `<`, `<=`, `>`, `>=` never match a number against a text
 (so `qty > 9` skips empty cells). `sort` keeps equal rows in order and puts
@@ -530,6 +530,34 @@ already used on the left.
 An unknown column or operator raises `not_found` (`10`); a row that does not
 exist or a longer separator raises `bounds` (`16`). A comma cannot be part of a
 name given to `select`.
+
+## A complete application: the data shell
+
+[applications/data_shell.json](../applications/data_shell.json) is a program
+written in GUBID that uses the three libraries above: it loads CSV from the web
+or from files and explores it from a command line. Build the libraries as
+`cli`, `http` and `table`, then in the same folder:
+
+```text
+gubid store-init shell-source
+gubid graph-apply shell-source applications/data_shell.json
+gubid build shell-source --name shell --library build/compiled-data/cli.library.json --library build/compiled-data/http.library.json --library build/compiled-data/table.library.json
+```
+
+The program is `build/test-versions/shell`:
+
+```text
+data> load p https://raw.githubusercontent.com/mwaskom/seaborn-data/master/penguins.csv
+p: 344 rows, columns species,island,bill_length_mm,bill_depth_mm,flipper_length_mm,body_mass_g,sex
+data> filter p body_mass_g > 6000 as=heavy
+heavy: 2 rows
+data> select heavy species,island,body_mass_g
+species  island  body_mass_g
+Gentoo   Biscoe  6300
+Gentoo   Biscoe  6050
+(2 rows)
+data> help
+```
 
 ## A complete example
 

@@ -14,7 +14,7 @@ CC = shutil.which("cc") or shutil.which("gcc")
 AR = shutil.which("ar")
 MANIFEST = "out/compiled-data/table.library.json"
 EXPORTS = ("from_csv", "rows", "columns", "cell", "select", "filter", "sort", "head", "cross_join")
-CSV = ('name;city;qty\r\n'
+CSV = ('\ufeffname;city;qty\r\n'
        '"Durand; Léa";Paris;10\r\n'
        '\r\n'
        'Bob "the" builder;"Lyon\nSud";9\r\n'
