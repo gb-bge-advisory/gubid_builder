@@ -6,8 +6,8 @@ today. History of the earlier experiments:
 
 ## What runs in GUBID
 
-The `gubid` program (`tool-build`) is a whole GUBID program, authored by
-`scripts/generate_gubid.py` into `gubid/data/tools/gubid.json`. It compiles and
+The `gubid` program is a whole GUBID program, committed as
+`gubid/data/tools/gubid.json`. It compiles and
 builds database directories, including its own. Its `inspect` command lists the
 entry and public functions and shows any node with its intention, value and
 edges, reading the stored trees itself. Its `edit` command changes intentions

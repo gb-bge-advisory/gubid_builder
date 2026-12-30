@@ -9,9 +9,8 @@ import tempfile
 import unittest
 
 from gubid.compiler import CompileError, compile_c, compile_library
-from gubid.native_build import build_gubid
+from tests.seed import build_gubid
 from gubid.spec import BUILTINS, FLOAT64_OPERATIONS, NodeKind as K
-from scripts.generate_gubid import OUTPUT, build as generate
 from tests.store_process import StoreCreator
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -710,10 +709,6 @@ BROKEN = {
 
 @unittest.skipUnless(CC and AR, "C toolchain required")
 class CompilerInGubidTests(unittest.TestCase):
-    def test_committed_program_is_what_its_generator_authors(self):
-        with tempfile.TemporaryDirectory() as directory:
-            self.assertEqual(OUTPUT.read_text(encoding="utf-8"), generate(directory, cc=CC, ar=AR))
-
     def test_writes_the_c_of_the_python_compiler_or_refuses(self):
         with tempfile.TemporaryDirectory() as directory, StoreCreator() as creator:
             def gubid(*arguments):

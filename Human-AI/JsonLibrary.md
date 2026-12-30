@@ -1,7 +1,7 @@
 # JSON library
 
-A JSON reader and writer written in GUBID, authored by
-`scripts/generate_json.py` and committed as `gubid/data/tools/json.json`
+A JSON reader and writer written in GUBID, committed as
+`gubid/data/tools/json.json`
 (library ID 1000, 29 exports). It needs only native standard libraries, and
 `gubid` uses its integer part for graph batches.
 

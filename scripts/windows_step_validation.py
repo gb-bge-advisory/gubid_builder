@@ -45,10 +45,10 @@ def prepare_snapshot(root, step_script):
         if (not source or "\\" in source or any(part in ("", ".", "..") for part in parts) or
                 PurePosixPath(source).is_absolute() or any(part.casefold() == "agents.md" for part in parts)):
             raise ValueError(f"Invalid knowledge graph source for validation: {source!r}")
-        if parts[0] not in ("gubid", "scripts", "tests"):
+        if parts[0] not in ("bootstrap", "gubid", "scripts", "tests"):
             graph_sources.add(f":(literal){source}")
     git("archive", "--format=zip", f"--output={archive}", revision, "--",
-        "gubid", "scripts", "tests", "knowledge/language-graph.json", "pyproject.toml",
+        "bootstrap", "gubid", "scripts", "tests", "knowledge/language-graph.json", "pyproject.toml",
         *sorted(graph_sources), ":(exclude,glob)**/AGENTS.md")
     snapshot = run / "s"
     snapshot.mkdir()

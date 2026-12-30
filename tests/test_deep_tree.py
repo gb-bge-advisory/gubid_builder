@@ -7,8 +7,7 @@ import tempfile
 import unittest
 
 from gubid.native_build import _build_catalog_libraries
-from scripts.generate_deep_tree import LIBRARY_ID, MAX_VALUE, build as generate
-from scripts.generate_page_io import PAGE_SIZE
+from tests.constants import DEEP_TREE_LIBRARY_ID as LIBRARY_ID, DEEP_TREE_MAX_VALUE as MAX_VALUE, PAGE_SIZE
 from tests.test_page_cache import header
 from tests.test_page_io import Value, value
 import tests.native_harness as base
@@ -143,10 +142,6 @@ class DeepTreeTests(unittest.TestCase):
             if self.ok(6, 12, self.page, 5) == ord("S"):
                 return levels
             current, levels = self.ok(9, 14, self.page, 40), levels + 1
-
-    def test_source_registration(self):
-        document = json.loads((base.ROOT / "gubid/data/stdlib/deep-tree.json").read_text(encoding="utf-8"))
-        self.assertEqual(document, generate())
 
     def test_random_operations_match_a_dictionary(self):
         self.tree("random")

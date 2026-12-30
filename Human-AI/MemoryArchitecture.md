@@ -177,8 +177,8 @@ scan in O(n) time with O(1) auxiliary values and shrink at most once.
 Deduplication removes only consecutive duplicates, so nonadjacent equal values
 remain. A scan or final resize error can leave contents partially modified;
 the original length remains if the final shrink fails.
-The snapshot can be regenerated with
-`PYTHONPATH=. python3 scripts/generate_int64_vector.py`; published function
+The snapshot is changed like every GUBID program
+([SessionGuide.md](SessionGuide.md#changing-a-gubid-program)); published function
 intentions and dependent GUBID rows are included in the library.
 
 ## Numeric buffers and views

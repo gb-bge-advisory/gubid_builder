@@ -21,10 +21,9 @@ status changes, and keep history elsewhere.
 - Now: priority A (self-hosting), in the stages approved by the user: (1)
   command-line programs through the `process` library (84), done; (2) a
   read-only inspector written in GUBID, done; (3) applying
-  graph changes in GUBID, done for single changes: the editor
-  (`scripts/generate_editor.py`) changes intentions and constant values, adds
-  and removes nodes and edges with the library 83 check, and grows the file;
-  exports, imports and batches still go through Python; (4) the compiler in
+  graph changes in GUBID, done: the editor changes intentions and constant
+  values, adds and removes nodes and edges with the library 83 check, and grows
+  the file; `graph-apply`, `export` and `import` work too; (4) the compiler in
   GUBID: required for the first release (user, 2026-12-29,
   [Questions.md](Questions.md) 19), in slices of
   [CompilerInGubid.md](CompilerInGubid.md); all 10 slices done: it compiles
@@ -34,7 +33,10 @@ status changes, and keep history elsewhere.
   `function-show`, `edit`, `graph-apply` and `library-build`; `gubid build` writes and compiles an
   executable without Python and links user libraries (`--library`). A JSON reader and writer
   is written in GUBID ([JsonLibrary.md](JsonLibrary.md), [Questions.md](Questions.md) 23).
-  Next: `float64`.
+  `float64`, records, variants with `match` and `gubid test` are done. Python
+  is frozen at language version 26 and the generators are removed
+  ([PythonFreeze.md](PythonFreeze.md)): the committed JSON programs are the
+  source. Next: function values and collections, written once in GUBID.
   Priority B is in good shape:
   three evaluation rounds, the last passed by all three models, and a fourth on
   using a library without its source, also passed by all three
@@ -73,11 +75,11 @@ status changes, and keep history elsewhere.
 | Vision and design | [LanguageVision.md](LanguageVision.md), [Architecture.md](Architecture.md), [DatabaseArchitecture.md](DatabaseArchitecture.md) |
 | Python/SQLite dependencies still to replace | [PythonAndGubid.md](PythonAndGubid.md) |
 | Library operations (generated) | [LibraryReference.md](LibraryReference.md) |
-| How to write GUBID code; language plan | [CodingInGubid.md](CodingInGubid.md), `scripts/builder.py` |
+| How to write GUBID code; language plan | [CodingInGubid.md](CodingInGubid.md) |
 | AI authoring evaluation | `evaluation/` |
 | Database scope for the helper and compiler | [MinimumViableDatabase.md](MinimumViableDatabase.md) |
 | Compiler and helper | `gubid/` |
-| Database libraries | `scripts/generate_*.py` write `gubid/data/stdlib/*.json`; library 28 is authored through the helper (`scripts/export_library.py`) |
+| GUBID programs (the source) | `gubid/data/stdlib/*.json` (libraries), `gubid/data/tools/gubid.json` and `json.json`; `bootstrap/` is their C |
 | User messages | `autopilot_piloting/` (move read files to `history/`) |
 | Older notes | [archive/](archive/) |
 
@@ -87,10 +89,25 @@ status changes, and keep history elsewhere.
 python3 scripts/run_tests.py --affected            # during a step
 python3 scripts/run_tests.py                       # full suite, before a Windows batch
 python3 scripts/benchmark.py --nodes 100 1000      # Linux, native database timings
-python3 -m scripts.generate_deep_tree              # print one library; save it over its JSON
+python3 scripts/make_bootstrap.py                  # after changing a program or library
 python3 scripts/generate_library_reference.py      # after changing a library
 python3 -m gubid --help                            # command-line interface
 ```
+
+## Changing a GUBID program
+
+```sh
+cc -std=c99 -O2 -o gubid @bootstrap/sources.txt -lm   # once, from the repository root
+gubid import work gubid/data/tools/gubid.json         # or a library JSON
+gubid graph-apply work batch.json                     # "replace_body" rewrites a function
+gubid export work gubid/data/tools/gubid.json
+python3 scripts/make_bootstrap.py
+```
+
+`gubid` embeds the C of the native libraries: after changing
+`gubid/data/stdlib/NAME.c`, make the batch with
+`python3 scripts/embed_source.py ID`. Its library signature tables are graph
+data too and change the same way.
 
 ## Working with the user
 

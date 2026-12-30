@@ -11,7 +11,6 @@ import unittest
 from gubid.build import build, build_library
 from gubid.spec import NodeKind
 from gubid.stdlib import import_source
-from scripts.generate_text import build as generate
 from tests.test_bytes import AR, CC, MINGW, MINGW_AR, ByteValue, GraphBuilder, contents, value
 
 
@@ -70,9 +69,7 @@ class TextTests(unittest.TestCase):
         code = function(*(item for _, item in parameters), ctypes.byref(result))
         return code, result
 
-    def test_generated_document_and_exports(self):
-        document = json.loads((ROOT / "gubid/data/stdlib/text.json").read_text(encoding="utf-8"))
-        self.assertEqual(document, generate())
+    def test_exports(self):
         manifest = json.loads(self.manifests["shared"].read_text(encoding="utf-8"))
         self.assertEqual(manifest["exports"], list(range(1, 13)))
 

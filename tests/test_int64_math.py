@@ -13,7 +13,7 @@ from gubid.helper import apply_batch
 from gubid.interchange import import_json
 from gubid.spec import BUILTINS, NodeKind
 from gubid.stdlib import import_source
-from scripts.generate_int64_math import MAX, MIN, build as generate
+from tests.constants import INT64_MAX as MAX, INT64_MIN as MIN
 from tests.test_bytes import GraphBuilder
 
 
@@ -59,7 +59,6 @@ class Int64MathTests(unittest.TestCase):
         return function(*arguments, ctypes.byref(result)), result.value
 
     def test_source_and_static_link(self):
-        self.assertEqual(json.loads(SOURCE.read_text()), generate())
         self.assertEqual(json.loads(self.manifests["shared"].read_text())["exports"], list(range(1, 11)))
         import_source(65, self.root / "imported-math.sqlite")
         source, binary = self.root / "static-test.c", self.root / "static-test"

@@ -43,27 +43,12 @@ database holds a limited number of them.
    inspect or change code becomes a helper command or graph operation, so the
    next AI finds it.
 
-## Shared builder
+## Changing existing programs
 
-Generators use `scripts/builder.py` (`Builder`, extending the shared `Graph`):
-
-| Helper | Use |
-|--------|-----|
-| `import_source`, `source_call`, `import_buffer`, `scoped_cleanup` | Declare and call imports |
-| `export`, `helper` | Exported or internal int64 function; the body returns its result |
-| `Block.declare`, `require`, `when`, `loop`, `cleanup` | Ordered statements |
-| `distinct_handles` | Reject aliased handles once, not per variant |
-| `c`, `v`, `a`, `values`, `eq`, `less`, `differs` | Expressions |
-
-Change a generator to this style when the library is changed for another reason,
-or when it must fit the database. Do not rewrite libraries only for style.
-
-## Libraries authored through the helper
-
-`utf8.json` (library 28) is not generated: the database is its source and the
-JSON is its export. `scripts/export_library.py` shows the commands. Change such
-a library with graph batches in a GUBID database directory, not by editing the
-JSON.
+Every GUBID program is changed in its database: `gubid import`, graph batches
+with `gubid graph-apply`, then `gubid export` over the committed JSON
+([SessionGuide.md](SessionGuide.md#changing-a-gubid-program)). Do not edit the
+JSON by hand. The former Python generators are in git history.
 
 Only the deep tree (library 81) has no intention gaps. The other libraries
 still lack most parameter and return intentions; fill them when a library is
@@ -95,5 +80,4 @@ registry version, compiler, helper, validation and tests in one step.
 | 4 | Records crossing library boundaries without local redeclaration | Context records between libraries | After item 2 |
 | 5 | Incomplete-prototype development mode ([IntegerSubset.md](IntegerSubset.md#development-builds-with-unimplemented-functions)) | Incremental authoring of a program that does not compile yet | Done (`--allow-unimplemented`) |
 
-Not planned: human-readable source syntax, or features only the Python
-generators would use.
+Not planned: human-readable source syntax.

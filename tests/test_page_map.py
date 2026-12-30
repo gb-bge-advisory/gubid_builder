@@ -13,8 +13,7 @@ from contextlib import closing
 from gubid.build import build, build_library
 from gubid.spec import BUILTINS, NodeKind, RESERVED_NODE_ID_MAX
 from gubid.stdlib import import_source
-from scripts.generate_page_io import PAGE_SIZE
-from scripts.generate_page_map import build as generate
+from tests.constants import PAGE_SIZE
 from tests.test_bytes import GraphBuilder
 from tests.test_page_cache import header
 from tests.test_page_io import Value, value
@@ -133,8 +132,6 @@ class PageMapTests(unittest.TestCase):
         return page, source, scratch, destination
 
     def test_source_registration(self):
-        source = json.loads((ROOT / "gubid/data/stdlib/page-map.json").read_text(encoding="utf-8"))
-        self.assertEqual(source, generate())
         self.assertEqual(json.loads(self.manifests["shared"].read_text())["exports"], list(range(1, 13)))
 
     def test_insert_replace_delete_and_ordered_iteration(self):

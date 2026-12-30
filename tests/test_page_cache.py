@@ -15,8 +15,7 @@ from contextlib import closing
 from gubid.build import build, build_library
 from gubid.spec import BUILTINS, NodeKind, RESERVED_NODE_ID_MAX
 from gubid.stdlib import import_source
-from scripts.generate_page_cache import MAX_SLOTS, build as generate
-from scripts.generate_page_io import PAGE_SIZE
+from tests.constants import CACHE_MAX_SLOTS as MAX_SLOTS, PAGE_SIZE
 from tests.test_bytes import GraphBuilder
 from tests.test_page_io import Value, value
 
@@ -131,8 +130,6 @@ class PageCacheTests(unittest.TestCase):
         return path, pages, file_id, scratch
 
     def test_source_registration_and_constructor_validation(self):
-        source = json.loads((ROOT / "gubid/data/stdlib/page-cache.json").read_text(encoding="utf-8"))
-        self.assertEqual(source, generate())
         manifest = json.loads(self.manifests["shared"].read_text(encoding="utf-8"))
         self.assertEqual(manifest["exports"], list(range(1, 11)))
         _, _, file_id, scratch = self.make_database()

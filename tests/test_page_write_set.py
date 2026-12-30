@@ -11,8 +11,7 @@ import unittest
 from gubid.build import build, build_library
 from gubid.spec import BUILTINS, NodeKind, RESERVED_NODE_ID_MAX
 from gubid.stdlib import import_source
-from scripts.generate_page_io import PAGE_SIZE
-from scripts.generate_page_write_set import MAX_CAPACITY, build as generate
+from tests.constants import PAGE_SIZE, WRITE_SET_MAX_CAPACITY as MAX_CAPACITY
 from tests.test_bytes import GraphBuilder
 from tests.test_page_cache import header
 from tests.test_page_io import Value, value
@@ -89,8 +88,6 @@ class PageWriteSetTests(base.NativeHarness, unittest.TestCase):
         return error, result.value
 
     def test_registration_constructor_and_empty_commit(self):
-        source = json.loads((ROOT / "gubid/data/stdlib/page-write-set.json").read_text(encoding="utf-8"))
-        self.assertEqual(source, generate())
         self.assertEqual(json.loads(self.write_manifests["shared"].read_text())["exports"], list(range(1, 14)))
         path, pages, database, cache, _ = self.make_database()
         for capacity in (0, -1, MAX_CAPACITY + 1):

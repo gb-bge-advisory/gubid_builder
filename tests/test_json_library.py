@@ -8,12 +8,18 @@ from pathlib import Path
 
 from gubid.build import build_library
 from gubid.interchange import import_json
-from scripts.generate_json import OUTPUT, build
+
+OUTPUT = Path(__file__).resolve().parents[1] / "gubid/data/tools/json.json"
 
 # Runs in another process, so that Windows can delete the loaded libraries afterwards.
 _CLIENT = r"""
 import ctypes, json, sys
-from scripts.generate_json import EXPORTS
+
+EXPORTS = ("parse", "error", "error_line", "error_column", "create", "free", "root", "set_root", "kind",
+           "size", "first", "next", "element", "member", "key", "text", "is_int", "int", "new",
+           "set_string", "set_int", "set_kind", "append", "put", "remove", "write", "error_message",
+           "float", "set_float")
+
 
 class Bytes(ctypes.Structure):
     _fields_ = [("data", ctypes.c_void_p), ("length", ctypes.c_size_t)]
@@ -22,7 +28,7 @@ library = ctypes.CDLL(sys.argv[1])
 keep = []
 
 def call(name, *arguments, result=int):
-    function = getattr(library, f"gubid_lib_1000_fn_{EXPORTS.index('json_' + name) + 1}")
+    function = getattr(library, f"gubid_lib_1000_fn_{EXPORTS.index(name) + 1}")
     out = {bytes: Bytes, float: ctypes.c_double}.get(result, ctypes.c_int64)()
     values = []
     for value in arguments:
@@ -133,10 +139,6 @@ def _value(generator, depth):
 
 
 class JsonLibraryTests(unittest.TestCase):
-    def test_committed_library_is_what_its_generator_authors(self):
-        with tempfile.TemporaryDirectory() as temporary:
-            self.assertEqual(OUTPUT.read_text(encoding="utf-8"), build(temporary))
-
     def test_reads_writes_and_edits_like_python(self):
         generator = random.Random(23)
         valid = ['null', ' true ', '[]', '{}', '"\\u00e9\\ud834\\udd1e\\/"', '-0', '12.50E+3', '0.1e-2',

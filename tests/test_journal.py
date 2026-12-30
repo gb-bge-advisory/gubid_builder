@@ -16,8 +16,7 @@ from gubid.build import build, build_library
 from gubid.intention import read_library
 from gubid.spec import BUILTINS, NodeKind, RESERVED_NODE_ID_MAX
 from gubid.stdlib import import_source
-from scripts.generate_journal import MAX_ENTRIES, build as generate
-from scripts.generate_page_io import MAX_PAGES, PAGE_SIZE
+from tests.constants import JOURNAL_MAX_ENTRIES as MAX_ENTRIES, MAX_PAGES, PAGE_SIZE
 from tests.test_page_io import Value, value
 from tests.test_bytes import GraphBuilder
 
@@ -145,8 +144,6 @@ class JournalTests(unittest.TestCase):
         return result.value
 
     def test_source_and_metadata_constructors(self):
-        source = json.loads((ROOT / "gubid/data/stdlib/journal.json").read_text(encoding="utf-8"))
-        self.assertEqual(source, generate())
         manifest = json.loads(self.manifests["shared"].read_text(encoding="utf-8"))
         self.assertEqual(manifest["exports"], list(range(1, 20)))
         intentions = read_library(Path(self.library._name))

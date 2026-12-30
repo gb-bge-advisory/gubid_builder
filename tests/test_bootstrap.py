@@ -8,38 +8,52 @@ import tempfile
 import unittest
 
 from gubid.compiler import compile_c
-from scripts.make_bootstrap import SEED, seed_files
-from tests.store_process import StoreCreator
+from scripts.embed_source import Program, batch, native_sources
+from scripts.make_bootstrap import committed_files, compile_seed, self_build
 
 ROOT = Path(__file__).resolve().parents[1]
 CC = shutil.which("cc") or shutil.which("gcc")
 AR = shutil.which("ar")
 
 
+class EmbeddedSourceTests(unittest.TestCase):
+    def test_gubid_embeds_the_current_native_sources(self):
+        program = Program()
+        for library, source in native_sources().items():
+            with self.subTest(source.name):
+                text = source.read_text(encoding="utf-8")
+                self.assertTrue(program.embedded(library) == text,
+                                f"{source.name} changed; run python3 scripts/embed_source.py {library}")
+                written = "".join(operation["arguments"][1]["value"]["args"][0]["text"]
+                                  for operation in batch(program, library, text)["operations"]
+                                  if operation["op"] == "call_inferred")
+                self.assertEqual(written, text)
+
+
 @unittest.skipUnless(CC and AR, "C toolchain required")
 class BootstrapTests(unittest.TestCase):
     def test_committed_seed_builds_the_compiler_and_reproduces_itself(self):
-        with tempfile.TemporaryDirectory() as temp, StoreCreator() as creator:
+        with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
-            files = seed_files(root / "tool", cc=CC, ar=AR)
-            committed = {path.name: path.read_text(encoding="utf-8") for path in SEED.iterdir()}
+            seed = compile_seed(root, cc=CC)
+            # gubid compiles its own databases into the committed C; no Python compiler is involved.
+            compiler, files = self_build(seed, root / "tool", cc=CC, ar=AR)
+            committed = committed_files()
             self.assertEqual(sorted(committed), sorted(files))
             for name, text in files.items():
                 self.assertTrue(committed[name] == text,
                                 f"{name} is stale; run python3 scripts/make_bootstrap.py")
 
-            # No Python is involved between the committed C and the compiler it writes.
-            seed = root / ("seed.exe" if os.name == "nt" else "seed")
-            subprocess.run([CC, "-std=c99", "-O1", "-o", str(seed), "@bootstrap/sources.txt", "-lm"],
-                           cwd=ROOT, check=True)
-            database = root / "tool" / "compiled-data" / "gubid-program.sqlite"
-            directory = root / "database"
-            creator.create(database, directory)
+            database = root / "tool" / "program"
+            exported = root / "program.sqlite"
+            subprocess.run([sys.executable, "-m", "gubid", "store-export", str(database), str(exported)],
+                           cwd=root, check=True, capture_output=True,
+                           env={**os.environ, "PYTHONPATH": str(ROOT)})
             output = root / "compiler.c"
-            subprocess.run([str(seed), "compile", str(directory), str(output)], check=True, timeout=300)
-            self.assertTrue(output.read_text(encoding="utf-8") == compile_c(database),
-                            "The seed compiler does not reproduce the C of its own database")
-            self.assert_builds_without_python(seed, root)
+            subprocess.run([str(seed), "compile", str(database), str(output)], check=True, timeout=300)
+            self.assertTrue(output.read_text(encoding="utf-8") == compile_c(exported),
+                            "The seed compiler does not write the C of the Python compiler")
+            self.assert_builds_without_python(compiler, root)
 
     def assert_builds_without_python(self, compiler, root):
         def gubid(*arguments):

@@ -162,6 +162,9 @@ Add `--library MANIFEST` to link a user library, built with
 `./gubid library-build program --name demo` (add `--link shared` for a shared
 library).
 
+The committed JSON programs under `gubid/data` are the source of `gubid` and its
+libraries; see [changing a GUBID program](Human-AI/SessionGuide.md#changing-a-gubid-program).
+
 For initialized locals and a while loop, run `python3 -m gubid example-control
 control.sqlite`, then build that database as above. It prints `4`; see
 [Integer subset](Human-AI/IntegerSubset.md) for graph shapes and limitations.

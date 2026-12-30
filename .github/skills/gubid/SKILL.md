@@ -125,11 +125,11 @@ shared or static GUBID libraries. Registry versions and exact grammar:
 
 ## Authoring libraries
 
-Follow the size rules in `Human-AI/CodingInGubid.md` (shared helpers in
-`scripts/builder.py`). Most libraries are printed by `scripts/generate_*.py`
-into `gubid/data/stdlib/*.json`; library 28 (UTF-8) is authored through the
-helper (`scripts/export_library.py`). After changing a library, regenerate the
-reference with `scripts/generate_library_reference.py`.
+Follow the size rules in `Human-AI/CodingInGubid.md`. The committed JSON
+programs (`gubid/data/stdlib`, `gubid/data/tools`) are the source: `gubid import`,
+`gubid graph-apply` (`replace_body` rewrites a function), `gubid export`, then
+`python3 scripts/make_bootstrap.py` (`Human-AI/SessionGuide.md`). After
+changing a library, also run `scripts/generate_library_reference.py`.
 
 ## Build and test
 

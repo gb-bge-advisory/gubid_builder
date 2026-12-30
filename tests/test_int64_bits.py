@@ -13,7 +13,6 @@ from gubid.helper import apply_batch
 from gubid.interchange import import_json
 from gubid.spec import BUILTINS, NodeKind
 from gubid.stdlib import import_source
-from scripts.generate_int64_bits import build as generate
 from tests.test_bytes import GraphBuilder
 
 
@@ -67,7 +66,6 @@ class Int64BitsTests(unittest.TestCase):
         return error, result.value
 
     def test_source_and_static_link(self):
-        self.assertEqual(json.loads(SOURCE.read_text()), generate())
         self.assertEqual(json.loads(self.manifests["shared"].read_text())["exports"], list(range(1, 10)))
         import_source(63, self.root / "imported-bits.sqlite")
         source, binary = self.root / "static-test.c", self.root / "static-test"

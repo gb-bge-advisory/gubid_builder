@@ -5,8 +5,7 @@ import unittest
 
 from gubid.build import build_library
 from gubid.stdlib import import_source
-from scripts.generate_allocation_bitmap import CAPACITY, build as generate
-from scripts.generate_page_io import MAX_PAGES, PAGE_SIZE
+from tests.constants import BITMAP_CAPACITY as CAPACITY, MAX_PAGES, PAGE_SIZE
 import tests.native_harness as base
 
 
@@ -27,8 +26,6 @@ class AllocationBitmapTests(base.NativeHarness, unittest.TestCase):
                 cls.loaded[25] = ctypes.CDLL(str(artifact))
 
     def test_allocation_and_boundaries(self):
-        document = json.loads((base.ROOT / "gubid/data/stdlib/allocation-bitmap.json").read_text(encoding="utf-8"))
-        self.assertEqual(document, generate())
         self.assertEqual(json.loads(self.bitmap_manifests["shared"].read_text())["exports"], list(range(1, 10)))
         page = self.buffer()
         self.assertEqual(self.call(25, 7), (0, CAPACITY))

@@ -13,8 +13,7 @@ from contextlib import closing
 from gubid.build import build, build_library
 from gubid.spec import BUILTINS, NodeKind, RESERVED_NODE_ID_MAX
 from gubid.stdlib import import_source
-from scripts.generate_page_io import PAGE_SIZE
-from scripts.generate_record_page import MAX_SLOTS, build as generate
+from tests.constants import PAGE_SIZE, RECORD_MAX_SLOTS as MAX_SLOTS
 from tests.test_bytes import GraphBuilder
 from tests.test_page_cache import header
 from tests.test_page_io import Value, value
@@ -125,8 +124,6 @@ class RecordPageTests(unittest.TestCase):
         return self.contents(destination, 3, length)
 
     def test_source_registration(self):
-        source = json.loads((ROOT / "gubid/data/stdlib/record-page.json").read_text(encoding="utf-8"))
-        self.assertEqual(source, generate())
         manifest = json.loads(self.manifests["shared"].read_text(encoding="utf-8"))
         self.assertEqual(manifest["exports"], list(range(1, 12)))
 

@@ -1,5 +1,4 @@
-from contextlib import closing, redirect_stdout
-import io
+from contextlib import closing
 import json
 import os
 from pathlib import Path
@@ -18,9 +17,6 @@ from gubid.helper import apply_batch
 from gubid.interchange import export_json, import_json
 from gubid.spec import RESERVED_NODE_ID_MAX, NodeKind
 from gubid.stdlib import catalog
-from scripts.export_library import library_document
-from scripts.generate_page_io import print_document
-from scripts.generate_record_store import build as generate_record_store
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -345,23 +341,12 @@ expect(lambda s: s.delete(1, 1), "Missing metadata row")
 
 
 class AuthoredLibraryTests(unittest.TestCase):
-    def test_record_store_library_is_generated_and_understandable(self):
+    def test_record_store_library_is_understandable(self):
         source = ROOT / "gubid/data/stdlib/record-store.json"
-        self.assertEqual(json.loads(source.read_text(encoding="utf-8")), generate_record_store())
         with tempfile.TemporaryDirectory() as directory:
             database = Path(directory) / "library.sqlite"
             import_json(database, source.read_text(encoding="utf-8"))
             self.assertEqual(intention_gaps(database)["total"], 0)
-
-    def test_authored_library_source_is_its_database_export(self):
-        source = ROOT / "gubid/data/stdlib/utf8.json"
-        with tempfile.TemporaryDirectory() as directory:
-            database = Path(directory) / "library.sqlite"
-            import_json(database, source.read_text(encoding="utf-8"))
-            output = io.StringIO()
-            with redirect_stdout(output):
-                print_document(library_document(database))
-        self.assertEqual(output.getvalue(), source.read_text(encoding="utf-8"))
 
     def test_intention_gaps_report_what_an_ai_cannot_understand(self):
         source = ROOT / "gubid/data/stdlib/deep-tree.json"

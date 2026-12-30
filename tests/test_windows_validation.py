@@ -189,9 +189,9 @@ class ValidationHarnessTests(unittest.TestCase):
             launcher = root / "Windows-Validation" / "step-one" / "validate.ps1"
             launcher.parent.mkdir(parents=True)
             launcher.write_bytes(b"first\nsecond\n")
-            for folder in ("gubid", "scripts", "tests", "knowledge", "Human-AI"):
+            for folder in ("bootstrap", "gubid", "scripts", "tests", "knowledge", "Human-AI"):
                 (root / folder).mkdir()
-            for path in ("scripts/windows_validation.py", "tests/test_sample.py",
+            for path in ("bootstrap/sources.txt", "scripts/windows_validation.py", "tests/test_sample.py",
                          "Human-AI/needed.md", "pyproject.toml"):
                 (root / path).write_text("required", encoding="utf-8")
             (root / "knowledge/language-graph.json").write_text(json.dumps({

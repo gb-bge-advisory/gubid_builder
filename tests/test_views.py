@@ -11,7 +11,7 @@ import sys
 import tempfile
 import unittest
 
-from gubid.native_build import build_gubid
+from tests.seed import build_gubid
 from gubid.spec import BUILTINS
 
 ROOT = Path(__file__).resolve().parents[1]

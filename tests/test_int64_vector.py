@@ -18,7 +18,6 @@ from gubid.interchange import import_json
 from gubid.intention import read_library
 from gubid.library import bind_function
 from gubid.spec import NodeKind as K, RESERVED_NODE_ID_MAX
-from scripts.generate_int64_vector import build as generate
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -77,7 +76,6 @@ class VectorTests(unittest.TestCase):
         return error, result.value
 
     def test_source_is_reproducible_and_publishes_intentions(self):
-        self.assertEqual(json.loads(SOURCE.read_text()), generate())
         document = json.loads(self.manifests["shared"].read_text())
         self.assertEqual(document["exports"], list(range(1, 34)))
         self.assertEqual(document["requirements"][0]["library_id"], 5)

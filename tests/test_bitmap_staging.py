@@ -5,8 +5,7 @@ import unittest
 
 from gubid.build import build_library
 from gubid.stdlib import import_source
-from scripts.generate_bitmap_staging import build as generate
-from scripts.generate_page_io import PAGE_SIZE
+from tests.constants import PAGE_SIZE
 from tests.test_page_io import Value, value
 import tests.test_allocation_bitmap as bitmap_tests
 import tests.test_page_write_set as writes
@@ -52,8 +51,6 @@ class BitmapStagingTests(base.NativeHarness, unittest.TestCase):
         return self.buffer(), self.buffer(), self.buffer(), self.buffer(16), self.buffer(2 * PAGE_SIZE)
 
     def test_stages_allocations_and_releases_atomically(self):
-        document = json.loads((base.ROOT / "gubid/data/stdlib/bitmap-staging.json").read_text(encoding="utf-8"))
-        self.assertEqual(document, generate())
         self.assertEqual(json.loads(self.staging_manifests["shared"].read_text())["exports"], [1, 2])
         database, cache = self.bitmap_database("bitmap-staging")
         _, write_set = self.call(18, 1, cache, 1)

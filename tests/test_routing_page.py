@@ -13,8 +13,8 @@ from contextlib import closing
 from gubid.build import build, build_library
 from gubid.spec import BUILTINS, NodeKind, RESERVED_NODE_ID_MAX
 from gubid.stdlib import import_source
-from scripts.generate_page_io import MAX_PAGES, PAGE_SIZE
-from scripts.generate_routing_page import MAGIC, MAX_ENTRIES, MAX_KEY, build as generate
+from tests.constants import (MAX_PAGES, PAGE_SIZE, ROUTING_MAGIC as MAGIC, ROUTING_MAX_ENTRIES as MAX_ENTRIES,
+                             ROUTING_MAX_KEY as MAX_KEY)
 from tests.test_bytes import GraphBuilder
 from tests.test_page_cache import header
 from tests.test_page_io import Value, value
@@ -123,8 +123,6 @@ class RoutingPageTests(unittest.TestCase):
         return bytes(self.call(6, 12, buffer, index)[1] for index in range(size))
 
     def test_source_registration(self):
-        source = json.loads((ROOT / "gubid/data/stdlib/routing-page.json").read_text(encoding="utf-8"))
-        self.assertEqual(source, generate())
         self.assertEqual(json.loads(self.manifests["shared"].read_text())["exports"], list(range(1, 9)))
 
     def test_route_split_merge_and_replace(self):

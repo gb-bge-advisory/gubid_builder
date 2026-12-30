@@ -17,7 +17,7 @@ from gubid.helper import apply_batch, inspect_function
 from gubid.library import bind_function
 from gubid.spec import BUILTINS, NodeKind as K, RESERVED_NODE_ID_MAX
 from gubid.stdlib import import_source
-from scripts.generate_page_io import Graph, MAX_PAGES, PAGE_SIZE, build as generate
+from tests.constants import MAX_PAGES, PAGE_SIZE
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -36,38 +36,6 @@ def value(data):
     storage = (ctypes.c_ubyte * max(len(data), 1))()
     storage[:len(data)] = data
     return Value(storage, len(data))
-
-
-class GraphPrototypeIntentionsTests(unittest.TestCase):
-    def test_function_prototype_and_ghost_intentions(self):
-        graph = Graph()
-        function, arguments = graph.function(
-            None, ("int64",), "int64", "Describe the operation.",
-            lambda block, args: (graph.constant(0), 0),
-            parameter_intentions=("Explain the input.",), result_intention="Explain the output.",
-            return_argument_intention="Explain the returned value.")
-        nodes = {node["id"]: node for node in graph.nodes}
-
-        def target(source, position):
-            return next(edge["target_id"] for edge in graph.edges
-                        if edge["source_id"] == source and edge["kind"] == 1 and edge["position"] == position)
-
-        prototype = target(function, 0)
-        returns = target(prototype, 0)
-        ghost = target(function, 2)
-        ghost_arguments = target(target(ghost, 0), 1)
-        self.assertEqual(nodes[arguments[0]]["intention"], "Explain the input.")
-        self.assertEqual(nodes[target(returns, 0)]["intention"], "Explain the output.")
-        self.assertEqual(nodes[target(ghost_arguments, 0)]["intention"], "Explain the returned value.")
-        with self.assertRaises(ValueError):
-            graph.prototype(("int64",), "int64", parameter_intentions=())
-        with self.assertRaises(ValueError):
-            graph.prototype((), None, result_intention="No return exists.")
-        before = (len(graph.nodes), len(graph.edges))
-        with self.assertRaises(ValueError):
-            graph.function(None, ("int64",), "int64", "Invalid", lambda block, args: (graph.constant(0), 0),
-                           return_argument_intention=None)
-        self.assertEqual((len(graph.nodes), len(graph.edges)), before)
 
 
 @unittest.skipUnless(CC and AR, "C compiler and archiver required")
@@ -125,9 +93,8 @@ class PageIOTests(unittest.TestCase):
         code = function(*(item for _, item in parameters), ctypes.byref(result))
         return code, result
 
-    def test_source_is_reproducible(self):
-        document = generate()
-        self.assertEqual(json.loads(SOURCE.read_text(encoding="utf-8")), document)
+    def test_source_and_signatures(self):
+        document = json.loads(SOURCE.read_text(encoding="utf-8"))
         function_id = next(item["node_id"] for item in document["public_functions"] if item["external_id"] == 16)
         signature = inspect_function(self.root / "page.sqlite", function_id)["functions"][0]["signature"]
         self.assertEqual([item["intention"] for item in signature["parameters"]], [

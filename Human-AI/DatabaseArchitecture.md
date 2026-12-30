@@ -41,7 +41,7 @@ page. A put takes its pages from one bitmap that still has at least eight free.
 - A tree value is `0` followed by the record bytes, or, above 1,023 bytes, `1`,
   the length and the first chunk key. Chunks of 1,024 bytes have consecutive
   keys; chunk key 1 holds the next unused key.
-- Library 82 (`scripts/generate_record_store.py`) reads, writes and removes
+- Library 82 (`record-store.json`) reads, writes and removes
   records in these trees. A session passes it one context buffer holding its
   work buffers, the page and segment sizes, the current bitmap and the list of
   freed pages. Operations: 1 `initialize`, 2 `put`, 3 `delete`, 4 `get`,
@@ -59,7 +59,7 @@ page. A put takes its pages from one bitmap that still has at least eight free.
 
 ## Deep B+tree (library 81)
 
-`scripts/generate_deep_tree.py` is a positive-int64-keyed tree of any depth.
+`deep-tree.json` is a positive-int64-keyed tree of any depth.
 
 - The root page number never changes. Routing pages are library 14 pages (at
   most 254 entries, byte 5 `I`); leaves are library 13 page maps (byte 5 `S`)
@@ -85,7 +85,7 @@ page. A put takes its pages from one bitmap that still has at least eight free.
 | Allocation bitmap | GUBID | libraries 25, 26 |
 | Record and chunk trees | GUBID | library 81 |
 | Record put, get and delete, chunking, choice of bitmap, release of freed pages | GUBID | library 82 |
-| Reference and containment-cycle check of the stored graph | GUBID | library 83 (`scripts/generate_graph_check.py`) |
+| Reference and containment-cycle check of the stored graph | GUBID | library 83 (`graph-check.json`) |
 | Row encoding, file growth, open and commit coordination | Python | `store.py`, `native_runtime.py`, `migration.py` |
 | Graph rules of changes, queries, compiler | Python over the SQLite snapshot | `helper.py`, `build.py` |
 

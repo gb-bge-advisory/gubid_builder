@@ -8,7 +8,7 @@ import sys
 import tempfile
 import unittest
 
-from gubid.native_build import build_gubid
+from tests.seed import build_gubid
 from gubid.spec import NodeKind
 from gubid.store import Store
 from test_process import OPERATIONS

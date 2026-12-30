@@ -328,21 +328,15 @@ def affected_modules(changed, libraries, test_sources):
             selected.add(module)
             selected.update(other for other, text in test_sources.items()
                             if re.search(rf"\b(from|import) {module}\b", text))
-        elif parts[0] == "scripts" and name.startswith("generate_"):
-            library = by_file.get(name[len("generate_"):-3].replace("_", "-") + ".json")
-            if library is None:
-                return None
-            changed_libraries.add(library)
         elif parts[:3] == ("gubid", "data", "stdlib") and name in by_file:
             changed_libraries.add(by_file[name])
         elif parts[0] == "scripts" and name in ("run_tests.py", "windows_validation.py",
                                                 "windows_step_validation.py"):
             selected.add("test_windows_validation")
-        elif parts[0] in ("gubid", "tests", "scripts"):
+        elif parts[0] in ("bootstrap", "gubid", "tests", "scripts"):
             return None
     if changed_libraries:
         mentions = [name for name, library in by_file.items() if library in changed_libraries]
-        mentions += [f"generate_{name[:-5].replace('-', '_')}" for name in mentions if name.endswith(".json")]
         for module, text in test_sources.items():
             # Libraries built by a subprocess are not recorded, so those modules always run.
             if (module not in libraries or changed_libraries & set(libraries[module]) or

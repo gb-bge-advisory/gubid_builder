@@ -11,7 +11,7 @@ import unittest
 from gubid.build import build, build_library
 from gubid.example import create_consumer_example, create_library_example
 from gubid.library import export_function, set_library_id
-from gubid.native_build import build_gubid
+from tests.seed import build_gubid
 from gubid.spec import NodeKind as K, RESERVED_NODE_ID_MAX
 import test_library_dependencies as dependencies
 from test_bytes import GraphBuilder

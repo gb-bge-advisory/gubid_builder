@@ -6,7 +6,7 @@ GUBID programs are compiled and edited without Python.
 ## Design
 
 - `gubid compile DIRECTORY OUTPUT.c` is a GUBID program. It reads the stored
-  trees itself, like the inspector (`scripts/generate_inspector.py`), and writes
+  trees itself, like the inspector, and writes
   C to a new file. The C compiler stays an external tool.
 - Oracle: for every program it accepts, the output is byte for byte the output
   of `gubid/compiler.py` (`compile_c`). Anything it cannot compile yet is
@@ -17,8 +17,9 @@ GUBID programs are compiled and edited without Python.
 - Text is collected in growable byte buffers (library 6); edges and compiled
   functions are sorted vectors (library 7).
 - It is one executable, `gubid`, with the commands `compile`, `build`, `inspect`,
-  `edit` and `graph-apply`, assembled by `scripts/generate_gubid.py` and committed as
-  `gubid/data/tools/gubid.json`. `python3 -m gubid tool-build` builds it.
+  `edit` and `graph-apply`, committed as `gubid/data/tools/gubid.json` and
+  built from `bootstrap/`. The paragraphs below that name `generate_*.py` describe
+  how these parts were authored; since the freeze they change in the database.
 
 ## Slices
 

@@ -32,9 +32,11 @@ feature is written twice. After the freeze it is written once, in GUBID.
 3. `gubid test` (done): each case is a batch and the expected output, exit
    status or refusal. `tests/cases` covers each language feature; programs that
    import user libraries are not covered yet.
-4. The switch: the JSON programs become the source, the generators are removed
-   (git keeps them), CI checks the fixed point and runs the cases. Python tests
-   run only for the frozen Python code.
+4. The switch (done): the JSON programs are the source and the generators are
+   removed (git keeps them). `scripts/make_bootstrap.py` builds `gubid` with
+   `gubid` only; a test checks the fixed point, that the embedded native sources
+   match their files, and the cases. Python tests of the libraries remain.
+   Changing a program: [SessionGuide.md](SessionGuide.md#changing-a-gubid-program).
 
 Then function values and collections are written once.
 

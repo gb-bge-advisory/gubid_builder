@@ -9,7 +9,7 @@ import tempfile
 
 from gubid.build import build_library
 from gubid.stdlib import import_source
-from scripts.generate_page_io import PAGE_SIZE
+from tests.constants import PAGE_SIZE
 from tests.test_page_cache import header
 from tests.test_page_io import Value, value
 
