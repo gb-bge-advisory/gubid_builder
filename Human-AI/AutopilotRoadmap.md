@@ -66,7 +66,7 @@ The first release compiles and edits GUBID without Python
    (full-screen command line and window library), HTTP POST, headers and status
    code, CSV separator detection and Latin-1, Unix-style options
    (`--name value`, `-n 5`, keeping `name=value`), and a compact `gubid.json`
-   with one record per line. Do not ask about a release until the user raises it.
+   with one record per line (done). Do not ask about a release until the user raises it.
 
 The phases below are the earlier, longer-term order.
 

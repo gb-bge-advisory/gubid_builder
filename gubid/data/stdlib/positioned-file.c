@@ -73,10 +73,48 @@ typedef struct byte_buffer {
 #define GUBID_THREAD __thread
 #endif
 #endif
+#if defined(__MINGW32__) && !defined(__clang__)
+/* MinGW GCC keeps __thread data through libwinpthread-1.dll, so Windows keeps it here. */
+static void WINAPI gubid_thread_free(void *block) { free(block); }
+static void *gubid_thread_block(volatile LONG *slot, size_t size, const void *initial) {
+    DWORD last = GetLastError();
+    LONG index = InterlockedCompareExchange(slot, 0, 0);
+    if (!index) {
+        DWORD made = FlsAlloc(gubid_thread_free);
+        if (made == FLS_OUT_OF_INDEXES) abort();
+        index = InterlockedCompareExchange(slot, (LONG)made + 1, 0);
+        if (index) FlsFree(made);
+        else index = (LONG)made + 1;
+    }
+    void *block = FlsGetValue((DWORD)index - 1);
+    if (!block) {
+        block = calloc(1, size);
+        if (!block || !FlsSetValue((DWORD)index - 1, block)) abort();
+        if (initial) memcpy(block, initial, size);
+    }
+    SetLastError(last);
+    return block;
+}
+#define GUBID_PER_THREAD(type, name, initial) \
+    static volatile LONG name##_slot; \
+    static type *name##_of_thread(void) { \
+        static const type value = initial; \
+        return (type *)gubid_thread_block(&name##_slot, sizeof value, &value); \
+    }
+GUBID_PER_THREAD(handle_table, files, {0})
+GUBID_PER_THREAD(allocation *, allocations, NULL)
+GUBID_PER_THREAD(handle_table, buffers, {0})
+GUBID_PER_THREAD(int64_t, next_id, 1)
+#define files (*files_of_thread())
+#define allocations (*allocations_of_thread())
+#define buffers (*buffers_of_thread())
+#define next_id (*next_id_of_thread())
+#else
 static GUBID_THREAD handle_table files;
 static GUBID_THREAD allocation *allocations;
 static GUBID_THREAD handle_table buffers;
 static GUBID_THREAD int64_t next_id = 1;
+#endif
 
 /* Call before insertion. A failed growth only lengthens the chains. */
 static int handle_reserve(handle_table *table) {
@@ -136,7 +174,12 @@ typedef struct noted_page {
     unsigned char data[NOTED_PAGE];
 } noted_page;
 
+#if defined(__MINGW32__) && !defined(__clang__)
+static volatile LONG noted_pages_slot;
+#define noted_pages ((noted_page **)gubid_thread_block(&noted_pages_slot, NOTED_PAGES * sizeof(noted_page *), NULL))
+#else
 static GUBID_THREAD noted_page *noted_pages[NOTED_PAGES];
+#endif
 
 static size_t noted_slot(const unsigned char *data) {
     /* Four independent lanes let the processor hash them side by side. */

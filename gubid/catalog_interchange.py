@@ -1,14 +1,13 @@
 """Convert provisional catalog records to validated canonical interchange."""
 
 from contextlib import closing
-import json
 import os
 from pathlib import Path
 import sqlite3
 import tempfile
 
 from .database import SCHEMA, SCHEMA_VERSION
-from .interchange import FORMAT, FORMAT_VERSION, ORDER, TABLES
+from .interchange import FORMAT, FORMAT_VERSION, ORDER, TABLES, format_document
 from .migration import MIN_EDGE_ID, TABLE_NAMES, _check_table_count, _preflight, encode_catalog_row
 
 
@@ -150,7 +149,7 @@ def catalog_records_json(records, *, table_count=9):
             if name == "bytes_constants":
                 for row in document[name]:
                     row["value"] = row["value"].hex()
-        return json.dumps(document, indent=2, ensure_ascii=True, sort_keys=True) + "\n"
+        return format_document(document)
 
 
 def write_catalog_sqlite(records, path, *, table_count=9):

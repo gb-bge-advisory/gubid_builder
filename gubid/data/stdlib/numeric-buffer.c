@@ -21,10 +21,49 @@ typedef struct buffer {
 #define GUBID_THREAD __thread
 #endif
 #endif
+#if defined(__MINGW32__) && !defined(__clang__)
+/* MinGW GCC keeps __thread data through libwinpthread-1.dll, so Windows keeps it here. */
+#include <windows.h>
+static void WINAPI gubid_thread_free(void *block) { free(block); }
+static void *gubid_thread_block(volatile LONG *slot, size_t size, const void *initial) {
+    DWORD last = GetLastError();
+    LONG index = InterlockedCompareExchange(slot, 0, 0);
+    if (!index) {
+        DWORD made = FlsAlloc(gubid_thread_free);
+        if (made == FLS_OUT_OF_INDEXES) abort();
+        index = InterlockedCompareExchange(slot, (LONG)made + 1, 0);
+        if (index) FlsFree(made);
+        else index = (LONG)made + 1;
+    }
+    void *block = FlsGetValue((DWORD)index - 1);
+    if (!block) {
+        block = calloc(1, size);
+        if (!block || !FlsSetValue((DWORD)index - 1, block)) abort();
+        if (initial) memcpy(block, initial, size);
+    }
+    SetLastError(last);
+    return block;
+}
+typedef struct {
+    buffer **slots;
+    size_t slot_count, buffer_count;
+    int64_t next_id;
+} thread_state;
+static volatile LONG state_slot;
+static thread_state *state_of_thread(void) {
+    static const thread_state initial = {NULL, 0, 0, 1};
+    return (thread_state *)gubid_thread_block(&state_slot, sizeof initial, &initial);
+}
+#define slots (state_of_thread()->slots)
+#define slot_count (state_of_thread()->slot_count)
+#define buffer_count (state_of_thread()->buffer_count)
+#define next_id (state_of_thread()->next_id)
+#else
 static GUBID_THREAD buffer **slots;
 static GUBID_THREAD size_t slot_count;
 static GUBID_THREAD size_t buffer_count;
 static GUBID_THREAD int64_t next_id = 1;
+#endif
 
 static buffer **slot(int64_t id) {
     return &slots[(uint64_t)id & (slot_count - 1)];

@@ -50,7 +50,33 @@ typedef struct allocation {
 #define GUBID_THREAD __thread
 #endif
 #endif
+#if defined(__MINGW32__) && !defined(__clang__)
+/* MinGW GCC keeps __thread data through libwinpthread-1.dll, so Windows keeps it here. */
+static void WINAPI gubid_thread_free(void *block) { free(block); }
+static void *gubid_thread_block(volatile LONG *slot, size_t size, const void *initial) {
+    DWORD last = GetLastError();
+    LONG index = InterlockedCompareExchange(slot, 0, 0);
+    if (!index) {
+        DWORD made = FlsAlloc(gubid_thread_free);
+        if (made == FLS_OUT_OF_INDEXES) abort();
+        index = InterlockedCompareExchange(slot, (LONG)made + 1, 0);
+        if (index) FlsFree(made);
+        else index = (LONG)made + 1;
+    }
+    void *block = FlsGetValue((DWORD)index - 1);
+    if (!block) {
+        block = calloc(1, size);
+        if (!block || !FlsSetValue((DWORD)index - 1, block)) abort();
+        if (initial) memcpy(block, initial, size);
+    }
+    SetLastError(last);
+    return block;
+}
+static volatile LONG allocations_slot;
+#define allocations (*(allocation **)gubid_thread_block(&allocations_slot, sizeof(allocation *), NULL))
+#else
 static GUBID_THREAD allocation *allocations;
+#endif
 
 void gubid_process_cleanup(void) {
     while (allocations) {
@@ -743,7 +769,7 @@ int64_t gubid_lib_84_fn_15(gubid_bytes command, gubid_text directory, gubid_text
 /* The absolute path of the running program. */
 int64_t gubid_lib_84_fn_16(gubid_text *result) {
 #ifdef _WIN32
-    static GUBID_THREAD wchar_t wide[32768];
+    wchar_t wide[32768];
     DWORD used = GetModuleFileNameW(NULL, wide, 32768);
     if (!used || used >= 32768) return IO_ERROR;
     int size = WideCharToMultiByte(CP_UTF8, WC_ERR_INVALID_CHARS, wide, (int)used, NULL, 0, NULL, NULL);

@@ -51,7 +51,29 @@ static gubid_channel **gubid_channels;
 static size_t gubid_channel_count, gubid_channel_room;
 static int gubid_tasks_ending;
 /* Texts this thread was given; they stay valid like its other texts. */
+#if defined(__MINGW32__) && !defined(__clang__)
+/* MinGW GCC keeps __thread data through libwinpthread-1.dll, so Windows keeps it here. */
+static DWORD gubid_received_slot;
+static INIT_ONCE gubid_received_once = INIT_ONCE_STATIC_INIT;
+static void WINAPI gubid_received_free(void *block) { free(block); }
+static BOOL CALLBACK gubid_received_init(PINIT_ONCE once, PVOID unused, PVOID *context) {
+    (void)once, (void)unused, (void)context;
+    gubid_received_slot = FlsAlloc(gubid_received_free);
+    return gubid_received_slot != FLS_OUT_OF_INDEXES;
+}
+static inline gubid_message **gubid_received_of_thread(void) {
+    if (!InitOnceExecuteOnce(&gubid_received_once, gubid_received_init, NULL, NULL)) abort();
+    gubid_message **block = (gubid_message **)FlsGetValue(gubid_received_slot);
+    if (!block) {
+        block = (gubid_message **)calloc(1, sizeof *block);
+        if (!block || !FlsSetValue(gubid_received_slot, block)) abort();
+    }
+    return block;
+}
+#define gubid_received (*gubid_received_of_thread())
+#else
 static GUBID_THREAD gubid_message *gubid_received;
+#endif
 
 static inline gubid_message *gubid_message_copy(gubid_text text) {
     gubid_message *message = (gubid_message *)malloc(sizeof *message + text.length);

@@ -33,6 +33,21 @@ ORDER = {
 }
 
 
+def format_document(document):
+    """Return the canonical text: one line per record, keys sorted."""
+    def compact(value):
+        return json.dumps(value, separators=(",", ":"), ensure_ascii=True, sort_keys=True)
+
+    members = []
+    for key, value in sorted(document.items()):
+        if isinstance(value, list) and value:
+            rows = ",\n".join(f"    {compact(row)}" for row in value)
+            members.append(f'  "{key}": [\n{rows}\n  ]')
+        else:
+            members.append(f'  "{key}": {compact(value)}')
+    return "{\n" + ",\n".join(members) + "\n}\n"
+
+
 def export_json(path):
     """Return canonical JSON for one consistent database snapshot."""
     with closing(sqlite3.connect(_uri(path, "ro"), uri=True)) as connection:
@@ -51,7 +66,7 @@ def export_json(path):
             if table == "bytes_constants":
                 for row in document[table]:
                     row["value"] = row["value"].hex()
-    return json.dumps(document, indent=2, ensure_ascii=True, sort_keys=True) + "\n"
+    return format_document(document)
 
 
 def import_json(path, text):
