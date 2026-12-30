@@ -39,4 +39,7 @@ in and out. Handles use the existing stale-handle detection of numeric buffers.
 1. Runtime and lists, with `graph-apply` operations, `function-show` and cases.
 2. Maps.
 3. Sorting, filtering and mapping with function values.
-4. Closures (see [FunctionValues.md](FunctionValues.md)).
+4. Closures (see [FunctionValues.md](FunctionValues.md)): handles released
+   explicitly ([Questions.md](Questions.md) 34). Design first a way of releasing
+   lists, maps and closures that is easy for an AI to get right, for example a
+   release tied to the end of a block.

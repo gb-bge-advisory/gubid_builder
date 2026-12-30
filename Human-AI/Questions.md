@@ -385,3 +385,9 @@ code in GUBID without anything else.
 - Map keys are integers or text. The order of keys is unspecified: no program
   may depend on it, so it can change, for example for thread-safe maps.
 
+## 34. Releasing closures; order of work (user, 2026-12-30)
+
+- A closure is a handle, released explicitly; use after release raises an
+  error. Consider a way of releasing that is easy for an AI to get right.
+- Lists and maps come first, then closures.
+
