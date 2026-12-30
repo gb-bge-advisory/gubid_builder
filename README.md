@@ -77,11 +77,16 @@ another process holds the database, and refuse a database left by an interrupted
 change until `store-check` has recovered it.
 
 `export` writes a database as interchange JSON to a new file, with the same bytes
-as `python3 -m gubid export`; this is the form programs take in Git:
+as `python3 -m gubid export`; this is the form programs take in Git. `import`
+builds a database directory from such a file and refuses a document that is not
+valid (unknown fields, duplicate keys, missing targets, containment cycles):
 
 ```sh
 build/tool/test-versions/gubid export program program.json
+build/tool/test-versions/gubid import copy program.json
 ```
+
+`import` reads only schema version 7, the current one.
 
 `edit` changes the stored database itself. It sets intentions and the values of
 integer, float64 or text constants, and adds or removes nodes and edges:

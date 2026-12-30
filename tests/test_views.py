@@ -107,6 +107,35 @@ class ViewTests(unittest.TestCase):
                 self.assertEqual((self.root / f"{name}.json").read_bytes(), self.python("export", name))
         self.assertIn(b"Error: plain.json already exists", self.gubid("export", "plain", "plain.json", status=1))
 
+    def test_import_rebuilds_the_database_from_the_interchange(self):
+        self.python("example-consumer", "consumer.sqlite")
+        self.python("example-control", "control.sqlite")
+        sources = {"tool": ROOT / "gubid/data/tools/gubid.json"}
+        for name in ("consumer", "control"):
+            sources[name] = self.root / f"{name}.json"
+            sources[name].write_bytes(self.python("export", f"{name}.sqlite"))
+        for name, source in sources.items():
+            with self.subTest(program=name):
+                self.assertEqual(self.gubid("import", name, str(source)),
+                                 f"Imported GUBID database: {name}\n".encode())
+                self.gubid("export", name, f"{name}.out.json")
+                self.assertEqual((self.root / f"{name}.out.json").read_bytes(), source.read_bytes())
+                self.assertIn(b'"gubid-store-check-result"', self.python("store-check", name))
+
+        document = json.loads(sources["control"].read_bytes())
+        edge = next(edge for edge in document["edges"] if edge["source_id"] and edge["target_id"])
+        back = dict(edge, id=999999, source_id=edge["target_id"], target_id=edge["source_id"])
+        for message, change in (
+                (b"Unsupported interchange format", {"schema_version": 6}),
+                (b"Duplicate key in raw_nodes", {"raw_nodes": document["raw_nodes"] * 2}),
+                (b"has a missing target", {"edges": [dict(edge, target_id=123456789)]}),
+                (b"Containment cycle", {"edges": document["edges"] + [back]})):
+            with self.subTest(message=message):
+                (self.root / "bad.json").write_text(json.dumps(dict(document, **change)))
+                self.assertIn(message, self.gubid("import", "refused", "bad.json", status=2))
+                self.assertFalse((self.root / "refused").exists())
+        self.assertIn(b"already exists", self.gubid("import", "control", "control.json", status=1))
+
     def test_check_and_function_show_match_python(self):
         for name, command in (("plain", ["example"]), ("called", ["example", "--user-function"]),
                               ("binary", ["example-binary"]), ("control", ["example-control"]),

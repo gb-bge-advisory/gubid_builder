@@ -85,12 +85,10 @@ def store_functions(p):
     total = _usable_size(total + len(_bitmaps(total)) - 1)
     [(bitmap_page, first)] = _bitmaps(total)
 
-    b = p.function("store_init_command", "Run store-init DIRECTORY: create an empty database directory.",
-                   result_intention="Exit status.")
-    wrong, _ = b.when({"not": equal(call("count"), i(2))})
-    wrong.do("error", t("usage: gubid store-init DIRECTORY\n"))
-    wrong.give(i(2))
-    directory = b.local("directory", call("argument", i(1)), "Database directory.", TEXT)
+    b = p.function("create_store", "Create an empty database directory and release it.",
+                   (("directory", TEXT, "Database directory."),),
+                   result_intention="0 when created, 1 when the directory exists.")
+    directory = arg("directory")
     made, exists = b.attempt(BUILTINS["already_exists_exception"])
     made.do("create_directory", directory)
     exists.do("error", call("text_of", call("concat", call("concat", _text("Error: "),
@@ -134,6 +132,19 @@ def store_functions(p):
     b.do("commit", path, identity, i(1), write_set)
     lock = b.local("lock", call("open_file", inside("lock"), i(2)), "Lock file of the writers.")
     b.do("close", lock)
+    b.do("release_write_set", write_set)
+    b.do("release_cache", cache)
+    b.do("close_file", database)
+    b.give(i(0))
+
+    b = p.function("store_init_command", "Run store-init DIRECTORY: create an empty database directory.",
+                   result_intention="Exit status.")
+    wrong, _ = b.when({"not": equal(call("count"), i(2))})
+    wrong.do("error", t("usage: gubid store-init DIRECTORY\n"))
+    wrong.give(i(2))
+    directory = b.local("directory", call("argument", i(1)), "Database directory.", TEXT)
+    failed, _ = b.when(call("create_store", directory))
+    failed.give(i(1))
     b.write("Created GUBID database: ", directory, "\n")
     b.give(i(0))
 
