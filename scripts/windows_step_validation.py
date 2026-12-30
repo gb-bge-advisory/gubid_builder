@@ -49,6 +49,7 @@ def prepare_snapshot(root, step_script):
             graph_sources.add(f":(literal){source}")
     git("archive", "--format=zip", f"--output={archive}", revision, "--",
         "bootstrap", "gubid", "scripts", "tests", "knowledge/language-graph.json", "pyproject.toml",
+        "Human-AI/AuthoringGuide.md",  # read by the tests
         *sorted(graph_sources), ":(exclude,glob)**/AGENTS.md")
     snapshot = run / "s"
     snapshot.mkdir()

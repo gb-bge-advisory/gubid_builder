@@ -192,7 +192,7 @@ class ValidationHarnessTests(unittest.TestCase):
             for folder in ("bootstrap", "gubid", "scripts", "tests", "knowledge", "Human-AI"):
                 (root / folder).mkdir()
             for path in ("bootstrap/sources.txt", "scripts/windows_validation.py", "tests/test_sample.py",
-                         "Human-AI/needed.md", "pyproject.toml"):
+                         "Human-AI/needed.md", "Human-AI/AuthoringGuide.md", "pyproject.toml"):
                 (root / path).write_text("required", encoding="utf-8")
             (root / "knowledge/language-graph.json").write_text(json.dumps({
                 "nodes": [{"source": "Human-AI/needed.md#section"},
@@ -212,7 +212,7 @@ class ValidationHarnessTests(unittest.TestCase):
             self.assertEqual(revision, expected)
             self.assertEqual((snapshot / "gubid/tracked.txt").read_text(encoding="utf-8"), "original")
             for path in ("scripts/windows_validation.py", "tests/test_sample.py",
-                         "Human-AI/needed.md", "pyproject.toml"):
+                         "Human-AI/needed.md", "Human-AI/AuthoringGuide.md", "pyproject.toml"):
                 self.assertEqual((snapshot / path).read_text(encoding="utf-8"), "required")
             for path in ("AGENTS.md", "gubid/AGENTS.md", "unrelated.txt"):
                 self.assertFalse((snapshot / path).exists())
