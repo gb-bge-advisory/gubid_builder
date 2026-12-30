@@ -61,8 +61,8 @@ must be released exports a function for it that uses `close:TYPE`.
 
 - `c_call` and linking the libraries are in the native `gubid` only; the Python
   tools, frozen at language version 26, do not have them. The native
-  `graph-apply` cannot import a library yet, so a program imports with
-  `python3 -m gubid graph-apply` and is built with `gubid build`.
+  `graph-apply` imports these libraries with `library_function`
+  (scalar signatures only).
 - No structs, callbacks, variadic functions or raw pointers, and no pointer
   result through an argument other than `out_handle`.
 - The C function must not keep a `text` or `data_length` pointer after it

@@ -39,6 +39,6 @@ suite.
    and `library_function` with a manifest creates the local record types, so an
    importing program no longer declares matching prototypes by hand. The names
    travel in the intentions compiled into the library; manifest signatures and
-   the ABI are unchanged. `graph-apply` does not support `library_function` at
-   all, with or without records.
+   the ABI are unchanged. The native `gubid graph-apply` imports only scalar
+   signatures; importing records still needs `python3 -m gubid graph-apply`.
 3. Variants and `match`, including optional values.

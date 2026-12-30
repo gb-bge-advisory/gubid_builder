@@ -398,6 +398,9 @@ to `build` (or `library-build`) for each library the program imports; its link
 kind (`--link static` or `shared`) must match the published one. Only use
 libraries you trust: their code runs inside your program.
 
+The native `gubid graph-apply` also imports with `library_function`, for int64,
+text, bytes and float64 signatures; records need `python3 -m gubid`.
+
 The helper can be run from another folder with `PYTHONPATH` set to the toolkit
 folder; `build/` is then created where you run it.
 

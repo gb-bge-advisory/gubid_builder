@@ -155,12 +155,6 @@ class Workspace:
         Path(self.directory, "batch.json").write_text(json.dumps(batch), encoding="utf-8")
         return self.gubid("graph-apply", name, "batch.json", check=check)
 
-    def apply_with_imports(self, name, batch):
-        """The native `graph-apply` does not import libraries yet, so the Python one does."""
-        Path(self.directory, "batch.json").write_text(json.dumps(batch), encoding="utf-8")
-        subprocess.run([sys.executable, "-m", "gubid", "graph-apply", name, "batch.json"], cwd=self.directory,
-                       check=True, capture_output=True, text=True, env={**os.environ, "PYTHONPATH": str(ROOT)})
-
     def library(self, name, batch):
         self.gubid("store-init", name)
         self.apply(name, batch)
@@ -227,12 +221,38 @@ class CBindingTests(unittest.TestCase):
             workspace.gubid("store-init", "consumer")
             float_of = lambda name, value: {"op": "node", "as": name, "kind": 33, "value": value,
                                             "intention": "A float64 constant."}
-            workspace.apply_with_imports("consumer", program(
+            workspace.apply("consumer", program(
                 [say("first", call("shortest", call("root", "eight"))),
                  say("second", call("shortest", call("scale", "one_and_half", {"int": 3})))],
                 [("root", manifest, 1), ("scale", manifest, 2)],
                 [float_of("eight", 8.0), float_of("one_and_half", 1.5)]))
             self.assertEqual(workspace.run_program("consumer", [manifest]), "2.012.0")
+
+    def test_native_import_matches_the_python_one(self):
+        """Compares the whole database: prototype, meanings, import record and language version."""
+        with tempfile.TemporaryDirectory() as directory:
+            workspace = Workspace(directory, self.program)
+            manifest = workspace.library("maths", math_library())
+            batch = {"format": "gubid-graph-batch", "version": 1, "profile": "library", "semantic": False,
+                     "operations": [
+                         {"op": "library_function", "as": "root", "manifest": manifest, "external_id": 1},
+                         {"op": "library_function", "as": "scale", "manifest": manifest, "external_id": 2,
+                          "intention": "Own meaning.", "parameters": ["Value.", "Power."]}]}
+            exported = []
+            for name, command in (("native", [self.program]), ("python", [sys.executable, "-m", "gubid"])):
+                workspace.gubid("store-init", name)
+                Path(directory, "batch.json").write_text(json.dumps(batch), encoding="utf-8")
+                subprocess.run([*command, "graph-apply", name, "batch.json"], cwd=directory, check=True,
+                               capture_output=True, env={**os.environ, "PYTHONPATH": str(ROOT)})
+                workspace.gubid("export", name, name + ".json")
+                exported.append(json.loads(Path(directory, name + ".json").read_text(encoding="utf-8")))
+            # The frozen Python tools know no language version above their own.
+            for document in exported:
+                document["metadata"] = None
+            self.assertEqual(*exported)
+            missing = workspace.apply("native", {**batch, "operations": [
+                {**batch["operations"][0], "external_id": 3}]}, check=False)
+            self.assertIn("does not export 3", missing.stderr)
 
     @unittest.skipUnless(CC and headers_present("sqlite3.h", ["sqlite3"]), "SQLite development files required")
     def test_sqlite_library_stores_and_reads_rows(self):
@@ -286,7 +306,7 @@ class CBindingTests(unittest.TestCase):
             operations[-2:-2] = nested
             batch["operations"][0]["ids"] += [12, 16]
             workspace.gubid("store-init", "consumer")
-            workspace.apply_with_imports("consumer", batch)
+            workspace.apply("consumer", batch)
             self.assertEqual(workspace.run_program("consumer", [manifest]),
                              "00010101007h\u00e9llo00ff410 stale refused0")
 
