@@ -18,8 +18,11 @@
 #else
 #include <errno.h>
 #include <fcntl.h>
+#include <signal.h>
 #include <spawn.h>
+#include <sys/ioctl.h>
 #include <sys/wait.h>
+#include <termios.h>
 #include <unistd.h>
 #ifdef __APPLE__
 #include <crt_externs.h>
@@ -881,4 +884,229 @@ int64_t gubid_lib_84_fn_17(gubid_text *result) {
         return IO_ERROR;
     }
     return keep(data, used, result);
+}
+
+/* Full-screen mode: single keys without echo, on the terminal's second screen. */
+static int full_screen_on;
+#ifdef _WIN32
+static DWORD saved_input, saved_output;
+static int saved_modes;
+
+static void restore_terminal(void) {
+    if (!full_screen_on) return;
+    full_screen_on = 0;
+    DWORD mode;
+    HANDLE output = (HANDLE)_get_osfhandle(_fileno(stdout));
+    if (GetConsoleMode(output, &mode)) {
+        console_write(output, (gubid_text){(const unsigned char *)"\x1b[?25h\x1b[?1049l", 14});
+        SetConsoleMode(output, saved_output);
+    }
+    if (saved_modes) SetConsoleMode((HANDLE)_get_osfhandle(_fileno(stdin)), saved_input);
+}
+#else
+static struct termios saved_terminal;
+
+/* Only async-signal-safe calls: this also runs on Ctrl-C. */
+static void restore_terminal(void) {
+    if (!full_screen_on) return;
+    full_screen_on = 0;
+    if (isatty(1) && write(1, "\x1b[?25h\x1b[?1049l", 14) < 0) { /* nothing left to do */ }
+    tcsetattr(0, TCSANOW, &saved_terminal);
+}
+
+static void restore_and_stop(int number) {
+    restore_terminal();
+    signal(number, SIG_DFL);
+    raise(number);
+}
+#endif
+
+/* Turn full-screen mode on (1) or off (0); 1 when standard input is a terminal. */
+int64_t gubid_lib_84_fn_18(int64_t on, int64_t *result) {
+    static int registered;
+    if (on != 0 && on != 1) return BOUNDS;
+    if (!registered && atexit(restore_terminal)) return IO_ERROR;
+    registered = 1;
+    if (fflush(stdout)) return IO_ERROR;
+#ifdef _WIN32
+    DWORD input_mode, output_mode;
+    HANDLE input = (HANDLE)_get_osfhandle(_fileno(stdin));
+    HANDLE output = (HANDLE)_get_osfhandle(_fileno(stdout));
+    *result = GetConsoleMode(input, &input_mode) != 0;
+    if (!on) {
+        restore_terminal();
+    } else if (!full_screen_on) {
+        saved_modes = (int)*result;
+        if (saved_modes) {
+            saved_input = input_mode;
+            if (!SetConsoleMode(input, input_mode & ~(DWORD)(ENABLE_LINE_INPUT | ENABLE_ECHO_INPUT)))
+                return IO_ERROR;
+        }
+        full_screen_on = 1;
+        if (GetConsoleMode(output, &output_mode)) {
+            saved_output = output_mode;
+            /* ENABLE_PROCESSED_OUTPUT | ENABLE_VIRTUAL_TERMINAL_PROCESSING */
+            if (!SetConsoleMode(output, output_mode | 0x0001 | 0x0004) ||
+                !console_write(output, (gubid_text){(const unsigned char *)"\x1b[?1049h\x1b[?25l", 14}))
+                return IO_ERROR;
+        }
+    }
+#else
+    *result = isatty(0) != 0;
+    if (!on) {
+        restore_terminal();
+    } else if (!full_screen_on && *result) {
+        if (tcgetattr(0, &saved_terminal)) return IO_ERROR;
+        struct termios raw = saved_terminal;
+        raw.c_lflag &= ~(tcflag_t)(ICANON | ECHO | IEXTEN);
+        raw.c_iflag &= ~(tcflag_t)IXON;
+        raw.c_cc[VMIN] = 1;
+        raw.c_cc[VTIME] = 0;
+        signal(SIGINT, restore_and_stop);
+        signal(SIGTERM, restore_and_stop);
+        signal(SIGHUP, restore_and_stop);
+        if (tcsetattr(0, TCSANOW, &raw)) return IO_ERROR;
+        full_screen_on = 1;
+        if (isatty(1) && write(1, "\x1b[?1049h\x1b[?25l", 14) != 14) return IO_ERROR;
+    }
+#endif
+    return 0;
+}
+
+static int64_t named_key(const char *name, size_t length, gubid_text *result) {
+    unsigned char *data = malloc(length ? length : 1);
+    if (!data) return ALLOCATION;
+    memcpy(data, name, length);
+    return keep(data, length, result);
+}
+#define KEY(name) named_key(name, sizeof(name) - 1, result)
+
+/* The next byte of an escape sequence; a terminal is given a tenth of a second. */
+static int sequence_byte(void) {
+#ifndef _WIN32
+    struct termios current, timed;
+    if (!tcgetattr(0, &current)) {
+        timed = current;
+        timed.c_lflag &= ~(tcflag_t)ICANON;
+        timed.c_cc[VMIN] = 0;
+        timed.c_cc[VTIME] = 1;
+        tcsetattr(0, TCSANOW, &timed);
+        int next = getc(stdin);
+        tcsetattr(0, TCSANOW, &current);
+        if (next == EOF) clearerr(stdin);
+        return next;
+    }
+#endif
+    return getc(stdin);
+}
+
+/* A key from the bytes a terminal sends, which is also how piped input is read. */
+static int64_t stream_key(gubid_text *result) {
+    int first = getc(stdin);
+    if (first == EOF) return ferror(stdin) ? IO_ERROR : KEY("");
+    if (first == 27) {
+        int next = sequence_byte();
+        if (next != '[' && next != 'O') {
+            if (next != EOF) ungetc(next, stdin);
+            return KEY("escape");
+        }
+        char code[8];
+        size_t length = 0;
+        while (length < sizeof(code) && (next = sequence_byte()) != EOF) {
+            code[length++] = (char)next;
+            if (next >= 0x40 && next <= 0x7e) break;
+        }
+        static const char *const sequences[][2] = {
+            {"A", "up"}, {"B", "down"}, {"C", "right"}, {"D", "left"}, {"H", "home"}, {"F", "end"},
+            {"1~", "home"}, {"7~", "home"}, {"4~", "end"}, {"8~", "end"}, {"3~", "delete"},
+            {"5~", "page_up"}, {"6~", "page_down"}};
+        for (size_t i = 0; i < sizeof(sequences) / sizeof(*sequences); i++)
+            if (length == strlen(sequences[i][0]) && !memcmp(code, sequences[i][0], length))
+                return named_key(sequences[i][1], strlen(sequences[i][1]), result);
+        return KEY("unknown");
+    }
+    if (first == '\r' || first == '\n') return KEY("enter");
+    if (first == 8 || first == 127) return KEY("backspace");
+    if (first == '\t') return KEY("tab");
+    if (first > 0 && first <= 26) {
+        char name[] = "ctrl-a";
+        name[5] = (char)('a' + first - 1);
+        return named_key(name, 6, result);
+    }
+    char bytes[4] = {(char)first};
+    size_t length = 1, expected = first >= 0xf0 ? 4 : first >= 0xe0 ? 3 : first >= 0xc0 ? 2 : 1;
+    while (length < expected) {
+        int next = getc(stdin);
+        if (next == EOF) break;
+        bytes[length++] = (char)next;
+    }
+    return named_key(bytes, length, result);
+}
+
+/* One key press: a character, or a name such as "up" or "enter"; empty at the end of the input. */
+int64_t gubid_lib_84_fn_19(gubid_text *result) {
+#ifdef _WIN32
+    DWORD mode, count;
+    HANDLE input = (HANDLE)_get_osfhandle(_fileno(stdin));
+    if (GetConsoleMode(input, &mode)) {
+        WCHAR high = 0;
+        for (;;) {
+            INPUT_RECORD record;
+            if (!ReadConsoleInputW(input, &record, 1, &count)) return IO_ERROR;
+            if (!count || record.EventType != KEY_EVENT || !record.Event.KeyEvent.bKeyDown) continue;
+            switch (record.Event.KeyEvent.wVirtualKeyCode) {
+            case VK_UP: return KEY("up");
+            case VK_DOWN: return KEY("down");
+            case VK_LEFT: return KEY("left");
+            case VK_RIGHT: return KEY("right");
+            case VK_HOME: return KEY("home");
+            case VK_END: return KEY("end");
+            case VK_PRIOR: return KEY("page_up");
+            case VK_NEXT: return KEY("page_down");
+            case VK_DELETE: return KEY("delete");
+            case VK_ESCAPE: return KEY("escape");
+            case VK_RETURN: return KEY("enter");
+            case VK_BACK: return KEY("backspace");
+            case VK_TAB: return KEY("tab");
+            default: break;
+            }
+            WCHAR unit = record.Event.KeyEvent.uChar.UnicodeChar;
+            if (!unit) continue;
+            if (unit >= 0xd800 && unit <= 0xdbff) {
+                high = unit;
+                continue;
+            }
+            if (unit <= 26) {
+                char name[] = "ctrl-a";
+                name[5] = (char)('a' + unit - 1);
+                return named_key(name, 6, result);
+            }
+            WCHAR wide[2] = {high, unit};
+            int paired = high && unit >= 0xdc00 && unit <= 0xdfff;
+            char bytes[8];
+            int length = WideCharToMultiByte(CP_UTF8, 0, paired ? wide : wide + 1, paired ? 2 : 1,
+                                             bytes, sizeof(bytes), NULL, NULL);
+            return length > 0 ? named_key(bytes, (size_t)length, result) : IO_ERROR;
+        }
+    }
+#endif
+    binary_mode(stdin);
+    return stream_key(result);
+}
+
+/* The rows (axis 0) or columns (axis 1) of the terminal; 24 and 80 without one. */
+int64_t gubid_lib_84_fn_20(int64_t axis, int64_t *result) {
+    if (axis != 0 && axis != 1) return BOUNDS;
+    *result = axis ? 80 : 24;
+#ifdef _WIN32
+    CONSOLE_SCREEN_BUFFER_INFO info;
+    if (GetConsoleScreenBufferInfo((HANDLE)_get_osfhandle(_fileno(stdout)), &info))
+        *result = axis ? info.srWindow.Right - info.srWindow.Left + 1
+                       : info.srWindow.Bottom - info.srWindow.Top + 1;
+#else
+    struct winsize size;
+    if (!ioctl(1, TIOCGWINSZ, &size) && (axis ? size.ws_col : size.ws_row))
+        *result = axis ? size.ws_col : size.ws_row;
+#endif
+    return 0;
 }

@@ -168,8 +168,10 @@ class Workspace:
         self.gubid(*arguments)
         executable = next(p for p in Path(self.directory, "out", "test-versions").iterdir()
                           if p.stem.endswith(name) and p.suffix in ("", ".exe"))
-        return subprocess.run([str(executable)], cwd=self.directory, check=True, capture_output=True,
-                              encoding="utf-8").stdout
+        done = subprocess.run([str(executable)], cwd=self.directory, capture_output=True, encoding="utf-8")
+        if done.returncode:
+            raise AssertionError(f"{name} exited with {done.returncode}: {done.stderr}\noutput:\n{done.stdout}")
+        return done.stdout
 
 
 def headers_present(header, libraries):

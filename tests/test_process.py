@@ -1,7 +1,9 @@
 import json
 import os
 from pathlib import Path
+import select
 import shutil
+import signal
 import subprocess
 import sys
 import tempfile
@@ -100,6 +102,103 @@ class ProcessLibraryTests(unittest.TestCase):
             data = ("first\r\né 漢\n\n" + "x" * 5000 + "\nlast").encode()
             done = subprocess.run([program], input=data, capture_output=True, check=True)
             self.assertEqual(done.stdout, ("[first\n][é 漢\n][\n][" + "x" * 5000 + "\n][last]").encode())
+
+    def test_program_reads_single_keys_in_full_screen_mode(self):
+        def native(name, number):
+            return {"op": "standard_function", "as": name, "library_id": 84, "external_id": number}
+
+        def say(name, value, block, position):
+            return {"op": "call_inferred", "as": name, "function": "output",
+                    "arguments": [{"value": value}], "block": block, "position": position}
+
+        def number(name, argument):
+            return {"call": "format", "args": [{"call": name, "args": [{"int": argument}]}]}
+
+        key = {"call": "read_key", "args": []}
+        operations = [
+            {"op": "ensure_builtins", "ids": [1, 23]},
+            native("output", 3), native("format", 6), native("full_screen", 18), native("read_key", 19),
+            native("terminal_size", 20),
+            {"op": "standard_function", "as": "size", "library_id": 3, "external_id": 3},
+            {"op": "standard_function", "as": "utf8", "library_id": 3, "external_id": 10},
+            {"op": "function", "as": "main", "body_as": "body", "return_as": "return",
+             "return_argument_as": "returned", "result_type": 1, "arguments": [], "intention": "Show each key.",
+             "result_intention": "Status.", "return_argument_intention": "Status."},
+            say("terminal", number("full_screen", 1), "body", 0),
+            say("rows", number("terminal_size", 0), "body", 1),
+            say("columns", number("terminal_size", 1), "body", 2),
+            {"op": "local", "as": "pressed", "type": 5, "initial": key, "block": "body", "position": 3,
+             "intention": "Current key."},
+            {"op": "node", "as": "each", "kind": 4},
+            {"op": "while", "as": "loop", "body": "each", "break_as": "stop", "continue_as": "next",
+             "condition": {"greater": [{"call": "size", "args": [{"call": "utf8", "args": [{"var": "pressed"}]}]},
+                                       {"int": 0}]}, "block": "body", "position": 4},
+            say("open", {"text": "["}, "each", 0),
+            say("show", {"var": "pressed"}, "each", 1),
+            say("close", {"text": "]"}, "each", 2),
+            {"op": "assign", "as": "advance", "variable": "pressed", "value": key, "block": "each", "position": 3},
+            say("restored", number("full_screen", 0), "body", 5),
+            {"op": "return", "as": "done", "ghost": "return", "definition": "returned", "value": {"int": 0},
+             "block": "body", "position": 6},
+            {"op": "entry", "node": "main"},
+        ]
+        with tempfile.TemporaryDirectory() as directory:
+            tool = build_gubid(Path(directory, "tool"), cc=CC, ar=AR)
+
+            def gubid(*arguments):
+                subprocess.run([tool, *arguments], cwd=directory, check=True, capture_output=True)
+
+            gubid("store-init", "program")
+            Path(directory, "batch.json").write_text(json.dumps(
+                {"format": "gubid-graph-batch", "version": 1, "profile": "executable", "semantic": True,
+                 "operations": operations}), encoding="utf-8")
+            gubid("graph-apply", "program", "batch.json")
+            gubid("build", "program", "--name", "keys")
+            program = next(Path(directory, "build", "test-versions").glob("keys*"))
+            data = "aé漢\r\t\x7f\x01\x1b[A\x1b[B\x1b[C\x1b[D\x1bOH\x1b[4~\x1b[3~\x1b[5~\x1b[6~\x1b[99~\x1bq\x1b".encode()
+            done = subprocess.run([program], input=data, capture_output=True, check=True)
+            names = ["a", "é", "漢", "enter", "tab", "backspace", "ctrl-a", "up", "down", "right", "left",
+                     "home", "end", "delete", "page_up", "page_down", "unknown", "escape", "q", "escape"]
+            # Without a terminal nothing is switched, and the size is 24 by 80.
+            self.assertEqual(done.stdout.decode(), "02480" + "".join(f"[{name}]" for name in names) + "0")
+            if os.name == "posix":
+                self.check_terminal(program)
+
+    def check_terminal(self, program):
+        import fcntl
+        import pty
+        import struct
+        import termios
+
+        leader, follower = pty.openpty()
+        try:
+            fcntl.ioctl(follower, termios.TIOCSWINSZ, struct.pack("HHHH", 30, 100, 0, 0))
+            before = termios.tcgetattr(follower)
+            process = subprocess.Popen([program], stdin=follower, stdout=follower, stderr=follower)
+            seen = bytearray()
+
+            def wait_for(marker):
+                while marker not in seen:
+                    self.assertTrue(select.select([leader], [], [], 10)[0], bytes(seen))
+                    seen.extend(os.read(leader, 1024))
+
+            wait_for(b"\x1b[?1049h\x1b[?25l130100")
+            # One key without Enter, then a lone escape, which must not wait for more bytes.
+            os.write(leader, b"x")
+            wait_for(b"[x]")
+            os.write(leader, b"\x1b")
+            wait_for(b"[escape]")
+            os.write(leader, b"\x1b[A")
+            wait_for(b"[up]")
+            self.assertFalse(termios.tcgetattr(follower)[3] & (termios.ICANON | termios.ECHO))
+            # Ctrl-C stops the program and gives the terminal back as it was.
+            process.send_signal(signal.SIGINT)
+            wait_for(b"\x1b[?25h\x1b[?1049l")
+            self.assertEqual(process.wait(timeout=10), -signal.SIGINT)
+            self.assertEqual(termios.tcgetattr(follower), before)
+        finally:
+            os.close(leader)
+            os.close(follower)
 
     def test_program_reads_arguments_and_input_writes_streams_and_sets_exit_status(self):
         with tempfile.TemporaryDirectory() as directory:

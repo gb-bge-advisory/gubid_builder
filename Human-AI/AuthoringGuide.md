@@ -409,6 +409,17 @@ imported with `standard_function`:
 | 6 | `(int64) -> text` decimal form of a number |
 | 7 | `(text) -> int64` number read from decimal text |
 | 17 | `() -> text` next line of standard input, with its `\n`; empty text at the end of input |
+| 18 | `(int64) -> int64` full-screen mode on (1) or off (0); returns 1 when input is a terminal |
+| 19 | `() -> text` one key press; empty text at the end of input |
+| 20 | `(int64) -> int64` rows (0) or columns (1) of the terminal, 24 or 80 without one |
+
+In full-screen mode each key is read at once and not echoed, and the program
+draws on the terminal's second screen; the previous screen returns with 18 (0),
+at exit and on Ctrl-C. A key is the character typed or one of the names `up`,
+`down`, `left`, `right`, `home`, `end`, `page_up`, `page_down`, `delete`,
+`backspace`, `enter`, `tab`, `escape`, `ctrl-a` to `ctrl-z`, `unknown`. Draw
+with ANSI escape sequences written with 3. Piped input is decoded the same way,
+so a full-screen program can be tested with a file of keys.
 
 An interactive program writes its prompt with 3, reads with 17 until the text
 is empty, and drops the last byte (`\n`) of a line with 3:5. A line without one
