@@ -22,6 +22,7 @@ from scripts.graph_apply_common import IMPORTED as APPLY_IMPORTED, STANDARD as A
 from scripts.generate_views import VIEW_IMPORTED, VIEW_STANDARD, views_functions
 from scripts.generate_linking import linking_functions
 from scripts.generate_library_build import library_build_functions
+from scripts.generate_interchange import interchange_functions
 
 OUTPUT = ROOT.parent / "tools" / "gubid.json"
 STANDARD = {**COMPILER_STANDARD, **EDITOR_STANDARD, **APPLY_STANDARD, **VIEW_STANDARD}
@@ -30,7 +31,7 @@ COMMANDS = (("store-init", "store_init_command"), ("check", "check_command"), ("
             ("build", "build_command"), ("library-build", "library_build_command"),
             ("inspect", "inspect_command"), ("functions", "functions_command"),
             ("function-show", "function_show_command"), ("edit", "edit_command"),
-            ("graph-apply", "graph_apply_command"))
+            ("graph-apply", "graph_apply_command"), ("export", "export_command"))
 USAGE = ("usage: gubid store-init DIRECTORY\n"
          "       gubid check DIRECTORY\n"
          "       gubid compile DIRECTORY OUTPUT.c [HEADER.h]\n"
@@ -40,6 +41,7 @@ USAGE = ("usage: gubid store-init DIRECTORY\n"
          "       gubid inspect DIRECTORY [NODE]\n"
          "       gubid functions DIRECTORY\n"
          "       gubid function-show DIRECTORY [NODE...] [--export N]... [--ids]\n"
+         "       gubid export DIRECTORY OUTPUT.json\n"
          "       gubid edit DIRECTORY COMMAND ...\n"
          "       gubid graph-apply DIRECTORY BATCH.json|- [--preview] [--brief] [--max-operations N]\n")
 
@@ -55,6 +57,7 @@ def functions(p):
     views_functions(p)
     linking_functions(p)
     library_build_functions(p)
+    interchange_functions(p)
 
     b = p.function("main", "Run the command named by the first argument.", result_intention="Exit status.")
     status = b.local("status", i(2), "Exit status.")

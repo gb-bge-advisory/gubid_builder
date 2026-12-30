@@ -86,6 +86,27 @@ class ViewTests(unittest.TestCase):
         self.assertIn(b"Error: ", self.gubid("store-init", "new", status=1))
         self.assertEqual(self.gubid("functions", "new"), b"")
 
+    def test_export_writes_the_interchange_python_writes(self):
+        self.python("example", "plain.sqlite", "--user-function")
+        self.python("example-library", "library.sqlite")
+        self.python("example-consumer", "consumer.sqlite")
+        self.python("example-binary", "binary.sqlite")
+        self.python("example-io", "io.sqlite", "--output", "out.txt", "--text", "x")
+        # Text needing every kind of escape, and the edge IDs kept in other record tables.
+        with closing(sqlite3.connect(self.root / "plain.sqlite")) as connection:
+            with connection:
+                edges = [row[0] for row in connection.execute("SELECT id FROM edges ORDER BY id LIMIT 5")]
+                for new, old in zip((-(2**63), -(2**40), -3, 0, 2**62), edges):
+                    connection.execute("UPDATE edges SET id = ? WHERE id = ?", (new, old))
+                connection.execute("UPDATE raw_nodes SET intention = ? WHERE id = (SELECT MAX(id) FROM raw_nodes)",
+                                   ('a "b" \\ \b\t\n\f\r \x00\x1f\x7f é € \U0001F600',))
+        for name in ("plain", "library", "consumer", "binary", "io"):
+            with self.subTest(program=name):
+                self.python("store-create", f"{name}.sqlite", name)
+                self.assertEqual(self.gubid("export", name, f"{name}.json"), b"")
+                self.assertEqual((self.root / f"{name}.json").read_bytes(), self.python("export", name))
+        self.assertIn(b"Error: plain.json already exists", self.gubid("export", "plain", "plain.json", status=1))
+
     def test_check_and_function_show_match_python(self):
         for name, command in (("plain", ["example"]), ("called", ["example", "--user-function"]),
                               ("binary", ["example-binary"]), ("control", ["example-control"]),

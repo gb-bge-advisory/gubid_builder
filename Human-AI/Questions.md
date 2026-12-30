@@ -358,3 +358,12 @@ code in GUBID without anything else.
 - Variants have named cases, and the compiler requires every case to be
   handled; optional values are one use of them.
 
+## 31. Freeze Python; HTTPS (user, 2026-12-30)
+
+- Freeze Python as soon as possible: first move the generator scripts and tests
+  to `gubid`; after that each feature is written once, in GUBID. Mistakes are
+  then caught by behaviour tests, not by comparing two compilers. Records were
+  already done in both when the answer arrived, so the freeze comes before
+  function values and collections ([PythonFreeze.md](PythonFreeze.md)).
+- HTTPS may use `libcurl`, needed only to build programs that use HTTP.
+

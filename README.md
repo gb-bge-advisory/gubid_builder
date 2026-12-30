@@ -76,6 +76,13 @@ text as `python3 -m gubid store-init`, `store-check` and `function-show`.
 another process holds the database, and refuse a database left by an interrupted
 change until `store-check` has recovered it.
 
+`export` writes a database as interchange JSON to a new file, with the same bytes
+as `python3 -m gubid export`; this is the form programs take in Git:
+
+```sh
+build/tool/test-versions/gubid export program program.json
+```
+
 `edit` changes the stored database itself. It sets intentions and the values of
 integer, float64 or text constants, and adds or removes nodes and edges:
 
