@@ -374,3 +374,14 @@ code in GUBID without anything else.
 - Keep the Windows validation script and add the `gubid` behaviour cases to it
   (they run through `tests/test_cases.py`).
 
+## 33. Closures and collection contents (user, 2026-12-30)
+
+- Function values may capture variables (closures). Named function values come
+  first; closures are a later slice of [FunctionValues.md](FunctionValues.md).
+- Lists and maps may contain integers, floats, booleans, text, bytes, records,
+  variants, function values, lists and maps, not file or buffer handles.
+- The list copy function makes a new outer list; inner lists and maps stay
+  shared.
+- Map keys are integers or text. The order of keys is unspecified: no program
+  may depend on it, so it can change, for example for thread-safe maps.
+

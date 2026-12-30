@@ -36,7 +36,8 @@ status changes, and keep history elsewhere.
   `float64`, records, variants with `match` and `gubid test` are done. Python
   is frozen at language version 26 and the generators are removed
   ([PythonFreeze.md](PythonFreeze.md)): the committed JSON programs are the
-  source. Next: function values and collections, written once in GUBID.
+  source. Function values (language version 27) are done in GUBID only
+  ([FunctionValues.md](FunctionValues.md)). Next: closures, then lists and maps.
   Priority B is in good shape:
   three evaluation rounds, the last passed by all three models, and a fourth on
   using a library without its source, also passed by all three

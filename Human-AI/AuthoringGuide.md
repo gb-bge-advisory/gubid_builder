@@ -142,6 +142,26 @@ adding a case shows every place to update. Variants are local to one library:
 they cannot yet be parameters or results of calls or exports, or aggregate
 fields. Variants need language version 26.
 
+### Function values
+
+A function type names a signature; a function value names a function with that
+signature, so it can be passed, returned, stored in a local, record field or
+variant case, and called:
+
+```text
+{"op":"function_type","as":"binary","parameters":[1,1],"result":1,"intention":"Combine two numbers."}
+{"op":"function_value","as":"plus_value","function":"plus","type":"binary"}
+{"op":"call_value","as":"applied","value":{"var":"chosen"},"args":[{"var":"a"},{"var":"b"}]}
+```
+
+Use the function type's alias or ID as a `type`. `call_value` is an expression:
+put it where a value is expected, such as the `initial` of a `local`. The
+function may raise what it raises; `try_statement` catches it as usual. Function
+values cannot capture variables yet, cannot be compared, and cannot cross
+library boundaries. They need language version 27 and the compiler of this
+repository (the frozen Python tools do not read them). Examples:
+[tests/cases/functions.json](../tests/cases/functions.json).
+
 ### Functions, exports and imports
 
 - `function`: `as`, `body_as`, `return_as` (the ghost), `return_argument_as`,
