@@ -39,7 +39,8 @@ status changes, and keep history elsewhere.
   source. Function values (language version 27) are done in GUBID only
   ([FunctionValues.md](FunctionValues.md)), and lists (version 28) and maps
   (version 29) too ([Collections.md](Collections.md)), with sorting, filtering
-  and mapping of lists by function values. Next: closures.
+  and mapping of lists by function values, and `owned`, which releases a list
+  or map at the end of a block. Next: closures.
   Priority B is in good shape:
   three evaluation rounds, the last passed by all three models, and a fourth on
   using a library without its source, also passed by all three

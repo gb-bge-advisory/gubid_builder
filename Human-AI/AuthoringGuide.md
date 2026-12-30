@@ -79,6 +79,7 @@ A statement is attached with `"block"` and a free `"position"`.
 | `if` | `condition`, `then` block, `else` block, `block`, `position` |
 | `while` | `condition`, `body` block, `break_as`, `continue_as`, `block`, `position` |
 | `buffer_scope` | `family` (`numeric`), `allocate`, `free`, `length`, `body` block, `resource_as`, `value_as`, `block`, `position` |
+| `owned` | `type` (list or map type), `body` block, `block`, `position`; optional `initial`, `intention` ([below](#owned-lists-and-maps)) |
 
 A new block is `{"op": "node", "as": "name", "kind": 4}`. To leave a loop, call
 its ghost: `{"op":"call","as":"x","function":"stop","arguments":[],"block":...,"position":...}`.
@@ -245,6 +246,27 @@ do not remove inside such a loop unless the loop runs from the last index down.
 Sharing, `copy`, `release`, the allowed values and the library boundary are as
 for lists. Maps need language version 29. Examples:
 [tests/cases/maps.json](../tests/cases/maps.json).
+
+### Owned lists and maps
+
+Prefer `owned` to `release`: the value is released when its block ends, also
+when an error, `break`, `continue` or `return` leaves it, so it cannot be
+forgotten.
+
+```text
+{"op":"node","as":"work","kind":4}
+{"op":"owned","as":"values","type":"numbers","body":"work","block":"body","position":1,"intention":"Values."}
+... statements in "work" read {"var":"values"} ...
+```
+
+`as` names the variable, visible in the `body` block. Without `initial` it
+starts as a new empty list or map. An `initial` value is **taken over**, and
+released too: give it only a value nothing else uses afterwards, such as the
+result of `copy`, `filter`, `map` or of a function that returns a new one.
+Do not also `release` it. Returning the variable is refused; a value stored
+elsewhere or assigned to an outer variable is released all the same, and using
+it there raises `bounds`. `function-show` renders it as two `scope` statements.
+Examples: [tests/cases/owned.json](../tests/cases/owned.json).
 
 ### Functions, exports and imports
 

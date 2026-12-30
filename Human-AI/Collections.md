@@ -57,7 +57,9 @@ adapter. The list is replaced only when the sort ends.
 2. Maps. **Done** (language version 29).
 3. Sorting, filtering and mapping with function values. **Done** for lists, with
    the same nodes, so the language version stays 29.
-4. Closures (see [FunctionValues.md](FunctionValues.md)): handles released
-   explicitly ([Questions.md](Questions.md) 34). Design first a way of releasing
-   lists, maps and closures that is easy for an AI to get right, for example a
-   release tied to the end of a block.
+4. Releasing in a way that is easy for an AI to get right
+   ([Questions.md](Questions.md) 34): `owned` releases a list or map when its
+   block ends. **Done.** It is a `graph-apply` builder over the existing
+   `scoped_cleanup` statement, so no new node kind and no language change.
+5. Closures (see [FunctionValues.md](FunctionValues.md)): handles released
+   explicitly or with `owned`.
