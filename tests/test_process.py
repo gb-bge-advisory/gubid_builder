@@ -195,7 +195,10 @@ class ProcessLibraryTests(unittest.TestCase):
             process.send_signal(signal.SIGINT)
             wait_for(b"\x1b[?25h\x1b[?1049l")
             self.assertEqual(process.wait(timeout=10), -signal.SIGINT)
-            self.assertEqual(termios.tcgetattr(follower), before)
+            after = termios.tcgetattr(follower)
+            # PENDIN is state the kernel sets itself (macOS, on return to line mode), not a setting.
+            after[3] = after[3] & ~termios.PENDIN | before[3] & termios.PENDIN
+            self.assertEqual(after, before)
         finally:
             os.close(leader)
             os.close(follower)

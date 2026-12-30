@@ -468865,7 +468865,7 @@
     {"node_id":1036173,"value":"\nstatic int gubid_add_float64(double a, double b, double *result) {\n    if ((a + b) - (a + b) != 0) return 18;\n    *result = a + b;\n    return 0;\n}\n"},
     {"node_id":1036195,"value":"\nstatic int gubid_divide_float64(double a, double b, double *result) {\n    if (b == 0) return 49;\n    if (a / b - a / b != 0) return 18;\n    *result = a / b;\n    return 0;\n}\n"},
     {"node_id":1036217,"value":"\nstatic int gubid_float64_to_int64(double a, int64_t *result) {\n    if (!(a >= -9223372036854775808.0 && a < 9223372036854775808.0)) return 18;\n    *result = (int64_t)a;\n    return 0;\n}\n"},
-    {"node_id":1036239,"value":"\nstatic int gubid_multiply_float64(double a, double b, double *result) {\n    if ((a * b) - (a * b) != 0) return 18;\n    *result = a * b;\n    return 0;\n}\n"},
+    {"node_id":1036239,"value":"\nstatic int gubid_multiply_float64(double a, double b, double *result) {\n    double product = a * b;\n    if (product - product != 0) return 18;\n    *result = product;\n    return 0;\n}\n"},
     {"node_id":1036261,"value":"\nstatic int gubid_negate_float64(double a, double *result) {\n    if (a - a != 0) return 18;\n    *result = -a;\n    return 0;\n}\n"},
     {"node_id":1036283,"value":"\nstatic int gubid_subtract_float64(double a, double b, double *result) {\n    if ((a - b) - (a - b) != 0) return 18;\n    *result = a - b;\n    return 0;\n}\n"},
     {"node_id":1036305,"value":"static int gubid_is_a(int64_t value, int64_t expected) {\n    if (value == 1) value = INT64_C(7);\n    while (value) {\n        if (value == expected) return 1;\n        switch (value) {\n"},

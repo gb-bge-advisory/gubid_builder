@@ -140,8 +140,16 @@ static int gubid_{name}({parameters}) {{
 FLOAT64_HELPERS = {
     **{name: _float64_helper(name, "double a, double b, double *result",
                              f"({expression}) - ({expression}) != 0", "NUMERIC_RANGE_ID", expression)
-       for name, expression in (("add_float64", "a + b"), ("subtract_float64", "a - b"),
-                                ("multiply_float64", "a * b"))},
+       for name, expression in (("add_float64", "a + b"), ("subtract_float64", "a - b"))},
+    # Written with a variable because clang fuses `(a * b) - (a * b)` into the rounding error of the product.
+    "multiply_float64": """
+static int gubid_multiply_float64(double a, double b, double *result) {
+    double product = a * b;
+    if (product - product != 0) return NUMERIC_RANGE_ID;
+    *result = product;
+    return 0;
+}
+""",
     "divide_float64": """
 static int gubid_divide_float64(double a, double b, double *result) {
     if (b == 0) return DIVISION_BY_ZERO_ID;
