@@ -1,0 +1,5724 @@
+{
+ "format": "gubid-graph-batch",
+ "version": 1,
+ "profile": "library",
+ "semantic": true,
+ "operations": [
+  {
+   "op": "library_id",
+   "value": 7204
+  },
+  {
+   "op": "ensure_builtins",
+   "ids": [
+    1,
+    5,
+    15,
+    16,
+    19,
+    23
+   ]
+  },
+  {
+   "op": "standard_function",
+   "as": "output",
+   "library_id": 84,
+   "external_id": 3,
+   "parameters": [
+    "Text to write."
+   ],
+   "result": "Result."
+  },
+  {
+   "op": "standard_function",
+   "as": "format",
+   "library_id": 84,
+   "external_id": 6,
+   "parameters": [
+    "Number."
+   ],
+   "result": "Result."
+  },
+  {
+   "op": "standard_function",
+   "as": "full_screen",
+   "library_id": 84,
+   "external_id": 18,
+   "parameters": [
+    "One or zero."
+   ],
+   "result": "Result."
+  },
+  {
+   "op": "standard_function",
+   "as": "read_key",
+   "library_id": 84,
+   "external_id": 19,
+   "parameters": [],
+   "result": "Result."
+  },
+  {
+   "op": "standard_function",
+   "as": "terminal_size",
+   "library_id": 84,
+   "external_id": 20,
+   "parameters": [
+    "Zero for rows, one for columns."
+   ],
+   "result": "Result."
+  },
+  {
+   "op": "standard_function",
+   "as": "length",
+   "library_id": 3,
+   "external_id": 3,
+   "parameters": [
+    "Bytes."
+   ],
+   "result": "Result."
+  },
+  {
+   "op": "standard_function",
+   "as": "byte_at",
+   "library_id": 3,
+   "external_id": 4,
+   "parameters": [
+    "Bytes.",
+    "Offset."
+   ],
+   "result": "Result."
+  },
+  {
+   "op": "standard_function",
+   "as": "slice",
+   "library_id": 3,
+   "external_id": 5,
+   "parameters": [
+    "Bytes.",
+    "Offset.",
+    "Length."
+   ],
+   "result": "Result."
+  },
+  {
+   "op": "standard_function",
+   "as": "equals",
+   "library_id": 3,
+   "external_id": 8,
+   "parameters": [
+    "First.",
+    "Second."
+   ],
+   "result": "Result."
+  },
+  {
+   "op": "standard_function",
+   "as": "as_bytes",
+   "library_id": 3,
+   "external_id": 10,
+   "parameters": [
+    "Text."
+   ],
+   "result": "Result."
+  },
+  {
+   "op": "standard_function",
+   "as": "as_text",
+   "library_id": 3,
+   "external_id": 11,
+   "parameters": [
+    "UTF-8 bytes."
+   ],
+   "result": "Result."
+  },
+  {
+   "op": "list_type",
+   "as": "words",
+   "element": 5,
+   "intention": "Texts."
+  },
+  {
+   "op": "function",
+   "as": "open",
+   "body_as": "open__body",
+   "return_as": "open__ghost",
+   "return_argument_as": "open__definition",
+   "result_type": 1,
+   "arguments": [],
+   "intention": "Start a full-screen program: keys are read one at a time and not echoed; return 1 when input is a terminal. Pair with close.",
+   "result_intention": "One or zero.",
+   "return_argument_intention": "One or zero."
+  },
+  {
+   "as": "s1",
+   "block": "open__body",
+   "position": 0,
+   "op": "return",
+   "ghost": "open__ghost",
+   "definition": "open__definition",
+   "value": {
+    "call": "full_screen",
+    "args": [
+     {
+      "int": 1
+     }
+    ]
+   }
+  },
+  {
+   "op": "function",
+   "as": "close",
+   "body_as": "close__body",
+   "return_as": "close__ghost",
+   "return_argument_as": "close__definition",
+   "result_type": 1,
+   "arguments": [],
+   "intention": "Leave full-screen mode and show the previous screen again.",
+   "result_intention": "One or zero.",
+   "return_argument_intention": "One or zero."
+  },
+  {
+   "as": "s2",
+   "block": "close__body",
+   "position": 0,
+   "op": "return",
+   "ghost": "close__ghost",
+   "definition": "close__definition",
+   "value": {
+    "call": "full_screen",
+    "args": [
+     {
+      "int": 0
+     }
+    ]
+   }
+  },
+  {
+   "op": "function",
+   "as": "clear",
+   "body_as": "clear__body",
+   "return_as": "clear__ghost",
+   "return_argument_as": "clear__definition",
+   "result_type": 1,
+   "arguments": [],
+   "intention": "Erase the screen.",
+   "result_intention": "Zero.",
+   "return_argument_intention": "Zero."
+  },
+  {
+   "as": "s3",
+   "block": "clear__body",
+   "position": 0,
+   "op": "call_inferred",
+   "function": "output",
+   "arguments": [
+    {
+     "value": {
+      "text": "\u001b[2J\u001b[H"
+     }
+    }
+   ]
+  },
+  {
+   "as": "s4",
+   "block": "clear__body",
+   "position": 1,
+   "op": "return",
+   "ghost": "clear__ghost",
+   "definition": "clear__definition",
+   "value": {
+    "int": 0
+   }
+  },
+  {
+   "op": "function",
+   "as": "put",
+   "body_as": "put__body",
+   "return_as": "put__ghost",
+   "return_argument_as": "put__definition",
+   "result_type": 1,
+   "arguments": [
+    {
+     "as": "put__row",
+     "type": 1,
+     "intention": "Row from 0."
+    },
+    {
+     "as": "put__column",
+     "type": 1,
+     "intention": "Column from 0."
+    },
+    {
+     "as": "put__text",
+     "type": 5,
+     "intention": "Text to show."
+    }
+   ],
+   "intention": "Write text starting at a row and column.",
+   "result_intention": "Zero.",
+   "return_argument_intention": "Zero."
+  },
+  {
+   "as": "s5",
+   "block": "put__body",
+   "position": 0,
+   "op": "call_inferred",
+   "function": "output",
+   "arguments": [
+    {
+     "value": {
+      "text": "\u001b["
+     }
+    }
+   ]
+  },
+  {
+   "as": "s6",
+   "block": "put__body",
+   "position": 1,
+   "op": "call_inferred",
+   "function": "output",
+   "arguments": [
+    {
+     "value": {
+      "call": "format",
+      "args": [
+       {
+        "add": [
+         {
+          "arg": "put__row"
+         },
+         {
+          "int": 1
+         }
+        ]
+       }
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "as": "s7",
+   "block": "put__body",
+   "position": 2,
+   "op": "call_inferred",
+   "function": "output",
+   "arguments": [
+    {
+     "value": {
+      "text": ";"
+     }
+    }
+   ]
+  },
+  {
+   "as": "s8",
+   "block": "put__body",
+   "position": 3,
+   "op": "call_inferred",
+   "function": "output",
+   "arguments": [
+    {
+     "value": {
+      "call": "format",
+      "args": [
+       {
+        "add": [
+         {
+          "arg": "put__column"
+         },
+         {
+          "int": 1
+         }
+        ]
+       }
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "as": "s9",
+   "block": "put__body",
+   "position": 4,
+   "op": "call_inferred",
+   "function": "output",
+   "arguments": [
+    {
+     "value": {
+      "text": "H"
+     }
+    }
+   ]
+  },
+  {
+   "as": "s10",
+   "block": "put__body",
+   "position": 5,
+   "op": "call_inferred",
+   "function": "output",
+   "arguments": [
+    {
+     "value": {
+      "arg": "put__text"
+     }
+    }
+   ]
+  },
+  {
+   "as": "s11",
+   "block": "put__body",
+   "position": 6,
+   "op": "return",
+   "ghost": "put__ghost",
+   "definition": "put__definition",
+   "value": {
+    "int": 0
+   }
+  },
+  {
+   "op": "function",
+   "as": "styled",
+   "body_as": "styled__body",
+   "return_as": "styled__ghost",
+   "return_argument_as": "styled__definition",
+   "result_type": 5,
+   "arguments": [
+    {
+     "as": "styled__text",
+     "type": 5,
+     "intention": "Text."
+    },
+    {
+     "as": "styled__style",
+     "type": 5,
+     "intention": "bold, dim, underline, reverse or a colour name."
+    }
+   ],
+   "intention": "The text wrapped so that the terminal shows it in a style; an unknown style changes nothing.",
+   "result_intention": "The styled text.",
+   "return_argument_intention": "The styled text."
+  },
+  {
+   "as": "styled__code",
+   "block": "styled__body",
+   "position": 0,
+   "op": "local",
+   "type": 5,
+   "initial": {
+    "text": ""
+   },
+   "intention": "Terminal code of the style."
+  },
+  {
+   "op": "node",
+   "as": "b14",
+   "kind": 4
+  },
+  {
+   "op": "node",
+   "as": "b15",
+   "kind": 4
+  },
+  {
+   "as": "s13",
+   "block": "styled__body",
+   "position": 1,
+   "op": "if",
+   "condition": {
+    "equal": [
+     {
+      "call": "equals",
+      "args": [
+       {
+        "call": "as_bytes",
+        "args": [
+         {
+          "arg": "styled__style"
+         }
+        ]
+       },
+       {
+        "call": "as_bytes",
+        "args": [
+         {
+          "text": "bold"
+         }
+        ]
+       }
+      ]
+     },
+     {
+      "int": 1
+     }
+    ]
+   },
+   "then": "b14",
+   "else": "b15"
+  },
+  {
+   "as": "s16",
+   "block": "b14",
+   "position": 0,
+   "op": "assign",
+   "variable": "styled__code",
+   "value": {
+    "text": "1"
+   }
+  },
+  {
+   "op": "node",
+   "as": "b18",
+   "kind": 4
+  },
+  {
+   "op": "node",
+   "as": "b19",
+   "kind": 4
+  },
+  {
+   "as": "s17",
+   "block": "b15",
+   "position": 0,
+   "op": "if",
+   "condition": {
+    "equal": [
+     {
+      "call": "equals",
+      "args": [
+       {
+        "call": "as_bytes",
+        "args": [
+         {
+          "arg": "styled__style"
+         }
+        ]
+       },
+       {
+        "call": "as_bytes",
+        "args": [
+         {
+          "text": "dim"
+         }
+        ]
+       }
+      ]
+     },
+     {
+      "int": 1
+     }
+    ]
+   },
+   "then": "b18",
+   "else": "b19"
+  },
+  {
+   "as": "s20",
+   "block": "b18",
+   "position": 0,
+   "op": "assign",
+   "variable": "styled__code",
+   "value": {
+    "text": "2"
+   }
+  },
+  {
+   "op": "node",
+   "as": "b22",
+   "kind": 4
+  },
+  {
+   "op": "node",
+   "as": "b23",
+   "kind": 4
+  },
+  {
+   "as": "s21",
+   "block": "b19",
+   "position": 0,
+   "op": "if",
+   "condition": {
+    "equal": [
+     {
+      "call": "equals",
+      "args": [
+       {
+        "call": "as_bytes",
+        "args": [
+         {
+          "arg": "styled__style"
+         }
+        ]
+       },
+       {
+        "call": "as_bytes",
+        "args": [
+         {
+          "text": "underline"
+         }
+        ]
+       }
+      ]
+     },
+     {
+      "int": 1
+     }
+    ]
+   },
+   "then": "b22",
+   "else": "b23"
+  },
+  {
+   "as": "s24",
+   "block": "b22",
+   "position": 0,
+   "op": "assign",
+   "variable": "styled__code",
+   "value": {
+    "text": "4"
+   }
+  },
+  {
+   "op": "node",
+   "as": "b26",
+   "kind": 4
+  },
+  {
+   "op": "node",
+   "as": "b27",
+   "kind": 4
+  },
+  {
+   "as": "s25",
+   "block": "b23",
+   "position": 0,
+   "op": "if",
+   "condition": {
+    "equal": [
+     {
+      "call": "equals",
+      "args": [
+       {
+        "call": "as_bytes",
+        "args": [
+         {
+          "arg": "styled__style"
+         }
+        ]
+       },
+       {
+        "call": "as_bytes",
+        "args": [
+         {
+          "text": "reverse"
+         }
+        ]
+       }
+      ]
+     },
+     {
+      "int": 1
+     }
+    ]
+   },
+   "then": "b26",
+   "else": "b27"
+  },
+  {
+   "as": "s28",
+   "block": "b26",
+   "position": 0,
+   "op": "assign",
+   "variable": "styled__code",
+   "value": {
+    "text": "7"
+   }
+  },
+  {
+   "op": "node",
+   "as": "b30",
+   "kind": 4
+  },
+  {
+   "op": "node",
+   "as": "b31",
+   "kind": 4
+  },
+  {
+   "as": "s29",
+   "block": "b27",
+   "position": 0,
+   "op": "if",
+   "condition": {
+    "equal": [
+     {
+      "call": "equals",
+      "args": [
+       {
+        "call": "as_bytes",
+        "args": [
+         {
+          "arg": "styled__style"
+         }
+        ]
+       },
+       {
+        "call": "as_bytes",
+        "args": [
+         {
+          "text": "red"
+         }
+        ]
+       }
+      ]
+     },
+     {
+      "int": 1
+     }
+    ]
+   },
+   "then": "b30",
+   "else": "b31"
+  },
+  {
+   "as": "s32",
+   "block": "b30",
+   "position": 0,
+   "op": "assign",
+   "variable": "styled__code",
+   "value": {
+    "text": "31"
+   }
+  },
+  {
+   "op": "node",
+   "as": "b34",
+   "kind": 4
+  },
+  {
+   "op": "node",
+   "as": "b35",
+   "kind": 4
+  },
+  {
+   "as": "s33",
+   "block": "b31",
+   "position": 0,
+   "op": "if",
+   "condition": {
+    "equal": [
+     {
+      "call": "equals",
+      "args": [
+       {
+        "call": "as_bytes",
+        "args": [
+         {
+          "arg": "styled__style"
+         }
+        ]
+       },
+       {
+        "call": "as_bytes",
+        "args": [
+         {
+          "text": "green"
+         }
+        ]
+       }
+      ]
+     },
+     {
+      "int": 1
+     }
+    ]
+   },
+   "then": "b34",
+   "else": "b35"
+  },
+  {
+   "as": "s36",
+   "block": "b34",
+   "position": 0,
+   "op": "assign",
+   "variable": "styled__code",
+   "value": {
+    "text": "32"
+   }
+  },
+  {
+   "op": "node",
+   "as": "b38",
+   "kind": 4
+  },
+  {
+   "op": "node",
+   "as": "b39",
+   "kind": 4
+  },
+  {
+   "as": "s37",
+   "block": "b35",
+   "position": 0,
+   "op": "if",
+   "condition": {
+    "equal": [
+     {
+      "call": "equals",
+      "args": [
+       {
+        "call": "as_bytes",
+        "args": [
+         {
+          "arg": "styled__style"
+         }
+        ]
+       },
+       {
+        "call": "as_bytes",
+        "args": [
+         {
+          "text": "yellow"
+         }
+        ]
+       }
+      ]
+     },
+     {
+      "int": 1
+     }
+    ]
+   },
+   "then": "b38",
+   "else": "b39"
+  },
+  {
+   "as": "s40",
+   "block": "b38",
+   "position": 0,
+   "op": "assign",
+   "variable": "styled__code",
+   "value": {
+    "text": "33"
+   }
+  },
+  {
+   "op": "node",
+   "as": "b42",
+   "kind": 4
+  },
+  {
+   "op": "node",
+   "as": "b43",
+   "kind": 4
+  },
+  {
+   "as": "s41",
+   "block": "b39",
+   "position": 0,
+   "op": "if",
+   "condition": {
+    "equal": [
+     {
+      "call": "equals",
+      "args": [
+       {
+        "call": "as_bytes",
+        "args": [
+         {
+          "arg": "styled__style"
+         }
+        ]
+       },
+       {
+        "call": "as_bytes",
+        "args": [
+         {
+          "text": "blue"
+         }
+        ]
+       }
+      ]
+     },
+     {
+      "int": 1
+     }
+    ]
+   },
+   "then": "b42",
+   "else": "b43"
+  },
+  {
+   "as": "s44",
+   "block": "b42",
+   "position": 0,
+   "op": "assign",
+   "variable": "styled__code",
+   "value": {
+    "text": "34"
+   }
+  },
+  {
+   "op": "node",
+   "as": "b46",
+   "kind": 4
+  },
+  {
+   "op": "node",
+   "as": "b47",
+   "kind": 4
+  },
+  {
+   "as": "s45",
+   "block": "b43",
+   "position": 0,
+   "op": "if",
+   "condition": {
+    "equal": [
+     {
+      "call": "equals",
+      "args": [
+       {
+        "call": "as_bytes",
+        "args": [
+         {
+          "arg": "styled__style"
+         }
+        ]
+       },
+       {
+        "call": "as_bytes",
+        "args": [
+         {
+          "text": "magenta"
+         }
+        ]
+       }
+      ]
+     },
+     {
+      "int": 1
+     }
+    ]
+   },
+   "then": "b46",
+   "else": "b47"
+  },
+  {
+   "as": "s48",
+   "block": "b46",
+   "position": 0,
+   "op": "assign",
+   "variable": "styled__code",
+   "value": {
+    "text": "35"
+   }
+  },
+  {
+   "op": "node",
+   "as": "b50",
+   "kind": 4
+  },
+  {
+   "op": "node",
+   "as": "b51",
+   "kind": 4
+  },
+  {
+   "as": "s49",
+   "block": "b47",
+   "position": 0,
+   "op": "if",
+   "condition": {
+    "equal": [
+     {
+      "call": "equals",
+      "args": [
+       {
+        "call": "as_bytes",
+        "args": [
+         {
+          "arg": "styled__style"
+         }
+        ]
+       },
+       {
+        "call": "as_bytes",
+        "args": [
+         {
+          "text": "cyan"
+         }
+        ]
+       }
+      ]
+     },
+     {
+      "int": 1
+     }
+    ]
+   },
+   "then": "b50",
+   "else": "b51"
+  },
+  {
+   "as": "s52",
+   "block": "b50",
+   "position": 0,
+   "op": "assign",
+   "variable": "styled__code",
+   "value": {
+    "text": "36"
+   }
+  },
+  {
+   "op": "node",
+   "as": "b54",
+   "kind": 4
+  },
+  {
+   "op": "node",
+   "as": "b55",
+   "kind": 4
+  },
+  {
+   "as": "s53",
+   "block": "b51",
+   "position": 0,
+   "op": "if",
+   "condition": {
+    "equal": [
+     {
+      "call": "equals",
+      "args": [
+       {
+        "call": "as_bytes",
+        "args": [
+         {
+          "arg": "styled__style"
+         }
+        ]
+       },
+       {
+        "call": "as_bytes",
+        "args": [
+         {
+          "text": "white"
+         }
+        ]
+       }
+      ]
+     },
+     {
+      "int": 1
+     }
+    ]
+   },
+   "then": "b54",
+   "else": "b55"
+  },
+  {
+   "as": "s56",
+   "block": "b54",
+   "position": 0,
+   "op": "assign",
+   "variable": "styled__code",
+   "value": {
+    "text": "37"
+   }
+  },
+  {
+   "op": "node",
+   "as": "b58",
+   "kind": 4
+  },
+  {
+   "op": "node",
+   "as": "b59",
+   "kind": 4
+  },
+  {
+   "as": "s57",
+   "block": "styled__body",
+   "position": 2,
+   "op": "if",
+   "condition": {
+    "equal": [
+     {
+      "call": "equals",
+      "args": [
+       {
+        "call": "as_bytes",
+        "args": [
+         {
+          "var": "styled__code"
+         }
+        ]
+       },
+       {
+        "call": "as_bytes",
+        "args": [
+         {
+          "text": ""
+         }
+        ]
+       }
+      ]
+     },
+     {
+      "int": 1
+     }
+    ]
+   },
+   "then": "b58",
+   "else": "b59"
+  },
+  {
+   "as": "s60",
+   "block": "b58",
+   "position": 0,
+   "op": "return",
+   "ghost": "styled__ghost",
+   "definition": "styled__definition",
+   "value": {
+    "arg": "styled__text"
+   }
+  },
+  {
+   "op": "list",
+   "as": "l62",
+   "do": "new",
+   "type": "words",
+   "args": []
+  },
+  {
+   "as": "styled__pieces",
+   "block": "styled__body",
+   "position": 3,
+   "op": "local",
+   "type": "words",
+   "initial": "l62",
+   "intention": "Parts of the result."
+  },
+  {
+   "as": "s63",
+   "block": "styled__body",
+   "position": 4,
+   "op": "list",
+   "do": "push",
+   "type": "words",
+   "args": [
+    {
+     "var": "styled__pieces"
+    },
+    {
+     "text": "\u001b["
+    }
+   ]
+  },
+  {
+   "as": "s64",
+   "block": "styled__body",
+   "position": 5,
+   "op": "list",
+   "do": "push",
+   "type": "words",
+   "args": [
+    {
+     "var": "styled__pieces"
+    },
+    {
+     "var": "styled__code"
+    }
+   ]
+  },
+  {
+   "as": "s65",
+   "block": "styled__body",
+   "position": 6,
+   "op": "list",
+   "do": "push",
+   "type": "words",
+   "args": [
+    {
+     "var": "styled__pieces"
+    },
+    {
+     "text": "m"
+    }
+   ]
+  },
+  {
+   "as": "s66",
+   "block": "styled__body",
+   "position": 7,
+   "op": "list",
+   "do": "push",
+   "type": "words",
+   "args": [
+    {
+     "var": "styled__pieces"
+    },
+    {
+     "arg": "styled__text"
+    }
+   ]
+  },
+  {
+   "as": "s67",
+   "block": "styled__body",
+   "position": 8,
+   "op": "list",
+   "do": "push",
+   "type": "words",
+   "args": [
+    {
+     "var": "styled__pieces"
+    },
+    {
+     "text": "\u001b[0m"
+    }
+   ]
+  },
+  {
+   "op": "list",
+   "as": "l69",
+   "do": "join",
+   "type": "words",
+   "args": [
+    {
+     "var": "styled__pieces"
+    },
+    {
+     "text": ""
+    }
+   ]
+  },
+  {
+   "as": "styled__joined",
+   "block": "styled__body",
+   "position": 9,
+   "op": "local",
+   "type": 5,
+   "initial": "l69",
+   "intention": "The styled text."
+  },
+  {
+   "as": "s70",
+   "block": "styled__body",
+   "position": 10,
+   "op": "list",
+   "do": "release",
+   "type": "words",
+   "args": [
+    {
+     "var": "styled__pieces"
+    }
+   ]
+  },
+  {
+   "as": "s71",
+   "block": "styled__body",
+   "position": 11,
+   "op": "return",
+   "ghost": "styled__ghost",
+   "definition": "styled__definition",
+   "value": {
+    "var": "styled__joined"
+   }
+  },
+  {
+   "op": "function",
+   "as": "key",
+   "body_as": "key__body",
+   "return_as": "key__ghost",
+   "return_argument_as": "key__definition",
+   "result_type": 5,
+   "arguments": [],
+   "intention": "Wait for one key press: the character typed, or a name such as up, enter or escape; empty at the end of the input.",
+   "result_intention": "The key.",
+   "return_argument_intention": "The key."
+  },
+  {
+   "as": "s72",
+   "block": "key__body",
+   "position": 0,
+   "op": "return",
+   "ghost": "key__ghost",
+   "definition": "key__definition",
+   "value": {
+    "call": "read_key",
+    "args": []
+   }
+  },
+  {
+   "op": "function",
+   "as": "rows",
+   "body_as": "rows__body",
+   "return_as": "rows__ghost",
+   "return_argument_as": "rows__definition",
+   "result_type": 1,
+   "arguments": [],
+   "intention": "Rows of the terminal, 24 without one.",
+   "result_intention": "The number.",
+   "return_argument_intention": "The number."
+  },
+  {
+   "as": "s73",
+   "block": "rows__body",
+   "position": 0,
+   "op": "return",
+   "ghost": "rows__ghost",
+   "definition": "rows__definition",
+   "value": {
+    "call": "terminal_size",
+    "args": [
+     {
+      "int": 0
+     }
+    ]
+   }
+  },
+  {
+   "op": "function",
+   "as": "columns",
+   "body_as": "columns__body",
+   "return_as": "columns__ghost",
+   "return_argument_as": "columns__definition",
+   "result_type": 1,
+   "arguments": [],
+   "intention": "Columns of the terminal, 80 without one.",
+   "result_intention": "The number.",
+   "return_argument_intention": "The number."
+  },
+  {
+   "as": "s74",
+   "block": "columns__body",
+   "position": 0,
+   "op": "return",
+   "ghost": "columns__ghost",
+   "definition": "columns__definition",
+   "value": {
+    "call": "terminal_size",
+    "args": [
+     {
+      "int": 1
+     }
+    ]
+   }
+  },
+  {
+   "op": "function",
+   "as": "visible",
+   "body_as": "visible__body",
+   "return_as": "visible__ghost",
+   "return_argument_as": "visible__definition",
+   "result_type": 5,
+   "arguments": [
+    {
+     "as": "visible__line",
+     "type": 5,
+     "intention": "One line."
+    },
+    {
+     "as": "visible__left",
+     "type": 1,
+     "intention": "Characters skipped."
+    },
+    {
+     "as": "visible__width",
+     "type": 1,
+     "intention": "Most characters kept."
+    }
+   ],
+   "intention": "The part of a line that fits, with control characters shown as question marks.",
+   "result_intention": "The part.",
+   "return_argument_intention": "The part."
+  },
+  {
+   "as": "visible__data",
+   "block": "visible__body",
+   "position": 0,
+   "op": "local",
+   "type": 15,
+   "initial": {
+    "call": "as_bytes",
+    "args": [
+     {
+      "arg": "visible__line"
+     }
+    ]
+   },
+   "intention": "The line as bytes."
+  },
+  {
+   "as": "visible__size",
+   "block": "visible__body",
+   "position": 1,
+   "op": "local",
+   "type": 1,
+   "initial": {
+    "call": "length",
+    "args": [
+     {
+      "var": "visible__data"
+     }
+    ]
+   },
+   "intention": "Number of bytes."
+  },
+  {
+   "op": "list",
+   "as": "l78",
+   "do": "new",
+   "type": "words",
+   "args": []
+  },
+  {
+   "as": "visible__pieces",
+   "block": "visible__body",
+   "position": 2,
+   "op": "local",
+   "type": "words",
+   "initial": "l78",
+   "intention": "Characters kept."
+  },
+  {
+   "as": "visible__i",
+   "block": "visible__body",
+   "position": 3,
+   "op": "local",
+   "type": 1,
+   "initial": {
+    "int": 0
+   },
+   "intention": "Byte offset."
+  },
+  {
+   "as": "visible__column",
+   "block": "visible__body",
+   "position": 4,
+   "op": "local",
+   "type": 1,
+   "initial": {
+    "int": 0
+   },
+   "intention": "Character position."
+  },
+  {
+   "op": "node",
+   "as": "b82",
+   "kind": 4
+  },
+  {
+   "as": "s81",
+   "block": "visible__body",
+   "position": 5,
+   "op": "while",
+   "condition": {
+    "less": [
+     {
+      "var": "visible__i"
+     },
+     {
+      "var": "visible__size"
+     }
+    ]
+   },
+   "body": "b82",
+   "break_as": "stop83",
+   "continue_as": "next84"
+  },
+  {
+   "as": "visible__first",
+   "block": "b82",
+   "position": 0,
+   "op": "local",
+   "type": 1,
+   "initial": {
+    "call": "byte_at",
+    "args": [
+     {
+      "var": "visible__data"
+     },
+     {
+      "var": "visible__i"
+     }
+    ]
+   },
+   "intention": "First byte of a character."
+  },
+  {
+   "as": "visible__next",
+   "block": "b82",
+   "position": 1,
+   "op": "local",
+   "type": 1,
+   "initial": {
+    "add": [
+     {
+      "var": "visible__i"
+     },
+     {
+      "int": 1
+     }
+    ]
+   },
+   "intention": "Offset after the character."
+  },
+  {
+   "as": "visible__more",
+   "block": "b82",
+   "position": 2,
+   "op": "local",
+   "type": 1,
+   "initial": {
+    "int": 1
+   },
+   "intention": "Whether the character continues."
+  },
+  {
+   "op": "node",
+   "as": "b89",
+   "kind": 4
+  },
+  {
+   "as": "s88",
+   "block": "b82",
+   "position": 3,
+   "op": "while",
+   "condition": {
+    "equal": [
+     {
+      "var": "visible__more"
+     },
+     {
+      "int": 1
+     }
+    ]
+   },
+   "body": "b89",
+   "break_as": "stop90",
+   "continue_as": "next91"
+  },
+  {
+   "as": "s92",
+   "block": "b89",
+   "position": 0,
+   "op": "assign",
+   "variable": "visible__more",
+   "value": {
+    "int": 0
+   }
+  },
+  {
+   "op": "node",
+   "as": "b94",
+   "kind": 4
+  },
+  {
+   "op": "node",
+   "as": "b95",
+   "kind": 4
+  },
+  {
+   "as": "s93",
+   "block": "b89",
+   "position": 1,
+   "op": "if",
+   "condition": {
+    "less": [
+     {
+      "var": "visible__next"
+     },
+     {
+      "var": "visible__size"
+     }
+    ]
+   },
+   "then": "b94",
+   "else": "b95"
+  },
+  {
+   "as": "visible__byte",
+   "block": "b94",
+   "position": 0,
+   "op": "local",
+   "type": 1,
+   "initial": {
+    "call": "byte_at",
+    "args": [
+     {
+      "var": "visible__data"
+     },
+     {
+      "var": "visible__next"
+     }
+    ]
+   },
+   "intention": "Following byte."
+  },
+  {
+   "op": "node",
+   "as": "b98",
+   "kind": 4
+  },
+  {
+   "op": "node",
+   "as": "b99",
+   "kind": 4
+  },
+  {
+   "as": "s97",
+   "block": "b94",
+   "position": 1,
+   "op": "if",
+   "condition": {
+    "greater_equal": [
+     {
+      "var": "visible__byte"
+     },
+     {
+      "int": 128
+     }
+    ]
+   },
+   "then": "b98",
+   "else": "b99"
+  },
+  {
+   "op": "node",
+   "as": "b101",
+   "kind": 4
+  },
+  {
+   "op": "node",
+   "as": "b102",
+   "kind": 4
+  },
+  {
+   "as": "s100",
+   "block": "b98",
+   "position": 0,
+   "op": "if",
+   "condition": {
+    "less": [
+     {
+      "var": "visible__byte"
+     },
+     {
+      "int": 192
+     }
+    ]
+   },
+   "then": "b101",
+   "else": "b102"
+  },
+  {
+   "as": "s103",
+   "block": "b101",
+   "position": 0,
+   "op": "assign",
+   "variable": "visible__next",
+   "value": {
+    "add": [
+     {
+      "var": "visible__next"
+     },
+     {
+      "int": 1
+     }
+    ]
+   }
+  },
+  {
+   "as": "s104",
+   "block": "b101",
+   "position": 1,
+   "op": "assign",
+   "variable": "visible__more",
+   "value": {
+    "int": 1
+   }
+  },
+  {
+   "as": "visible__control",
+   "block": "b82",
+   "position": 4,
+   "op": "local",
+   "type": 1,
+   "initial": {
+    "int": 0
+   },
+   "intention": "Whether it is a control character."
+  },
+  {
+   "op": "node",
+   "as": "b107",
+   "kind": 4
+  },
+  {
+   "op": "node",
+   "as": "b108",
+   "kind": 4
+  },
+  {
+   "as": "s106",
+   "block": "b82",
+   "position": 5,
+   "op": "if",
+   "condition": {
+    "less": [
+     {
+      "var": "visible__first"
+     },
+     {
+      "int": 32
+     }
+    ]
+   },
+   "then": "b107",
+   "else": "b108"
+  },
+  {
+   "as": "s109",
+   "block": "b107",
+   "position": 0,
+   "op": "assign",
+   "variable": "visible__control",
+   "value": {
+    "int": 1
+   }
+  },
+  {
+   "op": "node",
+   "as": "b111",
+   "kind": 4
+  },
+  {
+   "op": "node",
+   "as": "b112",
+   "kind": 4
+  },
+  {
+   "as": "s110",
+   "block": "b82",
+   "position": 6,
+   "op": "if",
+   "condition": {
+    "equal": [
+     {
+      "var": "visible__first"
+     },
+     {
+      "int": 127
+     }
+    ]
+   },
+   "then": "b111",
+   "else": "b112"
+  },
+  {
+   "as": "s113",
+   "block": "b111",
+   "position": 0,
+   "op": "assign",
+   "variable": "visible__control",
+   "value": {
+    "int": 1
+   }
+  },
+  {
+   "op": "node",
+   "as": "b115",
+   "kind": 4
+  },
+  {
+   "op": "node",
+   "as": "b116",
+   "kind": 4
+  },
+  {
+   "as": "s114",
+   "block": "b82",
+   "position": 7,
+   "op": "if",
+   "condition": {
+    "equal": [
+     {
+      "var": "visible__first"
+     },
+     {
+      "int": 194
+     }
+    ]
+   },
+   "then": "b115",
+   "else": "b116"
+  },
+  {
+   "op": "node",
+   "as": "b118",
+   "kind": 4
+  },
+  {
+   "op": "node",
+   "as": "b119",
+   "kind": 4
+  },
+  {
+   "as": "s117",
+   "block": "b115",
+   "position": 0,
+   "op": "if",
+   "condition": {
+    "less": [
+     {
+      "add": [
+       {
+        "var": "visible__i"
+       },
+       {
+        "int": 1
+       }
+      ]
+     },
+     {
+      "var": "visible__size"
+     }
+    ]
+   },
+   "then": "b118",
+   "else": "b119"
+  },
+  {
+   "op": "node",
+   "as": "b121",
+   "kind": 4
+  },
+  {
+   "op": "node",
+   "as": "b122",
+   "kind": 4
+  },
+  {
+   "as": "s120",
+   "block": "b118",
+   "position": 0,
+   "op": "if",
+   "condition": {
+    "less": [
+     {
+      "call": "byte_at",
+      "args": [
+       {
+        "var": "visible__data"
+       },
+       {
+        "add": [
+         {
+          "var": "visible__i"
+         },
+         {
+          "int": 1
+         }
+        ]
+       }
+      ]
+     },
+     {
+      "int": 160
+     }
+    ]
+   },
+   "then": "b121",
+   "else": "b122"
+  },
+  {
+   "as": "s123",
+   "block": "b121",
+   "position": 0,
+   "op": "assign",
+   "variable": "visible__control",
+   "value": {
+    "int": 1
+   }
+  },
+  {
+   "op": "node",
+   "as": "b125",
+   "kind": 4
+  },
+  {
+   "op": "node",
+   "as": "b126",
+   "kind": 4
+  },
+  {
+   "as": "s124",
+   "block": "b82",
+   "position": 8,
+   "op": "if",
+   "condition": {
+    "greater_equal": [
+     {
+      "var": "visible__column"
+     },
+     {
+      "arg": "visible__left"
+     }
+    ]
+   },
+   "then": "b125",
+   "else": "b126"
+  },
+  {
+   "op": "node",
+   "as": "b128",
+   "kind": 4
+  },
+  {
+   "op": "node",
+   "as": "b129",
+   "kind": 4
+  },
+  {
+   "as": "s127",
+   "block": "b125",
+   "position": 0,
+   "op": "if",
+   "condition": {
+    "less": [
+     {
+      "var": "visible__column"
+     },
+     {
+      "add": [
+       {
+        "arg": "visible__left"
+       },
+       {
+        "arg": "visible__width"
+       }
+      ]
+     }
+    ]
+   },
+   "then": "b128",
+   "else": "b129"
+  },
+  {
+   "as": "visible__shown",
+   "block": "b128",
+   "position": 0,
+   "op": "local",
+   "type": 5,
+   "initial": {
+    "text": "?"
+   },
+   "intention": "The character to show."
+  },
+  {
+   "op": "node",
+   "as": "b132",
+   "kind": 4
+  },
+  {
+   "op": "node",
+   "as": "b133",
+   "kind": 4
+  },
+  {
+   "as": "s131",
+   "block": "b128",
+   "position": 1,
+   "op": "if",
+   "condition": {
+    "equal": [
+     {
+      "var": "visible__control"
+     },
+     {
+      "int": 0
+     }
+    ]
+   },
+   "then": "b132",
+   "else": "b133"
+  },
+  {
+   "as": "s134",
+   "block": "b132",
+   "position": 0,
+   "op": "assign",
+   "variable": "visible__shown",
+   "value": {
+    "call": "as_text",
+    "args": [
+     {
+      "call": "slice",
+      "args": [
+       {
+        "var": "visible__data"
+       },
+       {
+        "var": "visible__i"
+       },
+       {
+        "subtract": [
+         {
+          "var": "visible__next"
+         },
+         {
+          "var": "visible__i"
+         }
+        ]
+       }
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "op": "node",
+   "as": "b136",
+   "kind": 4
+  },
+  {
+   "op": "node",
+   "as": "b137",
+   "kind": 4
+  },
+  {
+   "as": "s135",
+   "block": "b128",
+   "position": 2,
+   "op": "if",
+   "condition": {
+    "equal": [
+     {
+      "var": "visible__first"
+     },
+     {
+      "int": 9
+     }
+    ]
+   },
+   "then": "b136",
+   "else": "b137"
+  },
+  {
+   "as": "s138",
+   "block": "b136",
+   "position": 0,
+   "op": "assign",
+   "variable": "visible__shown",
+   "value": {
+    "text": " "
+   }
+  },
+  {
+   "as": "s139",
+   "block": "b128",
+   "position": 3,
+   "op": "list",
+   "do": "push",
+   "type": "words",
+   "args": [
+    {
+     "var": "visible__pieces"
+    },
+    {
+     "var": "visible__shown"
+    }
+   ]
+  },
+  {
+   "as": "s140",
+   "block": "b82",
+   "position": 9,
+   "op": "assign",
+   "variable": "visible__column",
+   "value": {
+    "add": [
+     {
+      "var": "visible__column"
+     },
+     {
+      "int": 1
+     }
+    ]
+   }
+  },
+  {
+   "as": "s141",
+   "block": "b82",
+   "position": 10,
+   "op": "assign",
+   "variable": "visible__i",
+   "value": {
+    "var": "visible__next"
+   }
+  },
+  {
+   "op": "list",
+   "as": "l143",
+   "do": "join",
+   "type": "words",
+   "args": [
+    {
+     "var": "visible__pieces"
+    },
+    {
+     "text": ""
+    }
+   ]
+  },
+  {
+   "as": "visible__joined",
+   "block": "visible__body",
+   "position": 6,
+   "op": "local",
+   "type": 5,
+   "initial": "l143",
+   "intention": "The part."
+  },
+  {
+   "as": "s144",
+   "block": "visible__body",
+   "position": 7,
+   "op": "list",
+   "do": "release",
+   "type": "words",
+   "args": [
+    {
+     "var": "visible__pieces"
+    }
+   ]
+  },
+  {
+   "as": "s145",
+   "block": "visible__body",
+   "position": 8,
+   "op": "return",
+   "ghost": "visible__ghost",
+   "definition": "visible__definition",
+   "value": {
+    "var": "visible__joined"
+   }
+  },
+  {
+   "op": "function",
+   "as": "menu",
+   "body_as": "menu__body",
+   "return_as": "menu__ghost",
+   "return_argument_as": "menu__definition",
+   "result_type": 1,
+   "arguments": [
+    {
+     "as": "menu__title",
+     "type": 5,
+     "intention": "Line shown above the choices."
+    },
+    {
+     "as": "menu__items",
+     "type": 5,
+     "intention": "The choices, separated by newlines."
+    }
+   ],
+   "intention": "Show choices and let the user pick one with the arrows and Enter; return its position from 0, or -1 when the user leaves with Escape or q. Call between open and close.",
+   "result_intention": "The position or -1.",
+   "return_argument_intention": "The position or -1."
+  },
+  {
+   "op": "list",
+   "as": "l147",
+   "do": "split",
+   "type": "words",
+   "args": [
+    {
+     "arg": "menu__items"
+    },
+    {
+     "text": "\n"
+    }
+   ]
+  },
+  {
+   "as": "menu__choices",
+   "block": "menu__body",
+   "position": 0,
+   "op": "local",
+   "type": "words",
+   "initial": "l147",
+   "intention": "Lines."
+  },
+  {
+   "op": "list",
+   "as": "l149",
+   "do": "length",
+   "type": "words",
+   "args": [
+    {
+     "var": "menu__choices"
+    }
+   ]
+  },
+  {
+   "as": "menu__choices_count",
+   "block": "menu__body",
+   "position": 1,
+   "op": "local",
+   "type": 1,
+   "initial": "l149",
+   "intention": "Number of lines."
+  },
+  {
+   "op": "node",
+   "as": "b151",
+   "kind": 4
+  },
+  {
+   "op": "node",
+   "as": "b152",
+   "kind": 4
+  },
+  {
+   "as": "s150",
+   "block": "menu__body",
+   "position": 2,
+   "op": "if",
+   "condition": {
+    "less": [
+     {
+      "int": 0
+     },
+     {
+      "var": "menu__choices_count"
+     }
+    ]
+   },
+   "then": "b151",
+   "else": "b152"
+  },
+  {
+   "op": "list",
+   "as": "l154",
+   "do": "get",
+   "type": "words",
+   "args": [
+    {
+     "var": "menu__choices"
+    },
+    {
+     "subtract": [
+      {
+       "var": "menu__choices_count"
+      },
+      {
+       "int": 1
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "as": "menu__choices_last",
+   "block": "b151",
+   "position": 0,
+   "op": "local",
+   "type": 5,
+   "initial": "l154",
+   "intention": "Last line."
+  },
+  {
+   "op": "node",
+   "as": "b156",
+   "kind": 4
+  },
+  {
+   "op": "node",
+   "as": "b157",
+   "kind": 4
+  },
+  {
+   "as": "s155",
+   "block": "b151",
+   "position": 1,
+   "op": "if",
+   "condition": {
+    "equal": [
+     {
+      "call": "equals",
+      "args": [
+       {
+        "call": "as_bytes",
+        "args": [
+         {
+          "var": "menu__choices_last"
+         }
+        ]
+       },
+       {
+        "call": "as_bytes",
+        "args": [
+         {
+          "text": ""
+         }
+        ]
+       }
+      ]
+     },
+     {
+      "int": 1
+     }
+    ]
+   },
+   "then": "b156",
+   "else": "b157"
+  },
+  {
+   "as": "s158",
+   "block": "b156",
+   "position": 0,
+   "op": "assign",
+   "variable": "menu__choices_count",
+   "value": {
+    "subtract": [
+     {
+      "var": "menu__choices_count"
+     },
+     {
+      "int": 1
+     }
+    ]
+   }
+  },
+  {
+   "op": "node",
+   "as": "b160",
+   "kind": 4
+  },
+  {
+   "op": "node",
+   "as": "b161",
+   "kind": 4
+  },
+  {
+   "as": "s159",
+   "block": "menu__body",
+   "position": 3,
+   "op": "if",
+   "condition": {
+    "equal": [
+     {
+      "var": "menu__choices_count"
+     },
+     {
+      "int": 0
+     }
+    ]
+   },
+   "then": "b160",
+   "else": "b161"
+  },
+  {
+   "as": "s162",
+   "block": "b160",
+   "position": 0,
+   "op": "list",
+   "do": "release",
+   "type": "words",
+   "args": [
+    {
+     "var": "menu__choices"
+    }
+   ]
+  },
+  {
+   "as": "s163",
+   "block": "b160",
+   "position": 1,
+   "op": "return",
+   "ghost": "menu__ghost",
+   "definition": "menu__definition",
+   "value": {
+    "int": -1
+   }
+  },
+  {
+   "as": "menu__height",
+   "block": "menu__body",
+   "position": 4,
+   "op": "local",
+   "type": 1,
+   "initial": {
+    "subtract": [
+     {
+      "call": "terminal_size",
+      "args": [
+       {
+        "int": 0
+       }
+      ]
+     },
+     {
+      "int": 1
+     }
+    ]
+   },
+   "intention": "Rows for choices."
+  },
+  {
+   "op": "node",
+   "as": "b166",
+   "kind": 4
+  },
+  {
+   "op": "node",
+   "as": "b167",
+   "kind": 4
+  },
+  {
+   "as": "s165",
+   "block": "menu__body",
+   "position": 5,
+   "op": "if",
+   "condition": {
+    "less": [
+     {
+      "var": "menu__height"
+     },
+     {
+      "int": 1
+     }
+    ]
+   },
+   "then": "b166",
+   "else": "b167"
+  },
+  {
+   "as": "s168",
+   "block": "b166",
+   "position": 0,
+   "op": "assign",
+   "variable": "menu__height",
+   "value": {
+    "int": 1
+   }
+  },
+  {
+   "as": "menu__width",
+   "block": "menu__body",
+   "position": 6,
+   "op": "local",
+   "type": 1,
+   "initial": {
+    "call": "terminal_size",
+    "args": [
+     {
+      "int": 1
+     }
+    ]
+   },
+   "intention": "Columns."
+  },
+  {
+   "as": "menu__selected",
+   "block": "menu__body",
+   "position": 7,
+   "op": "local",
+   "type": 1,
+   "initial": {
+    "int": 0
+   },
+   "intention": "Choice under the cursor."
+  },
+  {
+   "as": "menu__top",
+   "block": "menu__body",
+   "position": 8,
+   "op": "local",
+   "type": 1,
+   "initial": {
+    "int": 0
+   },
+   "intention": "First choice shown."
+  },
+  {
+   "as": "menu__answer",
+   "block": "menu__body",
+   "position": 9,
+   "op": "local",
+   "type": 1,
+   "initial": {
+    "int": -2
+   },
+   "intention": "Result, -2 while choosing."
+  },
+  {
+   "op": "node",
+   "as": "b174",
+   "kind": 4
+  },
+  {
+   "as": "s173",
+   "block": "menu__body",
+   "position": 10,
+   "op": "while",
+   "condition": {
+    "equal": [
+     {
+      "var": "menu__answer"
+     },
+     {
+      "int": -2
+     }
+    ]
+   },
+   "body": "b174",
+   "break_as": "stop175",
+   "continue_as": "next176"
+  },
+  {
+   "as": "s177",
+   "block": "b174",
+   "position": 0,
+   "op": "call_inferred",
+   "function": "clear",
+   "arguments": []
+  },
+  {
+   "as": "s178",
+   "block": "b174",
+   "position": 1,
+   "op": "call_inferred",
+   "function": "put",
+   "arguments": [
+    {
+     "value": {
+      "int": 0
+     }
+    },
+    {
+     "value": {
+      "int": 0
+     }
+    },
+    {
+     "value": {
+      "call": "styled",
+      "args": [
+       {
+        "call": "visible",
+        "args": [
+         {
+          "arg": "menu__title"
+         },
+         {
+          "int": 0
+         },
+         {
+          "var": "menu__width"
+         }
+        ]
+       },
+       {
+        "text": "bold"
+       }
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "as": "menu__row",
+   "block": "b174",
+   "position": 2,
+   "op": "local",
+   "type": 1,
+   "initial": {
+    "int": 0
+   },
+   "intention": "Index."
+  },
+  {
+   "op": "node",
+   "as": "b181",
+   "kind": 4
+  },
+  {
+   "as": "s180",
+   "block": "b174",
+   "position": 3,
+   "op": "while",
+   "condition": {
+    "less": [
+     {
+      "var": "menu__row"
+     },
+     {
+      "var": "menu__height"
+     }
+    ]
+   },
+   "body": "b181",
+   "break_as": "stop182",
+   "continue_as": "next183"
+  },
+  {
+   "as": "menu__item",
+   "block": "b181",
+   "position": 0,
+   "op": "local",
+   "type": 1,
+   "initial": {
+    "add": [
+     {
+      "var": "menu__top"
+     },
+     {
+      "var": "menu__row"
+     }
+    ]
+   },
+   "intention": "Choice on this row."
+  },
+  {
+   "op": "node",
+   "as": "b186",
+   "kind": 4
+  },
+  {
+   "op": "node",
+   "as": "b187",
+   "kind": 4
+  },
+  {
+   "as": "s185",
+   "block": "b181",
+   "position": 1,
+   "op": "if",
+   "condition": {
+    "less": [
+     {
+      "var": "menu__item"
+     },
+     {
+      "var": "menu__choices_count"
+     }
+    ]
+   },
+   "then": "b186",
+   "else": "b187"
+  },
+  {
+   "op": "list",
+   "as": "l189",
+   "do": "get",
+   "type": "words",
+   "args": [
+    {
+     "var": "menu__choices"
+    },
+    {
+     "var": "menu__item"
+    }
+   ]
+  },
+  {
+   "as": "menu__label",
+   "block": "b186",
+   "position": 0,
+   "op": "local",
+   "type": 5,
+   "initial": {
+    "call": "visible",
+    "args": [
+     "l189",
+     {
+      "int": 0
+     },
+     {
+      "subtract": [
+       {
+        "var": "menu__width"
+       },
+       {
+        "int": 2
+       }
+      ]
+     }
+    ]
+   },
+   "intention": "Its text."
+  },
+  {
+   "op": "node",
+   "as": "b191",
+   "kind": 4
+  },
+  {
+   "op": "node",
+   "as": "b192",
+   "kind": 4
+  },
+  {
+   "as": "s190",
+   "block": "b186",
+   "position": 1,
+   "op": "if",
+   "condition": {
+    "equal": [
+     {
+      "var": "menu__item"
+     },
+     {
+      "var": "menu__selected"
+     }
+    ]
+   },
+   "then": "b191",
+   "else": "b192"
+  },
+  {
+   "as": "s193",
+   "block": "b191",
+   "position": 0,
+   "op": "call_inferred",
+   "function": "put",
+   "arguments": [
+    {
+     "value": {
+      "add": [
+       {
+        "var": "menu__row"
+       },
+       {
+        "int": 1
+       }
+      ]
+     }
+    },
+    {
+     "value": {
+      "int": 0
+     }
+    },
+    {
+     "value": {
+      "call": "styled",
+      "args": [
+       {
+        "text": "> "
+       },
+       {
+        "text": "reverse"
+       }
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "as": "s194",
+   "block": "b191",
+   "position": 1,
+   "op": "call_inferred",
+   "function": "output",
+   "arguments": [
+    {
+     "value": {
+      "call": "styled",
+      "args": [
+       {
+        "var": "menu__label"
+       },
+       {
+        "text": "reverse"
+       }
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "as": "s195",
+   "block": "b192",
+   "position": 0,
+   "op": "call_inferred",
+   "function": "put",
+   "arguments": [
+    {
+     "value": {
+      "add": [
+       {
+        "var": "menu__row"
+       },
+       {
+        "int": 1
+       }
+      ]
+     }
+    },
+    {
+     "value": {
+      "int": 2
+     }
+    },
+    {
+     "value": {
+      "var": "menu__label"
+     }
+    }
+   ]
+  },
+  {
+   "as": "s196",
+   "block": "b181",
+   "position": 2,
+   "op": "assign",
+   "variable": "menu__row",
+   "value": {
+    "add": [
+     {
+      "var": "menu__row"
+     },
+     {
+      "int": 1
+     }
+    ]
+   }
+  },
+  {
+   "as": "menu__pressed",
+   "block": "b174",
+   "position": 4,
+   "op": "local",
+   "type": 5,
+   "initial": {
+    "call": "read_key",
+    "args": []
+   },
+   "intention": "Key pressed."
+  },
+  {
+   "as": "menu__last",
+   "block": "b174",
+   "position": 5,
+   "op": "local",
+   "type": 1,
+   "initial": {
+    "subtract": [
+     {
+      "var": "menu__choices_count"
+     },
+     {
+      "int": 1
+     }
+    ]
+   },
+   "intention": "Last position."
+  },
+  {
+   "op": "node",
+   "as": "b200",
+   "kind": 4
+  },
+  {
+   "op": "node",
+   "as": "b201",
+   "kind": 4
+  },
+  {
+   "as": "s199",
+   "block": "b174",
+   "position": 6,
+   "op": "if",
+   "condition": {
+    "equal": [
+     {
+      "call": "equals",
+      "args": [
+       {
+        "call": "as_bytes",
+        "args": [
+         {
+          "var": "menu__pressed"
+         }
+        ]
+       },
+       {
+        "call": "as_bytes",
+        "args": [
+         {
+          "text": "up"
+         }
+        ]
+       }
+      ]
+     },
+     {
+      "int": 1
+     }
+    ]
+   },
+   "then": "b200",
+   "else": "b201"
+  },
+  {
+   "as": "s202",
+   "block": "b200",
+   "position": 0,
+   "op": "assign",
+   "variable": "menu__selected",
+   "value": {
+    "subtract": [
+     {
+      "var": "menu__selected"
+     },
+     {
+      "int": 1
+     }
+    ]
+   }
+  },
+  {
+   "op": "node",
+   "as": "b204",
+   "kind": 4
+  },
+  {
+   "op": "node",
+   "as": "b205",
+   "kind": 4
+  },
+  {
+   "as": "s203",
+   "block": "b200",
+   "position": 1,
+   "op": "if",
+   "condition": {
+    "less": [
+     {
+      "var": "menu__selected"
+     },
+     {
+      "int": 0
+     }
+    ]
+   },
+   "then": "b204",
+   "else": "b205"
+  },
+  {
+   "as": "s206",
+   "block": "b204",
+   "position": 0,
+   "op": "assign",
+   "variable": "menu__selected",
+   "value": {
+    "var": "menu__last"
+   }
+  },
+  {
+   "op": "node",
+   "as": "b208",
+   "kind": 4
+  },
+  {
+   "op": "node",
+   "as": "b209",
+   "kind": 4
+  },
+  {
+   "as": "s207",
+   "block": "b201",
+   "position": 0,
+   "op": "if",
+   "condition": {
+    "equal": [
+     {
+      "call": "equals",
+      "args": [
+       {
+        "call": "as_bytes",
+        "args": [
+         {
+          "var": "menu__pressed"
+         }
+        ]
+       },
+       {
+        "call": "as_bytes",
+        "args": [
+         {
+          "text": "down"
+         }
+        ]
+       }
+      ]
+     },
+     {
+      "int": 1
+     }
+    ]
+   },
+   "then": "b208",
+   "else": "b209"
+  },
+  {
+   "as": "s210",
+   "block": "b208",
+   "position": 0,
+   "op": "assign",
+   "variable": "menu__selected",
+   "value": {
+    "add": [
+     {
+      "var": "menu__selected"
+     },
+     {
+      "int": 1
+     }
+    ]
+   }
+  },
+  {
+   "op": "node",
+   "as": "b212",
+   "kind": 4
+  },
+  {
+   "op": "node",
+   "as": "b213",
+   "kind": 4
+  },
+  {
+   "as": "s211",
+   "block": "b208",
+   "position": 1,
+   "op": "if",
+   "condition": {
+    "less": [
+     {
+      "var": "menu__last"
+     },
+     {
+      "var": "menu__selected"
+     }
+    ]
+   },
+   "then": "b212",
+   "else": "b213"
+  },
+  {
+   "as": "s214",
+   "block": "b212",
+   "position": 0,
+   "op": "assign",
+   "variable": "menu__selected",
+   "value": {
+    "int": 0
+   }
+  },
+  {
+   "op": "node",
+   "as": "b216",
+   "kind": 4
+  },
+  {
+   "op": "node",
+   "as": "b217",
+   "kind": 4
+  },
+  {
+   "as": "s215",
+   "block": "b209",
+   "position": 0,
+   "op": "if",
+   "condition": {
+    "equal": [
+     {
+      "call": "equals",
+      "args": [
+       {
+        "call": "as_bytes",
+        "args": [
+         {
+          "var": "menu__pressed"
+         }
+        ]
+       },
+       {
+        "call": "as_bytes",
+        "args": [
+         {
+          "text": "page_up"
+         }
+        ]
+       }
+      ]
+     },
+     {
+      "int": 1
+     }
+    ]
+   },
+   "then": "b216",
+   "else": "b217"
+  },
+  {
+   "as": "s218",
+   "block": "b216",
+   "position": 0,
+   "op": "assign",
+   "variable": "menu__selected",
+   "value": {
+    "subtract": [
+     {
+      "var": "menu__selected"
+     },
+     {
+      "var": "menu__height"
+     }
+    ]
+   }
+  },
+  {
+   "op": "node",
+   "as": "b220",
+   "kind": 4
+  },
+  {
+   "op": "node",
+   "as": "b221",
+   "kind": 4
+  },
+  {
+   "as": "s219",
+   "block": "b216",
+   "position": 1,
+   "op": "if",
+   "condition": {
+    "less": [
+     {
+      "var": "menu__selected"
+     },
+     {
+      "int": 0
+     }
+    ]
+   },
+   "then": "b220",
+   "else": "b221"
+  },
+  {
+   "as": "s222",
+   "block": "b220",
+   "position": 0,
+   "op": "assign",
+   "variable": "menu__selected",
+   "value": {
+    "int": 0
+   }
+  },
+  {
+   "op": "node",
+   "as": "b224",
+   "kind": 4
+  },
+  {
+   "op": "node",
+   "as": "b225",
+   "kind": 4
+  },
+  {
+   "as": "s223",
+   "block": "b217",
+   "position": 0,
+   "op": "if",
+   "condition": {
+    "equal": [
+     {
+      "call": "equals",
+      "args": [
+       {
+        "call": "as_bytes",
+        "args": [
+         {
+          "var": "menu__pressed"
+         }
+        ]
+       },
+       {
+        "call": "as_bytes",
+        "args": [
+         {
+          "text": "page_down"
+         }
+        ]
+       }
+      ]
+     },
+     {
+      "int": 1
+     }
+    ]
+   },
+   "then": "b224",
+   "else": "b225"
+  },
+  {
+   "as": "s226",
+   "block": "b224",
+   "position": 0,
+   "op": "assign",
+   "variable": "menu__selected",
+   "value": {
+    "add": [
+     {
+      "var": "menu__selected"
+     },
+     {
+      "var": "menu__height"
+     }
+    ]
+   }
+  },
+  {
+   "op": "node",
+   "as": "b228",
+   "kind": 4
+  },
+  {
+   "op": "node",
+   "as": "b229",
+   "kind": 4
+  },
+  {
+   "as": "s227",
+   "block": "b224",
+   "position": 1,
+   "op": "if",
+   "condition": {
+    "less": [
+     {
+      "var": "menu__last"
+     },
+     {
+      "var": "menu__selected"
+     }
+    ]
+   },
+   "then": "b228",
+   "else": "b229"
+  },
+  {
+   "as": "s230",
+   "block": "b228",
+   "position": 0,
+   "op": "assign",
+   "variable": "menu__selected",
+   "value": {
+    "var": "menu__last"
+   }
+  },
+  {
+   "op": "node",
+   "as": "b232",
+   "kind": 4
+  },
+  {
+   "op": "node",
+   "as": "b233",
+   "kind": 4
+  },
+  {
+   "as": "s231",
+   "block": "b225",
+   "position": 0,
+   "op": "if",
+   "condition": {
+    "equal": [
+     {
+      "call": "equals",
+      "args": [
+       {
+        "call": "as_bytes",
+        "args": [
+         {
+          "var": "menu__pressed"
+         }
+        ]
+       },
+       {
+        "call": "as_bytes",
+        "args": [
+         {
+          "text": "home"
+         }
+        ]
+       }
+      ]
+     },
+     {
+      "int": 1
+     }
+    ]
+   },
+   "then": "b232",
+   "else": "b233"
+  },
+  {
+   "as": "s234",
+   "block": "b232",
+   "position": 0,
+   "op": "assign",
+   "variable": "menu__selected",
+   "value": {
+    "int": 0
+   }
+  },
+  {
+   "op": "node",
+   "as": "b236",
+   "kind": 4
+  },
+  {
+   "op": "node",
+   "as": "b237",
+   "kind": 4
+  },
+  {
+   "as": "s235",
+   "block": "b233",
+   "position": 0,
+   "op": "if",
+   "condition": {
+    "equal": [
+     {
+      "call": "equals",
+      "args": [
+       {
+        "call": "as_bytes",
+        "args": [
+         {
+          "var": "menu__pressed"
+         }
+        ]
+       },
+       {
+        "call": "as_bytes",
+        "args": [
+         {
+          "text": "end"
+         }
+        ]
+       }
+      ]
+     },
+     {
+      "int": 1
+     }
+    ]
+   },
+   "then": "b236",
+   "else": "b237"
+  },
+  {
+   "as": "s238",
+   "block": "b236",
+   "position": 0,
+   "op": "assign",
+   "variable": "menu__selected",
+   "value": {
+    "var": "menu__last"
+   }
+  },
+  {
+   "op": "node",
+   "as": "b240",
+   "kind": 4
+  },
+  {
+   "op": "node",
+   "as": "b241",
+   "kind": 4
+  },
+  {
+   "as": "s239",
+   "block": "b237",
+   "position": 0,
+   "op": "if",
+   "condition": {
+    "equal": [
+     {
+      "call": "equals",
+      "args": [
+       {
+        "call": "as_bytes",
+        "args": [
+         {
+          "var": "menu__pressed"
+         }
+        ]
+       },
+       {
+        "call": "as_bytes",
+        "args": [
+         {
+          "text": "enter"
+         }
+        ]
+       }
+      ]
+     },
+     {
+      "int": 1
+     }
+    ]
+   },
+   "then": "b240",
+   "else": "b241"
+  },
+  {
+   "as": "s242",
+   "block": "b240",
+   "position": 0,
+   "op": "assign",
+   "variable": "menu__answer",
+   "value": {
+    "var": "menu__selected"
+   }
+  },
+  {
+   "op": "node",
+   "as": "b244",
+   "kind": 4
+  },
+  {
+   "op": "node",
+   "as": "b245",
+   "kind": 4
+  },
+  {
+   "as": "s243",
+   "block": "b241",
+   "position": 0,
+   "op": "if",
+   "condition": {
+    "equal": [
+     {
+      "call": "equals",
+      "args": [
+       {
+        "call": "as_bytes",
+        "args": [
+         {
+          "var": "menu__pressed"
+         }
+        ]
+       },
+       {
+        "call": "as_bytes",
+        "args": [
+         {
+          "text": "escape"
+         }
+        ]
+       }
+      ]
+     },
+     {
+      "int": 1
+     }
+    ]
+   },
+   "then": "b244",
+   "else": "b245"
+  },
+  {
+   "as": "s246",
+   "block": "b244",
+   "position": 0,
+   "op": "assign",
+   "variable": "menu__answer",
+   "value": {
+    "int": -1
+   }
+  },
+  {
+   "op": "node",
+   "as": "b248",
+   "kind": 4
+  },
+  {
+   "op": "node",
+   "as": "b249",
+   "kind": 4
+  },
+  {
+   "as": "s247",
+   "block": "b245",
+   "position": 0,
+   "op": "if",
+   "condition": {
+    "equal": [
+     {
+      "call": "equals",
+      "args": [
+       {
+        "call": "as_bytes",
+        "args": [
+         {
+          "var": "menu__pressed"
+         }
+        ]
+       },
+       {
+        "call": "as_bytes",
+        "args": [
+         {
+          "text": "q"
+         }
+        ]
+       }
+      ]
+     },
+     {
+      "int": 1
+     }
+    ]
+   },
+   "then": "b248",
+   "else": "b249"
+  },
+  {
+   "as": "s250",
+   "block": "b248",
+   "position": 0,
+   "op": "assign",
+   "variable": "menu__answer",
+   "value": {
+    "int": -1
+   }
+  },
+  {
+   "op": "node",
+   "as": "b252",
+   "kind": 4
+  },
+  {
+   "op": "node",
+   "as": "b253",
+   "kind": 4
+  },
+  {
+   "as": "s251",
+   "block": "b249",
+   "position": 0,
+   "op": "if",
+   "condition": {
+    "equal": [
+     {
+      "call": "equals",
+      "args": [
+       {
+        "call": "as_bytes",
+        "args": [
+         {
+          "var": "menu__pressed"
+         }
+        ]
+       },
+       {
+        "call": "as_bytes",
+        "args": [
+         {
+          "text": ""
+         }
+        ]
+       }
+      ]
+     },
+     {
+      "int": 1
+     }
+    ]
+   },
+   "then": "b252",
+   "else": "b253"
+  },
+  {
+   "as": "s254",
+   "block": "b252",
+   "position": 0,
+   "op": "assign",
+   "variable": "menu__answer",
+   "value": {
+    "int": -1
+   }
+  },
+  {
+   "op": "node",
+   "as": "b256",
+   "kind": 4
+  },
+  {
+   "op": "node",
+   "as": "b257",
+   "kind": 4
+  },
+  {
+   "as": "s255",
+   "block": "b174",
+   "position": 7,
+   "op": "if",
+   "condition": {
+    "less": [
+     {
+      "var": "menu__selected"
+     },
+     {
+      "var": "menu__top"
+     }
+    ]
+   },
+   "then": "b256",
+   "else": "b257"
+  },
+  {
+   "as": "s258",
+   "block": "b256",
+   "position": 0,
+   "op": "assign",
+   "variable": "menu__top",
+   "value": {
+    "var": "menu__selected"
+   }
+  },
+  {
+   "op": "node",
+   "as": "b260",
+   "kind": 4
+  },
+  {
+   "op": "node",
+   "as": "b261",
+   "kind": 4
+  },
+  {
+   "as": "s259",
+   "block": "b174",
+   "position": 8,
+   "op": "if",
+   "condition": {
+    "greater_equal": [
+     {
+      "var": "menu__selected"
+     },
+     {
+      "add": [
+       {
+        "var": "menu__top"
+       },
+       {
+        "var": "menu__height"
+       }
+      ]
+     }
+    ]
+   },
+   "then": "b260",
+   "else": "b261"
+  },
+  {
+   "as": "s262",
+   "block": "b260",
+   "position": 0,
+   "op": "assign",
+   "variable": "menu__top",
+   "value": {
+    "add": [
+     {
+      "subtract": [
+       {
+        "var": "menu__selected"
+       },
+       {
+        "var": "menu__height"
+       }
+      ]
+     },
+     {
+      "int": 1
+     }
+    ]
+   }
+  },
+  {
+   "as": "s263",
+   "block": "menu__body",
+   "position": 11,
+   "op": "list",
+   "do": "release",
+   "type": "words",
+   "args": [
+    {
+     "var": "menu__choices"
+    }
+   ]
+  },
+  {
+   "as": "s264",
+   "block": "menu__body",
+   "position": 12,
+   "op": "return",
+   "ghost": "menu__ghost",
+   "definition": "menu__definition",
+   "value": {
+    "var": "menu__answer"
+   }
+  },
+  {
+   "op": "function",
+   "as": "view",
+   "body_as": "view__body",
+   "return_as": "view__ghost",
+   "return_argument_as": "view__definition",
+   "result_type": 1,
+   "arguments": [
+    {
+     "as": "view__text",
+     "type": 5,
+     "intention": "Lines to read, such as an aligned table."
+    },
+    {
+     "as": "view__header_lines",
+     "type": 1,
+     "intention": "Number of first lines that stay at the top."
+    }
+   ],
+   "intention": "Show text full screen and scroll it with the arrows, Page Up, Page Down, Home and End until q, Escape or Enter. Call between open and close.",
+   "result_intention": "Zero.",
+   "return_argument_intention": "Zero."
+  },
+  {
+   "op": "list",
+   "as": "l266",
+   "do": "split",
+   "type": "words",
+   "args": [
+    {
+     "arg": "view__text"
+    },
+    {
+     "text": "\n"
+    }
+   ]
+  },
+  {
+   "as": "view__shown",
+   "block": "view__body",
+   "position": 0,
+   "op": "local",
+   "type": "words",
+   "initial": "l266",
+   "intention": "Lines."
+  },
+  {
+   "op": "list",
+   "as": "l268",
+   "do": "length",
+   "type": "words",
+   "args": [
+    {
+     "var": "view__shown"
+    }
+   ]
+  },
+  {
+   "as": "view__shown_count",
+   "block": "view__body",
+   "position": 1,
+   "op": "local",
+   "type": 1,
+   "initial": "l268",
+   "intention": "Number of lines."
+  },
+  {
+   "op": "node",
+   "as": "b270",
+   "kind": 4
+  },
+  {
+   "op": "node",
+   "as": "b271",
+   "kind": 4
+  },
+  {
+   "as": "s269",
+   "block": "view__body",
+   "position": 2,
+   "op": "if",
+   "condition": {
+    "less": [
+     {
+      "int": 0
+     },
+     {
+      "var": "view__shown_count"
+     }
+    ]
+   },
+   "then": "b270",
+   "else": "b271"
+  },
+  {
+   "op": "list",
+   "as": "l273",
+   "do": "get",
+   "type": "words",
+   "args": [
+    {
+     "var": "view__shown"
+    },
+    {
+     "subtract": [
+      {
+       "var": "view__shown_count"
+      },
+      {
+       "int": 1
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "as": "view__shown_last",
+   "block": "b270",
+   "position": 0,
+   "op": "local",
+   "type": 5,
+   "initial": "l273",
+   "intention": "Last line."
+  },
+  {
+   "op": "node",
+   "as": "b275",
+   "kind": 4
+  },
+  {
+   "op": "node",
+   "as": "b276",
+   "kind": 4
+  },
+  {
+   "as": "s274",
+   "block": "b270",
+   "position": 1,
+   "op": "if",
+   "condition": {
+    "equal": [
+     {
+      "call": "equals",
+      "args": [
+       {
+        "call": "as_bytes",
+        "args": [
+         {
+          "var": "view__shown_last"
+         }
+        ]
+       },
+       {
+        "call": "as_bytes",
+        "args": [
+         {
+          "text": ""
+         }
+        ]
+       }
+      ]
+     },
+     {
+      "int": 1
+     }
+    ]
+   },
+   "then": "b275",
+   "else": "b276"
+  },
+  {
+   "as": "s277",
+   "block": "b275",
+   "position": 0,
+   "op": "assign",
+   "variable": "view__shown_count",
+   "value": {
+    "subtract": [
+     {
+      "var": "view__shown_count"
+     },
+     {
+      "int": 1
+     }
+    ]
+   }
+  },
+  {
+   "as": "view__fixed",
+   "block": "view__body",
+   "position": 3,
+   "op": "local",
+   "type": 1,
+   "initial": {
+    "arg": "view__header_lines"
+   },
+   "intention": "Header lines."
+  },
+  {
+   "op": "node",
+   "as": "b280",
+   "kind": 4
+  },
+  {
+   "op": "node",
+   "as": "b281",
+   "kind": 4
+  },
+  {
+   "as": "s279",
+   "block": "view__body",
+   "position": 4,
+   "op": "if",
+   "condition": {
+    "less": [
+     {
+      "var": "view__shown_count"
+     },
+     {
+      "var": "view__fixed"
+     }
+    ]
+   },
+   "then": "b280",
+   "else": "b281"
+  },
+  {
+   "as": "s282",
+   "block": "b280",
+   "position": 0,
+   "op": "assign",
+   "variable": "view__fixed",
+   "value": {
+    "var": "view__shown_count"
+   }
+  },
+  {
+   "op": "node",
+   "as": "b284",
+   "kind": 4
+  },
+  {
+   "op": "node",
+   "as": "b285",
+   "kind": 4
+  },
+  {
+   "as": "s283",
+   "block": "view__body",
+   "position": 5,
+   "op": "if",
+   "condition": {
+    "less": [
+     {
+      "var": "view__fixed"
+     },
+     {
+      "int": 0
+     }
+    ]
+   },
+   "then": "b284",
+   "else": "b285"
+  },
+  {
+   "as": "s286",
+   "block": "b284",
+   "position": 0,
+   "op": "assign",
+   "variable": "view__fixed",
+   "value": {
+    "int": 0
+   }
+  },
+  {
+   "as": "view__width",
+   "block": "view__body",
+   "position": 6,
+   "op": "local",
+   "type": 1,
+   "initial": {
+    "call": "terminal_size",
+    "args": [
+     {
+      "int": 1
+     }
+    ]
+   },
+   "intention": "Columns."
+  },
+  {
+   "as": "view__bottom",
+   "block": "view__body",
+   "position": 7,
+   "op": "local",
+   "type": 1,
+   "initial": {
+    "subtract": [
+     {
+      "call": "terminal_size",
+      "args": [
+       {
+        "int": 0
+       }
+      ]
+     },
+     {
+      "int": 1
+     }
+    ]
+   },
+   "intention": "Row of the status line."
+  },
+  {
+   "as": "view__height",
+   "block": "view__body",
+   "position": 8,
+   "op": "local",
+   "type": 1,
+   "initial": {
+    "subtract": [
+     {
+      "var": "view__bottom"
+     },
+     {
+      "var": "view__fixed"
+     }
+    ]
+   },
+   "intention": "Rows for the scrolled lines."
+  },
+  {
+   "op": "node",
+   "as": "b291",
+   "kind": 4
+  },
+  {
+   "op": "node",
+   "as": "b292",
+   "kind": 4
+  },
+  {
+   "as": "s290",
+   "block": "view__body",
+   "position": 9,
+   "op": "if",
+   "condition": {
+    "less": [
+     {
+      "var": "view__height"
+     },
+     {
+      "int": 1
+     }
+    ]
+   },
+   "then": "b291",
+   "else": "b292"
+  },
+  {
+   "as": "s293",
+   "block": "b291",
+   "position": 0,
+   "op": "assign",
+   "variable": "view__height",
+   "value": {
+    "int": 1
+   }
+  },
+  {
+   "as": "view__moving",
+   "block": "view__body",
+   "position": 10,
+   "op": "local",
+   "type": 1,
+   "initial": {
+    "subtract": [
+     {
+      "var": "view__shown_count"
+     },
+     {
+      "var": "view__fixed"
+     }
+    ]
+   },
+   "intention": "Lines that scroll."
+  },
+  {
+   "as": "view__limit",
+   "block": "view__body",
+   "position": 11,
+   "op": "local",
+   "type": 1,
+   "initial": {
+    "subtract": [
+     {
+      "var": "view__moving"
+     },
+     {
+      "var": "view__height"
+     }
+    ]
+   },
+   "intention": "Largest scroll position."
+  },
+  {
+   "op": "node",
+   "as": "b297",
+   "kind": 4
+  },
+  {
+   "op": "node",
+   "as": "b298",
+   "kind": 4
+  },
+  {
+   "as": "s296",
+   "block": "view__body",
+   "position": 12,
+   "op": "if",
+   "condition": {
+    "less": [
+     {
+      "var": "view__limit"
+     },
+     {
+      "int": 0
+     }
+    ]
+   },
+   "then": "b297",
+   "else": "b298"
+  },
+  {
+   "as": "s299",
+   "block": "b297",
+   "position": 0,
+   "op": "assign",
+   "variable": "view__limit",
+   "value": {
+    "int": 0
+   }
+  },
+  {
+   "as": "view__top",
+   "block": "view__body",
+   "position": 13,
+   "op": "local",
+   "type": 1,
+   "initial": {
+    "int": 0
+   },
+   "intention": "Lines scrolled."
+  },
+  {
+   "as": "view__left",
+   "block": "view__body",
+   "position": 14,
+   "op": "local",
+   "type": 1,
+   "initial": {
+    "int": 0
+   },
+   "intention": "Characters scrolled."
+  },
+  {
+   "as": "view__reading",
+   "block": "view__body",
+   "position": 15,
+   "op": "local",
+   "type": 1,
+   "initial": {
+    "int": 1
+   },
+   "intention": "Whether the viewer is open."
+  },
+  {
+   "op": "node",
+   "as": "b304",
+   "kind": 4
+  },
+  {
+   "as": "s303",
+   "block": "view__body",
+   "position": 16,
+   "op": "while",
+   "condition": {
+    "equal": [
+     {
+      "var": "view__reading"
+     },
+     {
+      "int": 1
+     }
+    ]
+   },
+   "body": "b304",
+   "break_as": "stop305",
+   "continue_as": "next306"
+  },
+  {
+   "as": "s307",
+   "block": "b304",
+   "position": 0,
+   "op": "call_inferred",
+   "function": "clear",
+   "arguments": []
+  },
+  {
+   "as": "view__row",
+   "block": "b304",
+   "position": 1,
+   "op": "local",
+   "type": 1,
+   "initial": {
+    "int": 0
+   },
+   "intention": "Index."
+  },
+  {
+   "op": "node",
+   "as": "b310",
+   "kind": 4
+  },
+  {
+   "as": "s309",
+   "block": "b304",
+   "position": 2,
+   "op": "while",
+   "condition": {
+    "less": [
+     {
+      "var": "view__row"
+     },
+     {
+      "var": "view__fixed"
+     }
+    ]
+   },
+   "body": "b310",
+   "break_as": "stop311",
+   "continue_as": "next312"
+  },
+  {
+   "op": "list",
+   "as": "l314",
+   "do": "get",
+   "type": "words",
+   "args": [
+    {
+     "var": "view__shown"
+    },
+    {
+     "var": "view__row"
+    }
+   ]
+  },
+  {
+   "as": "s313",
+   "block": "b310",
+   "position": 0,
+   "op": "call_inferred",
+   "function": "put",
+   "arguments": [
+    {
+     "value": {
+      "var": "view__row"
+     }
+    },
+    {
+     "value": {
+      "int": 0
+     }
+    },
+    {
+     "value": {
+      "call": "styled",
+      "args": [
+       {
+        "call": "visible",
+        "args": [
+         "l314",
+         {
+          "var": "view__left"
+         },
+         {
+          "var": "view__width"
+         }
+        ]
+       },
+       {
+        "text": "bold"
+       }
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "as": "s315",
+   "block": "b310",
+   "position": 1,
+   "op": "assign",
+   "variable": "view__row",
+   "value": {
+    "add": [
+     {
+      "var": "view__row"
+     },
+     {
+      "int": 1
+     }
+    ]
+   }
+  },
+  {
+   "as": "view__line",
+   "block": "b304",
+   "position": 3,
+   "op": "local",
+   "type": 1,
+   "initial": {
+    "int": 0
+   },
+   "intention": "Row."
+  },
+  {
+   "op": "node",
+   "as": "b318",
+   "kind": 4
+  },
+  {
+   "as": "s317",
+   "block": "b304",
+   "position": 4,
+   "op": "while",
+   "condition": {
+    "less": [
+     {
+      "var": "view__line"
+     },
+     {
+      "var": "view__height"
+     }
+    ]
+   },
+   "body": "b318",
+   "break_as": "stop319",
+   "continue_as": "next320"
+  },
+  {
+   "as": "view__at",
+   "block": "b318",
+   "position": 0,
+   "op": "local",
+   "type": 1,
+   "initial": {
+    "add": [
+     {
+      "var": "view__top"
+     },
+     {
+      "var": "view__line"
+     }
+    ]
+   },
+   "intention": "Line on this row."
+  },
+  {
+   "op": "node",
+   "as": "b323",
+   "kind": 4
+  },
+  {
+   "op": "node",
+   "as": "b324",
+   "kind": 4
+  },
+  {
+   "as": "s322",
+   "block": "b318",
+   "position": 1,
+   "op": "if",
+   "condition": {
+    "less": [
+     {
+      "var": "view__at"
+     },
+     {
+      "var": "view__moving"
+     }
+    ]
+   },
+   "then": "b323",
+   "else": "b324"
+  },
+  {
+   "op": "list",
+   "as": "l326",
+   "do": "get",
+   "type": "words",
+   "args": [
+    {
+     "var": "view__shown"
+    },
+    {
+     "add": [
+      {
+       "var": "view__fixed"
+      },
+      {
+       "var": "view__at"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "as": "s325",
+   "block": "b323",
+   "position": 0,
+   "op": "call_inferred",
+   "function": "put",
+   "arguments": [
+    {
+     "value": {
+      "add": [
+       {
+        "var": "view__fixed"
+       },
+       {
+        "var": "view__line"
+       }
+      ]
+     }
+    },
+    {
+     "value": {
+      "int": 0
+     }
+    },
+    {
+     "value": {
+      "call": "visible",
+      "args": [
+       "l326",
+       {
+        "var": "view__left"
+       },
+       {
+        "var": "view__width"
+       }
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "as": "s327",
+   "block": "b318",
+   "position": 2,
+   "op": "assign",
+   "variable": "view__line",
+   "value": {
+    "add": [
+     {
+      "var": "view__line"
+     },
+     {
+      "int": 1
+     }
+    ]
+   }
+  },
+  {
+   "as": "view__through",
+   "block": "b304",
+   "position": 5,
+   "op": "local",
+   "type": 1,
+   "initial": {
+    "add": [
+     {
+      "var": "view__top"
+     },
+     {
+      "var": "view__height"
+     }
+    ]
+   },
+   "intention": "Last line shown."
+  },
+  {
+   "op": "node",
+   "as": "b330",
+   "kind": 4
+  },
+  {
+   "op": "node",
+   "as": "b331",
+   "kind": 4
+  },
+  {
+   "as": "s329",
+   "block": "b304",
+   "position": 6,
+   "op": "if",
+   "condition": {
+    "less": [
+     {
+      "var": "view__moving"
+     },
+     {
+      "var": "view__through"
+     }
+    ]
+   },
+   "then": "b330",
+   "else": "b331"
+  },
+  {
+   "as": "s332",
+   "block": "b330",
+   "position": 0,
+   "op": "assign",
+   "variable": "view__through",
+   "value": {
+    "var": "view__moving"
+   }
+  },
+  {
+   "as": "view__first_shown",
+   "block": "b304",
+   "position": 7,
+   "op": "local",
+   "type": 1,
+   "initial": {
+    "add": [
+     {
+      "var": "view__top"
+     },
+     {
+      "int": 1
+     }
+    ]
+   },
+   "intention": "First line shown."
+  },
+  {
+   "op": "node",
+   "as": "b335",
+   "kind": 4
+  },
+  {
+   "op": "node",
+   "as": "b336",
+   "kind": 4
+  },
+  {
+   "as": "s334",
+   "block": "b304",
+   "position": 8,
+   "op": "if",
+   "condition": {
+    "less": [
+     {
+      "var": "view__moving"
+     },
+     {
+      "var": "view__first_shown"
+     }
+    ]
+   },
+   "then": "b335",
+   "else": "b336"
+  },
+  {
+   "as": "s337",
+   "block": "b335",
+   "position": 0,
+   "op": "assign",
+   "variable": "view__first_shown",
+   "value": {
+    "var": "view__moving"
+   }
+  },
+  {
+   "op": "list",
+   "as": "l339",
+   "do": "new",
+   "type": "words",
+   "args": []
+  },
+  {
+   "as": "view__status",
+   "block": "b304",
+   "position": 9,
+   "op": "local",
+   "type": "words",
+   "initial": "l339",
+   "intention": "Status line parts."
+  },
+  {
+   "as": "s340",
+   "block": "b304",
+   "position": 10,
+   "op": "list",
+   "do": "push",
+   "type": "words",
+   "args": [
+    {
+     "var": "view__status"
+    },
+    {
+     "text": "lines "
+    }
+   ]
+  },
+  {
+   "as": "s341",
+   "block": "b304",
+   "position": 11,
+   "op": "list",
+   "do": "push",
+   "type": "words",
+   "args": [
+    {
+     "var": "view__status"
+    },
+    {
+     "call": "format",
+     "args": [
+      {
+       "var": "view__first_shown"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "as": "s342",
+   "block": "b304",
+   "position": 12,
+   "op": "list",
+   "do": "push",
+   "type": "words",
+   "args": [
+    {
+     "var": "view__status"
+    },
+    {
+     "text": "-"
+    }
+   ]
+  },
+  {
+   "as": "s343",
+   "block": "b304",
+   "position": 13,
+   "op": "list",
+   "do": "push",
+   "type": "words",
+   "args": [
+    {
+     "var": "view__status"
+    },
+    {
+     "call": "format",
+     "args": [
+      {
+       "var": "view__through"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "as": "s344",
+   "block": "b304",
+   "position": 14,
+   "op": "list",
+   "do": "push",
+   "type": "words",
+   "args": [
+    {
+     "var": "view__status"
+    },
+    {
+     "text": " of "
+    }
+   ]
+  },
+  {
+   "as": "s345",
+   "block": "b304",
+   "position": 15,
+   "op": "list",
+   "do": "push",
+   "type": "words",
+   "args": [
+    {
+     "var": "view__status"
+    },
+    {
+     "call": "format",
+     "args": [
+      {
+       "var": "view__moving"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "as": "s346",
+   "block": "b304",
+   "position": 16,
+   "op": "list",
+   "do": "push",
+   "type": "words",
+   "args": [
+    {
+     "var": "view__status"
+    },
+    {
+     "text": "  arrows scroll, q closes"
+    }
+   ]
+  },
+  {
+   "op": "list",
+   "as": "l348",
+   "do": "join",
+   "type": "words",
+   "args": [
+    {
+     "var": "view__status"
+    },
+    {
+     "text": ""
+    }
+   ]
+  },
+  {
+   "as": "view__summary",
+   "block": "b304",
+   "position": 17,
+   "op": "local",
+   "type": 5,
+   "initial": "l348",
+   "intention": "Status line."
+  },
+  {
+   "as": "s349",
+   "block": "b304",
+   "position": 18,
+   "op": "list",
+   "do": "release",
+   "type": "words",
+   "args": [
+    {
+     "var": "view__status"
+    }
+   ]
+  },
+  {
+   "as": "s350",
+   "block": "b304",
+   "position": 19,
+   "op": "call_inferred",
+   "function": "put",
+   "arguments": [
+    {
+     "value": {
+      "var": "view__bottom"
+     }
+    },
+    {
+     "value": {
+      "int": 0
+     }
+    },
+    {
+     "value": {
+      "call": "styled",
+      "args": [
+       {
+        "call": "visible",
+        "args": [
+         {
+          "var": "view__summary"
+         },
+         {
+          "int": 0
+         },
+         {
+          "subtract": [
+           {
+            "var": "view__width"
+           },
+           {
+            "int": 1
+           }
+          ]
+         }
+        ]
+       },
+       {
+        "text": "reverse"
+       }
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "as": "view__pressed",
+   "block": "b304",
+   "position": 20,
+   "op": "local",
+   "type": 5,
+   "initial": {
+    "call": "read_key",
+    "args": []
+   },
+   "intention": "Key pressed."
+  },
+  {
+   "op": "node",
+   "as": "b353",
+   "kind": 4
+  },
+  {
+   "op": "node",
+   "as": "b354",
+   "kind": 4
+  },
+  {
+   "as": "s352",
+   "block": "b304",
+   "position": 21,
+   "op": "if",
+   "condition": {
+    "equal": [
+     {
+      "call": "equals",
+      "args": [
+       {
+        "call": "as_bytes",
+        "args": [
+         {
+          "var": "view__pressed"
+         }
+        ]
+       },
+       {
+        "call": "as_bytes",
+        "args": [
+         {
+          "text": "up"
+         }
+        ]
+       }
+      ]
+     },
+     {
+      "int": 1
+     }
+    ]
+   },
+   "then": "b353",
+   "else": "b354"
+  },
+  {
+   "as": "s355",
+   "block": "b353",
+   "position": 0,
+   "op": "assign",
+   "variable": "view__top",
+   "value": {
+    "subtract": [
+     {
+      "var": "view__top"
+     },
+     {
+      "int": 1
+     }
+    ]
+   }
+  },
+  {
+   "op": "node",
+   "as": "b357",
+   "kind": 4
+  },
+  {
+   "op": "node",
+   "as": "b358",
+   "kind": 4
+  },
+  {
+   "as": "s356",
+   "block": "b354",
+   "position": 0,
+   "op": "if",
+   "condition": {
+    "equal": [
+     {
+      "call": "equals",
+      "args": [
+       {
+        "call": "as_bytes",
+        "args": [
+         {
+          "var": "view__pressed"
+         }
+        ]
+       },
+       {
+        "call": "as_bytes",
+        "args": [
+         {
+          "text": "down"
+         }
+        ]
+       }
+      ]
+     },
+     {
+      "int": 1
+     }
+    ]
+   },
+   "then": "b357",
+   "else": "b358"
+  },
+  {
+   "as": "s359",
+   "block": "b357",
+   "position": 0,
+   "op": "assign",
+   "variable": "view__top",
+   "value": {
+    "add": [
+     {
+      "var": "view__top"
+     },
+     {
+      "int": 1
+     }
+    ]
+   }
+  },
+  {
+   "op": "node",
+   "as": "b361",
+   "kind": 4
+  },
+  {
+   "op": "node",
+   "as": "b362",
+   "kind": 4
+  },
+  {
+   "as": "s360",
+   "block": "b358",
+   "position": 0,
+   "op": "if",
+   "condition": {
+    "equal": [
+     {
+      "call": "equals",
+      "args": [
+       {
+        "call": "as_bytes",
+        "args": [
+         {
+          "var": "view__pressed"
+         }
+        ]
+       },
+       {
+        "call": "as_bytes",
+        "args": [
+         {
+          "text": "page_up"
+         }
+        ]
+       }
+      ]
+     },
+     {
+      "int": 1
+     }
+    ]
+   },
+   "then": "b361",
+   "else": "b362"
+  },
+  {
+   "as": "s363",
+   "block": "b361",
+   "position": 0,
+   "op": "assign",
+   "variable": "view__top",
+   "value": {
+    "subtract": [
+     {
+      "var": "view__top"
+     },
+     {
+      "var": "view__height"
+     }
+    ]
+   }
+  },
+  {
+   "op": "node",
+   "as": "b365",
+   "kind": 4
+  },
+  {
+   "op": "node",
+   "as": "b366",
+   "kind": 4
+  },
+  {
+   "as": "s364",
+   "block": "b362",
+   "position": 0,
+   "op": "if",
+   "condition": {
+    "equal": [
+     {
+      "call": "equals",
+      "args": [
+       {
+        "call": "as_bytes",
+        "args": [
+         {
+          "var": "view__pressed"
+         }
+        ]
+       },
+       {
+        "call": "as_bytes",
+        "args": [
+         {
+          "text": "page_down"
+         }
+        ]
+       }
+      ]
+     },
+     {
+      "int": 1
+     }
+    ]
+   },
+   "then": "b365",
+   "else": "b366"
+  },
+  {
+   "as": "s367",
+   "block": "b365",
+   "position": 0,
+   "op": "assign",
+   "variable": "view__top",
+   "value": {
+    "add": [
+     {
+      "var": "view__top"
+     },
+     {
+      "var": "view__height"
+     }
+    ]
+   }
+  },
+  {
+   "op": "node",
+   "as": "b369",
+   "kind": 4
+  },
+  {
+   "op": "node",
+   "as": "b370",
+   "kind": 4
+  },
+  {
+   "as": "s368",
+   "block": "b366",
+   "position": 0,
+   "op": "if",
+   "condition": {
+    "equal": [
+     {
+      "call": "equals",
+      "args": [
+       {
+        "call": "as_bytes",
+        "args": [
+         {
+          "var": "view__pressed"
+         }
+        ]
+       },
+       {
+        "call": "as_bytes",
+        "args": [
+         {
+          "text": "home"
+         }
+        ]
+       }
+      ]
+     },
+     {
+      "int": 1
+     }
+    ]
+   },
+   "then": "b369",
+   "else": "b370"
+  },
+  {
+   "as": "s371",
+   "block": "b369",
+   "position": 0,
+   "op": "assign",
+   "variable": "view__top",
+   "value": {
+    "int": 0
+   }
+  },
+  {
+   "as": "s372",
+   "block": "b369",
+   "position": 1,
+   "op": "assign",
+   "variable": "view__left",
+   "value": {
+    "int": 0
+   }
+  },
+  {
+   "op": "node",
+   "as": "b374",
+   "kind": 4
+  },
+  {
+   "op": "node",
+   "as": "b375",
+   "kind": 4
+  },
+  {
+   "as": "s373",
+   "block": "b370",
+   "position": 0,
+   "op": "if",
+   "condition": {
+    "equal": [
+     {
+      "call": "equals",
+      "args": [
+       {
+        "call": "as_bytes",
+        "args": [
+         {
+          "var": "view__pressed"
+         }
+        ]
+       },
+       {
+        "call": "as_bytes",
+        "args": [
+         {
+          "text": "end"
+         }
+        ]
+       }
+      ]
+     },
+     {
+      "int": 1
+     }
+    ]
+   },
+   "then": "b374",
+   "else": "b375"
+  },
+  {
+   "as": "s376",
+   "block": "b374",
+   "position": 0,
+   "op": "assign",
+   "variable": "view__top",
+   "value": {
+    "var": "view__limit"
+   }
+  },
+  {
+   "op": "node",
+   "as": "b378",
+   "kind": 4
+  },
+  {
+   "op": "node",
+   "as": "b379",
+   "kind": 4
+  },
+  {
+   "as": "s377",
+   "block": "b375",
+   "position": 0,
+   "op": "if",
+   "condition": {
+    "equal": [
+     {
+      "call": "equals",
+      "args": [
+       {
+        "call": "as_bytes",
+        "args": [
+         {
+          "var": "view__pressed"
+         }
+        ]
+       },
+       {
+        "call": "as_bytes",
+        "args": [
+         {
+          "text": "left"
+         }
+        ]
+       }
+      ]
+     },
+     {
+      "int": 1
+     }
+    ]
+   },
+   "then": "b378",
+   "else": "b379"
+  },
+  {
+   "as": "s380",
+   "block": "b378",
+   "position": 0,
+   "op": "assign",
+   "variable": "view__left",
+   "value": {
+    "subtract": [
+     {
+      "var": "view__left"
+     },
+     {
+      "int": 8
+     }
+    ]
+   }
+  },
+  {
+   "op": "node",
+   "as": "b382",
+   "kind": 4
+  },
+  {
+   "op": "node",
+   "as": "b383",
+   "kind": 4
+  },
+  {
+   "as": "s381",
+   "block": "b379",
+   "position": 0,
+   "op": "if",
+   "condition": {
+    "equal": [
+     {
+      "call": "equals",
+      "args": [
+       {
+        "call": "as_bytes",
+        "args": [
+         {
+          "var": "view__pressed"
+         }
+        ]
+       },
+       {
+        "call": "as_bytes",
+        "args": [
+         {
+          "text": "right"
+         }
+        ]
+       }
+      ]
+     },
+     {
+      "int": 1
+     }
+    ]
+   },
+   "then": "b382",
+   "else": "b383"
+  },
+  {
+   "as": "s384",
+   "block": "b382",
+   "position": 0,
+   "op": "assign",
+   "variable": "view__left",
+   "value": {
+    "add": [
+     {
+      "var": "view__left"
+     },
+     {
+      "int": 8
+     }
+    ]
+   }
+  },
+  {
+   "op": "node",
+   "as": "b386",
+   "kind": 4
+  },
+  {
+   "op": "node",
+   "as": "b387",
+   "kind": 4
+  },
+  {
+   "as": "s385",
+   "block": "b383",
+   "position": 0,
+   "op": "if",
+   "condition": {
+    "equal": [
+     {
+      "call": "equals",
+      "args": [
+       {
+        "call": "as_bytes",
+        "args": [
+         {
+          "var": "view__pressed"
+         }
+        ]
+       },
+       {
+        "call": "as_bytes",
+        "args": [
+         {
+          "text": "enter"
+         }
+        ]
+       }
+      ]
+     },
+     {
+      "int": 1
+     }
+    ]
+   },
+   "then": "b386",
+   "else": "b387"
+  },
+  {
+   "as": "s388",
+   "block": "b386",
+   "position": 0,
+   "op": "assign",
+   "variable": "view__reading",
+   "value": {
+    "int": 0
+   }
+  },
+  {
+   "op": "node",
+   "as": "b390",
+   "kind": 4
+  },
+  {
+   "op": "node",
+   "as": "b391",
+   "kind": 4
+  },
+  {
+   "as": "s389",
+   "block": "b387",
+   "position": 0,
+   "op": "if",
+   "condition": {
+    "equal": [
+     {
+      "call": "equals",
+      "args": [
+       {
+        "call": "as_bytes",
+        "args": [
+         {
+          "var": "view__pressed"
+         }
+        ]
+       },
+       {
+        "call": "as_bytes",
+        "args": [
+         {
+          "text": "escape"
+         }
+        ]
+       }
+      ]
+     },
+     {
+      "int": 1
+     }
+    ]
+   },
+   "then": "b390",
+   "else": "b391"
+  },
+  {
+   "as": "s392",
+   "block": "b390",
+   "position": 0,
+   "op": "assign",
+   "variable": "view__reading",
+   "value": {
+    "int": 0
+   }
+  },
+  {
+   "op": "node",
+   "as": "b394",
+   "kind": 4
+  },
+  {
+   "op": "node",
+   "as": "b395",
+   "kind": 4
+  },
+  {
+   "as": "s393",
+   "block": "b391",
+   "position": 0,
+   "op": "if",
+   "condition": {
+    "equal": [
+     {
+      "call": "equals",
+      "args": [
+       {
+        "call": "as_bytes",
+        "args": [
+         {
+          "var": "view__pressed"
+         }
+        ]
+       },
+       {
+        "call": "as_bytes",
+        "args": [
+         {
+          "text": "q"
+         }
+        ]
+       }
+      ]
+     },
+     {
+      "int": 1
+     }
+    ]
+   },
+   "then": "b394",
+   "else": "b395"
+  },
+  {
+   "as": "s396",
+   "block": "b394",
+   "position": 0,
+   "op": "assign",
+   "variable": "view__reading",
+   "value": {
+    "int": 0
+   }
+  },
+  {
+   "op": "node",
+   "as": "b398",
+   "kind": 4
+  },
+  {
+   "op": "node",
+   "as": "b399",
+   "kind": 4
+  },
+  {
+   "as": "s397",
+   "block": "b395",
+   "position": 0,
+   "op": "if",
+   "condition": {
+    "equal": [
+     {
+      "call": "equals",
+      "args": [
+       {
+        "call": "as_bytes",
+        "args": [
+         {
+          "var": "view__pressed"
+         }
+        ]
+       },
+       {
+        "call": "as_bytes",
+        "args": [
+         {
+          "text": ""
+         }
+        ]
+       }
+      ]
+     },
+     {
+      "int": 1
+     }
+    ]
+   },
+   "then": "b398",
+   "else": "b399"
+  },
+  {
+   "as": "s400",
+   "block": "b398",
+   "position": 0,
+   "op": "assign",
+   "variable": "view__reading",
+   "value": {
+    "int": 0
+   }
+  },
+  {
+   "op": "node",
+   "as": "b402",
+   "kind": 4
+  },
+  {
+   "op": "node",
+   "as": "b403",
+   "kind": 4
+  },
+  {
+   "as": "s401",
+   "block": "b304",
+   "position": 22,
+   "op": "if",
+   "condition": {
+    "less": [
+     {
+      "var": "view__limit"
+     },
+     {
+      "var": "view__top"
+     }
+    ]
+   },
+   "then": "b402",
+   "else": "b403"
+  },
+  {
+   "as": "s404",
+   "block": "b402",
+   "position": 0,
+   "op": "assign",
+   "variable": "view__top",
+   "value": {
+    "var": "view__limit"
+   }
+  },
+  {
+   "op": "node",
+   "as": "b406",
+   "kind": 4
+  },
+  {
+   "op": "node",
+   "as": "b407",
+   "kind": 4
+  },
+  {
+   "as": "s405",
+   "block": "b304",
+   "position": 23,
+   "op": "if",
+   "condition": {
+    "less": [
+     {
+      "var": "view__top"
+     },
+     {
+      "int": 0
+     }
+    ]
+   },
+   "then": "b406",
+   "else": "b407"
+  },
+  {
+   "as": "s408",
+   "block": "b406",
+   "position": 0,
+   "op": "assign",
+   "variable": "view__top",
+   "value": {
+    "int": 0
+   }
+  },
+  {
+   "op": "node",
+   "as": "b410",
+   "kind": 4
+  },
+  {
+   "op": "node",
+   "as": "b411",
+   "kind": 4
+  },
+  {
+   "as": "s409",
+   "block": "b304",
+   "position": 24,
+   "op": "if",
+   "condition": {
+    "less": [
+     {
+      "var": "view__left"
+     },
+     {
+      "int": 0
+     }
+    ]
+   },
+   "then": "b410",
+   "else": "b411"
+  },
+  {
+   "as": "s412",
+   "block": "b410",
+   "position": 0,
+   "op": "assign",
+   "variable": "view__left",
+   "value": {
+    "int": 0
+   }
+  },
+  {
+   "as": "s413",
+   "block": "view__body",
+   "position": 17,
+   "op": "list",
+   "do": "release",
+   "type": "words",
+   "args": [
+    {
+     "var": "view__shown"
+    }
+   ]
+  },
+  {
+   "as": "s414",
+   "block": "view__body",
+   "position": 18,
+   "op": "return",
+   "ghost": "view__ghost",
+   "definition": "view__definition",
+   "value": {
+    "int": 0
+   }
+  },
+  {
+   "op": "export",
+   "node": "open",
+   "external_id": 1
+  },
+  {
+   "op": "export",
+   "node": "close",
+   "external_id": 2
+  },
+  {
+   "op": "export",
+   "node": "clear",
+   "external_id": 3
+  },
+  {
+   "op": "export",
+   "node": "put",
+   "external_id": 4
+  },
+  {
+   "op": "export",
+   "node": "styled",
+   "external_id": 5
+  },
+  {
+   "op": "export",
+   "node": "key",
+   "external_id": 6
+  },
+  {
+   "op": "export",
+   "node": "rows",
+   "external_id": 7
+  },
+  {
+   "op": "export",
+   "node": "columns",
+   "external_id": 8
+  },
+  {
+   "op": "export",
+   "node": "menu",
+   "external_id": 9
+  },
+  {
+   "op": "export",
+   "node": "view",
+   "external_id": 10
+  }
+ ]
+}

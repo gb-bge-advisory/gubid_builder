@@ -650,19 +650,46 @@ a column of the wrong length raises `bounds` (`16`), as do `mean`, `minimum` and
 raises `not_found` (`10`), an existing column name `already_exists` (`11`), and
 `sqrt` or `log` outside their domain raise as the float64 functions do.
 
+## Write a full-screen program
+
+[libraries/screen.json](../libraries/screen.json) is written in GUBID on the
+terminal operations of `process`; it needs no C library. Build it with
+`--name screen`. Import its operations with `library_function`:
+
+| Operation | Function |
+|---|---|
+| 1 | `open() -> int64` start full-screen mode; 1 when a person is at the keyboard |
+| 2 | `close() -> int64` show the previous screen again |
+| 3 | `clear() -> int64` |
+| 4 | `put(row, column, text) -> int64` write at a position, both from 0 |
+| 5 | `styled(text, style) -> text` `bold`, `dim`, `underline`, `reverse`, `red`, `green`, `yellow`, `blue`, `magenta`, `cyan`, `white` |
+| 6 | `key() -> text` one key press, named as for `process` 19 |
+| 7, 8 | `rows()`, `columns() -> int64` size of the terminal |
+| 9 | `menu(title, items) -> int64` pick one of the newline-separated items with the arrows; its position from 0, or -1 |
+| 10 | `view(text, header_lines) -> int64` scroll through lines; the first `header_lines` stay at the top |
+
+Call 3 to 10 between `open` and `close`. `menu` and `view` replace control
+characters in what they show, so text from a file or the network is safe there;
+`put` writes its text as it is. Positions count characters, so a wide character
+(such as a Chinese one) takes more room than counted.
+`view(align(table), 1)` with `align` of the command-line library is a table
+viewer. A test drives a program by piping the keys into it; a script has no
+terminal, so `open` returns 0 and a program can print its result instead.
+
 ## A complete application: the data shell
 
 [applications/data_shell.json](../applications/data_shell.json) is a program
-written in GUBID that uses the three libraries above: it loads CSV from the web
+written in GUBID that uses the libraries above: it loads CSV from the web
 or from files, explores it from a command line (including `join ... on=COLUMN`
-and `compute`) and saves results with
+and `compute`), shows a whole table full screen with `view NAME` and saves
+results with
 `save NAME FILE`. Type `help` for all commands. Build the libraries as
-`cli`, `http` and `table`, then in the same folder:
+`cli`, `http`, `table` and `screen`, then in the same folder:
 
 ```text
 gubid store-init shell-source
 gubid graph-apply shell-source applications/data_shell.json
-gubid build shell-source --name shell --library build/compiled-data/cli.library.json --library build/compiled-data/http.library.json --library build/compiled-data/table.library.json
+gubid build shell-source --name shell --library build/compiled-data/cli.library.json --library build/compiled-data/http.library.json --library build/compiled-data/table.library.json --library build/compiled-data/screen.library.json
 ```
 
 The program is `build/test-versions/shell`:

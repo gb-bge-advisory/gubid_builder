@@ -17,7 +17,7 @@ from tests.test_http_library import BODY, Handler
 ROOT = Path(__file__).resolve().parents[1]
 CC = shutil.which("cc") or shutil.which("gcc")
 AR = shutil.which("ar")
-LIBRARIES = ("cli", "http", "table")
+LIBRARIES = ("cli", "http", "table", "screen")
 
 
 @unittest.skipUnless(CC and AR and headers_present("curl/curl.h", ["curl"]), "C toolchain and libcurl required")
@@ -67,6 +67,7 @@ class DataShellTests(unittest.TestCase):
                 "compute all double qty * 2",
                 "compute all qty qty * 2",
                 "join shops all on=city as=again",
+                "view stock",
                 "quit",
             )) + "\n"
             result = subprocess.run([str(executable)], input=typed.encode(), cwd=directory, capture_output=True,
@@ -103,6 +104,8 @@ class DataShellTests(unittest.TestCase):
         self.assertEqual(answers[20], "unknown table, column or operator\n")
         self.assertEqual([line.split()[-1] for line in answers[21].splitlines()[:3]], ["double", "6.0", "6.0"])
         self.assertEqual(answers[22:24], ["that column already exists\n", "again: 2 rows\n"])
+        # Without a terminal there is no screen to take over, so view prints the whole table.
+        self.assertEqual(answers[24], "name    qty\néclair  3\n(1 rows)\n")
 
 
 if __name__ == "__main__":

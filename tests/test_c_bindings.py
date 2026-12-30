@@ -170,8 +170,15 @@ class Workspace:
                           if p.stem.endswith(name) and p.suffix in ("", ".exe"))
         done = subprocess.run([str(executable)], cwd=self.directory, capture_output=True, encoding="utf-8")
         if done.returncode:
-            raise AssertionError(f"{name} exited with {done.returncode}: {done.stderr}\noutput:\n{done.stdout}")
+            raise ProgramFailed(done.returncode, done.args, done.stdout, done.stderr)
         return done.stdout
+
+
+class ProgramFailed(subprocess.CalledProcessError):
+    """A failed test program, whose report includes what it wrote."""
+
+    def __str__(self):
+        return f"{super().__str__()}\nerrors: {self.stderr}\noutput: {self.output}"
 
 
 def headers_present(header, libraries):
