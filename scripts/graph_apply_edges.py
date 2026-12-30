@@ -451,12 +451,15 @@ def edits(p):
     b.do("ga_add_edge", arg("g"), source, target, kind, position)
     b.give(i(0))
 
-    b = function("ga3_remove_edge", "Remove an edge.", ("op", "id"))
-    edge = edge_id(b)
-    at = b.local("at", call("ga_existing_edge", arg("g"), edge), "Index.")
-    b.do("delete_record", session(), call("ga_edge_table", edge), call("ga_edge_key", edge))
+    b = p.function("ga_drop_edge", "Delete an existing edge.", (G, ("id", INT, "Edge ID.")))
+    at = b.local("at", call("ga_existing_edge", arg("g"), arg("id")), "Index.")
+    b.do("delete_record", session(), call("ga_edge_table", arg("id")), call("ga_edge_key", arg("id")))
     b.do("ga_unindex", arg("g"), at)
-    b.do("vector_remove", ctx(IDSET), call("lower_bound", ctx(IDSET), edge))
+    b.do("vector_remove", ctx(IDSET), call("lower_bound", ctx(IDSET), arg("id")))
+    b.give(i(0))
+
+    b = function("ga3_remove_edge", "Remove an edge.", ("op", "id"))
+    b.do("ga_drop_edge", arg("g"), edge_id(b))
     b.give(i(0))
 
     b = function("ga3_update_edge", "Change an edge.", ("op", "id"), ("source", "target", "kind", "position"))
@@ -801,7 +804,7 @@ EDITS = ("edge", "remove_edge", "update_edge", "move_edge", "shift_edges", "remo
 LINKED = ("exception_type", "throw", "try", "require", "function", "try_statement", "if", "while", "for",
           "cleanup", "local_ref", "argument_ref", "assign", "local")
 CALLS = ("call", "return", "call_inferred", "checked_call")
-DONE = ("node", "ensure_builtins", "standard_function", "library_function")
+DONE = ("node", "ensure_builtins", "standard_function", "library_function", "replace_body")
 
 
 def final_checks(p):

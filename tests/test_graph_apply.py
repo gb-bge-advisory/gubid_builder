@@ -213,6 +213,70 @@ class GraphApplyTests(unittest.TestCase):
                 self.assertEqual((python.returncode, applied.returncode), (2, 2), applied.stderr)
                 self.assertEqual(applied.stderr.decode().strip(), python.stderr.decode().strip().splitlines()[-1])
 
+    def test_replaces_a_function_body_keeping_the_function(self):
+        self.stores("replace")
+        arguments = [{"as": "n", "type": 1, "intention": "N."}]
+        result = self.same("replace", batch([
+            {"op": "ensure_builtins", "ids": sorted(BUILTINS.values())},
+            {"op": "function", "as": "f", "body_as": "body", "return_as": "ret", "return_argument_as": "rv",
+             "result_type": 1, "arguments": arguments, "intention": "F."},
+            {"op": "local", "as": "t", "type": 1, "initial": {"int": 0}, "block": "body", "position": 0},
+            {"op": "node", "as": "inner", "kind": int(NodeKind.BLOCK)},
+            {"op": "node", "as": "otherwise", "kind": int(NodeKind.BLOCK)},
+            {"op": "if", "as": "branch", "condition": {"arg": "n"}, "then": "inner", "else": "otherwise",
+             "block": "body", "position": 1},
+            {"op": "assign", "as": "grow", "variable": "t", "value": {"add": [{"var": "t"}, {"arg": "n"}]},
+             "block": "inner", "position": 0},
+            {"op": "return", "as": "done", "ghost": "ret", "definition": "rv", "value": {"var": "t"},
+             "block": "body", "position": 2},
+            {"op": "function", "as": "main", "body_as": "main_body", "return_as": "main_ret",
+             "return_argument_as": "main_rv", "result_type": 1, "arguments": [], "intention": "Main."},
+            {"op": "entry", "node": "main"}]))
+        ids = result["aliases"]
+
+        def apply(*operations, **options):
+            (self.root / "batch.json").write_text(json.dumps(batch(list(operations), **options)))
+            return subprocess.run([self.program, "graph-apply", "replace-gubid", "batch.json"], cwd=self.root,
+                                  capture_output=True)
+
+        replace = {"op": "replace_body", "function": ids["f"], "body_as": "new", "return_as": "r",
+                   "return_argument_as": "v", "arguments": ["x"]}
+        for message, operations in (
+                (b"is not a function definition", [{"op": "replace_body", "function": ids["body"],
+                                                    "body_as": "new"}]),
+                (b"arguments must name every parameter", [{**replace, "arguments": []}]),
+                (b"is used by node", [replace])):
+            with self.subTest(message=message):
+                if message == b"is used by node":
+                    used = apply({"op": "edge", "source": ids["main"], "target": ids["t"], "kind": 2,
+                                  "position": 9})
+                    self.assertEqual(used.returncode, 0, used.stderr)
+                    edge = max(row[0] for row in self.tables("replace-gubid")["edges"])
+                before = self.tables("replace-gubid")
+                done = apply(*operations)
+                self.assertEqual(done.returncode, 2, done.stderr)
+                self.assertIn(message, done.stderr)
+                self.assertEqual(self.tables("replace-gubid"), before)
+
+        self.assertEqual(apply({"op": "remove_edge", "id": edge}).returncode, 0)
+        done = apply(
+            replace,
+            {"op": "return", "as": "done", "ghost": "r", "definition": "v",
+             "value": {"multiply": [{"arg": "x"}, {"int": 7}]}, "block": "new", "position": 0},
+            {"op": "return", "as": "main_done", "ghost": ids["main_ret"], "definition": ids["main_rv"],
+             "value": {"call": ids["f"], "args": [{"int": 6}]}, "block": ids["main_body"], "position": 0},
+            profile="executable", semantic=True)
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertEqual(json.loads(done.stdout)["aliases"]["x"], ids["n"])
+        kept = self.tables("replace-gubid")
+        self.assertNotIn(ids["t"], [row[0] for row in kept["raw_nodes"]])
+        done = self.python("store-export", "replace-gubid", "replaced.sqlite")
+        self.assertEqual(done.returncode, 0, done.stderr)
+        built = self.python("build", "replaced.sqlite", "--name", "replaced")
+        self.assertEqual(built.returncode, 0, built.stderr)
+        program = built.stdout.decode().split("Test executable: ")[1].strip()
+        self.assertEqual(subprocess.run([self.root / program], capture_output=True).stdout.strip(), b"42")
+
     def test_expands_high_level_operations_and_previews_without_writing(self):
         self.stores("draft")
         before = self.tables("draft-gubid")

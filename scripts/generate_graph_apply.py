@@ -434,6 +434,116 @@ CONTROL_FIELDS = {
 }
 
 
+def body_replacement(p):
+    op = arg("node")
+    b = p.function("ga_only", "Return the one node of a kind that a node contains.",
+                   (G, ("source", INT, "Node."), ("kind", INT, "Kind."), ("described", TEXT, "Kind in the error.")),
+                   result_intention="Node ID.")
+    found = b.local("found", call("ga_contained", arg("g"), arg("source"), arg("kind")), "Nodes.")
+    require(b, equal(call("size", found), i(1)), "Node ", number(arg("source")), " does not have exactly one ",
+            call("bytes_of", arg("described")))
+    only = b.local("only", call("item", found, i(0)), "Node.")
+    b.do("release", found)
+    b.give(only)
+
+    b = p.function("ga_clear_block", "Delete every node that a block contains, and their edges.",
+                   (G, ("block", INT, "Block."), ("function", INT, "Function of the block.")))
+    sources = b.local("sources", call("word", ctx(STATE), i(8 * state_slot("SOURCES"))), "Sources.")
+    targets = b.local("targets", call("word", ctx(STATE), i(8 * state_slot("TARGETS"))), "Targets.")
+    kinds = b.local("kinds", call("word", ctx(STATE), i(8 * state_slot("KINDS"))), "Kinds.")
+    removed = b.local("removed", call("vector", i(0)), "Contained nodes, sorted.")
+    queue = b.local("queue", call("vector", i(0)), "The block and the contained nodes.")
+    b.do("push", queue, arg("block"))
+    at = b.local("at", i(0), "Node or edge.")
+    loop = b.loop(less(at, call("size", queue)))
+    source = loop.local("source", call("item", queue, at), "Node.")
+    edge = loop.local("edge", call("lower_bound", sources, source), "Edge.")
+    end = loop.local("end", call("lower_bound", sources, add(source, i(1))), "After the last edge.")
+    inner = loop.loop(less(edge, end))
+    contains, _ = inner.when(equal(call("item", kinds, edge), i(1)))
+    target = contains.local("target", call("item", targets, edge), "Contained node.")
+    fresh, _ = contains.when(call("add_sorted", removed, target))
+    fresh.do("push", queue, target)
+    inner.assign(edge, add(edge, i(1)))
+    loop.assign(at, add(at, i(1)))
+    # Nothing that stays may refer to a node that goes.
+    b.assign(at, i(0))
+    loop = b.loop(less(at, call("size", targets)))
+    target = loop.local("used", call("item", targets, at), "Target.")
+    place = loop.local("place", call("lower_bound", removed, target), "Index among the removed.")
+    inside, _ = loop.when(less(place, call("size", removed)))
+    gone, _ = inside.when(equal(call("item", removed, place), target))
+    user = gone.local("user", call("item", sources, at), "Source.")
+    spot = gone.local("spot", call("lower_bound", removed, user), "Index among the removed.")
+    staying = gone.local("staying", ne(user, arg("block")), "Whether the source stays.")
+    among, _ = gone.when(less(spot, call("size", removed)))
+    same, _ = among.when(equal(call("item", removed, spot), user))
+    same.assign(staying, i(0))
+    refused, _ = gone.when(staying)
+    fail(refused, "Node ", number(target), " in the body of function ", number(arg("function")),
+         " is used by node ", number(user))
+    loop.assign(at, add(at, i(1)))
+    b.assign(at, i(0))
+    loop = b.loop(less(at, call("size", queue)))
+    node = loop.local("gone_node", call("item", queue, at), "Node.")
+    listing = loop.local("listing", call("ga_from", arg("g"), node), "Its edges.")
+    index = loop.local("index", i(0), "Edge.")
+    inner = loop.loop(less(index, call("size", listing)))
+    inner.do("ga_drop_edge", arg("g"), call("item", listing, index))
+    inner.assign(index, add(index, i(1)))
+    loop.do("release", listing)
+    contained, _ = loop.when(less(i(0), at))
+    contained.do("delete_record", session(), i(2), node)
+    for table_ in (4, 5, 10):
+        present, _ = contained.when(less(i(-1), call("load", session(), record(), i(table_), node)))
+        present.do("delete_record", session(), i(table_), node)
+    loop.assign(at, add(at, i(1)))
+    b.do("release", removed)
+    b.do("release", queue)
+    b.give(i(0))
+
+    b = pass1_function(p, "ga1_replace_body", "Empty the body of a function and name its parts.")
+    check(b, op, ("op", "function", "body_as"), ("return_as", "return_argument_as", "arguments"))
+    target = b.local("target", call("ga_typed", arg("g"), get(op, "function"),
+                                    k(NodeKind.FUNCTION_DEFINITION), t("a function definition")), "Function.")
+    claim(b, op, "body_as")
+    claim_optional(b, op, "return_as", "return_argument_as")
+    body = b.local("body", call("ga_only", arg("g"), target, k(NodeKind.BLOCK), t("body")), "Body.")
+    bind(b, op, "body_as", body)
+    ghost = b.local("ghost", call("ga_only", arg("g"), target, k(NodeKind.GHOST_FUNCTION), t("ghost")),
+                    "Ghost function.")
+    bind(b, op, "return_as", ghost)
+    returned, _ = b.when(get(op, "return_argument_as"))
+    prototype = returned.local("ghost_prototype", call(
+        "ga_only", arg("g"), ghost, k(NodeKind.FUNCTION_PROTOTYPE), t("prototype")), "Prototype.")
+    definitions = returned.local("returned", call(
+        "ga_definitions", arg("g"), prototype, k(NodeKind.ARGUMENT_DEFINITIONS_LIST),
+        k(NodeKind.ARGUMENT_DEFINITION)), "Definitions.")
+    require(returned, equal(call("size", definitions), i(1)), "Node ", number(ghost),
+            " does not have exactly one return argument")
+    bind(returned, op, "return_argument_as", call("item", definitions, i(0)))
+    returned.do("release", definitions)
+    arguments = b.local("arguments", get(op, "arguments"), "Parameter aliases.")
+    named, _ = b.when(arguments)
+    prototype = named.local("prototype", call(
+        "ga_only", arg("g"), target, k(NodeKind.FUNCTION_PROTOTYPE), t("prototype")), "Prototype.")
+    definitions = named.local("parameters", call(
+        "ga_definitions", arg("g"), prototype, k(NodeKind.ARGUMENT_DEFINITIONS_LIST),
+        k(NodeKind.ARGUMENT_DEFINITION)), "Definitions.")
+    message = "replace_body arguments must name every parameter"
+    require(named, equal(kind_of(arguments), i(ARRAY)), message)
+    require(named, equal(call("json_size", doc(), arguments), call("size", definitions)), message)
+    at = named.local("at", i(0), "Parameter.")
+    loop, child = each(named, arguments, "parameter_alias")
+    loop.do("ga_claim", arg("g"), child)
+    loop.do("ga_bind", arg("g"), child, call("item", definitions, at))
+    loop.assign(at, add(at, i(1)))
+    step(loop, child)
+    named.do("release", definitions)
+    b.do("ga_clear_block", arg("g"), body, target)
+    b.give(i(0))
+
+
 def function_nodes(p):
     op = arg("node")
     b = pass1_function(p, "ga1_function", "Create the nodes of a function definition.")
@@ -581,7 +691,7 @@ def value_nodes(p):
 
 PASS1 = ("ensure_builtins", "standard_function", "exception_type", "throw", "try", "require", "function",
          "try_statement", "if", "while", "for", "cleanup", "local_ref", "argument_ref", "assign", "local",
-         "call", "return", "call_inferred", "checked_call", "node")
+         "call", "return", "call_inferred", "checked_call", "node", "replace_body")
 
 
 def driver(p):
@@ -902,6 +1012,7 @@ def graph_apply_functions(p):
     binding_nodes(p)
     plain_nodes(p)
     exception_statements(p)
+    body_replacement(p)
     function_nodes(p)
     control_nodes(p)
     value_nodes(p)

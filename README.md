@@ -117,6 +117,8 @@ build/tool/test-versions/gubid graph-apply program batch.json
 It accepts `--preview`, `--brief` and `--max-operations N`. Some refusals are
 worded differently (semantic errors report `gubid: node N: …`, and the failing
 operation is always named). `allow_unimplemented` is not supported yet.
+`replace_body`, which rewrites a function in place
+([Authoring guide](Human-AI/AuthoringGuide.md)), exists only here.
 
 `compile` writes C ([plan](Human-AI/CompilerInGubid.md)). It compiles programs and
 libraries of int64 and text/bytes values, calls, arguments, constants,

@@ -26,9 +26,9 @@ feature is written twice. After the freeze it is written once, in GUBID.
 1. `gubid export DIRECTORY OUTPUT.json` and `gubid import DIRECTORY
    INPUT.json` (done). Export writes the same bytes as Python; import reads
    schema version 7 only and refuses invalid documents.
-2. A `graph-apply` operation that redefines a function in place, keeping its
-   node ID and callers, so that changing a GUBID program costs about what
-   editing a generator costs.
+2. `gubid graph-apply` operation `replace_body` (done): it rewrites the body of
+   a function in place, keeping its node ID, parameters and callers, so that
+   changing a GUBID program costs about what editing a generator costs.
 3. `gubid test`: each case is a batch and the expected output, exit status or
    refusal. Cases cover each language feature.
 4. The switch: the JSON programs become the source, the generators are removed

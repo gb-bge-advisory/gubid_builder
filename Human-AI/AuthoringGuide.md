@@ -154,6 +154,12 @@ fields. Variants need language version 26.
   imports it shows the node ID in `function-show`; reuse that ID.
 - `intention`: `node`, `value`. `signature_intentions`: `function`,
   `parameters`, `result`.
+- `replace_body` (`gubid graph-apply` only): `function` (its ID), `body_as`;
+  optional `return_as`, `return_argument_as` and `arguments` (one alias per
+  parameter). It deletes the statements of the function's body so that the
+  same batch can write new ones into `body_as`. The function keeps its ID,
+  parameters, return ghost and callers. It refuses when a node outside the body,
+  as stored before the batch, refers to one inside.
 
 ## Handle an error
 
