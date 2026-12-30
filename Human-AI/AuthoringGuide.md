@@ -158,10 +158,19 @@ variant case, and called:
 Use the function type's alias or ID as a `type`. `call_value` is an expression:
 put it where a value is expected, such as the `initial` of a `local`. The
 function may raise what it raises; `try_statement` catches it as usual. Function
-values cannot capture variables yet, cannot be compared, and cannot cross
-library boundaries. They need language version 27 and the compiler of this
-repository (the frozen Python tools do not read them). Examples:
+values cannot be compared and cannot cross library boundaries. They need
+language version 27 and the compiler of this repository (the frozen Python tools
+do not read them). Examples:
 [tests/cases/functions.json](../tests/cases/functions.json).
+
+A function that reads a `local` or argument of another function is a closure:
+declare it as usual and refer to the outer variable by its name. Making the
+value copies what it reads (lists and maps stay shared); it cannot assign it,
+and it can only be used through a value, not called directly. The variable must
+be in scope where the value is made. Release a capturing value with
+`{"op":"list","do":"release","type":<function type>,...}` or declare it `owned`.
+Details: [FunctionValues.md](FunctionValues.md#closures). Examples:
+[tests/cases/closures.json](../tests/cases/closures.json).
 
 ### Lists
 

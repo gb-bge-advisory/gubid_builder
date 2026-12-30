@@ -391,3 +391,11 @@ code in GUBID without anything else.
   error. Consider a way of releasing that is easy for an AI to get right.
 - Lists and maps come first, then closures.
 
+## 35. Closure form; easy release; 0.1.0 (user, 2026-12-30)
+
+- Closures are functions that read surrounding variables directly, not values
+  that bind the first parameters of a function
+  ([FunctionValues.md](FunctionValues.md#closures)).
+- The `owned` builder is the easy way to release.
+- No 0.1.0 release yet: it comes after the text functions and C bindings.
+

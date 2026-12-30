@@ -4,7 +4,7 @@ Decision of the user: [Questions.md](Questions.md) 29, 30 and 33. The first
 feature written only in GUBID ([PythonFreeze.md](PythonFreeze.md)). Language
 version 27; databases without the new kinds do not change. Slices 1 and 2 and
 all of slice 3 are done, including sorting, filtering and mapping lists
-([Collections.md](Collections.md)). Closures come next.
+([Collections.md](Collections.md)). Slice 4, closures, is done too.
 
 ## Nodes
 
@@ -16,8 +16,8 @@ all of slice 3 are done, including sorting, filtering and mapping lists
 
 ## Rules
 
-- A value names one function. Closures, which capture variables, are decided
-  but not built yet (slice 4). Until then extra data is passed as an argument.
+- A value names one function. If that function reads outer variables, the value
+  is a [closure](#closures).
 - The exceptions a value call may raise are those of any function of the
   program that could be named (conservative).
 - Types are checked at compile time. A function value cannot be compared,
@@ -30,9 +30,9 @@ all of slice 3 are done, including sorting, filtering and mapping lists
 ## C
 
 Every GUBID function already returns an error code and writes its result
-through a pointer, so a function value is a plain C function pointer of a
-`typedef` per function type, and a call uses the same error handling as a
-direct call.
+through a pointer, so a value call uses the same error handling as a direct
+call. Each function type gets a `typedef` of the value struct described under
+[Closures](#closures).
 
 ## Slices
 
@@ -42,5 +42,29 @@ direct call.
    call a value; `function-show` and `inspect` render them.
 3. Records and variants holding function values; then lists use them for
    filtering, mapping and sorting.
-4. Closures: a function value that carries captured values, built on the same
-   C function pointer plus a data pointer. To be designed.
+4. Closures (Questions.md 35): a function whose body reads variables or
+   arguments of another function. Done, see [Closures](#closures).
+
+## Closures
+
+There is no new node kind or language version: a closure is an ordinary
+function that refers to the locals or arguments of another one.
+
+- `function_value` copies the captured values when it is evaluated. Later
+  assignments to the variable are not seen. A captured list, map or closure is
+  a handle, so its contents are shared, not copied.
+- Captured variables are read-only; assigning one is refused.
+- What an inner function captures from further out is captured by each function
+  in between.
+- A capturing function can only be used as a value, not called directly. The
+  entry function and exported functions cannot capture.
+- A captured variable must be in scope where the value is made.
+- A closure that captures something holds memory: release it with `list`
+  `release`, or declare it `owned`. Calling a released one raises `bounds`;
+  making one may raise `allocation`. Releasing a value that captures nothing
+  does nothing. Releasing a closure does not release what it captured.
+
+In C a function value is a struct of a code pointer and a handle to the
+captured values. Each function named by a value gets a small adapter that
+unpacks them and passes them as extra arguments. Cases:
+[tests/cases/closures.json](../tests/cases/closures.json).
