@@ -1,0 +1,49 @@
+name: Release archives
+
+# Builds and checks the archives; publishing them is a separate, manual step.
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - "bootstrap/**"
+      - "release/**"
+      - "tests/cases/**"
+      - "scripts/package_release.py"
+      - "Human-AI/AuthoringGuide.md"
+      - "Human-AI/LibraryReference.md"
+      - "Human-AI/CBindings.md"
+      - ".github/workflows/release.yml"
+
+jobs:
+  archive:
+    name: ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        # The Intel macOS runner gives x86_64, macos-latest arm64.
+        os: [ubuntu-latest, ubuntu-24.04-arm, windows-latest, macos-latest, macos-15-intel]
+    steps:
+      # The seed and the documents go into the archives byte for byte.
+      - run: git config --global core.autocrlf false
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+      - uses: msys2/setup-msys2@v2
+        if: runner.os == 'Windows'
+        with:
+          msystem: UCRT64
+          install: mingw-w64-ucrt-x86_64-gcc
+      - name: Add GCC to path
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: '"C:\msys64\ucrt64\bin" | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append'
+      - name: Package and verify
+        run: python scripts/package_release.py --verify
+      - uses: actions/upload-artifact@v7
+        with:
+          name: gubid-release-${{ runner.os }}-${{ runner.arch }}
+          path: build/release/
+          if-no-files-found: error

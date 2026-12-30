@@ -164,6 +164,12 @@ Add `--library MANIFEST` to link a user library, built with
 `./gubid library-build program --name demo` (add `--link shared` for a shared
 library).
 
+Release archives hold that program with the documents an AI needs to use it
+without this repository ([release/README.md](release/README.md)). Build the one
+for this platform with `python3 scripts/package_release.py --verify` (under
+`build/release/`); the "Release archives" workflow builds all five. GUBID is
+licensed under [Apache-2.0](LICENSE).
+
 The committed JSON programs under `gubid/data` are the source of `gubid` and its
 libraries; see [changing a GUBID program](Human-AI/SessionGuide.md#changing-a-gubid-program).
 

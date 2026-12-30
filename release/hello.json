@@ -1,0 +1,9 @@
+{"format": "gubid-graph-batch", "version": 1, "profile": "executable", "semantic": true, "operations": [
+  {"op": "ensure_builtins", "ids": [1]},
+  {"op": "function", "as": "main", "body_as": "body", "return_as": "return", "return_argument_as": "returned",
+   "result_type": 1, "arguments": [], "intention": "Give the answer.", "result_intention": "The answer.",
+   "return_argument_intention": "The answer."},
+  {"op": "entry", "node": "main"},
+  {"op": "return", "as": "done", "ghost": "return", "definition": "returned", "value": {"int": 42},
+   "block": "body", "position": 0}
+]}

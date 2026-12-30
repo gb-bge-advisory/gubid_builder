@@ -1,8 +1,8 @@
 # C bindings
 
 A GUBID library can call C functions. The call is stored in the database with
-its intentions; programs use the library like any other, and never see C
-([Questions.md](Questions.md) 29 and 37). Language version 30.
+its intentions; programs use the library like any other, and never see C.
+Language version 30.
 
 ## `c_call`
 
@@ -25,8 +25,7 @@ value is followed by the GUBID expression giving it. Use the node as a value
 (here the `value` of a `return`); `block` and `position` make it a statement.
 
 `c_call` is refused outside a library: a program imports the library and calls
-its exports. A complete math library, a SQLite library and programs using them
-are in [tests/test_c_bindings.py](../tests/test_c_bindings.py).
+its exports.
 
 ## Argument modes
 
@@ -59,10 +58,8 @@ must be released exports a function for it that uses `close:TYPE`.
 
 ## Limits
 
-- `c_call` and linking the libraries are in the native `gubid` only; the Python
-  tools, frozen at language version 26, do not have them. The native
-  `graph-apply` imports these libraries with `library_function`
-  (scalar signatures only).
+- `graph-apply` imports these libraries with `library_function` (scalar
+  signatures only).
 - No structs, callbacks, variadic functions or raw pointers, and no pointer
   result through an argument other than `out_handle`.
 - The C function must not keep a `text` or `data_length` pointer after it

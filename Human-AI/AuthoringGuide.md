@@ -1,7 +1,8 @@
 # Writing programs in GUBID
 
 For an AI that reads, writes or changes a GUBID program. It does not cover
-changing GUBID itself. Run commands as `python3 -m gubid ...`.
+changing GUBID itself. Every command below is the `gubid` program; it needs a C
+compiler (`cc` or `gcc`) and `ar` to build.
 
 ## The model
 
@@ -22,11 +23,12 @@ Conditions are int64: 0 is false, any other value is true.
 ## Read a program
 
 ```text
-python3 -m gubid function-show PROGRAM               # all exports and what they call
-python3 -m gubid function-show PROGRAM --export 3    # one export
-python3 -m gubid function-show PROGRAM 1000027 --ids # one function with every node ID
-python3 -m gubid intention-gaps PROGRAM              # what still lacks an explanation
-python3 -m gubid edges PROGRAM BLOCK_ID              # statement positions in a block
+gubid functions PROGRAM                     # one line per function
+gubid function-show PROGRAM                 # all exports and what they call
+gubid function-show PROGRAM --export 3      # one export
+gubid function-show PROGRAM 1000027 --ids   # one function with every node ID
+gubid inspect PROGRAM 1000027               # one node: its value and edges, with edge IDs
+gubid check PROGRAM                         # verify the whole database
 ```
 
 In the output, `fN` is function node `N`, `pN` the parameter definition `N`,
@@ -161,8 +163,7 @@ Use the function type's alias or ID as a `type`. `call_value` is an expression:
 put it where a value is expected, such as the `initial` of a `local`. The
 function may raise what it raises; `try_statement` catches it as usual. Function
 values cannot be compared and cannot cross library boundaries. They need
-language version 27 and the compiler of this repository (the frozen Python tools
-do not read them). Examples:
+language version 27. Examples:
 [tests/cases/functions.json](../tests/cases/functions.json).
 
 A function that reads a `local` or argument of another function is a closure:
@@ -171,7 +172,7 @@ value copies what it reads (lists and maps stay shared); it cannot assign it,
 and it can only be used through a value, not called directly. The variable must
 be in scope where the value is made. Release a capturing value with
 `{"op":"list","do":"release","type":<function type>,...}` or declare it `owned`.
-Details: [FunctionValues.md](FunctionValues.md#closures). Examples:
+Examples:
 [tests/cases/closures.json](../tests/cases/closures.json).
 
 ### Lists
@@ -235,8 +236,7 @@ raises `bounds` (`16`). Assigning or passing a list shares it; `copy` is shallow
 so lists inside are still shared. Release each list you create when done with
 it. Elements may be numbers, booleans, text, bytes, records, variants,
 function values, lists or maps, never file or buffer handles. Lists cannot cross
-library boundaries. They need language version 28 and the compiler of this
-repository. Examples: [tests/cases/lists.json](../tests/cases/lists.json),
+library boundaries. They need language version 28. Examples: [tests/cases/lists.json](../tests/cases/lists.json),
 [tests/cases/list_functions.json](../tests/cases/list_functions.json) and
 [tests/cases/text_lists.json](../tests/cases/text_lists.json).
 
@@ -315,8 +315,19 @@ Examples: [tests/cases/owned.json](../tests/cases/owned.json).
   parameters, return ghost and callers. It refuses when a node outside the body,
   as stored before the batch, refers to one inside.
 
-To check behaviour, put the batch in a case file and run `gubid test` (format in
-the [README](../README.md); examples in [tests/cases](../tests/cases)).
+To check behaviour, put the batch in a case file and run `gubid test FILE`
+(examples in [tests/cases](../tests/cases)):
+
+```text
+{"cases": [{"name": "sum", "output": "42\n", "batch": {"format": "gubid-graph-batch", "...": "..."}}]}
+```
+
+A case is a batch with the `output` and exit `status` (default 0) its program
+must give, or `refused`, part of the message with which the batch or its build
+must be refused. Each case gets a new database and directory under
+`build/test-runs` (`--output` changes `build`; `--cc` picks the C compiler).
+`output` is standard output and standard error together, without carriage
+returns. It prints one line per case and returns 1 when a case fails.
 
 ## Handle an error
 
@@ -345,7 +356,7 @@ declared before the statement carries the result out of the blocks.
 (comparisons give `int64`). A constant is a node of kind 33 whose `value` is a
 finite number or decimal text. A zero divisor raises `division_by_zero`; an
 infinite result, or a conversion that does not fit `int64`, raises
-`numeric_range` ([Float64.md](Float64.md)).
+`numeric_range`.
 
 Other operations are standard functions, declared like any other
 ([LibraryReference.md](LibraryReference.md)). Library 85 has square root,
@@ -359,7 +370,7 @@ back.
 An executable program starts at its entry function, which takes no arguments and
 returns `int64`: `{"op": "entry", "node": "main"}`. Check such a batch with
 `"profile": "executable", "semantic": true` and build it with
-`python3 -m gubid build PROGRAM --name NEW-NAME`.
+`gubid build PROGRAM --name NEW-NAME`.
 
 Arguments, standard streams and decimal numbers are the `process` library (84),
 imported with `standard_function`:
@@ -380,14 +391,15 @@ Text is UTF-8 and streams are written without newline translation.
 
 ## Use a library someone else built
 
-A compiled GUBID library is its `.library.json` manifest, the library file it
-names and the intentions compiled into it. The publisher hands them over with
-`library-package NAME.library.json --output FOLDER`; keep that folder together.
-No source database is needed.
+A compiled GUBID library is its `.library.json` manifest, the files it names and
+the intentions compiled into it. `library-build` writes the manifest to
+`build/compiled-data/NAME.library.json`; it names the library file and standard
+library files by paths inside that `build` folder, so copy the whole `build`
+folder to hand a library over. No source database is needed.
 
 ```text
 gubid library-info PATH/NAME.library.json
-python3 -m gubid build PROGRAM --name NEW-NAME --library PATH/NAME.library.json
+gubid build PROGRAM --name NEW-NAME --library PATH/NAME.library.json
 ```
 
 `library-info` lists each export with its intention, parameter and result types,
@@ -400,30 +412,9 @@ to `build` (or `library-build`) for each library the program imports; its link
 kind (`--link static` or `shared`) must match the published one. Only use
 libraries you trust: their code runs inside your program.
 
-The native `gubid graph-apply` also imports with `library_function`, for int64,
-text, bytes and float64 signatures; records need `python3 -m gubid`.
-
-The helper can be run from another folder with `PYTHONPATH` set to the toolkit
-folder; `build/` is then created where you run it.
-
-When an export takes or returns records, `library_function` creates the record
-types in your program; do not declare them yourself. Name them to use them:
-
-```text
-{"op": "library_function", "as": "boxed", "manifest": "PATH/NAME.library.json",
- "external_id": 1, "parameter_types_as": [null, null], "result_type_as": "box"}
-```
-
-`parameter_types_as` has one name or `null` per parameter; both keys are
-optional and only name records. With `box` named, use `box` as a type,
-`box.size` as the `index` of a field, and, for a record inside it, `box.held`
-(the field), `box.held:type` (its type) and `box.held.name` (its fields).
-Imports of records with the same field names and types share one type, so a
-value from one export can be passed to another. The library must publish its
-field names; rebuild one that does not.
-
-Limits: scalar and record signatures (not handles); exception types defined by
-a library cannot be caught by name in another one.
+Limits: only int64, text, bytes and float64 signatures can be imported (not
+records or handles); exception types defined by a library cannot be caught by
+name in another one.
 
 ## A complete example
 
@@ -484,11 +475,12 @@ exports one function using a temporary buffer.
 - **Insert a statement** before position `P` of a block: first
   `{"op":"shift_edges","source":BLOCK,"start":P,"delta":1}`, then add the
   statement at position `P`.
-- **Replace an expression** of a node: find its edge with `edges PROGRAM NODE`,
+- **Replace an expression** of a node: find its edge ID with
+  `gubid inspect PROGRAM NODE` (lines `edge ID kind K position P -> node N`),
   then `{"op":"remove_edge","id":EDGE}` and
   `{"op":"edge","source":NODE,"target":{"int":7},"kind":1,"position":SAME}`.
-  For a call argument, run `edges` on the call: position 1 is its argument list.
-  `edges` on the list gives one node per argument, and `edges` on that node gives
+  For a call argument, inspect the call: position 1 is its argument list.
+  Inspecting the list gives one node per argument, and inspecting that node gives
   the value at position 1.
 - **Remove a statement**: `remove_edge` on the block's edge to it.
 
@@ -498,7 +490,7 @@ scopes and control flow checked before anything is saved.
 ## Build and call
 
 ```text
-python3 -m gubid library-build PROGRAM --name NEW-NAME --link shared
+gubid library-build PROGRAM --name NEW-NAME --link shared
 ```
 
 It writes `build/test-versions/gubid-lib-ID-NAME.so` (`.dll`, `.dylib`), the
@@ -517,6 +509,3 @@ result = ctypes.c_int64()
 status = library.gubid_lib_7001_fn_1(ctypes.c_int64(3), ctypes.byref(result))
 print(status, result.value)  # 0 14
 ```
-
-More detail when needed: [Architecture.md](Architecture.md#machine-oriented-coding-helper)
-(every builder), [Libraries.md](Libraries.md) (user libraries, text values).

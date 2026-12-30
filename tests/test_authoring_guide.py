@@ -1,7 +1,8 @@
 """The example and edits of Human-AI/AuthoringGuide.md must keep working.
 
-Everything runs in other processes, as a user would run it: GUBID directories and
-built libraries load bundled runtimes that would otherwise stay in this worker.
+The commands run the native `gubid` program, as a user of a release would. Built
+libraries are called in other processes: they load bundled runtimes that would
+otherwise stay in this worker.
 """
 
 import json
@@ -16,6 +17,7 @@ import unittest
 
 from gubid.helper import apply_batch
 from gubid.interchange import export_json
+from tests.seed import build_gubid
 
 ROOT = Path(__file__).resolve().parents[1]
 CC = shutil.which("cc") or shutil.which("gcc")
@@ -35,11 +37,21 @@ def run(directory, *arguments):
 
 @unittest.skipUnless(CC and AR, "C toolchain required")
 class AuthoringGuideTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        tool = tempfile.TemporaryDirectory()
+        cls.addClassCleanup(tool.cleanup)
+        cls.program = build_gubid(Path(tool.name), cc=CC, ar=AR)
+
+    def native(self, directory, *arguments):
+        return subprocess.run([self.program, *map(str, arguments)], cwd=directory, check=True,
+                              capture_output=True, encoding="utf-8").stdout
+
     def test_guide_example_builds_runs_and_accepts_the_documented_changes(self):
         guide = (ROOT / "Human-AI" / "AuthoringGuide.md").read_text(encoding="utf-8")
         with tempfile.TemporaryDirectory() as directory:
             def gubid(*arguments):
-                return run(directory, "-m", "gubid", *map(str, arguments))
+                return self.native(directory, *arguments)
 
             def apply(batch):
                 Path(directory, "batch.json").write_text(json.dumps(batch), encoding="utf-8")
@@ -56,7 +68,9 @@ class AuthoringGuideTests(unittest.TestCase):
 
             gubid("store-init", "program")
             names = apply(json.loads(re.search(r"```json\n(.*?)```", guide, re.DOTALL)[1]))
-            self.assertEqual(json.loads(gubid("intention-gaps", "program"))["gaps"], [])
+            # intention-gaps is not a native command; the Python one reads the same database.
+            gaps = run(directory, "-m", "gubid", "intention-gaps", "program")
+            self.assertEqual(json.loads(gaps)["gaps"], [])
             Path(directory, "brief.json").write_text(json.dumps(
                 {"format": "gubid-graph-batch", "version": 1,
                  "operations": [{"op": "node", "as": "spare", "kind": 4}]}), encoding="utf-8")
@@ -76,8 +90,9 @@ class AuthoringGuideTests(unittest.TestCase):
 
             # Replace the stored value i * i with i through the documented edge walk.
             def edge(node, position):
-                return next(item for item in json.loads(gubid("edges", "program", node))
-                            if item["position"] == position)
+                found = re.search(rf"^\s*edge (\d+) kind \d+ position {position} -> node (\d+)",
+                                  gubid("inspect", "program", node), re.MULTILINE)
+                return {"id": int(found[1]), "target_id": int(found[2])}
 
             holder = edge(edge(names["store"], 1)["target_id"], 2)["target_id"]
             change({"op": "remove_edge", "id": edge(holder, 1)["id"]},
@@ -90,7 +105,7 @@ class AuthoringGuideTests(unittest.TestCase):
         publisher = json.loads(re.search(r"```json\n(.*?)```", guide, re.DOTALL)[1])
         with tempfile.TemporaryDirectory() as directory:
             def gubid(*arguments):
-                return run(directory, "-m", "gubid", *map(str, arguments))
+                return self.native(directory, *arguments)
 
             def apply(program, operations):
                 Path(directory, "batch.json").write_text(json.dumps(
@@ -139,7 +154,7 @@ class AuthoringGuideTests(unittest.TestCase):
             shown = gubid("function-show", "consumer", names["twice"])
             self.assertIn("catch numeric_range:", shown)
             self.assertNotIn("finally", shown)
-            self.assertIn("Sum the squares of 1 to count", gubid("node-inspect", "consumer", names["squares"]))
+            self.assertIn("Sum the squares of 1 to count", gubid("inspect", "consumer", names["squares"]))
 
             gubid("library-build", "consumer", "--name", "consumer", "--link", "shared",
                   "--library", manifest, "--output", "out")
