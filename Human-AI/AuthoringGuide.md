@@ -185,6 +185,24 @@ used as an expression or, with `block` and `position`, as a statement:
 | `remove` | list, index | 0 |
 | `copy` | list | a new list with the same elements |
 | `release` | list | 0 |
+| `sort` | list, function `before(a, b)` returning int64 | 0; sorts the list itself |
+| `filter` | list, function `keep(x)` returning int64 | a new list of the elements for which `keep` is not 0 |
+| `map` | list, function | a new list of the function's results |
+
+`sort`, `filter` and `map` take a function value. `before(a, b)` returns a
+value other than 0 when `a` must come first; the sort is stable. For `filter`
+and `sort`, `type` is the type of the list given. For `map`, `type` is the type
+of the **result** list, whose element type is the function's result type; the
+function's parameter is the element type of the list given. Release the lists
+that `filter` and `map` return. An error raised by the function propagates; a
+failed `sort` leaves the list unchanged, and a failed `filter` or `map` returns
+no list.
+
+```text
+{"op":"function_type","as":"order","parameters":[1,1],"result":1,"intention":"Order."}
+{"op":"function_value","as":"by_size","function":"smaller","type":"order"}
+{"op":"list","as":"sorted","do":"sort","type":"numbers","args":[{"var":"values"},"by_size"],"block":"body","position":2,"intention":"Ascending."}
+```
 
 Indexes start at 0. An index outside the list, or any use of a released list,
 raises `bounds` (`16`). Assigning or passing a list shares it; `copy` is shallow,
@@ -192,7 +210,8 @@ so lists inside are still shared. Release each list you create when done with
 it. Elements may be numbers, booleans, text, bytes, records, variants,
 function values, lists or maps, never file or buffer handles. Lists cannot cross
 library boundaries. They need language version 28 and the compiler of this
-repository. Examples: [tests/cases/lists.json](../tests/cases/lists.json).
+repository. Examples: [tests/cases/lists.json](../tests/cases/lists.json) and
+[tests/cases/list_functions.json](../tests/cases/list_functions.json).
 
 ### Maps
 

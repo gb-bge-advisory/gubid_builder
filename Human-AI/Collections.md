@@ -25,9 +25,10 @@ Kinds, so that each new operation costs no new kind:
 | `COLLECTION_CALL` | 44 | reference: 0 the collection type; containment: 1 an operation code, 2..n the arguments | One list or map operation |
 
 List operation codes: 0 new, 1 push, 2 get, 3 set, 4 length, 5 remove, 6 copy,
-7 release. Map operation codes: 0 new, 1 set, 2 get, 3 contains, 4 length,
-5 remove, 6 copy, 7 release, 8 key_at. The two tables are aligned so that one
-rule gives the exceptions of both. `key_at` replaces the planned `keys`: it
+7 release, 8 sort, 9 filter, 10 map. Map operation codes: 0 new, 1 set, 2 get,
+3 contains, 4 length, 5 remove, 6 copy, 7 release, 8 key_at. Codes 0 to 7 of the
+two tables are aligned so that one rule gives the exceptions of both; `sort`,
+`filter` and `map` also raise what a function named by a value may raise. `key_at` replaces the planned `keys`: it
 needs no list type for the keys and costs constant time.
 
 ## C
@@ -43,12 +44,19 @@ A map is a hash table with linear probing over entries kept dense in two arrays
 slots and moves the last entry into the freed place. A key is passed to the
 runtime by value, as a number or as the bytes of a text.
 
+`filter` and `map` are loops written at the place of the operation, which call
+the function value like any value call. `sort` is a bottom-up merge sort over a
+copy of the elements: the runtime returns the next two elements to compare, the
+program calls `before` and gives back the answer, so the function needs no
+adapter. The list is replaced only when the sort ends.
+
 ## Slices
 
 1. Runtime and lists, with `graph-apply` operations, `function-show` and cases.
    **Done** (language version 28; [AuthoringGuide.md](AuthoringGuide.md)).
 2. Maps. **Done** (language version 29).
-3. Sorting, filtering and mapping with function values.
+3. Sorting, filtering and mapping with function values. **Done** for lists, with
+   the same nodes, so the language version stays 29.
 4. Closures (see [FunctionValues.md](FunctionValues.md)): handles released
    explicitly ([Questions.md](Questions.md) 34). Design first a way of releasing
    lists, maps and closures that is easy for an AI to get right, for example a

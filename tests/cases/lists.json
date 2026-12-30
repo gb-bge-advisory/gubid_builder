@@ -99,7 +99,7 @@
 {"name": "unknown list operation", "refused": "list 'do' must be", "batch": {"format": "gubid-graph-batch", "version": 1, "profile": "executable", "semantic": true, "operations": [
   {"op": "ensure_builtins", "ids": [1]},
   {"op": "list_type", "as": "numbers", "element": 1},
-  {"op": "list", "as": "bad", "do": "sort", "type": "numbers", "args": []}]}},
+  {"op": "list", "as": "bad", "do": "reverse", "type": "numbers", "args": []}]}},
 {"name": "list of handles", "refused": "lists cannot hold file or buffer handles", "batch": {"format": "gubid-graph-batch", "version": 1, "profile": "executable", "semantic": true, "operations": [
   {"op": "ensure_builtins", "ids": [1, 120]},
   {"op": "list_type", "as": "handles", "element": 120},

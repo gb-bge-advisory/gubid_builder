@@ -1,6 +1,7 @@
 """gubid test runs the behaviour cases of tests/cases and reports the ones that fail."""
 
 import json
+import os
 from pathlib import Path
 import shutil
 import subprocess
@@ -31,10 +32,11 @@ class BehaviourCaseTests(unittest.TestCase):
     def run_cases(self, path, cc=CC):
         return subprocess.run([self.program, "test", str(path), "--cc", cc], cwd=self.root, capture_output=True)
 
-    @unittest.skipUnless(shutil.which("clang"), "clang required")
+    # Windows programs are built with MinGW; the clang found there targets MSVC.
+    @unittest.skipUnless(shutil.which("clang") and os.name != "nt", "non-Windows clang required")
     def test_collection_programs_compile_with_clang(self):
         # clang, unlike GCC, rejects the unused static inline runtime functions under -Werror
-        for name in ("lists.json", "maps.json"):
+        for name in ("lists.json", "maps.json", "list_functions.json"):
             with self.subTest(name):
                 done = self.run_cases(CASES / name, shutil.which("clang"))
                 self.assertEqual(done.returncode, 0, done.stdout.decode(errors="replace"))
