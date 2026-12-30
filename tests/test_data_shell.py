@@ -63,6 +63,10 @@ class DataShellTests(unittest.TestCase):
                 "show c",
                 "save c out.csv",
                 "save c missing/out.csv",
+                "join stock shops on=name",
+                "compute all double qty * 2",
+                "compute all qty qty * 2",
+                "join shops all on=city as=again",
                 "quit",
             )) + "\n"
             result = subprocess.run([str(executable)], input=typed.encode(), cwd=directory, capture_output=True,
@@ -96,6 +100,9 @@ class DataShellTests(unittest.TestCase):
         self.assertEqual([line.split()[:3] for line in answers[17].splitlines()[1:3]],
                          [["Lille", "1", "3.0"], ["Nice", "1", "3.0"]])
         self.assertEqual(answers[18:20], ["out.csv: 2 rows written\n", "cannot write it\n"])
+        self.assertEqual(answers[20], "unknown table, column or operator\n")
+        self.assertEqual([line.split()[-1] for line in answers[21].splitlines()[:3]], ["double", "6.0", "6.0"])
+        self.assertEqual(answers[22:24], ["that column already exists\n", "again: 2 rows\n"])
 
 
 if __name__ == "__main__":

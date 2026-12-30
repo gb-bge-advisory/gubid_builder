@@ -14,7 +14,7 @@ CC = shutil.which("cc") or shutil.which("gcc")
 AR = shutil.which("ar")
 MANIFEST = "out/compiled-data/table.library.json"
 EXPORTS = ("from_csv", "rows", "columns", "cell", "select", "filter", "sort", "head", "cross_join",
-           "summarize", "to_csv")
+           "summarize", "to_csv", "compute", "join_on")
 CSV = ('\ufeffname;city;qty\r\n'
        '"Durand; Léa";Paris;10\r\n'
        '\r\n'
@@ -54,6 +54,14 @@ def client():
     # to_csv then from_csv gives the table back; commas, quotes and a lone empty cell need quotes.
     shown.append(call("from_csv", call("to_csv", data()), text(",")))
     shown.append(call("to_csv", text('a\nx,y\nsay "hi"\n\n')))
+    shown.append(call("compute", data(), text("twice"), text("qty"), text("*"), text("2")))
+    pair = call("from_csv", text("a,b\n1,3\n5,0\n"), text(","))
+    for operator in ("+", "-", "/"):
+        shown.append(call("compute", pair, text("c"), text("a"), text(operator), text("b")))
+    # Duplicated keys keep table order, empty keys match nothing, clashing names get _2.
+    visits = call("from_csv", text("city,n\nParis,1\nLyon,2\n,3\nParis,4\nNice,5\n"), text(","))
+    areas = call("from_csv", text("n,city\n105,Paris\n48,Lyon\n7,\n106,Paris\n"), text(","))
+    shown.append(call("join_on", visits, areas, text("city")))
     statements = [{"op": "local", "as": "data", "type": 5, "initial": call("from_csv", text(CSV), text(";")),
                    "intention": "The table."}]
     for index, value in enumerate(shown):
@@ -64,7 +72,10 @@ def client():
     setup = []
     for index, failing in enumerate((call("cell", data(), {"int": 5}, text("name")),
                                      call("select", data(), text("price")),
-                                     call("filter", data(), text("qty"), text("~"), text("1")))):
+                                     call("filter", data(), text("qty"), text("~"), text("1")),
+                                     call("compute", data(), text("qty"), text("qty"), text("+"), text("1")),
+                                     call("compute", data(), text("new"), text("price"), text("+"), text("1")),
+                                     call("join_on", data(), data(), text("price")))):
         setup += [{"op": "node", "as": f"try{index}", "kind": 4},
                   {"op": "node", "as": f"catch{index}", "kind": 4},
                   {**say(f"bad{index}", failing), "block": f"try{index}", "position": 0},
@@ -111,12 +122,22 @@ class TableLibraryTests(unittest.TestCase):
             "Lyon\t1\t2.5\t2.5\t2.5\t2.5\n",
             TABLE,
             'a\n"x,y"\n"say ""hi"""\n""\n',
+            "name\tcity\tqty\ttwice\n"
+            "Durand; Léa\tParis\t10\t20.0\n"
+            "Bob \"the\" builder\tLyon Sud\t9\t18.0\n"
+            "say \"hi\"\tNice\t\t\n"
+            "Zoé\tParis\tn/a\t\n"
+            "Ann\tLyon\t2.5\t5.0\n",
+            "a\tb\tc\n1\t3\t4.0\n5\t0\t5.0\n",
+            "a\tb\tc\n1\t3\t-2.0\n5\t0\t5.0\n",
+            "a\tb\tc\n1\t3\t0.3333333333333333\n5\t0\t\n",
+            "city\tn\tn_2\nParis\t1\t105\nParis\t1\t106\nLyon\t2\t48\nParis\t4\t105\nParis\t4\t106\n",
         ]
         parts = output.split("--\n")
         for index, (got, wanted) in enumerate(zip(parts, expected)):
             with self.subTest(result=index):
                 self.assertEqual(got, wanted)
-        self.assertEqual(parts[len(expected)], "5name,city,qtyZoé\nrefused\nrefused\nrefused")
+        self.assertEqual(parts[len(expected)], "5name,city,qtyZoé\n" + "refused\n" * 5 + "refused")
 
 
 if __name__ == "__main__":

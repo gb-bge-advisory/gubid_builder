@@ -520,6 +520,18 @@ command-line library displays it as it is.
 | 9 | `cross_join(left, right)` | every left row joined to every right row |
 | 10 | `summarize(table, column, by)` | count, sum, mean, min and max of a column |
 | 11 | `to_csv(table)` | the table as comma-separated CSV, quoted where needed |
+| 12 | `compute(table, name, left, operator, right)` | the table with one more column, `left operator right` |
+| 13 | `join_on(left, right, column)` | the rows of both tables that share a value of `column` |
+
+`compute` takes a column name or a number for `left` and `right`, and `+`, `-`,
+`*` or `/`. The new cell is float64 text, or empty when either side is not a
+number and for a division by zero. A name already used raises `already_exists`
+(`11`).
+
+`join_on` compares the texts of the column, which both tables must have, and
+keeps it once. Rows come in left table order, then right table order; a row
+whose key is empty or has no match is left out. Other right column names already
+used on the left get `_2`.
 
 `summarize` gives one row for the whole table when `by` is empty, else one row
 for each value of the `by` column, in order of first appearance. Only cells that
@@ -543,7 +555,8 @@ name given to `select`.
 
 [applications/data_shell.json](../applications/data_shell.json) is a program
 written in GUBID that uses the three libraries above: it loads CSV from the web
-or from files, explores it from a command line and saves results with
+or from files, explores it from a command line (including `join ... on=COLUMN`
+and `compute`) and saves results with
 `save NAME FILE`. Type `help` for all commands. Build the libraries as
 `cli`, `http` and `table`, then in the same folder:
 
