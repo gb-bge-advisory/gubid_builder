@@ -18,6 +18,7 @@ programs are stored in a database. The requirements are unfinished.
 - [Implemented integer subset](Human-AI/IntegerSubset.md)
 - [Coding in GUBID and language evolution](Human-AI/CodingInGubid.md)
 - [Building and using libraries](Human-AI/Libraries.md)
+- [Calling C functions from a library](Human-AI/CBindings.md)
 - [Code intentions and published library graphs](Human-AI/Intentions.md)
 - [Distribution and standard libraries](Human-AI/Distribution.md)
 - [Text file I/O and exceptions](Human-AI/FileIO.md)

@@ -57,8 +57,9 @@ The first release compiles and edits GUBID without Python
    to, describing only commands of the released `gubid` (no Python, no
    repository). Verify it with an evaluation in which fresh agents receive only
    the unpacked archive.
-7. After the release, in this order: C bindings behind GUBID libraries, CLI
-   library, HTTP library, numerics (arrays, then tables), threads, user
+7. C bindings behind GUBID libraries are done ([CBindings.md](CBindings.md),
+   done before the release, Questions.md 35). After the release, in this order:
+   CLI library, HTTP library, numerics (arrays, then tables), threads, user
    interface. They lead to the user's target program: load datasets from the
    internet, filter and cross-join them from an interactive command line.
 

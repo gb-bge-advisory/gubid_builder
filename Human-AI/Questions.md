@@ -404,3 +404,13 @@ code in GUBID without anything else.
 - `split` and `join` are built-in list operations, not GUBID library functions
   ([Collections.md](Collections.md)).
 
+## 37. C bindings (user, 2026-12-30)
+
+- An exported function of a GUBID library declares the C function it calls; it
+  is stored in the database with its intentions, and `library-build` writes the
+  glue ([CBindings.md](CBindings.md)).
+- First types: integers, floats, booleans, text, bytes and opaque handles; a C
+  error is a return value raised as a GUBID exception. No structs, callbacks or
+  raw pointers.
+- Proven with SQLite and the C math library.
+

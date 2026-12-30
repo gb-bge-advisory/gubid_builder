@@ -302,6 +302,8 @@ Examples: [tests/cases/owned.json](../tests/cases/owned.json).
   intention each), `result`. It imports a bundled function; the operations are
   listed in [LibraryReference.md](LibraryReference.md). A program that already
   imports it shows the node ID in `function-show`; reuse that ID.
+- `c_call` (libraries only, `gubid graph-apply`): call a C function;
+  arguments and modes in [CBindings.md](CBindings.md).
 - `intention`: `node`, `value`. `signature_intentions`: `function`,
   `parameters`, `result`.
 - `replace_body` (`gubid graph-apply` only): `function` (its ID), `body_as`;
