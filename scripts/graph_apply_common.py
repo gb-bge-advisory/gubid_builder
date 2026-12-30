@@ -531,7 +531,8 @@ def record_functions(p):
     value = b.local("id", call("ga_reference", arg("g"), arg("node"), i(0)), "Node ID.")
     kind = b.local("kind", call("ga_kind", arg("g"), value), "Kind.")
     good, _ = b.when(either(equal(kind, i(int(NodeKind.BUILTIN_TYPE))),
-                            equal(kind, i(int(NodeKind.AGGREGATE_TYPE)))))
+                            either(equal(kind, i(int(NodeKind.AGGREGATE_TYPE))),
+                                   equal(kind, i(int(NodeKind.VARIANT_TYPE))))))
     good.give(value)
     missing, present = b.when(both(less(value, i(RESERVED_NODE_ID_MAX + 1)), less(kind, i(0))))
     fail(missing, "Node ", number(value),

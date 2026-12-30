@@ -184,6 +184,35 @@ class GraphApplyTests(unittest.TestCase):
                 self.assertEqual((python.returncode, applied.returncode), (2, 2), applied.stderr)
                 self.assertEqual(applied.stderr.decode().strip(), python.stderr.decode().strip().splitlines()[-1])
 
+    def test_applies_and_shows_variants_like_the_python_tool(self):
+        self.stores("variants")
+        names = self.same("variants", batch(PROGRAMS["variants"], semantic=True, profile="executable"))["aliases"]
+        for function in ("main", "unwrap", "wrap"):
+            shown = [self.python("function-show", "variants-python", str(names[function])),
+                     subprocess.run([self.program, "function-show", "variants-gubid", str(names[function])],
+                                    cwd=self.root, capture_output=True)]
+            self.assertEqual([done.returncode for done in shown], [0, 0], shown[1].stderr)
+            self.assertEqual(shown[1].stdout.decode().splitlines(), shown[0].stdout.decode().splitlines())
+
+        self.stores("shapes")
+        option = {"as": "none", "name": "none"}
+        matched = {"op": "match", "as": "m", "value": 1, "cases": [], "block": 1, "position": 0}
+        refused = (
+            {"op": "variant_type", "as": "made", "cases": []},
+            {"op": "variant_type", "as": "made", "cases": [option, 1]},
+            {"op": "variant_type", "as": "made", "cases": [{**option, "colour": 1}]},
+            {"op": "variant_value", "as": "made", "type": 1},
+            matched,
+            {**matched, "cases": [{"case": 1}]},
+            {**matched, "cases": [{"case": 1, "body": 1, "as": "bound"}]},
+        )
+        for operation in refused:
+            with self.subTest(refused=operation):
+                python, _ = self.apply("shapes", batch([operation]), "--preview")
+                _, applied = self.apply("shapes", batch([operation]))
+                self.assertEqual((python.returncode, applied.returncode), (2, 2), applied.stderr)
+                self.assertEqual(applied.stderr.decode().strip(), python.stderr.decode().strip().splitlines()[-1])
+
     def test_expands_high_level_operations_and_previews_without_writing(self):
         self.stores("draft")
         before = self.tables("draft-gubid")

@@ -587,6 +587,57 @@ PROGRAMS["records"] = [
     {"op": "entry", "node": "main"},
 ]
 
+def case(alias, name, kind=None):
+    return {"as": alias, "name": name, "intention": f"The {name} case.", **({"type": kind} if kind else {})}
+
+
+def arm(case_alias, body, name=None, kind=INT):
+    return {"case": case_alias, "body": body, **({"as": name, "type": kind} if name else {})}
+
+
+# Variants: cases with and without data, a variant without any data, variants inside variants and
+# records, variants as arguments and results, a return inside a case and cases out of order.
+PROGRAMS["variants"] = [
+    {"op": "ensure_builtins", "ids": [INT, TEXT, BUILTINS["aggregate_get"]]},
+    {"op": "variant_type", "as": "maybe", "intention": "An optional number.",
+     "cases": [case("absent", "absent"), case("present", "present", INT)]},
+    {"op": "variant_type", "as": "answer", "cases": [case("yes", "yes"), case("no", "no")]},
+    {"op": "variant_type", "as": "item",
+     "cases": [case("number", "number", "maybe"), case("word", "word", TEXT), case("said", "said", "answer")]},
+    {"op": "aggregate_type", "as": "holder", "fields": [field("held", "held", "item"), INT]},
+    function("main"), function("unwrap", (("given", "maybe"), "fallback")),
+    function("wrap", ("raw",), "maybe"),
+    {"op": "variant_value", "as": "nothing", "type": "maybe", "case": "absent"},
+    {"op": "variant_value", "as": "wrapped", "type": "maybe", "case": "present", "value": {"arg": "raw"}},
+    give("wrap", "wrapped"),
+    *blocks("when_absent", "when_present"),
+    variable("result", {"int": 0}, "unwrap_body", 0),
+    statement("match", "opened", "unwrap_body", 1, value={"arg": "given"},
+              cases=[arm("present", "when_present", "inner"), arm("absent", "when_absent")]),
+    {"op": "return", "as": "early", "ghost": "unwrap_return", "block": "when_absent", "position": 0,
+     "definition": "unwrap_result", "value": {"arg": "fallback"}},
+    assign("keep", "result", {"var": "inner"}, "when_present", 0),
+    give("unwrap", {"var": "result"}, position=2),
+    *blocks("on_number", "on_word", "on_said", "on_yes", "on_no"),
+    {"op": "variant_value", "as": "affirmed", "type": "answer", "case": "yes"},
+    {"op": "variant_value", "as": "chosen", "type": "item", "case": "said", "value": "affirmed"},
+    {"op": "aggregate_value", "as": "kept", "type": "holder", "values": ["chosen", {"int": 5}]},
+    variable("box", "kept", "main_body", 0, kind="holder"),
+    variable("score", {"int": 0}, "main_body", 1),
+    read("content", {"var": "box"}, "held"),
+    statement("match", "sorted", "main_body", 2, value="content",
+              cases=[arm("number", "on_number", "found", "maybe"), arm("word", "on_word", "text", TEXT),
+                     arm("said", "on_said", "reply", "answer")]),
+    assign("counted", "score", {"call": "unwrap", "args": [{"var": "found"}, {"int": 1}]}, "on_number", 0),
+    statement("match", "replied", "on_said", 0, value={"var": "reply"},
+              cases=[arm("yes", "on_yes"), arm("no", "on_no")]),
+    assign("agreed", "score", {"int": 30}, "on_yes", 0),
+    give("main", total({"var": "score"}, {"call": "unwrap", "args": [of("wrap", {"int": 7}), {"int": 0}]},
+                       {"call": "unwrap", "args": [{"call": "wrap", "args": [{"int": 3}]}, {"int": 0}]}),
+         position=3),
+    {"op": "entry", "node": "main"},
+]
+
 FLOAT_LIBRARY = [
     {"op": "ensure_builtins", "ids": [INT, FLOAT, BUILTINS["less_float64"]]},
     function("smaller", (("a", FLOAT), ("b", FLOAT))),
@@ -621,10 +672,25 @@ RECORD_LIBRARY = [
 ]
 MINIMUM_VERSIONS = {"sum": 1, "calls": 5, "loops": 9, "operators": 12, "values": 8, "command": 5,
                     "exceptions": 23, "failing": 23, "aggregates": 15, "handles": 21, "imports": 5,
-                    "library": 22, "floats": 24, "float_libraries": 24, "records": 25}
+                    "library": 22, "floats": 24, "float_libraries": 24, "records": 25, "variants": 26}
 FIELD_NAMED = "(SELECT node_id FROM text_constants WHERE value = '{}')"
+# The match arm that handles a case.
+ARM_OF = f"(SELECT source_id FROM edges WHERE position = 0 AND target_id = {FIELD_NAMED})"
 # Changes that no batch operation can make, each to be refused.
 BROKEN = {
+    "match without one case": ("variants", (
+        f"DELETE FROM edges WHERE kind = 1 AND target_id IN {ARM_OF.format('no')}",)),
+    "case handled twice": ("variants", (
+        f"UPDATE edges SET target_id = {FIELD_NAMED.format('yes')} "
+        f"WHERE position = 0 AND source_id IN {ARM_OF.format('no')}",)),
+    "two cases with one name": ("variants", ("UPDATE text_constants SET value = 'absent' WHERE value = 'present'",)),
+    "case data of another type": ("variants", (
+        f"UPDATE edges SET target_id = {TEXT} WHERE source_id = {FIELD_NAMED.format('present')}",)),
+    "variant value without its data": ("variants", (
+        "DELETE FROM edges WHERE position = 2 AND source_id IN (SELECT id FROM raw_nodes WHERE kind = 36)",)),
+    "variant read as a record": ("variants", (
+        "UPDATE edges SET target_id = (SELECT id FROM raw_nodes WHERE kind = 35 LIMIT 1) "
+        "WHERE target_id = (SELECT id FROM raw_nodes WHERE kind = 29 LIMIT 1)",)),
     "two fields with one name": ("records", ("UPDATE text_constants SET value = 'x' WHERE value = 'label'",)),
     "field without a name": ("records", ("UPDATE text_constants SET value = '' WHERE value = 'label'",)),
     "field of another type": ("records", (

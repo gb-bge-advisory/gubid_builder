@@ -210,8 +210,66 @@ _OPERANDS = {
     "for": ("condition",), "try": ("body", "finally"), "aggregate_get": ("value", "index"),
     "aggregate_set": ("value", "index", "field"), "optional_file_present": ("value",),
     "optional_file_get": ("value",), "buffer_scope": ("length",), "file_scope": ("path", "mode"),
-    "edge": ("target",),
+    "edge": ("target",), "variant_value": ("value",), "match": ("value",),
 }
+
+
+def _variant_operations(operation, internal_alias):
+    """Expand a variant_type, variant_value or match builder into node and edge operations."""
+    name = operation["op"]
+    expanded = []
+
+    def node(alias, kind, source=None):
+        item = {"op": "node", "as": alias, "kind": int(kind)}
+        if source and "intention" in source:
+            item["intention"] = source["intention"]
+        expanded.append(item)
+
+    def edge(source, target, position, kind=REFERENCE):
+        expanded.append({"op": "edge", "source": source, "target": target, "kind": kind, "position": position})
+
+    def items(field):
+        value = operation[field]
+        if not isinstance(value, list) or not value or not all(isinstance(item, dict) for item in value):
+            raise ValueError(f"{name} {field} must be a nonempty list of objects")
+        return value
+
+    if name == "variant_type":
+        _fields(operation, ("op", "as", "cases"), ("intention",))
+        node(operation["as"], K.VARIANT_TYPE, operation)
+        for index, case in enumerate(items("cases")):
+            _fields(case, ("as", "name"), ("type", "intention"))
+            node(case["as"], K.RECORD_FIELD, case)
+            expanded[-1]["value"] = case["name"]
+            if "type" in case:
+                edge(case["as"], case["type"], 0)
+            edge(operation["as"], case["as"], index)
+    elif name == "variant_value":
+        _fields(operation, ("op", "as", "type", "case"), ("value", "intention"))
+        node(operation["as"], K.VARIANT_VALUE, operation)
+        edge(operation["as"], operation["type"], 0)
+        edge(operation["as"], operation["case"], 1)
+        if "value" in operation:
+            edge(operation["as"], operation["value"], 2, CONTAINMENT)
+    else:
+        _fields(operation, ("op", "as", "value", "cases", "block", "position"), ("intention",))
+        node(operation["as"], K.MATCH, operation)
+        edge(operation["as"], operation["value"], 0, CONTAINMENT)
+        for index, case in enumerate(items("cases")):
+            _fields(case, ("case", "body"), ("as", "type", "intention"))
+            if ("as" in case) != ("type" in case):
+                raise ValueError("A match case needs both 'as' and 'type' to bind its data")
+            arm = internal_alias(str(index), f"arm_{operation['as']}")
+            node(arm, K.MATCH_ARM)
+            edge(operation["as"], arm, index + 1, CONTAINMENT)
+            edge(arm, case["case"], 0)
+            if "as" in case:
+                node(case["as"], K.VARIABLE, case)
+                edge(case["as"], case["type"], 0)
+                edge(arm, case["as"], 1, CONTAINMENT)
+            edge(arm, case["body"], 2 if "as" in case else 1, CONTAINMENT)
+        edge(operation["block"], operation["as"], operation["position"], CONTAINMENT)
+    return expanded
 
 
 def _named_field(field, expanded):
@@ -385,6 +443,9 @@ def _validate_batch_document(document, *, max_operations=None, position=None):
                  **({"intention": operation["intention"]} if "intention" in operation else {})},
             ])
             continue
+        if isinstance(operation, dict) and operation.get("op") in ("variant_type", "variant_value", "match"):
+            expanded.extend(_variant_operations(operation, internal_alias))
+            continue
         if isinstance(operation, dict) and operation.get("op") in ("aggregate_type", "aggregate_value"):
             is_type = operation["op"] == "aggregate_type"
             _fields(operation, ("op", "as", "fields") if is_type else ("op", "as", "type", "values"),
@@ -512,6 +573,8 @@ def _apply_batch(document, connect, owned, *, preview=False, max_operations=None
 
 _BUILDER_VERSIONS = {"throw": 3, "try": 3, "try_statement": 3, "aggregate_type": 14,
                      "checked_call": 16, "buffer_scope": 16, "require": 23}
+# Builders that expand into plain nodes are recognized by the kinds they create.
+_NODE_KIND_VERSIONS = {int(kind): 26 for kind in (K.VARIANT_TYPE, K.VARIANT_VALUE, K.MATCH, K.MATCH_ARM)}
 
 
 def _raise_language_version(connection, operations):
@@ -520,7 +583,8 @@ def _raise_language_version(connection, operations):
     Versions only enable features, so existing code keeps its meaning. Return the new
     version, or None when nothing changed.
     """
-    needed = max((_BUILDER_VERSIONS.get(operation["op"], 0) for operation in operations), default=0)
+    needed = max((_NODE_KIND_VERSIONS.get(operation.get("kind"), 0) if operation["op"] == "node"
+                  else _BUILDER_VERSIONS.get(operation["op"], 0) for operation in operations), default=0)
     current = connection.execute("SELECT language_version FROM metadata WHERE singleton = 1").fetchone()
     if current is None or current[0] not in range(1, needed):
         return None
@@ -1012,7 +1076,7 @@ def _apply_positioned(document, connect, owned, position, *, preview, max_operat
             def value_type_reference(value):
                 node_id = reference(value)
                 row = connection.execute("SELECT kind FROM raw_nodes WHERE id = ?", (node_id,)).fetchone()
-                if row is None or row[0] not in (K.BUILTIN_TYPE, K.AGGREGATE_TYPE):
+                if row is None or row[0] not in (K.BUILTIN_TYPE, K.AGGREGATE_TYPE, K.VARIANT_TYPE):
                     raise ValueError(f"Node {node_id} is not a built-in type or aggregate type"
                                      + (" (create built-in nodes with ensure_builtins)"
                                         if node_id <= RESERVED_NODE_ID_MAX and row is None else ""))

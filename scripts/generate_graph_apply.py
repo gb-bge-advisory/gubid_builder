@@ -8,7 +8,7 @@ both produce the same node and edge IDs. The parts are in `graph_apply_common.py
 `graph_apply_expand.py`, `graph_apply_edges.py` and here.
 """
 
-from gubid.helper import _BUILDER_VERSIONS
+from gubid.helper import _BUILDER_VERSIONS, _NODE_KIND_VERSIONS
 from gubid.spec import BUILTINS, NodeKind, RESERVED_NODE_ID_MAX
 from scripts.generate_inspector import BYTES, INT, TEXT, add, arg, call, equal, i, less, sub, t
 from scripts.graph_apply_common import (ARRAY, CEDGES, CREATED, CURRENT_VERSION, DOC, EXPLICIT, FALSE, G,
@@ -640,6 +640,16 @@ def main_functions(p):
     name = loop.local("name", text_of_node(get(item(OPS, at), "op")), "Operation.", BYTES)
     for operation, version in _BUILDER_VERSIONS.items():
         chosen, _ = loop.when(call("equals", name, bytes_(operation)))
+        higher, _ = chosen.when(less(needed, i(version)))
+        higher.assign(needed, i(version))
+    # Builders that expand into plain nodes are recognized by the kinds they create.
+    plain, _ = loop.when(call("equals", name, bytes_("node")))
+    kind = plain.local("kind", get(item(OPS, at), "kind"), "Node kind.")
+    given, _ = plain.when(kind)
+    integer, _ = given.when(call("json_is_int", doc(), kind))
+    value = integer.local("value", call("json_int", doc(), kind), "Kind.")
+    for node_kind, version in _NODE_KIND_VERSIONS.items():
+        chosen, _ = integer.when(equal(value, i(node_kind)))
         higher, _ = chosen.when(less(needed, i(version)))
         higher.assign(needed, i(version))
     loop.assign(at, add(at, i(1)))

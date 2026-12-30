@@ -205,6 +205,10 @@ class _View:
             children = self.all(node)
             values = ", ".join(self.expression(value, depth + 1) for value in children[1:])
             text = f"aggregate{children[0] if children else '?'}({values})"
+        elif kind == K.VARIANT_VALUE:
+            type_id, case, value = (self.all(node) + [None] * 3)[:3]
+            data = "" if value is None else f"({self.expression(value, depth + 1)})"
+            text = f"type{type_id}.{self.texts.get(case, '?')}{data}"
         elif kind == K.TRY_CATCH_FINALLY:
             body, catches, final = (self.all(node) + [None] * 3)[:3]
             clauses = "".join(
@@ -245,6 +249,16 @@ class _View:
         if kind == K.VARIABLE_ASSIGNMENT:
             variable, value = self.pair(node)
             emit(f"v{variable} = {self.expression(value)}")
+            return
+        if kind == K.MATCH:
+            value, *arms = self.all(node) or [None]
+            emit(f"match {self.expression(value)}:")
+            for arm in arms:
+                parts = self.all(arm)
+                case = self.texts.get(parts[0], "?") if parts else "?"
+                variable = f" v{parts[1]}" if len(parts) == 3 else ""
+                lines.append(f"{indent}case {case}{variable}:")
+                nested(parts[-1] if parts else None)
             return
         if kind != K.FUNCTION_CALL:
             emit(self.expression(node))

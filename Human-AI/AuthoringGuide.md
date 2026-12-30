@@ -118,6 +118,30 @@ unique within one type. In a later batch, give a field by its node ID;
 `function-show` prints the field as `.count`. Named fields need language
 version 25.
 
+### Variants and `match`
+
+A variant value is exactly one of the named cases of its type; a case may carry
+data of one type. An optional value is a variant with two cases:
+
+```text
+{"op":"ensure_builtins","ids":[1,3,113,116]}
+{"op":"variant_type","as":"maybe","intention":"A count, or nothing.","cases":[
+  {"as":"none_case","name":"none","intention":"No count."},
+  {"as":"some_case","name":"some","type":1,"intention":"The count."}]}
+{"op":"variant_value","as":"empty","type":"maybe","case":"none_case"}
+{"op":"variant_value","as":"full","type":"maybe","case":"some_case","value":"some_int"}
+{"op":"match","as":"read","value":"full","block":"main_body","position":1,"cases":[
+  {"case":"none_case","body":"on_none"},
+  {"case":"some_case","body":"on_some","as":"held","type":1}]}
+```
+
+`match` is a statement. It needs one entry for every case of the type, each
+with its own `block` as `body`; `as` and `type` name the case's data inside
+that block. The compiler refuses a `match` that misses or repeats a case, so
+adding a case shows every place to update. Variants are local to one library:
+they cannot yet be parameters or results of calls or exports, or aggregate
+fields. Variants need language version 26.
+
 ### Functions, exports and imports
 
 - `function`: `as`, `body_as`, `return_as` (the ghost), `return_argument_as`,

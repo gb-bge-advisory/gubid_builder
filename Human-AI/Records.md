@@ -3,8 +3,8 @@
 Decisions of the user: [Questions.md](Questions.md) 29 and 30. Starting point:
 [Aggregates.md](Aggregates.md), where a field is known only by its index, so
 programs compute offsets and indices by hand (the main obstacle left open by
-the [evaluations](../evaluation/results.md)). Slices 1 and 2 are implemented;
-slice 3 is not.
+the [evaluations](../evaluation/results.md)). All three slices are implemented;
+variants cannot yet cross library boundaries.
 
 ## Design
 
@@ -21,9 +21,11 @@ slice 3 is not.
   `{"as": "price_field", "name": "price", "type": 128, "intention": "..."}`;
   `"index": "price_field"` then names the field.
 - `function-show` prints the field as `.price`; `inspect` shows the name.
-- Variants are a later slice: a type with named cases, a value of one case, and
-  a `match` statement that the compiler accepts only when every case is
-  handled. An optional value is a variant with two cases.
+- Variants (language version 26): `VARIANT_TYPE` has `RECORD_FIELD`-like case
+  nodes, `VARIANT_VALUE` builds one case, and the `MATCH` statement with its
+  `MATCH_ARM` nodes is accepted only when every case is handled exactly once. An
+  optional value is a variant with two cases. A variant compiles to a tag and a
+  union. It cannot yet be an aggregate field or cross a library boundary.
 
 ## Slices
 

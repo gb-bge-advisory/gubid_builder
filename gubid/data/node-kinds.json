@@ -1,6 +1,6 @@
 {
   "format_version": 1,
-  "language_version": 25,
+  "language_version": 26,
   "status": "provisional",
   "reserved_node_id_max": 999999,
   "builtins": {
@@ -220,6 +220,10 @@
     {"id": 31, "name": "CHECKED_FUNCTION_CALL"},
     {"id": 32, "name": "REQUIRE"},
     {"id": 33, "name": "FLOAT64_CONSTANT"},
-    {"id": 34, "name": "RECORD_FIELD"}
+    {"id": 34, "name": "RECORD_FIELD"},
+    {"id": 35, "name": "VARIANT_TYPE"},
+    {"id": 36, "name": "VARIANT_VALUE"},
+    {"id": 37, "name": "MATCH"},
+    {"id": 38, "name": "MATCH_ARM"}
   ]
 }

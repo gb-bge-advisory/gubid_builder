@@ -138,6 +138,7 @@ KIND_VERSIONS = {
     K.VARIABLE_DEFINITION: 5, K.VARIABLE_ASSIGNMENT: 5, K.VARIABLE_VALUE: 5, K.BYTES_CONSTANT: 8,
     K.AGGREGATE_TYPE: 14, K.AGGREGATE_VALUE: 14, K.CHECKED_FUNCTION_CALL: 16, K.REQUIRE: 23,
     K.FLOAT64_CONSTANT: 24, K.RECORD_FIELD: 25,
+    K.VARIANT_TYPE: 26, K.VARIANT_VALUE: 26, K.MATCH: 26, K.MATCH_ARM: 26,
 }
 CHECKED_EXTERNAL_VERSIONS = {
     **{6000 + external: 20 if external in (22, 23, 24) else 21 if external == 25 else 19
@@ -468,9 +469,15 @@ def declaration_functions(p):
     loop.assign(at, add(at, i(1)))
     b.give(i(1))
 
-    b = p.function("field_name", "Check a named field and return its name as a new text buffer.", (STATE, NODE),
+    b = p.function("field_name", "Check a named field or case and return its name as a new text buffer.",
+                   (STATE, NODE, ("bare", INT, "Whether it may have no type, as a variant case.")),
                    result_intention="Text buffer.")
-    b.do("shape", arg("s"), arg("node"), i(int(K.RECORD_FIELD)), i(REFERENCE), i(0), i(0))
+    typeless = b.local("typeless", i(0), "Whether it is a case without data.")
+    allowed, _ = b.when(arg("bare"))
+    allowed.assign(typeless, not_(call("edge_count", arg("s"), arg("node"))))
+    empty, typed = b.when(typeless)
+    empty.do("shape", arg("s"), arg("node"), i(int(K.RECORD_FIELD)), i(0), i(0), i(0))
+    typed.do("shape", arg("s"), arg("node"), i(int(K.RECORD_FIELD)), i(REFERENCE), i(0), i(0))
     record = b.local("name_record", slot(RECORD), "Record buffer.")
     size = b.local("name_record_size", call("load", slot(SESSION), record, i(5), arg("node")), "Record length.")
     require(b, less(i(0), size), arg("node"), "the field has no name")
@@ -483,12 +490,34 @@ def declaration_functions(p):
     loop.assign(at, add(at, i(1)))
     b.give(name)
 
-    b = p.function("field_type", "Return the type of a member of an aggregate type, a type or a named field.",
+    b = p.function("field_type", "Return the type of a member of an aggregate type, a type or a named field, "
+                                 "or 0 for a case without data.",
                    (STATE, TYPED, ("index", INT, "Position of the member.")), result_intention="Type node.")
     member = b.local("member", call("child", arg("s"), arg("type"), arg("index")), "Member node.")
     named, _ = b.when(equal(call("kind_of", arg("s"), member), i(int(K.RECORD_FIELD))))
+    bare, _ = named.when(not_(call("edge_count", arg("s"), member)))
+    bare.give(i(0))
     named.give(call("child", arg("s"), member, i(0)))
     b.give(member)
+
+    b = p.function("is_variant", "Return whether a checked type is a variant.", (STATE, TYPED))
+    found = b.local("variant", i(0), "Whether it is a variant.")
+    declared, _ = b.when(call("is_aggregate", arg("type")))
+    declared.assign(found, equal(call("kind_of", arg("s"), arg("type")), i(int(K.VARIANT_TYPE))))
+    b.give(found)
+
+    b = p.function("contains_variant", "Return whether a checked type is a variant or holds one.",
+                   (STATE, TYPED))
+    found = b.local("has_variant", call("is_variant", arg("s"), arg("type")), "Whether a variant was found.")
+    holder, _ = b.when(both(call("is_aggregate", arg("type")), not_(found)))
+    at = holder.local("variant_field_at", i(0), "Field being looked at.")
+    loop = holder.loop(less(at, call("edge_count", arg("s"), arg("type"))))
+    inner = loop.local("field_variant", call(
+        "contains_variant", arg("s"), call("field_type", arg("s"), arg("type"), at)), "Whether the field has one.")
+    chosen, _ = loop.when(inner)
+    chosen.assign(found, i(1))
+    loop.assign(at, add(at, i(1)))
+    b.give(found)
 
     b = p.function("check_type", "Check a type and record the aggregate types it needs, fields first.",
                    (STATE, TYPED, DEPTH), result_intention="Number of fields it holds, nested ones included.")
@@ -497,7 +526,9 @@ def declaration_functions(p):
     plain, _ = b.when(either(call("type_code", arg("type")), call("is_handle", arg("type"))))
     plain.do("shape", arg("s"), arg("type"), i(int(K.BUILTIN_TYPE)), i(0), i(0), i(0))
     plain.give(i(0))
-    require(b, equal(call("kind_of", arg("s"), arg("type")), i(int(K.AGGREGATE_TYPE))), arg("type"),
+    declared_kind = b.local("declared_kind", call("kind_of", arg("s"), arg("type")), "Node kind.")
+    variant = b.local("is_variant_type", equal(declared_kind, i(int(K.VARIANT_TYPE))), "Whether it is a variant.")
+    require(b, either(variant, equal(declared_kind, i(int(K.AGGREGATE_TYPE)))), arg("type"),
             "this type is not supported")
     nested_type, _ = b.when(arg("depth"))
     nested_type.do("require_version", arg("s"), arg("type"), i(15))
@@ -511,8 +542,9 @@ def declaration_functions(p):
     found.give({"remainder": [size, i(1000000)]})
     # A recursive definition also ends here.
     require(b, less(arg("depth"), i(100)), arg("type"), "aggregate type nesting exceeds the limit of 100")
-    b.do("check_node", arg("s"), arg("type"), i(int(K.AGGREGATE_TYPE)))
+    b.do("check_node", arg("s"), arg("type"), declared_kind)
     count = b.local("field_count", call("edge_count", arg("s"), arg("type")), "Number of fields.")
+    require(b, either(count, not_(variant)), arg("type"), "the variant type has no cases")
     expanded = b.local("expanded", count, "Fields, nested ones included.")
     deepest = b.local("deepest", i(0), "Depth of the deepest aggregate field.")
     at = b.local("field_at", i(0), "Field being checked.")
@@ -520,18 +552,22 @@ def declaration_functions(p):
     loop = b.loop(less(at, count))
     loop.do("check_edge", arg("s"), arg("type"), at, i(REFERENCE))
     member = loop.local("checked_member", call("child", arg("s"), arg("type"), at), "Member node.")
+    cases, _ = loop.when(variant)
+    cases.do("check_node", arg("s"), member, i(int(K.RECORD_FIELD)))
     named, _ = loop.when(equal(call("kind_of", arg("s"), member), i(int(K.RECORD_FIELD))))
-    name = named.local("new_name", call("field_name", arg("s"), member), "Name of the field.")
+    name = named.local("new_name", call("field_name", arg("s"), member, variant), "Name of the field.")
     earlier = named.local("earlier_name", i(0), "Name being compared.")
     compared = named.loop(less(earlier, call("size", names)))
     require(compared, not_(call("same_text", call("item", names, earlier), name)), arg("type"),
             "two fields have the same name")
     compared.assign(earlier, add(earlier, i(1)))
     named.do("push", names, name)
-    field = loop.local("field_type", call("field_type", arg("s"), arg("type"), at), "Field type.")
-    inner = loop.local("inner", call("check_type", arg("s"), field, add(arg("depth"), i(1))), "Nested fields.")
-    loop.assign(expanded, add(expanded, inner))
-    nested, _ = loop.when(call("is_aggregate", field))
+    field = loop.local("field_type", call("field_type", arg("s"), arg("type"), at), "Field type, or 0.")
+    empty, typed = loop.when(not_(field))
+    empty.assign(expanded, sub(expanded, i(1)))
+    inner = typed.local("inner", call("check_type", arg("s"), field, add(arg("depth"), i(1))), "Nested fields.")
+    typed.assign(expanded, add(expanded, inner))
+    nested, _ = typed.when(call("is_aggregate", field))
     field_size = nested.local("field_size", call("item", slot(KNOWN_SIZES), call(
         "lower_bound", slot(KNOWN_AGGREGATES), field)), "Depth and field count of the field.")
     deeper, _ = nested.when(less(deepest, {"divide": [field_size, i(1000000)]}))
@@ -1111,6 +1147,8 @@ def expression_functions(p):
     kind = loop.local("user_type", call("type_of", arg("s"), call("child", arg("s"), definitions, at)),
                       "Parameter type.")
     loop.do("check_type", arg("s"), kind, i(0))
+    require(loop, not_(call("contains_variant", arg("s"), kind)), arg("target"),
+            "variant types cannot cross library boundaries yet")
     holds_handle, _ = loop.when(call("contains_handle", arg("s"), kind))
     holds_handle.do("require_version", arg("s"), arg("target"), i(22))
     loop.do("type_name", line, kind)
@@ -1118,6 +1156,8 @@ def expression_functions(p):
     loop.do("push", signature, kind)
     loop.assign(at, add(at, i(1)))
     typed.do("check_type", arg("s"), result, i(0))
+    require(typed, not_(call("contains_variant", arg("s"), result)), arg("target"),
+            "variant types cannot cross library boundaries yet")
     gives_handle, _ = typed.when(call("contains_handle", arg("s"), result))
     gives_handle.do("require_version", arg("s"), arg("target"), i(22))
     b.do("type_name", line, result)
@@ -1256,7 +1296,7 @@ def expression_functions(p):
     variable.give(call("variable_value", arg("s"), arg("node")))
     for node_kind, function in ((K.REQUIRE, "require_value"), (K.THROW, "throw_value"),
                                 (K.TRY_CATCH_FINALLY, "try_value"), (K.CHECKED_FUNCTION_CALL, "checked_value"),
-                                (K.AGGREGATE_VALUE, "aggregate_value")):
+                                (K.AGGREGATE_VALUE, "aggregate_value"), (K.VARIANT_VALUE, "variant_value")):
         chosen, _ = b.when(equal(kind, i(int(node_kind))))
         chosen.give(call(function, arg("s"), arg("node"), arg("parameters"), arg("out"), arg("function"),
                          add(arg("depth"), i(1))))
@@ -1302,7 +1342,8 @@ def aggregate_functions(p):
     loop.assign(at, add(at, i(1)))
     built = b.local("built_type", child(0), "Aggregate type.")
     b.do("check_type", arg("s"), built, i(0))
-    require(b, call("is_aggregate", built), arg("node"), "an aggregate type is required")
+    require(b, both(call("is_aggregate", built), not_(call("is_variant", arg("s"), built))), arg("node"),
+            "an aggregate type is required")
     count = b.local("built_count", call("edge_count", arg("s"), built), "Number of fields.")
     require(b, equal(add(count, i(1)), edges), arg("node"), "incorrect field count")
     temporary = b.local("built", call("new_temporary", arg("s")), "Temporary.")
@@ -1320,6 +1361,52 @@ def aggregate_functions(p):
             "a field has an incompatible type")
     set_field(loop, temporary, at, value)
     loop.assign(at, add(at, i(1)))
+    set_slot(b, TYPE, built)
+    b.give(call("name_text", t("v"), temporary))
+
+    b = p.function("case_index", "Return the position of a case in a variant type, or -1.",
+                   (STATE, TYPED, ("case", INT, "Case node.")), result_intention="Position.")
+    found = b.local("case_at_found", i(-1), "Position of the case.")
+    at = b.local("case_searched", i(0), "Case being compared.")
+    loop = b.loop(less(at, call("edge_count", arg("s"), arg("type"))))
+    same, _ = loop.when(equal(call("child", arg("s"), arg("type"), at), arg("case")))
+    same.assign(found, at)
+    loop.assign(at, add(at, i(1)))
+    b.give(found)
+
+    b = p.function("variant_value", "Compile the construction of a variant.", arguments,
+                   result_intention="Text buffer.")
+    edges = b.local("variant_edges", call("edge_count", arg("s"), arg("node")), "Type, case and data.")
+    payload_kind = b.local("payload_edge", i(0), "Kind of the edge to the data, or 0.")
+    with_data, _ = b.when(equal(edges, i(3)))
+    with_data.assign(payload_kind, i(CONTAINMENT))
+    b.do("shape", arg("s"), arg("node"), i(int(K.VARIANT_VALUE)), i(REFERENCE), i(REFERENCE), payload_kind)
+    built = b.local("variant_built", child(0), "Variant type.")
+    b.do("check_type", arg("s"), built, i(0))
+    require(b, call("is_variant", arg("s"), built), arg("node"), "a variant type is required")
+    index = b.local("variant_index", call("case_index", arg("s"), built, child(1)), "Position of the case.")
+    require(b, less(i(-1), index), arg("node"), "this is not a case of the type")
+    data = b.local("data_type", call("field_type", arg("s"), built, index), "Type of the case data, or 0.")
+    given = b.local("has_data", equal(edges, i(3)), "Whether data is given.")
+    require(b, equal(not_(data), not_(given)), arg("node"),
+            "the case needs a value if and only if it has data")
+    temporary = b.local("made_variant", call("new_temporary", arg("s")), "Temporary.")
+    declare(b, built, temporary)
+    puts(b, arg("out"), " = {0};\n    v")
+    number(b, arg("out"), temporary)
+    puts(b, arg("out"), ".tag = INT64_C(")
+    number(b, arg("out"), index)
+    puts(b, arg("out"), ");\n")
+    filled, _ = b.when(given)
+    value = filled.local("variant_data", evaluate(filled, child(2)), "Data.")
+    require(filled, equal(slot(TYPE), data), arg("node"), "the variant value has an incompatible type")
+    puts(filled, arg("out"), "    v")
+    number(filled, arg("out"), temporary)
+    puts(filled, arg("out"), ".as.f")
+    number(filled, arg("out"), index)
+    puts(filled, arg("out"), " = ")
+    filled.do("append", arg("out"), value)
+    puts(filled, arg("out"), ";\n")
     set_slot(b, TYPE, built)
     b.give(call("name_text", t("v"), temporary))
 
@@ -1348,7 +1435,8 @@ def aggregate_functions(p):
     writing.assign(replacement, call("control_argument", arg("s"), arg("given"), i(2), definitions["field"]))
     value = b.local("accessed", evaluate(b, source), "Aggregate value.")
     accessed = b.local("accessed_type", slot(TYPE), "Type of the value.")
-    require(b, call("is_aggregate", accessed), arg("given"), "an aggregate value is required")
+    require(b, both(call("is_aggregate", accessed), not_(call("is_variant", arg("s"), accessed))), arg("given"),
+            "an aggregate value is required")
     index = b.local("field_index", i(0), "Position of the field.")
     named, numbered = b.when(equal(call("kind_of", arg("s"), index_node), i(int(K.RECORD_FIELD))))
     named.do("check_node", arg("s"), index_node, i(int(K.RECORD_FIELD)))
@@ -2011,6 +2099,82 @@ def statement_functions(p):
     b.do("truncate", slot(LOCALS), kept)
     b.give(i(0))
 
+    b = p.function("match_statement", "Compile a match on the case of a variant.", (STATE, NODE, *CONTEXT))
+    count = b.local("match_edges", call("edge_count", arg("s"), arg("node")), "Value and arms.")
+    require(b, count, arg("node"), "the match has no value")
+    b.do("check_node", arg("s"), arg("node"), i(int(K.MATCH)))
+    at = b.local("match_checked", i(0), "Edge being checked.")
+    loop = b.loop(less(at, count))
+    loop.do("check_edge", arg("s"), arg("node"), at, i(CONTAINMENT))
+    loop.assign(at, add(at, i(1)))
+    value = b.local("matched", call(
+        "expression", arg("s"), call("child", arg("s"), arg("node"), i(0)), arg("parameters"), arg("out"),
+        arg("function"), i(0)), "Matched value.")
+    matched = b.local("matched_type", slot(TYPE), "Variant type.")
+    require(b, call("is_variant", arg("s"), matched), arg("node"), "match requires a variant value")
+    cases = b.local("case_count", call("edge_count", arg("s"), matched), "Number of cases.")
+    temporary = b.local("match_temporary", call("new_temporary", arg("s")), "Temporary.")
+    puts(b, arg("out"), "    ")
+    b.do("type_name", arg("out"), matched)
+    puts(b, arg("out"), " v")
+    number(b, arg("out"), temporary)
+    puts(b, arg("out"), " = ")
+    b.do("append", arg("out"), value)
+    puts(b, arg("out"), ";\n    switch (v")
+    number(b, arg("out"), temporary)
+    puts(b, arg("out"), ".tag) {\n")
+    handled = b.local("handled_cases", call("vector", i(0)), "Cases with an arm.")
+    at = b.local("arm_at", i(1), "Arm being compiled.")
+    loop = b.loop(less(at, count))
+    arm = loop.local("match_arm", call("child", arg("s"), arg("node"), at), "Arm.")
+    parts = loop.local("arm_edges", call("edge_count", arg("s"), arm), "Case, binding and body.")
+    body_kind = loop.local("body_edge", i(0), "Kind of the third edge, or 0.")
+    binding, _ = loop.when(equal(parts, i(3)))
+    binding.assign(body_kind, i(CONTAINMENT))
+    loop.do("shape", arg("s"), arm, i(int(K.MATCH_ARM)), i(REFERENCE), i(CONTAINMENT), body_kind)
+    case = loop.local("arm_case", call("child", arg("s"), arm, i(0)), "Case.")
+    index = loop.local("arm_index", call("case_index", arg("s"), matched, case), "Position of the case.")
+    require(loop, less(i(-1), index), arm, "this is not a case of the type")
+    require(loop, not_(call("holds", handled, case)), arg("node"), "a case is handled twice")
+    loop.do("push", handled, case)
+    last, numbered_case = loop.when(equal(at, cases))
+    puts(last, arg("out"), "    default: {\n")
+    puts(numbered_case, arg("out"), "    case INT64_C(")
+    number(numbered_case, arg("out"), index)
+    puts(numbered_case, arg("out"), "): {\n")
+    kept = loop.local("arm_kept", call("size", slot(LOCALS)), "Variables in scope before the arm.")
+    bound, _ = loop.when(equal(parts, i(3)))
+    variable = bound.local("bound_variable", call("child", arg("s"), arm, i(1)), "Variable for the data.")
+    bound.do("shape", arg("s"), variable, i(int(K.VARIABLE)), i(REFERENCE), i(0), i(0))
+    require(bound, equal(call("type_of", arg("s"), variable), call("field_type", arg("s"), matched, index)), arm,
+            "the variable must have the type of the case data")
+    kind = bound.local("bound_type", call("value_type", arg("s"), variable), "Type of the variable.")
+    require(bound, not_(call("holds", slot(DECLARED), variable)), variable, "the variable is declared twice")
+    bound.do("push", slot(DECLARED), variable)
+    bound.do("push", slot(LOCALS), variable)
+    puts(bound, arg("out"), "    ")
+    bound.do("type_name", arg("out"), kind)
+    puts(bound, arg("out"), " ")
+    bound.do("named", arg("out"), t("local_"), variable)
+    puts(bound, arg("out"), " = v")
+    number(bound, arg("out"), temporary)
+    puts(bound, arg("out"), ".as.f")
+    number(bound, arg("out"), index)
+    puts(bound, arg("out"), ";\n    (void)")
+    bound.do("named", arg("out"), t("local_"), variable)
+    puts(bound, arg("out"), ";\n")
+    nested(loop, call("child", arg("s"), arm, sub(parts, i(1))))
+    loop.do("truncate", slot(LOCALS), kept)
+    puts(loop, arg("out"), "    } break;\n")
+    loop.assign(at, add(at, i(1)))
+    at = b.local("covered_at", i(0), "Case being looked for.")
+    loop = b.loop(less(at, cases))
+    require(loop, call("holds", handled, call("child", arg("s"), matched, at)), arg("node"),
+            "the match does not handle every case")
+    loop.assign(at, add(at, i(1)))
+    puts(b, arg("out"), "    }\n")
+    b.give(i(0))
+
     def enter_frame(b, kind, number_):
         saved = [b.local(f"outer_{index}", slot(index), "Value for the enclosing cleanup.")
                  for index in FRAME_SLOTS]
@@ -2101,6 +2265,9 @@ def statement_functions(p):
         chosen, _ = b.when(equal(kind, i(int(node_kind))))
         chosen.do(name, arg("s"), arg("node"), arg("parameters"), arg("out"), arg("function"))
         chosen.give(i(0))
+    matching, _ = b.when(equal(kind, i(int(K.MATCH))))
+    matching.do("match_statement", arg("s"), arg("node"), *context())
+    matching.give(i(0))
     needs, _ = b.when(either(equal(kind, i(int(K.REQUIRE))), equal(kind, i(int(K.CHECKED_FUNCTION_CALL)))))
     checked = needs.local("checked", call(
         "expression", arg("s"), arg("node"), arg("parameters"), arg("out"), arg("function"), i(0)), "Value.")
@@ -2254,10 +2421,28 @@ def program_functions(p):
                    (STATE, OUT, ("type", INT, "Aggregate type.")))
     puts(b, arg("out"), "typedef struct { ")
     count = b.local("member_count", call("edge_count", arg("s"), arg("type")), "Number of fields.")
-    empty, _ = b.when(equal(count, i(0)))
+    variant, record = b.when(call("is_variant", arg("s"), arg("type")))
+    puts(variant, arg("out"), "int64_t tag;")
+    member = variant.local("case_at", i(0), "Case being declared.")
+    written = variant.local("data_written", i(0), "Whether a case had data.")
+    cases = variant.loop(less(member, count))
+    data = cases.local("member_type", call("field_type", arg("s"), arg("type"), member), "Data type, or 0.")
+    held, _ = cases.when(data)
+    first, later = held.when(not_(written))
+    puts(first, arg("out"), " union { ")
+    puts(later, arg("out"), " ")
+    held.assign(written, i(1))
+    held.do("type_name", arg("out"), data)
+    puts(held, arg("out"), " f")
+    number(held, arg("out"), member)
+    puts(held, arg("out"), ";")
+    cases.assign(member, add(member, i(1)))
+    closed, _ = variant.when(written)
+    puts(closed, arg("out"), " } as;")
+    empty, _ = record.when(equal(count, i(0)))
     puts(empty, arg("out"), "unsigned char _empty;")
-    member = b.local("member_at", i(0), "Field being declared.")
-    fields = b.loop(less(member, count))
+    member = record.local("member_at", i(0), "Field being declared.")
+    fields = record.loop(less(member, count))
     between, _ = fields.when(member)
     puts(between, arg("out"), " ")
     fields.do("type_name", arg("out"), call("field_type", arg("s"), arg("type"), member))
@@ -2614,12 +2799,18 @@ def library_functions(p):
     definitions = b.local("public_parameters", call("parameter_list", arg("s"), arg("node")), "Definitions.")
     at = b.local("public_at", i(0), "Argument being checked.")
     loop = b.loop(less(at, call("edge_count", arg("s"), definitions)))
-    handle, _ = loop.when(call("contains_handle", arg("s"), call(
-        "type_of", arg("s"), call("child", arg("s"), definitions, at))))
+    taken = loop.local("public_type", call("type_of", arg("s"), call("child", arg("s"), definitions, at)),
+                       "Parameter type.")
+    require(loop, not_(call("contains_variant", arg("s"), taken)), arg("node"),
+            "variant types cannot cross library boundaries yet")
+    handle, _ = loop.when(call("contains_handle", arg("s"), taken))
     handle.do("require_version", arg("s"), arg("node"), i(22))
     loop.assign(at, add(at, i(1)))
-    handle, _ = b.when(call("contains_handle", arg("s"), call(
-        "result_type", arg("s"), call("child", arg("s"), arg("node"), i(0)))))
+    result = b.local("public_result", call("result_type", arg("s"), call("child", arg("s"), arg("node"), i(0))),
+                     "Result type.")
+    require(b, not_(call("contains_variant", arg("s"), result)), arg("node"),
+            "variant types cannot cross library boundaries yet")
+    handle, _ = b.when(call("contains_handle", arg("s"), result))
     handle.do("require_version", arg("s"), arg("node"), i(22))
     b.give(i(0))
 

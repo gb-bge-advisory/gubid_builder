@@ -9,7 +9,7 @@ from gubid.spec import BUILTINS, NodeKind
 from scripts.generate_inspector import BYTES, INT, TEXT, add, arg, call, equal, i, less, sub, t
 from scripts.graph_apply_common import (ARRAY, G, IDSET, INDEX, INLINE, NODE_, NUMBER, OBJECT, ORIGIN, OPS,
                                         STRING, TABLES, both, bytes_, copy_node, ctx, doc, either, fail, get,
-                                        join, kind_of, ne, new_int, new_string, not_, push, put_ctx,
+                                        join, kind_of, ne, new_int, new_string, not_, number, push, put_ctx,
                                         put_member, refuse_if, require, size, text_of_node)
 
 
@@ -286,6 +286,8 @@ def sugar(p):
     builder("ga_sugar_file_scope", "file_scope")
     builder("ga_sugar_aggregate_type", "aggregate_type")
     builder("ga_sugar_aggregate_value", "aggregate_value")
+    for operation in ("variant_type", "variant_value", "match"):
+        builder(f"ga_sugar_{operation}", operation)
     builder("ga_sugar_present", "optional_file_present")
     builder("ga_sugar_optional", "optional_file_get")
     builder("ga_sugar_get", "aggregate_get")
@@ -511,6 +513,95 @@ def sugar_values(p):
         b.give(i(0))
 
 
+def _variant_items(b, name, field):
+    """Require a nonempty list of objects and return it."""
+    op = arg("node")
+    items = b.local("items", get(op, field), "Items.")
+    message = f"{name} {field} must be a nonempty list of objects"
+    require(b, equal(kind_of(items), i(ARRAY)), message)
+    child = b.local("child", call("json_first", doc(), items), "Item.")
+    require(b, child, message)
+    loop = b.loop(child)
+    require(loop, equal(kind_of(child), i(OBJECT)), message)
+    loop.assign(child, call("json_next", doc(), child))
+    b.assign(child, call("json_first", doc(), items))
+    return child
+
+
+def _plain_node(b, variable, alias, kind, source=None):
+    made = new_op(b, variable, "node")
+    members(b, made, as_=alias, kind=new_int(i(int(kind))))
+    if source is not None:
+        copy_members(b, source, made, "intention")
+    return made
+
+
+def sugar_variants(p):
+    op = arg("node")
+
+    def alias():
+        return copy_node(get(op, "as"))
+
+    b = builder_function(p, "ga_sugar_variant_type", "Expand a variant type and its cases.")
+    check(b, op, ("op", "as", "cases"), ("intention",))
+    emit(b, _plain_node(b, "made", alias(), NodeKind.VARIANT_TYPE, op))
+    child = _variant_items(b, "variant_type", "cases")
+    at = b.local("at", i(0), "Index.")
+    loop = b.loop(child)
+    check(loop, child, ("as", "name"), ("type", "intention"))
+    field = _plain_node(loop, "field", copy_node(get(child, "as")), NodeKind.RECORD_FIELD, child)
+    members(loop, field, value=copy_node(get(child, "name")))
+    emit(loop, field)
+    typed, _ = loop.when(get(child, "type"))
+    _edge(typed, copy_node(get(child, "as")), copy_node(get(child, "type")), 2, i(0))
+    _edge(loop, alias(), copy_node(get(child, "as")), 2, at)
+    loop.assign(at, add(at, i(1)))
+    loop.assign(child, call("json_next", doc(), child))
+    b.give(i(0))
+
+    b = builder_function(p, "ga_sugar_variant_value", "Expand a variant value.")
+    check(b, op, ("op", "as", "type", "case"), ("value", "intention"))
+    emit(b, _plain_node(b, "made", alias(), NodeKind.VARIANT_VALUE, op))
+    _edge(b, alias(), copy_node(get(op, "type")), 2, i(0))
+    _edge(b, alias(), copy_node(get(op, "case")), 2, i(1))
+    given, _ = b.when(get(op, "value"))
+    _edge(given, alias(), copy_node(get(op, "value")), 1, i(2))
+    b.give(i(0))
+
+    b = builder_function(p, "ga_sugar_match", "Expand a match and its arms.")
+    check(b, op, ("op", "as", "value", "cases", "block", "position"), ("intention",))
+    emit(b, _plain_node(b, "made", alias(), NodeKind.MATCH, op))
+    _edge(b, alias(), copy_node(get(op, "value")), 1, i(0))
+    child = _variant_items(b, "match", "cases")
+    scope = b.local("scope", bytes_(""), "Name of the match.", BYTES)
+    string, _ = b.when(equal(kind_of(get(op, "as")), i(STRING)))
+    string.assign(scope, text_of_node(get(op, "as")))
+    at = b.local("at", i(0), "Index.")
+    loop = b.loop(child)
+    check(loop, child, ("case", "body"), ("as", "type", "intention"))
+    bound = loop.local("bound", ne(get(child, "as"), i(0)), "Whether the data is bound.")
+    require(loop, equal(bound, ne(get(child, "type"), i(0))),
+            "A match case needs both 'as' and 'type' to bind its data")
+    arm = loop.local("arm", join("__gubid_arm_", scope, "_", number(at)), "Alias of the arm.", BYTES)
+    taken = loop.loop(call("ga_used", arg("g"), arm))
+    taken.assign(arm, join(arm, "_"))
+    emit(loop, _plain_node(loop, "arm_node", new_string(arm), NodeKind.MATCH_ARM))
+    _edge(loop, alias(), new_string(arm), 1, add(at, i(1)))
+    _edge(loop, new_string(arm), copy_node(get(child, "case")), 2, i(0))
+    then, _ = loop.when(bound)
+    emit(then, _plain_node(then, "variable", copy_node(get(child, "as")), NodeKind.VARIABLE, child))
+    _edge(then, copy_node(get(child, "as")), copy_node(get(child, "type")), 2, i(0))
+    _edge(then, new_string(arm), copy_node(get(child, "as")), 1, i(1))
+    _edge(loop, new_string(arm), copy_node(get(child, "body")), 1, add(i(1), bound))
+    loop.assign(at, add(at, i(1)))
+    loop.assign(child, call("json_next", doc(), child))
+    made = new_op(b, "placed", "edge")
+    members(b, made, source=copy_node(get(op, "block")), target=alias(), kind=new_int(i(1)),
+            position=copy_node(get(op, "position")))
+    emit(b, made)
+    b.give(i(0))
+
+
 def sugar_calls(p):
     op = arg("node")
     b = builder_function(p, "ga_sugar_return", "Expand a return into a call of a ghost function.")
@@ -564,4 +655,5 @@ def expansion_functions(p):
     sugar_bindings(p)
     sugar_scopes(p)
     sugar_values(p)
+    sugar_variants(p)
     sugar_calls(p)

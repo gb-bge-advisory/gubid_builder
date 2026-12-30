@@ -215,6 +215,8 @@ VERSION_REQUIREMENTS = (
     (24, _ids(*_FLOAT64_NAMES), "float64 requires language registry version 24"),
 )
 _NAMED_FIELD_VERSION = 25
+_VARIANT_VERSION = 26
+_VARIANT_KINDS = (K.VARIANT_TYPE, K.VARIANT_VALUE, K.MATCH, K.MATCH_ARM)
 
 BUILTIN_KINDS = {
     **dict.fromkeys(_ids("int64_type", "text_type", "bytes_type", "numeric_buffer_handle_type",
@@ -314,6 +316,8 @@ class _Compiler:
         self.aggregate_members = {}
         self.aggregate_depths = {}
         self.aggregate_field_counts = {}
+        # Variant types are also in the aggregate tables, which hold their case data types.
+        self.variant_cases = {}
         self.parameters = {}
         self.locals = {}
         self.declared_locals = set()
@@ -335,6 +339,8 @@ class _Compiler:
         kind, active = self.nodes[node_id]
         if expected == K.RECORD_FIELD and self.language_version < _NAMED_FIELD_VERSION:
             raise CompileError("Named fields require language registry version 25")
+        if expected in _VARIANT_KINDS and self.language_version < _VARIANT_VERSION:
+            raise CompileError("Variants require language registry version 26")
         if self.language_version < 4 and node_id in {
             BUILTINS["bytes_type"], BUILTINS["bounds_exception"],
             BUILTINS["binary_format_exception"], BUILTINS["numeric_range_exception"],
@@ -373,7 +379,8 @@ class _Compiler:
                 raise CompileError("Aggregate handle fields require language registry version 17")
             self.leaf(type_id, K.BUILTIN_TYPE)
             return
-        if self.nodes[type_id][0] == K.AGGREGATE_TYPE:
+        kind = self.nodes[type_id][0]
+        if kind in (K.AGGREGATE_TYPE, K.VARIANT_TYPE):
             if self.language_version < 14:
                 raise CompileError("Aggregates require language registry version 14")
             visiting = set() if visiting is None else visiting
@@ -387,11 +394,17 @@ class _Compiler:
                 raise CompileError(f"Aggregate type {type_id} has a recursive value definition")
             if len(visiting) >= 100:
                 raise CompileError("Aggregate type nesting exceeds the prototype limit of 100")
-            self.node(type_id, K.AGGREGATE_TYPE)
+            self.node(type_id, kind)
             members = self.children(type_id)
             self.children(type_id, (REFERENCE,) * len(members))
             names = set()
-            fields = [self.field_type(type_id, member, names) for member in members]
+            if kind == K.VARIANT_TYPE:
+                if not members:
+                    raise CompileError(f"Variant type {type_id} has no cases")
+                cases = tuple(self.case_type(type_id, member, names) for member in members)
+                fields = [case for case in cases if case is not None]
+            else:
+                fields = [self.field_type(type_id, member, names) for member in members]
             visiting.add(type_id)
             for field in fields:
                 self.value_type(field, visiting)
@@ -404,6 +417,8 @@ class _Compiler:
             self.aggregate_depths[type_id] = 1 + max(
                 (self.aggregate_depths.get(field, 0) for field in fields), default=0)
             self.aggregate_field_counts[type_id] = expanded
+            if kind == K.VARIANT_TYPE:
+                self.variant_cases[type_id] = cases
             return
         if type_id not in (BUILTINS["int64_type"], BUILTINS["text_type"], BUILTINS["bytes_type"],
                            BUILTINS["float64_type"]):
@@ -427,6 +442,113 @@ class _Compiler:
             raise CompileError(f"Aggregate type {type_id} has two fields named {name!r}")
         names.add(name)
         return field_type
+
+    def case_type(self, type_id, member, names):
+        """Return the data type of a variant case, or None for a case without data."""
+        self.node(member, K.RECORD_FIELD)
+        targets = self.children(member)
+        self.children(member, (REFERENCE,) * min(len(targets), 1))
+        name = self.text_constants.get(member)
+        if not name:
+            raise CompileError(f"Case {member} has no name")
+        if name in names:
+            raise CompileError(f"Variant type {type_id} has two cases named {name!r}")
+        names.add(name)
+        return targets[0] if targets else None
+
+    def variant_value(self, node_id, depth):
+        self.node(node_id, K.VARIANT_VALUE)
+        children = self.children(node_id)
+        if len(children) not in (2, 3):
+            raise CompileError(f"Variant value {node_id} has an unsupported edge shape")
+        self.children(node_id, (REFERENCE, REFERENCE, CONTAINMENT)[:len(children)])
+        type_id, case = children[:2]
+        self.value_type(type_id)
+        if type_id not in self.variant_cases:
+            raise CompileError(f"Variant value {node_id} requires a variant type")
+        members = self.aggregate_members[type_id]
+        if case not in members:
+            raise CompileError(f"Variant value {node_id}: {case} is not a case of type {type_id}")
+        index = members.index(case)
+        data_type = self.variant_cases[type_id][index]
+        if (data_type is None) != (len(children) == 2):
+            raise CompileError(f"Variant value {node_id}: the case "
+                               + ("has no data" if data_type is None else "needs a value"))
+        temporary = f"v{self.next_temp}"
+        self.next_temp += 1
+        self.lines.append(f"    {self.c_type(type_id)} {temporary} = {{0}};")
+        self.lines.append(f"    {temporary}.tag = INT64_C({index});")
+        if data_type is not None:
+            value, actual_type = self.expression(children[2], depth + 1)
+            if actual_type != data_type:
+                raise CompileError(f"Variant value {node_id} has an incompatible type: expression {children[2]}, "
+                                   f"expected type {data_type}, got {actual_type}")
+            self.lines.append(f"    {temporary}.as.f{index} = {value};")
+        return temporary, type_id
+
+    def match(self, node_id, ghost, ghost_arguments, depth):
+        self.node(node_id, K.MATCH)
+        children = self.children(node_id)
+        if not children:
+            raise CompileError(f"Match {node_id} has no value")
+        self.children(node_id, (CONTAINMENT,) * len(children))
+        value_node, *arms = children
+        value, type_id = self.expression(value_node)
+        if type_id not in self.variant_cases:
+            raise CompileError(f"Match {node_id} requires a variant value, got type {type_id}")
+        members = self.aggregate_members[type_id]
+        temporary = f"v{self.next_temp}"
+        self.next_temp += 1
+        self.lines.extend([f"    {self.c_type(type_id)} {temporary} = {value};",
+                           f"    switch ({temporary}.tag) {{"])
+        handled = set()
+        for position, arm in enumerate(arms):
+            self.node(arm, K.MATCH_ARM)
+            parts = self.children(arm)
+            if len(parts) not in (2, 3):
+                raise CompileError(f"Match arm {arm} has an unsupported edge shape")
+            self.children(arm, (REFERENCE, *(CONTAINMENT,) * (len(parts) - 1)))
+            case = parts[0]
+            if case not in members:
+                raise CompileError(f"Match arm {arm}: {case} is not a case of type {type_id}")
+            if case in handled:
+                raise CompileError(f"Match {node_id} handles a case twice: {self.text_constants[case]!r}")
+            handled.add(case)
+            index = members.index(case)
+            self.lines.append("    default: {" if position == len(members) - 1
+                              else f"    case INT64_C({index}): {{")
+            previous_locals = self.locals.copy()
+            if len(parts) == 3:
+                variable = parts[1]
+                self.node(variable, K.VARIABLE)
+                variable_type, = self.children(variable, (REFERENCE,))
+                if variable_type != self.variant_cases[type_id][index]:
+                    raise CompileError(f"Match arm {arm}: variable {variable} must have the type of the case data")
+                self.value_type(variable_type)
+                if variable in self.declared_locals:
+                    raise CompileError(f"Variable {variable} is declared more than once")
+                self.declared_locals.add(variable)
+                self.locals[variable] = variable_type
+                self.lines.extend([f"    {self.c_type(variable_type)} local_{variable} = {temporary}.as.f{index};",
+                                   f"    (void)local_{variable};"])
+            self.block(parts[-1], ghost, ghost_arguments, depth + 1)
+            self.locals = previous_locals
+            self.lines.extend(["    } break;"])
+        missing = [self.text_constants[case] for case in members if case not in handled]
+        if missing:
+            raise CompileError(f"Match {node_id} does not handle: {', '.join(missing)}")
+        self.lines.append("    }")
+
+    def typedef(self, type_id):
+        fields = self.aggregate_types[type_id]
+        if type_id in self.variant_cases:
+            data = " ".join(f"{self.c_type(field)} f{index};"
+                            for index, field in enumerate(self.variant_cases[type_id]) if field is not None)
+            body = "int64_t tag;" + (f" union {{ {data} }} as;" if data else "")
+        else:
+            body = (" ".join(f"{self.c_type(field)} f{index};" for index, field in enumerate(fields))
+                    or "unsigned char _empty;")
+        return f"typedef struct {{ {body} }} gubid_aggregate_{type_id};\n"
 
     def typed_definition(self, node_id, kind):
         self.node(node_id, kind)
@@ -490,7 +612,7 @@ class _Compiler:
             self.children(node_id, (REFERENCE,) + (CONTAINMENT,) * (len(children) - 1))
             type_id, *expressions = children
             self.value_type(type_id)
-            if type_id not in self.aggregate_types:
+            if type_id not in self.aggregate_types or type_id in self.variant_cases:
                 raise CompileError(f"Aggregate value {node_id} requires an aggregate type")
             fields = self.aggregate_types[type_id]
             if len(fields) != len(expressions):
@@ -507,6 +629,8 @@ class _Compiler:
                                        f"expression {expression}, expected type {field_type}, got {actual_type}")
                 self.lines.append(f"    {temporary}.f{index} = {value};")
             return temporary, type_id
+        if kind == K.VARIANT_VALUE:
+            return self.variant_value(node_id, depth)
         if kind == K.VARIABLE_VALUE:
             if self.language_version < 5:
                 raise CompileError("Variables require language registry version 5")
@@ -625,7 +749,7 @@ class _Compiler:
                      ("aggregate_get_value_argument", "aggregate_get_index_argument"))
             operands = self.control_arguments(argument_list, names)
             aggregate, type_id = self.expression(operands[0], depth + 1)
-            if type_id not in self.aggregate_types:
+            if type_id not in self.aggregate_types or type_id in self.variant_cases:
                 raise CompileError(f"Call {node_id} requires an aggregate value, got type {type_id}")
             index_node = operands[1]
             fields = self.aggregate_types[type_id]
@@ -899,6 +1023,8 @@ class _Compiler:
                 BUILTINS["bytes_type"]: "gubid_bytes", BUILTINS["float64_type"]: "double"}[type_id]
 
     def signature_type(self, type_id):
+        if type_id in self.variant_cases:
+            raise CompileError("Variant types cannot cross library boundaries yet")
         if type_id in self.aggregate_types:
             return ("aggregate", tuple(self.signature_type(field) for field in self.aggregate_types[type_id]))
         return type_id
@@ -1254,6 +1380,9 @@ class _Compiler:
                     self.lines.append(f"    local_{variable} = {value};")
                 self.lines.append(f"    (void)local_{variable};")
                 continue
+            if kind == K.MATCH:
+                self.match(statement, ghost, ghost_arguments, depth)
+                continue
             self.node(statement, K.FUNCTION_CALL)
             target, argument_list = self.children(statement, (REFERENCE, CONTAINMENT))
             if target == ghost:
@@ -1507,13 +1636,7 @@ static int gubid_add(int64_t a, int64_t b, int64_t *result) {
             + ("#include <stdlib.h>\n" if self.unimplemented else "")
             + "typedef struct { const unsigned char *data; size_t length; } gubid_text;\n"
             + "typedef struct { const unsigned char *data; size_t length; } gubid_bytes;\n"
-            + "".join(
-                "typedef struct { "
-                + (" ".join(f"{self.c_type(field)} f{index};" for index, field in enumerate(fields))
-                   if fields else "unsigned char _empty;")
-                + f" }} gubid_aggregate_{type_id};\n"
-                for type_id, fields in self.aggregate_types.items()
-            )
+            + "".join(self.typedef(type_id) for type_id in self.aggregate_types)
             + helper + matcher + "\n" + external_prototypes + prototypes + "\n" + functions
         )
 
@@ -1566,6 +1689,8 @@ static int gubid_add(int64_t a, int64_t b, int64_t *result) {
                 raise CompileError(f"Public function {node_id} has no external ID")
             self.function(node_id)
             signature = [self.definition_types[item] for item in self.signatures[node_id]]
+            for item in (*signature, self.return_types[node_id]):
+                self.signature_type(item)
             if (self.language_version < 22
                     and any(self.contains_handle(item) for item in (*signature, self.return_types[node_id]))):
                 raise CompileError("Handle library signatures require language registry version 22")
@@ -1608,13 +1733,7 @@ static int gubid_add(int64_t a, int64_t b, int64_t *result) {
                 f"\n/* Export {external_id}. */{comment(node_id)}\n"
                 f"int64_t gubid_lib_{self.library_id}_fn_{external_id}({parameters}\n"
                 f"    {self.c_type(self.return_types[node_id])} *result);\n")
-        aggregates = "".join(
-            "typedef struct { "
-            + (" ".join(f"{self.c_type(field)} f{index};"
-                        for index, field in enumerate(self.aggregate_types[type_id]))
-               or "unsigned char _empty;")
-            + f" }} gubid_aggregate_{type_id};\n"
-            for type_id in needed)
+        aggregates = "".join(self.typedef(type_id) for type_id in needed)
         errors = "".join(
             f"     {value} {name.removesuffix('_exception').replace('_', ' ')}\n"
             for value, name in sorted((value, name) for name, value in BUILTINS.items()
