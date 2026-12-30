@@ -407,6 +407,11 @@ imported with `standard_function`:
 | 5 | `() -> text` all of standard input |
 | 6 | `(int64) -> text` decimal form of a number |
 | 7 | `(text) -> int64` number read from decimal text |
+| 17 | `() -> text` next line of standard input, with its `\n`; empty text at the end of input |
+
+An interactive program writes its prompt with 3, reads with 17 until the text
+is empty, and drops the last byte (`\n`) of a line with 3:5. A line without one
+can only be the last of a piped input.
 
 Without this library the program prints the value its entry returns. A program
 that imports it writes its own output, and the value returned is its exit

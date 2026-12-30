@@ -5,6 +5,7 @@
 #include <stdint.h>
 #include <stddef.h>
 #include <inttypes.h>
+#include <limits.h>
 #include <math.h> /* isfinite and signbit are macros; no libm needed */
 #include <stdio.h>
 #include <stdlib.h>
@@ -193,7 +194,67 @@ static void binary_mode(FILE *file) {
 #endif
 }
 
+#ifdef _WIN32
+/* A console takes UTF-16; bytes written to it would be read in its code page. */
+static int console_write(HANDLE console, gubid_text text) {
+    if (text.length > INT_MAX) return 0;
+    int count = MultiByteToWideChar(CP_UTF8, 0, (const char *)text.data, (int)text.length, NULL, 0);
+    WCHAR *wide = count > 0 ? malloc((size_t)count * sizeof(WCHAR)) : NULL;
+    if (!wide) return 0;
+    MultiByteToWideChar(CP_UTF8, 0, (const char *)text.data, (int)text.length, wide, count);
+    DWORD written = 0, total = 0;
+    while (total < (DWORD)count && WriteConsoleW(console, wide + total, (DWORD)count - total, &written, NULL))
+        total += written;
+    free(wide);
+    return total == (DWORD)count;
+}
+
+/* A line typed at a console, as UTF-8; Ctrl-Z at its start ends the input. */
+static int64_t console_line(HANDLE console, gubid_text *result) {
+    WCHAR *wide = NULL, unit = 0;
+    size_t used = 0, capacity = 0;
+    DWORD read = 0;
+    while (unit != L'\n') {
+        if (!ReadConsoleW(console, &unit, 1, &read, NULL)) {
+            free(wide);
+            return IO_ERROR;
+        }
+        if (!read || (!used && unit == 26)) break;
+        if (unit == L'\r') continue;
+        if (used == capacity) {
+            capacity = capacity ? capacity * 2 : 128;
+            WCHAR *larger = capacity > INT_MAX / 4 ? NULL : realloc(wide, capacity * sizeof(WCHAR));
+            if (!larger) {
+                free(wide);
+                return ALLOCATION;
+            }
+            wide = larger;
+        }
+        wide[used++] = unit;
+    }
+    if (!used) {
+        free(wide);
+        unsigned char *empty = malloc(1);
+        return empty ? keep(empty, 0, result) : ALLOCATION;
+    }
+    int length = WideCharToMultiByte(CP_UTF8, 0, wide, (int)used, NULL, 0, NULL, NULL);
+    unsigned char *data = length > 0 ? malloc((size_t)length) : NULL;
+    if (data) WideCharToMultiByte(CP_UTF8, 0, wide, (int)used, (char *)data, length, NULL, NULL);
+    free(wide);
+    return data ? keep(data, (size_t)length, result) : ALLOCATION;
+}
+#endif
+
 static int64_t write_stream(FILE *file, gubid_text text, int64_t *result) {
+#ifdef _WIN32
+    HANDLE handle = (HANDLE)_get_osfhandle(_fileno(file));
+    DWORD mode;
+    if (text.length && GetConsoleMode(handle, &mode)) {
+        if (fflush(file) || !console_write(handle, text)) return IO_ERROR;
+        *result = (int64_t)text.length;
+        return 0;
+    }
+#endif
     binary_mode(file);
     if (text.length && fwrite(text.data, 1, text.length, file) != text.length) return IO_ERROR;
     if (fflush(file)) return IO_ERROR;
@@ -753,4 +814,37 @@ int64_t gubid_lib_84_fn_11(gubid_bytes command, gubid_text *result) {
         return status;
     }
     return keep(data, length, result);
+}
+
+/* The next line of standard input with its "\n"; empty text at the end of the input. */
+int64_t gubid_lib_84_fn_17(gubid_text *result) {
+#ifdef _WIN32
+    DWORD mode;
+    HANDLE input = (HANDLE)_get_osfhandle(_fileno(stdin));
+    if (GetConsoleMode(input, &mode)) return console_line(input, result);
+#endif
+    binary_mode(stdin);
+    size_t used = 0, capacity = 128;
+    unsigned char *data = malloc(capacity);
+    if (!data) return ALLOCATION;
+    int next;
+    while ((next = getc(stdin)) != EOF) {
+        if (used == capacity) {
+            unsigned char *larger = capacity > SIZE_MAX / 2 ? NULL : realloc(data, capacity * 2);
+            if (!larger) {
+                free(data);
+                return ALLOCATION;
+            }
+            data = larger;
+            capacity *= 2;
+        }
+        if (next == '\n' && used && data[used - 1] == '\r') used--;
+        data[used++] = (unsigned char)next;
+        if (next == '\n') break;
+    }
+    if (ferror(stdin)) {
+        free(data);
+        return IO_ERROR;
+    }
+    return keep(data, used, result);
 }

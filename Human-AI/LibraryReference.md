@@ -414,6 +414,7 @@ Call an operation as `library:operation` (for example 6:28).
 | 14 | `(text) -> float64` | Read a decimal number with optional sign, fraction and exponent; reject anything else or a value too large. |
 | 15 | `(bytes, text, text) -> int64` | Run a program like operation 8 inside a directory and write its standard output and standard error to a new or replaced file. |
 | 16 | `() -> text` | Return the absolute path of the running program. |
+| 17 | `() -> text` | Read the next line of standard input, with its newline; empty text at the end of the input. |
 
 ## Library 85 (`float64.c`)
 

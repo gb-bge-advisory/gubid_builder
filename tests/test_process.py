@@ -7,6 +7,8 @@ import sys
 import tempfile
 import unittest
 
+from tests.seed import build_gubid
+
 ROOT = Path(__file__).resolve().parents[1]
 CC = shutil.which("cc") or shutil.which("gcc")
 AR = shutil.which("ar")
@@ -54,6 +56,51 @@ OPERATIONS = [
 
 @unittest.skipUnless(CC and AR, "C toolchain required")
 class ProcessLibraryTests(unittest.TestCase):
+    def test_program_reads_standard_input_line_by_line(self):
+        operations = [
+            {"op": "ensure_builtins", "ids": [1, 23]},
+            *({"op": "standard_function", "as": name, "library_id": 84, "external_id": number}
+              for name, number in (("output", 3), ("read_line", 17))),
+            {"op": "standard_function", "as": "size", "library_id": 3, "external_id": 3},
+            {"op": "standard_function", "as": "utf8", "library_id": 3, "external_id": 10},
+            {"op": "function", "as": "main", "body_as": "body", "return_as": "return",
+             "return_argument_as": "returned", "result_type": 1, "arguments": [], "intention": "Show each line.",
+             "result_intention": "Status.", "return_argument_intention": "Status."},
+            {"op": "local", "as": "line", "type": 5, "initial": {"call": "read_line", "args": []},
+             "block": "body", "position": 0, "intention": "Current line."},
+            {"op": "node", "as": "each", "kind": 4},
+            {"op": "while", "as": "loop", "body": "each", "break_as": "stop", "continue_as": "next",
+             "condition": {"greater": [{"call": "size", "args": [{"call": "utf8", "args": [{"var": "line"}]}]},
+                                       {"int": 0}]}, "block": "body", "position": 1},
+            {"op": "call_inferred", "as": "open", "function": "output", "arguments": [{"value": {"text": "["}}],
+             "block": "each", "position": 0},
+            {"op": "call_inferred", "as": "show", "function": "output", "arguments": [{"value": {"var": "line"}}],
+             "block": "each", "position": 1},
+            {"op": "call_inferred", "as": "close", "function": "output", "arguments": [{"value": {"text": "]"}}],
+             "block": "each", "position": 2},
+            {"op": "assign", "as": "advance", "variable": "line", "value": {"call": "read_line", "args": []},
+             "block": "each", "position": 3},
+            {"op": "return", "as": "done", "ghost": "return", "definition": "returned", "value": {"int": 0},
+             "block": "body", "position": 2},
+            {"op": "entry", "node": "main"},
+        ]
+        with tempfile.TemporaryDirectory() as directory:
+            tool = build_gubid(Path(directory, "tool"), cc=CC, ar=AR)
+
+            def gubid(*arguments):
+                subprocess.run([tool, *arguments], cwd=directory, check=True, capture_output=True)
+
+            gubid("store-init", "program")
+            Path(directory, "batch.json").write_text(json.dumps(
+                {"format": "gubid-graph-batch", "version": 1, "profile": "executable", "semantic": True,
+                 "operations": operations}), encoding="utf-8")
+            gubid("graph-apply", "program", "batch.json")
+            gubid("build", "program", "--name", "lines")
+            program = next(Path(directory, "build", "test-versions").glob("lines*"))
+            data = ("first\r\né 漢\n\n" + "x" * 5000 + "\nlast").encode()
+            done = subprocess.run([program], input=data, capture_output=True, check=True)
+            self.assertEqual(done.stdout, ("[first\n][é 漢\n][\n][" + "x" * 5000 + "\n][last]").encode())
+
     def test_program_reads_arguments_and_input_writes_streams_and_sets_exit_status(self):
         with tempfile.TemporaryDirectory() as directory:
             def gubid(*arguments):
