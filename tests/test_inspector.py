@@ -8,7 +8,9 @@ import sys
 import tempfile
 import unittest
 
+from tests.constants import PAGE_SIZE
 from tests.seed import build_gubid
+from tests.test_journal import journal_image
 from test_process import OPERATIONS
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -105,6 +107,32 @@ class InspectorTests(unittest.TestCase):
             self.assertIn("needs recovery", error)
             self.assertEqual(files(), {**before, journal: b"interrupted"})
             connection.close()
+
+    def test_check_recovers_an_interrupted_commit(self):
+        with tempfile.TemporaryDirectory() as directory:
+            program = build_gubid(Path(directory, "tool"), cc=CC, ar=AR)
+
+            def gubid(*arguments):
+                return subprocess.run([program, *arguments], cwd=directory, capture_output=True, text=True)
+
+            self.assertEqual(gubid("store-init", "program").returncode, 0)
+            state = json.loads(Path(directory, "program", "gubid-store.json").read_text(encoding="utf-8"))
+            database = Path(directory, "program", "code.gubid")
+            committed = database.read_bytes()
+            # A commit that stopped after overwriting page 1: the journal holds its old image.
+            pages = len(committed) // PAGE_SIZE
+            journal = Path(directory, "program", state["journal"])
+            journal.write_bytes(journal_image(state["identity"], pages, 1,
+                                              [(1, committed[PAGE_SIZE:2 * PAGE_SIZE])]))
+            database.write_bytes(committed[:PAGE_SIZE] + bytes(PAGE_SIZE) + committed[2 * PAGE_SIZE:])
+            refused = gubid("functions", "program")
+            self.assertEqual(refused.returncode, 1)
+            self.assertIn("run gubid check", refused.stdout + refused.stderr)
+            checked = gubid("check", "program")
+            self.assertEqual(checked.returncode, 0, checked.stderr)
+            self.assertEqual(database.read_bytes(), committed)
+            self.assertFalse(journal.exists())
+            self.assertEqual(gubid("functions", "program").returncode, 0)
 
 
 if __name__ == "__main__":

@@ -73,9 +73,10 @@ build/tool/test-versions/gubid inspect program 1000027    # one node, its value 
 
 `store-init`, `check` and `function-show` give the same database, result and
 text as `python3 -m gubid store-init`, `store-check` and `function-show`.
-`check`, `functions`, `function-show` and `inspect` never write. They fail if
-another process holds the database, and refuse a database left by an interrupted
-change until `store-check` has recovered it.
+`functions`, `function-show` and `inspect` never write. They fail if another
+process holds the database, and refuse a database left by an interrupted change.
+`check` recovers such a database (as `graph-apply`, `edit` and `import` also do
+before they write), then verifies it.
 
 `export` writes a database as interchange JSON to a new file, with the same bytes
 as `python3 -m gubid export`; this is the form programs take in Git. `import`

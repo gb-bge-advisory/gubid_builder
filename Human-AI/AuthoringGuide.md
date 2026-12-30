@@ -37,6 +37,8 @@ functions it calls and excluding what it catches itself. A third-party import
 does not publish its errors and shows `any of library N`.
 `PROGRAM` is a GUBID database directory; `store-init DIRECTORY` creates one. The
 commands keep their own caches inside it (`runtime/`, `snapshot/`); leave them.
+If a command reports that the database needs recovery, a change was interrupted:
+`gubid check PROGRAM` restores the last committed state.
 
 ## Change a program
 
