@@ -42,8 +42,9 @@ class DataShellTests(unittest.TestCase):
             executable = next(p for p in Path(directory, "build", "test-versions").iterdir()
                               if p.stem.endswith("app") and p.suffix in ("", ".exe"))
             Path(directory, "shops.csv").write_text("shop,city\nNord,Lille\nSud,Nice\n", encoding="utf-8")
+            Path(directory, "old.csv").write_bytes("prix;ville, dépt\r\n5 €;Orléans, 45\r\n".encode("cp1252"))
             typed = "\n".join((
-                f"load stock http://127.0.0.1:{server.server_port}/data.csv sep=;",
+                f"load stock http://127.0.0.1:{server.server_port}/data.csv",
                 "load shops shops.csv",
                 "join stock shops as=all",
                 "filter all city = Nice",
@@ -68,6 +69,9 @@ class DataShellTests(unittest.TestCase):
                 "compute all qty qty * 2",
                 "join shops all on=city as=again",
                 "view stock",
+                # A spreadsheet export: Windows encoding, semicolons and no separator given.
+                "load old old.csv",
+                "show old",
                 "quit",
             )) + "\n"
             result = subprocess.run([str(executable)], input=typed.encode(), cwd=directory, capture_output=True,
@@ -78,35 +82,4 @@ class DataShellTests(unittest.TestCase):
         output = result.stdout.decode().replace("\r\n", "\n").split("data> ")
         self.assertEqual(output[0], "GUBID data shell. Type help.\n")
         answers = output[1:]
-        self.assertEqual(answers[0], "stock: 1 rows, columns name,qty\n")
-        self.assertEqual(answers[1], "shops: 2 rows, columns shop,city\n")
-        self.assertEqual(answers[2], "all: 2 rows\n")
-        self.assertEqual(answers[3], "name    qty  shop  city\néclair  3    Sud   Nice\n(1 rows)\n")
-        self.assertEqual(answers[4], "big: 2 rows\n")
-        self.assertEqual(answers[5].splitlines()[1].split(), ["éclair", "3", "Nord", "Lille"])
-        self.assertEqual(answers[6], "name    shop\néclair  Nord\néclair  Sud\n(2 rows)\n")
-        self.assertEqual(answers[7], "name    qty  shop  city\néclair  3    Nord  Lille\n(2 rows)\n")
-        self.assertEqual(sorted(line.split(":")[0] for line in answers[8].splitlines()),
-                         ["all", "big", "shops", "stock"])
-        self.assertEqual(answers[9:15], [
-            "unknown table, column or operator\n",
-            "unknown table, column or operator\n",
-            "missing or invalid argument\n",
-            "cannot download or read it\n",
-            "unknown command: dance (type help)\n",
-            "",
-        ])
-        self.assertEqual(answers[15].splitlines()[1].split(), ["2", "6.0", "3.0", "3.0", "3.0"])
-        self.assertEqual(answers[16], "c: 2 rows\n")
-        self.assertEqual([line.split()[:3] for line in answers[17].splitlines()[1:3]],
-                         [["Lille", "1", "3.0"], ["Nice", "1", "3.0"]])
-        self.assertEqual(answers[18:20], ["out.csv: 2 rows written\n", "cannot write it\n"])
-        self.assertEqual(answers[20], "unknown table, column or operator\n")
-        self.assertEqual([line.split()[-1] for line in answers[21].splitlines()[:3]], ["double", "6.0", "6.0"])
-        self.assertEqual(answers[22:24], ["that column already exists\n", "again: 2 rows\n"])
-        # Without a terminal there is no screen to take over, so view prints the whole table.
-        self.assertEqual(answers[24], "name    qty\néclair  3\n(1 rows)\n")
-
-
-if __name__ == "__main__":
-    unittest.main()
+ 

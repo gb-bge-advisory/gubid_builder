@@ -62,6 +62,9 @@ def client():
     visits = call("from_csv", text("city,n\nParis,1\nLyon,2\n,3\nParis,4\nNice,5\n"), text(","))
     areas = call("from_csv", text("n,city\n105,Paris\n48,Lyon\n7,\n106,Paris\n"), text(","))
     shown.append(call("join_on", visits, areas, text("city")))
+    # An empty separator takes the most frequent of , ; and tab outside quotes on the first line.
+    shown.append(call("from_csv", text('"a,,,x"\tb\tc\n1,5\t2\t3\n'), text("")))
+    shown.append(call("from_csv", text('\nk;"v,,,w";z,\n1;2;3\n'), text("")))
     statements = [{"op": "local", "as": "data", "type": 5, "initial": call("from_csv", text(CSV), text(";")),
                    "intention": "The table."}]
     for index, value in enumerate(shown):
@@ -132,6 +135,8 @@ class TableLibraryTests(unittest.TestCase):
             "a\tb\tc\n1\t3\t-2.0\n5\t0\t5.0\n",
             "a\tb\tc\n1\t3\t0.3333333333333333\n5\t0\t\n",
             "city\tn\tn_2\nParis\t1\t105\nParis\t1\t106\nLyon\t2\t48\nParis\t4\t105\nParis\t4\t106\n",
+            "a,,,x\tb\tc\n1,5\t2\t3\n",
+            "k\tv,,,w\tz,\n1\t2\t3\n",
         ]
         parts = output.split("--\n")
         for index, (got, wanted) in enumerate(zip(parts, expected)):

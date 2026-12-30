@@ -107,6 +107,8 @@ def client(base):
     statements.append({"op": "call_inferred", "as": "saved", "function": "download",
                        "arguments": [{"value": {"text": base + "/data.csv"}}, {"value": {"text": "saved.csv"}}]})
     statements.append(say("read", call("read_text", {"text": "saved.csv"})))
+    statements.append(say("any", call("read_any", {"text": "bom.csv"})))
+    statements.append(say("remote", call("get_any", {"text": base + "/data.csv"})))
     for index, url in enumerate((base + "/absent", "http://127.0.0.1:1/")):
         setup += [{"op": "node", "as": f"try{index}", "kind": 4},
                   {"op": "node", "as": f"catch{index}", "kind": 4},
@@ -114,8 +116,9 @@ def client(base):
                   {**say(f"said{index}", {"text": "failed\n"}), "block": f"catch{index}", "position": 0}]
         statements.append({"op": "try_statement", "as": f"guard{index}", "body": f"try{index}",
                            "catches": [{"type": 12, "block": f"catch{index}"}]})
-    return program(statements, [("download", MANIFEST, 1), ("read_text", MANIFEST, 2), ("get", MANIFEST, 3)],
-                   setup)
+    imports = [("download", MANIFEST, 1), ("read_text", MANIFEST, 2), ("get", MANIFEST, 3),
+               ("read_any", MANIFEST, 9), ("get_any", MANIFEST, 10)]
+    return program(statements, imports, setup)
 
 
 @unittest.skipUnless(CC and AR and headers_present("curl/curl.h", ["curl"]), "C toolchain and libcurl required")
@@ -145,7 +148,9 @@ class HttpLibraryTests(unittest.TestCase):
 
     def test_get_download_and_failures(self):
         with tempfile.TemporaryDirectory() as directory:
-            self.assertEqual(self.run_client(directory, client), BODY + BODY + b"failed\nfailed\n")
+            Path(directory, "bom.csv").write_bytes("\ufeffUTF-8 é\n".encode())
+            self.assertEqual(self.run_client(directory, client),
+                             BODY + BODY + "UTF-8 é\n".encode() + BODY + b"failed\nfailed\n")
             self.assertEqual(Path(directory, "saved.csv").read_bytes(), BODY)
             self.assertEqual(list(Path(directory).glob("gubid-download-*")), [])
 

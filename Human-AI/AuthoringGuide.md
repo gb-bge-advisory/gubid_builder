@@ -509,15 +509,18 @@ library above (`--name http`).
 | 6 | `header(answer, name)` | a response header, in any case; empty when absent |
 | 7 | `body(answer)` | the body of the answer |
 | 8 | `post(url, content_type, body)` | the body answered to a POST |
+| 9 | `read_any(path)` | the file as text, UTF-8 or else Windows-1252 (covers Latin-1), without a byte order mark |
+| 10 | `get_any(url)` | the answer of `get`, decoded the same way |
 
 `method` is `GET`, `POST`, `PUT`, `PATCH`, `DELETE` or `HEAD`; `headers` is
 lines such as `Accept: text/csv` separated by newlines, or empty; an empty
 `body` sends none. Redirects are followed. A network error or a file that cannot
 be written raises `other_io` (`12`). An HTTP error status raises it for
 `download`, `get` and `post`, not for `send`: test `status`. A failed
-`download` may leave a partial file. `get`, `send` and `post` need a writable
-current folder, and answers must be UTF-8 text without NUL (use `download` for
-binary files). On Windows, give `download` an ASCII path.
+`download` may leave a partial file. `get`, `get_any`, `send` and `post` need a
+writable current folder, and answers must be text without NUL, in UTF-8 except
+for `get_any` (use `download` for binary files). On Windows, give `download` an
+ASCII path.
 
 ## Run work on other threads
 
@@ -600,7 +603,9 @@ for each value of the `by` column, in order of first appearance. Only cells that
 are numbers are counted; without any, mean, min and max are empty. Sum, mean,
 min and max are float64 text, such as `10.0`.
 
-`from_csv` takes a one-byte separator, honors double quotes and doubled quotes,
+`from_csv` takes a one-byte separator, or an empty one to take the most frequent
+of `,` `;` and tab outside quotes on the first non-blank line (ties in that
+order). It honors double quotes and doubled quotes,
 skips a leading byte order mark and blank lines, and pads or cuts each row to the
 number of names; a tab or newline inside a field becomes a space. The `filter` operators are `=`, `!=`,
 `<`, `<=`, `>`, `>=` and `contains`; two numbers are compared by value, two
@@ -689,7 +694,8 @@ terminal, so `open` returns 0 and a program can print its result instead.
 
 [applications/data_shell.json](../applications/data_shell.json) is a program
 written in GUBID that uses the libraries above: it loads CSV from the web
-or from files, explores it from a command line (including `join ... on=COLUMN`
+or from files (separator and UTF-8 or Windows-1252 encoding detected; `sep=;`
+forces a separator), explores it from a command line (including `join ... on=COLUMN`
 and `compute`), shows a whole table full screen with `view NAME` and saves
 results with
 `save NAME FILE`. Type `help` for all commands. Build the libraries as
