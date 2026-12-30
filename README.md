@@ -120,6 +120,23 @@ operation is always named). `allow_unimplemented` is not supported yet.
 `replace_body`, which rewrites a function in place
 ([Authoring guide](Human-AI/AuthoringGuide.md)), exists only here.
 
+`test` runs behaviour cases ([tests/cases](tests/cases)). A case is a batch with
+the `output` and exit `status` (default 0) its program must give, or `refused`,
+part of the message with which the batch or its build must be refused:
+
+```sh
+build/tool/test-versions/gubid test tests/cases/language.json
+```
+
+```json
+{"cases": [{"name": "sum", "output": "42\n", "batch": {"format": "gubid-graph-batch", "...": "..."}}]}
+```
+
+Each case gets a new database, build and working directory under
+`build/test-runs` (`--output` changes `build`; `--cc` picks the C compiler).
+`output` is standard output and standard error together, without carriage
+returns. The command prints one line per case and returns 1 when a case fails.
+
 `compile` writes C ([plan](Human-AI/CompilerInGubid.md)). It compiles programs and
 libraries of int64 and text/bytes values, calls, arguments, constants,
 variables, `if`, loops, the integer operators, typed exceptions (`throw`,

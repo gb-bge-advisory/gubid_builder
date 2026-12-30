@@ -161,6 +161,9 @@ fields. Variants need language version 26.
   parameters, return ghost and callers. It refuses when a node outside the body,
   as stored before the batch, refers to one inside.
 
+To check behaviour, put the batch in a case file and run `gubid test` (format in
+the [README](../README.md); examples in [tests/cases](../tests/cases)).
+
 ## Handle an error
 
 Catch what a statement block raises with `try_statement`. It adds its own

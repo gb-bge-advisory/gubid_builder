@@ -412,6 +412,8 @@ Call an operation as `library:operation` (for example 6:28).
 | 12 | `() -> text` | Return the working directory as an absolute path. |
 | 13 | `(float64) -> text` | Format a float64 as the shortest decimal text that reads back as the same value, such as 0.1 or 1e+16. |
 | 14 | `(text) -> float64` | Read a decimal number with optional sign, fraction and exponent; reject anything else or a value too large. |
+| 15 | `(bytes, text, text) -> int64` | Run a program like operation 8 inside a directory and write its standard output and standard error to a new or replaced file. |
+| 16 | `() -> text` | Return the absolute path of the running program. |
 
 ## Library 85 (`float64.c`)
 

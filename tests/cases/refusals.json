@@ -1,0 +1,20 @@
+{"cases": [
+{"name": "unknown operation", "refused": "Unknown", "batch": {"format": "gubid-graph-batch", "version": 1, "operations": [{"op": "nonsense"}]}},
+{"name": "text returned as int64", "refused": "incompatible type", "batch": {"format": "gubid-graph-batch", "version": 1, "profile": "executable", "semantic": true, "operations": [
+  {"op": "function", "as": "main", "arguments": [], "result_type": 1, "body_as": "body", "return_as": "g", "return_argument_as": "r", "intention": "Entry.", "result_intention": "Value.", "return_argument_intention": "Value."},
+  {"op": "ensure_builtins", "ids": [1, 8]},
+  {"op": "return", "as": "give", "block": "body", "position": 0, "ghost": "g", "definition": "r", "value": {"text": "no"}},
+  {"op": "entry", "node": "main"}]}},
+{"name": "match without one case", "refused": "does not handle every case", "batch": {"format": "gubid-graph-batch", "version": 1, "profile": "executable", "semantic": true, "operations": [
+  {"op": "function", "as": "main", "arguments": [], "result_type": 1, "body_as": "body", "return_as": "g", "return_argument_as": "r", "intention": "Entry.", "result_intention": "Value.", "return_argument_intention": "Value."},
+  {"op": "ensure_builtins", "ids": [1]},
+  {"op": "variant_type", "as": "maybe", "intention": "A number, or nothing.", "cases": [
+    {"as": "none_case", "name": "none", "intention": "Nothing."},
+    {"as": "some_case", "name": "some", "type": 1, "intention": "A number."}]},
+  {"op": "variant_value", "as": "empty", "type": "maybe", "case": "none_case"},
+  {"op": "node", "as": "arm", "kind": 4},
+  {"op": "match", "as": "read", "value": "empty", "block": "body", "position": 0, "cases": [{"case": "none_case", "body": "arm"}]},
+  {"op": "return", "as": "give", "block": "body", "position": 1, "ghost": "g", "definition": "r", "value": {"int": 0}},
+  {"op": "entry", "node": "main"}]}},
+{"name": "program without entry", "refused": "no entry function", "batch": {"format": "gubid-graph-batch", "version": 1, "operations": []}}
+]}

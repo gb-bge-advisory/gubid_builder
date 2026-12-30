@@ -16,11 +16,13 @@
 #include <io.h>
 #else
 #include <errno.h>
+#include <fcntl.h>
 #include <spawn.h>
 #include <sys/wait.h>
 #include <unistd.h>
 #ifdef __APPLE__
 #include <crt_externs.h>
+#include <mach-o/dyld.h>
 #else
 extern char **environ;
 #endif
@@ -369,9 +371,18 @@ static char *quoted(char *out, const char *value) {
     return out;
 }
 
-/* With `out` set, also collect the standard output of the program. */
+/* The wide form of NUL-terminated UTF-8, or NULL. */
+static wchar_t *widened(const char *text) {
+    int size = MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, text, -1, NULL, 0);
+    wchar_t *wide = size > 0 ? malloc((size_t)size * sizeof(wchar_t)) : NULL;
+    if (wide) MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, text, -1, wide, size);
+    return wide;
+}
+
+/* With `out` set, also collect the standard output of the program; with `log` set, write its
+   standard output and standard error to that file. */
 static int64_t spawn(char **values, size_t count, size_t length, int64_t *result,
-                     unsigned char **out, size_t *out_length) {
+                     unsigned char **out, size_t *out_length, const char *log) {
     char *line = malloc(2 * length + 3 * count);
     if (!line) return ALLOCATION;
     char *end = line;
@@ -380,9 +391,7 @@ static int64_t spawn(char **values, size_t count, size_t length, int64_t *result
         end = quoted(end, values[i]);
     }
     *end = 0;
-    int size = MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, line, -1, NULL, 0);
-    wchar_t *wide = size > 0 ? malloc((size_t)size * sizeof(wchar_t)) : NULL;
-    if (wide) MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, line, -1, wide, size);
+    wchar_t *wide = widened(line);
     free(line);
     if (!wide) return ALLOCATION;
     STARTUPINFOW startup;
@@ -401,6 +410,20 @@ static int64_t spawn(char **values, size_t count, size_t length, int64_t *result
         startup.hStdInput = GetStdHandle(STD_INPUT_HANDLE);
         startup.hStdOutput = sink;
         startup.hStdError = GetStdHandle(STD_ERROR_HANDLE);
+    } else if (log) {
+        SECURITY_ATTRIBUTES inherited = {sizeof(inherited), NULL, TRUE};
+        wchar_t *path = widened(log);
+        sink = path ? CreateFileW(path, GENERIC_WRITE, FILE_SHARE_READ, &inherited, CREATE_ALWAYS,
+                                  FILE_ATTRIBUTE_NORMAL, NULL) : INVALID_HANDLE_VALUE;
+        free(path);
+        if (sink == INVALID_HANDLE_VALUE) {
+            free(wide);
+            return IO_ERROR;
+        }
+        startup.dwFlags = STARTF_USESTDHANDLES;
+        startup.hStdInput = GetStdHandle(STD_INPUT_HANDLE);
+        startup.hStdOutput = sink;
+        startup.hStdError = sink;
     }
     BOOL started = CreateProcessW(NULL, wide, NULL, NULL, TRUE, 0, NULL, NULL, &startup, &process);
     free(wide);
@@ -434,7 +457,7 @@ static int64_t spawn(char **values, size_t count, size_t length, int64_t *result
 }
 #else
 static int64_t spawn(char **values, size_t count, size_t length, int64_t *result,
-                     unsigned char **out, size_t *out_length) {
+                     unsigned char **out, size_t *out_length, const char *log) {
     (void)count;
     (void)length;
 #ifdef __APPLE__
@@ -454,12 +477,19 @@ static int64_t spawn(char **values, size_t count, size_t length, int64_t *result
         posix_spawn_file_actions_adddup2(&actions, ends[1], 1);
         posix_spawn_file_actions_addclose(&actions, ends[0]);
         posix_spawn_file_actions_addclose(&actions, ends[1]);
+    } else if (log) {
+        if (posix_spawn_file_actions_init(&actions)) return ALLOCATION;
+        if (posix_spawn_file_actions_addopen(&actions, 1, log, O_WRONLY | O_CREAT | O_TRUNC, 0644) ||
+            posix_spawn_file_actions_adddup2(&actions, 1, 2)) {
+            posix_spawn_file_actions_destroy(&actions);
+            return ALLOCATION;
+        }
     }
     pid_t child;
-    int error = posix_spawnp(&child, values[0], out ? &actions : NULL, NULL, values, environment);
+    int error = posix_spawnp(&child, values[0], out || log ? &actions : NULL, NULL, values, environment);
     int64_t status = 0;
+    if (out || log) posix_spawn_file_actions_destroy(&actions);
     if (out) {
-        posix_spawn_file_actions_destroy(&actions);
         close(ends[1]);
         FILE *stream = error ? NULL : fdopen(ends[0], "rb");
         if (stream) {
@@ -546,7 +576,8 @@ int64_t gubid_lib_84_fn_9(gubid_text name, gubid_text *result) {
 }
 
 /* Run a program without a shell. `command` is its name and arguments, each ending with NUL. */
-static int64_t run(gubid_bytes command, int64_t *result, unsigned char **out, size_t *out_length) {
+static int64_t run(gubid_bytes command, int64_t *result, unsigned char **out, size_t *out_length,
+                   const char *log) {
     if (!command.length || !command.data[0] || command.data[command.length - 1]) return BOUNDS;
     if (!valid_utf8(command.data, command.length)) return INVALID_UTF8;
     char *text = malloc(command.length);
@@ -564,7 +595,7 @@ static int64_t run(gubid_bytes command, int64_t *result, unsigned char **out, si
         }
         values[count] = NULL;
         fflush(NULL);
-        status = spawn(values, count, command.length, result, out, out_length);
+        status = spawn(values, count, command.length, result, out, out_length, log);
         free(values);
     }
     free(text);
@@ -572,7 +603,108 @@ static int64_t run(gubid_bytes command, int64_t *result, unsigned char **out, si
 }
 
 int64_t gubid_lib_84_fn_8(gubid_bytes command, int64_t *result) {
-    return run(command, result, NULL, NULL);
+    return run(command, result, NULL, NULL, NULL);
+}
+
+/* Enter `directory`, remembering the working directory in `back`. */
+#ifdef _WIN32
+typedef wchar_t *place;
+static int enter(const char *directory, place *back) {
+    DWORD needed = GetCurrentDirectoryW(0, NULL);
+    wchar_t *wide = widened(directory);
+    *back = needed ? malloc((size_t)needed * sizeof(wchar_t)) : NULL;
+    int ok = wide && *back && GetCurrentDirectoryW(needed, *back) && SetCurrentDirectoryW(wide);
+    free(wide);
+    if (!ok) free(*back);
+    return ok;
+}
+static int leave(place back) {
+    int ok = SetCurrentDirectoryW(back) != 0;
+    free(back);
+    return ok;
+}
+#else
+typedef int place;
+static int enter(const char *directory, place *back) {
+    *back = open(".", O_RDONLY);
+    if (*back < 0) return 0;
+    if (!chdir(directory)) return 1;
+    close(*back);
+    return 0;
+}
+static int leave(place back) {
+    int ok = !fchdir(back);
+    close(back);
+    return ok;
+}
+#endif
+
+/* A NUL-terminated copy of a path, or NULL when it is empty, holds NUL or memory runs out. */
+static char *path_copy(gubid_text path, int64_t *status) {
+    *status = BOUNDS;
+    if (!path.length || memchr(path.data, 0, path.length)) return NULL;
+    char *name = malloc(path.length + 1);
+    *status = name ? 0 : ALLOCATION;
+    if (!name) return NULL;
+    memcpy(name, path.data, path.length);
+    name[path.length] = 0;
+    return name;
+}
+
+/* Run a program like operation 8 inside a directory, with its standard output and standard error
+   written to a file. Relative paths are resolved in that directory. */
+int64_t gubid_lib_84_fn_15(gubid_bytes command, gubid_text directory, gubid_text log, int64_t *result) {
+    int64_t status;
+    char *folder = path_copy(directory, &status);
+    if (!folder) return status;
+    char *name = path_copy(log, &status);
+    if (name) {
+        place back;
+        if (!enter(folder, &back)) status = IO_ERROR;
+        else {
+            status = run(command, result, NULL, NULL, name);
+            if (!leave(back)) status = IO_ERROR;
+        }
+    }
+    free(folder);
+    free(name);
+    return status;
+}
+
+/* The absolute path of the running program. */
+int64_t gubid_lib_84_fn_16(gubid_text *result) {
+#ifdef _WIN32
+    static wchar_t wide[32768];
+    DWORD used = GetModuleFileNameW(NULL, wide, 32768);
+    if (!used || used >= 32768) return IO_ERROR;
+    int size = WideCharToMultiByte(CP_UTF8, WC_ERR_INVALID_CHARS, wide, (int)used, NULL, 0, NULL, NULL);
+    if (!size) return INVALID_UTF8;
+    unsigned char *data = malloc((size_t)size);
+    if (!data) return ALLOCATION;
+    WideCharToMultiByte(CP_UTF8, WC_ERR_INVALID_CHARS, wide, (int)used, (char *)data, size, NULL, NULL);
+    return keep(data, (size_t)size, result);
+#elif defined(__APPLE__)
+    uint32_t size = 0;
+    _NSGetExecutablePath(NULL, &size);
+    char *data = malloc(size);
+    if (!data) return ALLOCATION;
+    if (_NSGetExecutablePath(data, &size)) {
+        free(data);
+        return IO_ERROR;
+    }
+    return keep((unsigned char *)data, strlen(data), result);
+#else
+    for (size_t capacity = 4096; capacity <= SIZE_MAX / 2; capacity *= 2) {
+        char *data = malloc(capacity);
+        if (!data) return ALLOCATION;
+        ssize_t used = readlink("/proc/self/exe", data, capacity);
+        if (used >= 0 && (size_t)used < capacity)
+            return keep((unsigned char *)data, (size_t)used, result);
+        free(data);
+        if (used < 0) return IO_ERROR;
+    }
+    return ALLOCATION;
+#endif
 }
 
 /* The working directory as an absolute path. */
@@ -614,7 +746,7 @@ int64_t gubid_lib_84_fn_11(gubid_bytes command, gubid_text *result) {
     unsigned char *data = NULL;
     size_t length = 0;
     int64_t code = 0;
-    int64_t status = run(command, &code, &data, &length);
+    int64_t status = run(command, &code, &data, &length, NULL);
     if (!status && code) status = IO_ERROR;
     if (status) {
         free(data);

@@ -367,3 +367,10 @@ code in GUBID without anything else.
   function values and collections ([PythonFreeze.md](PythonFreeze.md)).
 - HTTPS may use `libcurl`, needed only to build programs that use HTTP.
 
+## 32. After the switch (user, 2026-12-30)
+
+- Remove the generator scripts at the switch; the Python compiler and
+  `python -m gubid` stay, frozen, until 0.1.0.
+- Keep the Windows validation script and add the `gubid` behaviour cases to it
+  (they run through `tests/test_cases.py`).
+

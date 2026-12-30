@@ -23,15 +23,17 @@ from scripts.generate_views import VIEW_IMPORTED, VIEW_STANDARD, views_functions
 from scripts.generate_linking import linking_functions
 from scripts.generate_library_build import library_build_functions
 from scripts.generate_interchange import INTERCHANGE_IMPORTED, interchange_functions
+from scripts.generate_testing import TESTING_STANDARD, testing_functions
 
 OUTPUT = ROOT.parent / "tools" / "gubid.json"
-STANDARD = {**COMPILER_STANDARD, **EDITOR_STANDARD, **APPLY_STANDARD, **VIEW_STANDARD}
+STANDARD = {**COMPILER_STANDARD, **EDITOR_STANDARD, **APPLY_STANDARD, **VIEW_STANDARD, **TESTING_STANDARD}
 IMPORTED = {**COMPILER_IMPORTED, **EDITOR_IMPORTED, **APPLY_IMPORTED, **VIEW_IMPORTED, **INTERCHANGE_IMPORTED}
 COMMANDS = (("store-init", "store_init_command"), ("check", "check_command"), ("compile", "compile_command"),
             ("build", "build_command"), ("library-build", "library_build_command"),
             ("inspect", "inspect_command"), ("functions", "functions_command"),
             ("function-show", "function_show_command"), ("edit", "edit_command"),
-            ("graph-apply", "graph_apply_command"), ("export", "export_command"), ("import", "import_command"))
+            ("graph-apply", "graph_apply_command"), ("export", "export_command"), ("import", "import_command"),
+            ("test", "test_command"))
 USAGE = ("usage: gubid store-init DIRECTORY\n"
          "       gubid check DIRECTORY\n"
          "       gubid compile DIRECTORY OUTPUT.c [HEADER.h]\n"
@@ -44,7 +46,8 @@ USAGE = ("usage: gubid store-init DIRECTORY\n"
          "       gubid export DIRECTORY OUTPUT.json\n"
          "       gubid import DIRECTORY INPUT.json\n"
          "       gubid edit DIRECTORY COMMAND ...\n"
-         "       gubid graph-apply DIRECTORY BATCH.json|- [--preview] [--brief] [--max-operations N]\n")
+         "       gubid graph-apply DIRECTORY BATCH.json|- [--preview] [--brief] [--max-operations N]\n"
+         "       gubid test CASES.json [--output ROOT] [--cc CC]\n")
 
 
 def functions(p):
@@ -59,6 +62,7 @@ def functions(p):
     linking_functions(p)
     library_build_functions(p)
     interchange_functions(p)
+    testing_functions(p)
 
     b = p.function("main", "Run the command named by the first argument.", result_intention="Exit status.")
     status = b.local("status", i(2), "Exit status.")
