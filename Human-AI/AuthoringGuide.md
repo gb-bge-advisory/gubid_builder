@@ -384,7 +384,7 @@ names and the intentions compiled into it. The publisher hands them over with
 No source database is needed.
 
 ```text
-python3 -m gubid library-info PATH/NAME.library.json
+gubid library-info PATH/NAME.library.json
 python3 -m gubid build PROGRAM --name NEW-NAME --library PATH/NAME.library.json
 ```
 

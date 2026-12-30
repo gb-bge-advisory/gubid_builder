@@ -254,6 +254,18 @@ class CBindingTests(unittest.TestCase):
                 {**batch["operations"][0], "external_id": 3}]}, check=False)
             self.assertIn("does not export 3", missing.stderr)
 
+    def test_native_library_info_matches_the_python_one(self):
+        with tempfile.TemporaryDirectory() as directory:
+            workspace = Workspace(directory, self.program)
+            manifest = workspace.library("maths", math_library())
+            native = workspace.gubid("library-info", manifest).stdout
+            reference = subprocess.run(
+                [sys.executable, "-m", "gubid", "library-info", manifest], cwd=directory, check=True,
+                capture_output=True, encoding="utf-8", env={**os.environ, "PYTHONPATH": str(ROOT)}).stdout
+            self.assertEqual(json.loads(native), json.loads(reference))
+            refused = workspace.gubid("library-info", "batch.json", check=False)
+            self.assertIn("Not a user-library manifest", refused.stderr)
+
     @unittest.skipUnless(CC and headers_present("sqlite3.h", ["sqlite3"]), "SQLite development files required")
     def test_sqlite_library_stores_and_reads_rows(self):
         with tempfile.TemporaryDirectory() as directory:
