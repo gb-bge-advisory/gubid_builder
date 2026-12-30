@@ -227,6 +227,13 @@ class CBindingTests(unittest.TestCase):
                 [("root", manifest, 1), ("scale", manifest, 2)],
                 [float_of("eight", 8.0), float_of("one_and_half", 1.5)]))
             self.assertEqual(workspace.run_program("consumer", [manifest]), "2.012.0")
+            workspace.gubid("store-init", "overflow")
+            workspace.apply("overflow", program(
+                [say("huge", call("shortest", call("scale", "big", {"int": 2000})))],
+                [("scale", manifest, 2)], [float_of("big", 1.5)]))
+            with self.assertRaises(subprocess.CalledProcessError) as failure:
+                workspace.run_program("overflow", [manifest])
+            self.assertIn("exception 18", failure.exception.stderr)
 
     def test_native_import_matches_the_python_one(self):
         """Compares the whole database: prototype, meanings, import record and language version."""

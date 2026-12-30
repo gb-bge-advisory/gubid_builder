@@ -445699,300 +445699,6 @@
       "target_id": 1
     },
     {
-      "id": 63682,
-      "kind": 2,
-      "position": 0,
-      "source_id": 1043624,
-      "target_id": 1043623
-    },
-    {
-      "id": 63683,
-      "kind": 2,
-      "position": 0,
-      "source_id": 1043626,
-      "target_id": 1000076
-    },
-    {
-      "id": 63684,
-      "kind": 1,
-      "position": 1,
-      "source_id": 1043626,
-      "target_id": 1043627
-    },
-    {
-      "id": 63685,
-      "kind": 1,
-      "position": 0,
-      "source_id": 1043627,
-      "target_id": 1043628
-    },
-    {
-      "id": 63686,
-      "kind": 1,
-      "position": 1,
-      "source_id": 1043628,
-      "target_id": 1043625
-    },
-    {
-      "id": 63687,
-      "kind": 2,
-      "position": 0,
-      "source_id": 1043629,
-      "target_id": 1006894
-    },
-    {
-      "id": 63688,
-      "kind": 1,
-      "position": 1,
-      "source_id": 1043629,
-      "target_id": 1043630
-    },
-    {
-      "id": 63689,
-      "kind": 1,
-      "position": 0,
-      "source_id": 1043630,
-      "target_id": 1043631
-    },
-    {
-      "id": 63690,
-      "kind": 1,
-      "position": 1,
-      "source_id": 1043631,
-      "target_id": 1043624
-    },
-    {
-      "id": 63691,
-      "kind": 1,
-      "position": 1,
-      "source_id": 1043630,
-      "target_id": 1043632
-    },
-    {
-      "id": 63692,
-      "kind": 1,
-      "position": 1,
-      "source_id": 1043632,
-      "target_id": 1043626
-    },
-    {
-      "id": 63693,
-      "kind": 1,
-      "position": 0,
-      "source_id": 1043616,
-      "target_id": 1043629
-    },
-    {
-      "id": 63694,
-      "kind": 2,
-      "position": 0,
-      "source_id": 1043633,
-      "target_id": 1043623
-    },
-    {
-      "id": 63695,
-      "kind": 2,
-      "position": 0,
-      "source_id": 1043635,
-      "target_id": 1000076
-    },
-    {
-      "id": 63696,
-      "kind": 1,
-      "position": 1,
-      "source_id": 1043635,
-      "target_id": 1043636
-    },
-    {
-      "id": 63697,
-      "kind": 1,
-      "position": 0,
-      "source_id": 1043636,
-      "target_id": 1043637
-    },
-    {
-      "id": 63698,
-      "kind": 1,
-      "position": 1,
-      "source_id": 1043637,
-      "target_id": 1043634
-    },
-    {
-      "id": 63699,
-      "kind": 2,
-      "position": 0,
-      "source_id": 1043638,
-      "target_id": 1006894
-    },
-    {
-      "id": 63700,
-      "kind": 1,
-      "position": 1,
-      "source_id": 1043638,
-      "target_id": 1043639
-    },
-    {
-      "id": 63701,
-      "kind": 1,
-      "position": 0,
-      "source_id": 1043639,
-      "target_id": 1043640
-    },
-    {
-      "id": 63702,
-      "kind": 1,
-      "position": 1,
-      "source_id": 1043640,
-      "target_id": 1043633
-    },
-    {
-      "id": 63703,
-      "kind": 1,
-      "position": 1,
-      "source_id": 1043639,
-      "target_id": 1043641
-    },
-    {
-      "id": 63704,
-      "kind": 1,
-      "position": 1,
-      "source_id": 1043641,
-      "target_id": 1043635
-    },
-    {
-      "id": 63705,
-      "kind": 1,
-      "position": 1,
-      "source_id": 1043616,
-      "target_id": 1043638
-    },
-    {
-      "id": 63706,
-      "kind": 2,
-      "position": 0,
-      "source_id": 1043642,
-      "target_id": 1043623
-    },
-    {
-      "id": 63707,
-      "kind": 2,
-      "position": 0,
-      "source_id": 1043644,
-      "target_id": 1000076
-    },
-    {
-      "id": 63708,
-      "kind": 1,
-      "position": 1,
-      "source_id": 1043644,
-      "target_id": 1043645
-    },
-    {
-      "id": 63709,
-      "kind": 1,
-      "position": 0,
-      "source_id": 1043645,
-      "target_id": 1043646
-    },
-    {
-      "id": 63710,
-      "kind": 1,
-      "position": 1,
-      "source_id": 1043646,
-      "target_id": 1043643
-    },
-    {
-      "id": 63711,
-      "kind": 2,
-      "position": 0,
-      "source_id": 1043647,
-      "target_id": 1006894
-    },
-    {
-      "id": 63712,
-      "kind": 1,
-      "position": 1,
-      "source_id": 1043647,
-      "target_id": 1043648
-    },
-    {
-      "id": 63713,
-      "kind": 1,
-      "position": 0,
-      "source_id": 1043648,
-      "target_id": 1043649
-    },
-    {
-      "id": 63714,
-      "kind": 1,
-      "position": 1,
-      "source_id": 1043649,
-      "target_id": 1043642
-    },
-    {
-      "id": 63715,
-      "kind": 1,
-      "position": 1,
-      "source_id": 1043648,
-      "target_id": 1043650
-    },
-    {
-      "id": 63716,
-      "kind": 1,
-      "position": 1,
-      "source_id": 1043650,
-      "target_id": 1043644
-    },
-    {
-      "id": 63717,
-      "kind": 1,
-      "position": 2,
-      "source_id": 1043616,
-      "target_id": 1043647
-    },
-    {
-      "id": 63718,
-      "kind": 2,
-      "position": 0,
-      "source_id": 1043652,
-      "target_id": 1043617
-    },
-    {
-      "id": 63719,
-      "kind": 1,
-      "position": 1,
-      "source_id": 1043652,
-      "target_id": 1043653
-    },
-    {
-      "id": 63720,
-      "kind": 1,
-      "position": 0,
-      "source_id": 1043653,
-      "target_id": 1043654
-    },
-    {
-      "id": 63721,
-      "kind": 2,
-      "position": 0,
-      "source_id": 1043654,
-      "target_id": 1043622
-    },
-    {
-      "id": 63722,
-      "kind": 1,
-      "position": 1,
-      "source_id": 1043654,
-      "target_id": 1043651
-    },
-    {
-      "id": 63723,
-      "kind": 1,
-      "position": 3,
-      "source_id": 1043616,
-      "target_id": 1043652
-    },
-    {
       "id": 63724,
       "kind": 1,
       "position": 0,
@@ -1520752,69 +1520458,6 @@
       "target_id": 1006906
     },
     {
-      "id": 217313,
-      "kind": 2,
-      "position": 0,
-      "source_id": 1043628,
-      "target_id": 1000081
-    },
-    {
-      "id": 217314,
-      "kind": 2,
-      "position": 0,
-      "source_id": 1043631,
-      "target_id": 1006905
-    },
-    {
-      "id": 217315,
-      "kind": 2,
-      "position": 0,
-      "source_id": 1043632,
-      "target_id": 1006906
-    },
-    {
-      "id": 217316,
-      "kind": 2,
-      "position": 0,
-      "source_id": 1043637,
-      "target_id": 1000081
-    },
-    {
-      "id": 217317,
-      "kind": 2,
-      "position": 0,
-      "source_id": 1043640,
-      "target_id": 1006905
-    },
-    {
-      "id": 217318,
-      "kind": 2,
-      "position": 0,
-      "source_id": 1043641,
-      "target_id": 1006906
-    },
-    {
-      "id": 217319,
-      "kind": 2,
-      "position": 0,
-      "source_id": 1043646,
-      "target_id": 1000081
-    },
-    {
-      "id": 217320,
-      "kind": 2,
-      "position": 0,
-      "source_id": 1043649,
-      "target_id": 1006905
-    },
-    {
-      "id": 217321,
-      "kind": 2,
-      "position": 0,
-      "source_id": 1043650,
-      "target_id": 1006906
-    },
-    {
       "id": 217322,
       "kind": 2,
       "position": 0,
@@ -1965859,6 +1965502,468 @@
       "position": 0,
       "source_id": 1170493,
       "target_id": 1000016
+    },
+    {
+      "id": 280933,
+      "kind": 2,
+      "position": 0,
+      "source_id": 1170494,
+      "target_id": 1043623
+    },
+    {
+      "id": 280934,
+      "kind": 2,
+      "position": 0,
+      "source_id": 1170496,
+      "target_id": 1000076
+    },
+    {
+      "id": 280935,
+      "kind": 1,
+      "position": 1,
+      "source_id": 1170496,
+      "target_id": 1170497
+    },
+    {
+      "id": 280936,
+      "kind": 1,
+      "position": 0,
+      "source_id": 1170497,
+      "target_id": 1170498
+    },
+    {
+      "id": 280937,
+      "kind": 1,
+      "position": 1,
+      "source_id": 1170498,
+      "target_id": 1170495
+    },
+    {
+      "id": 280938,
+      "kind": 2,
+      "position": 0,
+      "source_id": 1170499,
+      "target_id": 1006894
+    },
+    {
+      "id": 280939,
+      "kind": 1,
+      "position": 1,
+      "source_id": 1170499,
+      "target_id": 1170500
+    },
+    {
+      "id": 280940,
+      "kind": 1,
+      "position": 0,
+      "source_id": 1170500,
+      "target_id": 1170501
+    },
+    {
+      "id": 280941,
+      "kind": 1,
+      "position": 1,
+      "source_id": 1170501,
+      "target_id": 1170494
+    },
+    {
+      "id": 280942,
+      "kind": 1,
+      "position": 1,
+      "source_id": 1170500,
+      "target_id": 1170502
+    },
+    {
+      "id": 280943,
+      "kind": 1,
+      "position": 1,
+      "source_id": 1170502,
+      "target_id": 1170496
+    },
+    {
+      "id": 280944,
+      "kind": 1,
+      "position": 0,
+      "source_id": 1043616,
+      "target_id": 1170499
+    },
+    {
+      "id": 280945,
+      "kind": 2,
+      "position": 0,
+      "source_id": 1170503,
+      "target_id": 1043623
+    },
+    {
+      "id": 280946,
+      "kind": 2,
+      "position": 0,
+      "source_id": 1170505,
+      "target_id": 1000076
+    },
+    {
+      "id": 280947,
+      "kind": 1,
+      "position": 1,
+      "source_id": 1170505,
+      "target_id": 1170506
+    },
+    {
+      "id": 280948,
+      "kind": 1,
+      "position": 0,
+      "source_id": 1170506,
+      "target_id": 1170507
+    },
+    {
+      "id": 280949,
+      "kind": 1,
+      "position": 1,
+      "source_id": 1170507,
+      "target_id": 1170504
+    },
+    {
+      "id": 280950,
+      "kind": 2,
+      "position": 0,
+      "source_id": 1170508,
+      "target_id": 1006894
+    },
+    {
+      "id": 280951,
+      "kind": 1,
+      "position": 1,
+      "source_id": 1170508,
+      "target_id": 1170509
+    },
+    {
+      "id": 280952,
+      "kind": 1,
+      "position": 0,
+      "source_id": 1170509,
+      "target_id": 1170510
+    },
+    {
+      "id": 280953,
+      "kind": 1,
+      "position": 1,
+      "source_id": 1170510,
+      "target_id": 1170503
+    },
+    {
+      "id": 280954,
+      "kind": 1,
+      "position": 1,
+      "source_id": 1170509,
+      "target_id": 1170511
+    },
+    {
+      "id": 280955,
+      "kind": 1,
+      "position": 1,
+      "source_id": 1170511,
+      "target_id": 1170505
+    },
+    {
+      "id": 280956,
+      "kind": 1,
+      "position": 1,
+      "source_id": 1043616,
+      "target_id": 1170508
+    },
+    {
+      "id": 280957,
+      "kind": 2,
+      "position": 0,
+      "source_id": 1170512,
+      "target_id": 1043623
+    },
+    {
+      "id": 280958,
+      "kind": 2,
+      "position": 0,
+      "source_id": 1170514,
+      "target_id": 1000076
+    },
+    {
+      "id": 280959,
+      "kind": 1,
+      "position": 1,
+      "source_id": 1170514,
+      "target_id": 1170515
+    },
+    {
+      "id": 280960,
+      "kind": 1,
+      "position": 0,
+      "source_id": 1170515,
+      "target_id": 1170516
+    },
+    {
+      "id": 280961,
+      "kind": 1,
+      "position": 1,
+      "source_id": 1170516,
+      "target_id": 1170513
+    },
+    {
+      "id": 280962,
+      "kind": 2,
+      "position": 0,
+      "source_id": 1170517,
+      "target_id": 1006894
+    },
+    {
+      "id": 280963,
+      "kind": 1,
+      "position": 1,
+      "source_id": 1170517,
+      "target_id": 1170518
+    },
+    {
+      "id": 280964,
+      "kind": 1,
+      "position": 0,
+      "source_id": 1170518,
+      "target_id": 1170519
+    },
+    {
+      "id": 280965,
+      "kind": 1,
+      "position": 1,
+      "source_id": 1170519,
+      "target_id": 1170512
+    },
+    {
+      "id": 280966,
+      "kind": 1,
+      "position": 1,
+      "source_id": 1170518,
+      "target_id": 1170520
+    },
+    {
+      "id": 280967,
+      "kind": 1,
+      "position": 1,
+      "source_id": 1170520,
+      "target_id": 1170514
+    },
+    {
+      "id": 280968,
+      "kind": 1,
+      "position": 2,
+      "source_id": 1043616,
+      "target_id": 1170517
+    },
+    {
+      "id": 280969,
+      "kind": 2,
+      "position": 0,
+      "source_id": 1170522,
+      "target_id": 1043617
+    },
+    {
+      "id": 280970,
+      "kind": 1,
+      "position": 1,
+      "source_id": 1170522,
+      "target_id": 1170523
+    },
+    {
+      "id": 280971,
+      "kind": 1,
+      "position": 0,
+      "source_id": 1170523,
+      "target_id": 1170524
+    },
+    {
+      "id": 280972,
+      "kind": 2,
+      "position": 0,
+      "source_id": 1170524,
+      "target_id": 1043622
+    },
+    {
+      "id": 280973,
+      "kind": 1,
+      "position": 1,
+      "source_id": 1170524,
+      "target_id": 1170521
+    },
+    {
+      "id": 280974,
+      "kind": 1,
+      "position": 3,
+      "source_id": 1043616,
+      "target_id": 1170522
+    },
+    {
+      "id": 280975,
+      "kind": 2,
+      "position": 0,
+      "source_id": 1170498,
+      "target_id": 1000081
+    },
+    {
+      "id": 280976,
+      "kind": 2,
+      "position": 0,
+      "source_id": 1170501,
+      "target_id": 1006905
+    },
+    {
+      "id": 280977,
+      "kind": 2,
+      "position": 0,
+      "source_id": 1170502,
+      "target_id": 1006906
+    },
+    {
+      "id": 280978,
+      "kind": 2,
+      "position": 0,
+      "source_id": 1170507,
+      "target_id": 1000081
+    },
+    {
+      "id": 280979,
+      "kind": 2,
+      "position": 0,
+      "source_id": 1170510,
+      "target_id": 1006905
+    },
+    {
+      "id": 280980,
+      "kind": 2,
+      "position": 0,
+      "source_id": 1170511,
+      "target_id": 1006906
+    },
+    {
+      "id": 280981,
+      "kind": 2,
+      "position": 0,
+      "source_id": 1170516,
+      "target_id": 1000081
+    },
+    {
+      "id": 280982,
+      "kind": 2,
+      "position": 0,
+      "source_id": 1170519,
+      "target_id": 1006905
+    },
+    {
+      "id": 280983,
+      "kind": 2,
+      "position": 0,
+      "source_id": 1170520,
+      "target_id": 1006906
+    },
+    {
+      "id": 280984,
+      "kind": 2,
+      "position": 0,
+      "source_id": 1170525,
+      "target_id": 1165049
+    },
+    {
+      "id": 280985,
+      "kind": 2,
+      "position": 0,
+      "source_id": 1170527,
+      "target_id": 1000076
+    },
+    {
+      "id": 280986,
+      "kind": 1,
+      "position": 1,
+      "source_id": 1170527,
+      "target_id": 1170528
+    },
+    {
+      "id": 280987,
+      "kind": 1,
+      "position": 0,
+      "source_id": 1170528,
+      "target_id": 1170529
+    },
+    {
+      "id": 280988,
+      "kind": 1,
+      "position": 1,
+      "source_id": 1170529,
+      "target_id": 1170526
+    },
+    {
+      "id": 280989,
+      "kind": 2,
+      "position": 0,
+      "source_id": 1170530,
+      "target_id": 1006894
+    },
+    {
+      "id": 280990,
+      "kind": 1,
+      "position": 1,
+      "source_id": 1170530,
+      "target_id": 1170531
+    },
+    {
+      "id": 280991,
+      "kind": 1,
+      "position": 0,
+      "source_id": 1170531,
+      "target_id": 1170532
+    },
+    {
+      "id": 280992,
+      "kind": 2,
+      "position": 0,
+      "source_id": 1170532,
+      "target_id": 1006905
+    },
+    {
+      "id": 280993,
+      "kind": 1,
+      "position": 1,
+      "source_id": 1170532,
+      "target_id": 1170525
+    },
+    {
+      "id": 280994,
+      "kind": 1,
+      "position": 1,
+      "source_id": 1170531,
+      "target_id": 1170533
+    },
+    {
+      "id": 280995,
+      "kind": 2,
+      "position": 0,
+      "source_id": 1170533,
+      "target_id": 1006906
+    },
+    {
+      "id": 280996,
+      "kind": 1,
+      "position": 1,
+      "source_id": 1170533,
+      "target_id": 1170527
+    },
+    {
+      "id": 280997,
+      "kind": 1,
+      "position": 4,
+      "source_id": 1165051,
+      "target_id": 1170530
+    },
+    {
+      "id": 280998,
+      "kind": 2,
+      "position": 0,
+      "source_id": 1170529,
+      "target_id": 1000081
     }
   ],
   "format": "gubid-code-database",
@@ -1977474,10 +1977579,6 @@
     },
     {
       "node_id": 1043608,
-      "value": 0
-    },
-    {
-      "node_id": 1043651,
       "value": 0
     },
     {
@@ -2004179,6 +2004280,10 @@
     {
       "node_id": 1170453,
       "value": 4096
+    },
+    {
+      "node_id": 1170521,
+      "value": 0
     }
   ],
   "library_imports": [
@@ -2267080,192 +2267185,6 @@
       "id": 1043623,
       "intention": "Text buffer.",
       "kind": 5
-    },
-    {
-      "activated": 1,
-      "id": 1043624,
-      "intention": "",
-      "kind": 17
-    },
-    {
-      "activated": 1,
-      "id": 1043625,
-      "intention": "",
-      "kind": 18
-    },
-    {
-      "activated": 1,
-      "id": 1043626,
-      "intention": "",
-      "kind": 14
-    },
-    {
-      "activated": 1,
-      "id": 1043627,
-      "intention": "",
-      "kind": 8
-    },
-    {
-      "activated": 1,
-      "id": 1043628,
-      "intention": "",
-      "kind": 6
-    },
-    {
-      "activated": 1,
-      "id": 1043629,
-      "intention": "",
-      "kind": 14
-    },
-    {
-      "activated": 1,
-      "id": 1043630,
-      "intention": "",
-      "kind": 8
-    },
-    {
-      "activated": 1,
-      "id": 1043631,
-      "intention": "",
-      "kind": 6
-    },
-    {
-      "activated": 1,
-      "id": 1043632,
-      "intention": "",
-      "kind": 6
-    },
-    {
-      "activated": 1,
-      "id": 1043633,
-      "intention": "",
-      "kind": 17
-    },
-    {
-      "activated": 1,
-      "id": 1043634,
-      "intention": "",
-      "kind": 18
-    },
-    {
-      "activated": 1,
-      "id": 1043635,
-      "intention": "",
-      "kind": 14
-    },
-    {
-      "activated": 1,
-      "id": 1043636,
-      "intention": "",
-      "kind": 8
-    },
-    {
-      "activated": 1,
-      "id": 1043637,
-      "intention": "",
-      "kind": 6
-    },
-    {
-      "activated": 1,
-      "id": 1043638,
-      "intention": "",
-      "kind": 14
-    },
-    {
-      "activated": 1,
-      "id": 1043639,
-      "intention": "",
-      "kind": 8
-    },
-    {
-      "activated": 1,
-      "id": 1043640,
-      "intention": "",
-      "kind": 6
-    },
-    {
-      "activated": 1,
-      "id": 1043641,
-      "intention": "",
-      "kind": 6
-    },
-    {
-      "activated": 1,
-      "id": 1043642,
-      "intention": "",
-      "kind": 17
-    },
-    {
-      "activated": 1,
-      "id": 1043643,
-      "intention": "",
-      "kind": 18
-    },
-    {
-      "activated": 1,
-      "id": 1043644,
-      "intention": "",
-      "kind": 14
-    },
-    {
-      "activated": 1,
-      "id": 1043645,
-      "intention": "",
-      "kind": 8
-    },
-    {
-      "activated": 1,
-      "id": 1043646,
-      "intention": "",
-      "kind": 6
-    },
-    {
-      "activated": 1,
-      "id": 1043647,
-      "intention": "",
-      "kind": 14
-    },
-    {
-      "activated": 1,
-      "id": 1043648,
-      "intention": "",
-      "kind": 8
-    },
-    {
-      "activated": 1,
-      "id": 1043649,
-      "intention": "",
-      "kind": 6
-    },
-    {
-      "activated": 1,
-      "id": 1043650,
-      "intention": "",
-      "kind": 6
-    },
-    {
-      "activated": 1,
-      "id": 1043651,
-      "intention": "",
-      "kind": 15
-    },
-    {
-      "activated": 1,
-      "id": 1043652,
-      "intention": "",
-      "kind": 14
-    },
-    {
-      "activated": 1,
-      "id": 1043653,
-      "intention": "",
-      "kind": 8
-    },
-    {
-      "activated": 1,
-      "id": 1043654,
-      "intention": "",
-      "kind": 6
     },
     {
       "activated": 1,
@@ -3028090,6 +3028009,246 @@
       "id": 1170493,
       "intention": "",
       "kind": 6
+    },
+    {
+      "activated": 1,
+      "id": 1170494,
+      "intention": "",
+      "kind": 17
+    },
+    {
+      "activated": 1,
+      "id": 1170495,
+      "intention": "",
+      "kind": 18
+    },
+    {
+      "activated": 1,
+      "id": 1170496,
+      "intention": "",
+      "kind": 14
+    },
+    {
+      "activated": 1,
+      "id": 1170497,
+      "intention": "",
+      "kind": 8
+    },
+    {
+      "activated": 1,
+      "id": 1170498,
+      "intention": "",
+      "kind": 6
+    },
+    {
+      "activated": 1,
+      "id": 1170499,
+      "intention": "",
+      "kind": 14
+    },
+    {
+      "activated": 1,
+      "id": 1170500,
+      "intention": "",
+      "kind": 8
+    },
+    {
+      "activated": 1,
+      "id": 1170501,
+      "intention": "",
+      "kind": 6
+    },
+    {
+      "activated": 1,
+      "id": 1170502,
+      "intention": "",
+      "kind": 6
+    },
+    {
+      "activated": 1,
+      "id": 1170503,
+      "intention": "",
+      "kind": 17
+    },
+    {
+      "activated": 1,
+      "id": 1170504,
+      "intention": "",
+      "kind": 18
+    },
+    {
+      "activated": 1,
+      "id": 1170505,
+      "intention": "",
+      "kind": 14
+    },
+    {
+      "activated": 1,
+      "id": 1170506,
+      "intention": "",
+      "kind": 8
+    },
+    {
+      "activated": 1,
+      "id": 1170507,
+      "intention": "",
+      "kind": 6
+    },
+    {
+      "activated": 1,
+      "id": 1170508,
+      "intention": "",
+      "kind": 14
+    },
+    {
+      "activated": 1,
+      "id": 1170509,
+      "intention": "",
+      "kind": 8
+    },
+    {
+      "activated": 1,
+      "id": 1170510,
+      "intention": "",
+      "kind": 6
+    },
+    {
+      "activated": 1,
+      "id": 1170511,
+      "intention": "",
+      "kind": 6
+    },
+    {
+      "activated": 1,
+      "id": 1170512,
+      "intention": "",
+      "kind": 17
+    },
+    {
+      "activated": 1,
+      "id": 1170513,
+      "intention": "",
+      "kind": 18
+    },
+    {
+      "activated": 1,
+      "id": 1170514,
+      "intention": "",
+      "kind": 14
+    },
+    {
+      "activated": 1,
+      "id": 1170515,
+      "intention": "",
+      "kind": 8
+    },
+    {
+      "activated": 1,
+      "id": 1170516,
+      "intention": "",
+      "kind": 6
+    },
+    {
+      "activated": 1,
+      "id": 1170517,
+      "intention": "",
+      "kind": 14
+    },
+    {
+      "activated": 1,
+      "id": 1170518,
+      "intention": "",
+      "kind": 8
+    },
+    {
+      "activated": 1,
+      "id": 1170519,
+      "intention": "",
+      "kind": 6
+    },
+    {
+      "activated": 1,
+      "id": 1170520,
+      "intention": "",
+      "kind": 6
+    },
+    {
+      "activated": 1,
+      "id": 1170521,
+      "intention": "",
+      "kind": 15
+    },
+    {
+      "activated": 1,
+      "id": 1170522,
+      "intention": "",
+      "kind": 14
+    },
+    {
+      "activated": 1,
+      "id": 1170523,
+      "intention": "",
+      "kind": 8
+    },
+    {
+      "activated": 1,
+      "id": 1170524,
+      "intention": "",
+      "kind": 6
+    },
+    {
+      "activated": 1,
+      "id": 1170525,
+      "intention": "",
+      "kind": 27
+    },
+    {
+      "activated": 1,
+      "id": 1170526,
+      "intention": "",
+      "kind": 18
+    },
+    {
+      "activated": 1,
+      "id": 1170527,
+      "intention": "",
+      "kind": 14
+    },
+    {
+      "activated": 1,
+      "id": 1170528,
+      "intention": "",
+      "kind": 8
+    },
+    {
+      "activated": 1,
+      "id": 1170529,
+      "intention": "",
+      "kind": 6
+    },
+    {
+      "activated": 1,
+      "id": 1170530,
+      "intention": "Infinity and not-a-number are never values of the language.",
+      "kind": 14
+    },
+    {
+      "activated": 1,
+      "id": 1170531,
+      "intention": "",
+      "kind": 8
+    },
+    {
+      "activated": 1,
+      "id": 1170532,
+      "intention": "",
+      "kind": 6
+    },
+    {
+      "activated": 1,
+      "id": 1170533,
+      "intention": "",
+      "kind": 6
     }
   ],
   "schema_version": 7,
@@ -3031865,18 +3032024,6 @@
     {
       "node_id": 1043600,
       "value": "ALLOCATION;\n#endif\n}\n\n/* The standard output of a program that must end with status 0. */\nint64_t gubid_lib_84_fn_11(gubid_bytes command, gubid_text *result) {\n    unsigned char *data = NULL;\n    size_t length = 0;\n    int64_t code = 0;\n    int64_t status = run(command, &code, &data, &length, NULL);\n    if (!status && code) status = IO_ERROR;\n    if (status) {\n        free(data);\n        return status;\n    }\n    return keep(data, length, result);\n}\n"
-    },
-    {
-      "node_id": 1043625,
-      "value": "/* Mathematical functions on float64 values (library 85). Link with -lm. */\n#include <math.h>\n#include <stdint.h>\n#include <string.h>\n\nenum { NUMERIC_RANGE = 18 };\n\n/* Infinity and not-a-number are never values of the language. */\nstatic int64_t finite(double value, double *result) {\n    if (!isfinite(value)) return NUMERIC_RANGE;\n    *result = value;\n    return 0;\n}\n\nint64_t gubid_lib_85_fn_1(double x, double *result) { return finite(sqrt(x), result); }\nint64_t gubid_lib_85_fn_2(double x, double *result) { return finite(floor(x), result); }\nint64_t gubid_lib_85_fn_3(double x, double *result) { return finite(ceil(x), result); }\nint64_t gubid_lib_85_fn_4(double x, double *result) { return finite(round(x), result); }\nint64_t gubid_lib_85_fn_5(double x, double *result) { return finite(trunc(x), result); }\nint64_t gubid_lib_85_fn_6(double x, double *result) { return finite(sin(x), result); }\nint64_t gubid_lib_85_fn_7(double x, double *result) { return finite(cos(x), result); }\nint64_t gubi"
-    },
-    {
-      "node_id": 1043634,
-      "value": "d_lib_85_fn_8(double x, double *result) { return finite(tan(x), result); }\nint64_t gubid_lib_85_fn_9(double x, double *result) { return finite(asin(x), result); }\nint64_t gubid_lib_85_fn_10(double x, double *result) { return finite(acos(x), result); }\nint64_t gubid_lib_85_fn_11(double x, double *result) { return finite(atan(x), result); }\nint64_t gubid_lib_85_fn_12(double y, double x, double *result) { return finite(atan2(y, x), result); }\nint64_t gubid_lib_85_fn_13(double x, double *result) { return finite(exp(x), result); }\nint64_t gubid_lib_85_fn_14(double x, double *result) { return finite(log(x), result); }\nint64_t gubid_lib_85_fn_15(double x, double *result) { return finite(log10(x), result); }\nint64_t gubid_lib_85_fn_16(double x, double y, double *result) { return finite(pow(x, y), result); }\nint64_t gubid_lib_85_fn_17(double x, double y, double *result) { return finite(fmod(x, y), result); }\n\nint64_t gubid_lib_85_fn_18(double value, int64_t *result) {\n    memcpy(result, &value,"
-    },
-    {
-      "node_id": 1043643,
-      "value": " sizeof(*result));\n    return 0;\n}\n\nint64_t gubid_lib_85_fn_19(int64_t bits, double *result) {\n    double value;\n    memcpy(&value, &bits, sizeof(value));\n    return finite(value, result);\n}\n"
     },
     {
       "node_id": 1044228,
@@ -3048205,6 +3048352,22 @@
     {
       "node_id": 1170490,
       "value": " kind "
+    },
+    {
+      "node_id": 1170495,
+      "value": "/* Mathematical functions on float64 values (library 85). Link with -lm. */\n#include <math.h>\n#include <stdint.h>\n#include <string.h>\n\nenum { NUMERIC_RANGE = 18 };\n\n/* macOS math.h declares its own finite(). */\n#define finite gubid_finite\n\n/* Infinity and not-a-number are never values of the language. */\nstatic int64_t finite(double value, double *result) {\n    if (!isfinite(value)) return NUMERIC_RANGE;\n    *result = value;\n    return 0;\n}\n\nint64_t gubid_lib_85_fn_1(double x, double *result) { return finite(sqrt(x), result); }\nint64_t gubid_lib_85_fn_2(double x, double *result) { return finite(floor(x), result); }\nint64_t gubid_lib_85_fn_3(double x, double *result) { return finite(ceil(x), result); }\nint64_t gubid_lib_85_fn_4(double x, double *result) { return finite(round(x), result); }\nint64_t gubid_lib_85_fn_5(double x, double *result) { return finite(trunc(x), result); }\nint64_t gubid_lib_85_fn_6(double x, double *result) { return finite(sin(x), result); }\nint64_t gubid_lib_85_fn_"
+    },
+    {
+      "node_id": 1170504,
+      "value": "7(double x, double *result) { return finite(cos(x), result); }\nint64_t gubid_lib_85_fn_8(double x, double *result) { return finite(tan(x), result); }\nint64_t gubid_lib_85_fn_9(double x, double *result) { return finite(asin(x), result); }\nint64_t gubid_lib_85_fn_10(double x, double *result) { return finite(acos(x), result); }\nint64_t gubid_lib_85_fn_11(double x, double *result) { return finite(atan(x), result); }\nint64_t gubid_lib_85_fn_12(double y, double x, double *result) { return finite(atan2(y, x), result); }\nint64_t gubid_lib_85_fn_13(double x, double *result) { return finite(exp(x), result); }\nint64_t gubid_lib_85_fn_14(double x, double *result) { return finite(log(x), result); }\nint64_t gubid_lib_85_fn_15(double x, double *result) { return finite(log10(x), result); }\nint64_t gubid_lib_85_fn_16(double x, double y, double *result) { return finite(pow(x, y), result); }\nint64_t gubid_lib_85_fn_17(double x, double y, double *result) { return finite(fmod(x, y), result); }\n\nint64_t gub"
+    },
+    {
+      "node_id": 1170513,
+      "value": "id_lib_85_fn_18(double value, int64_t *result) {\n    memcpy(result, &value, sizeof(*result));\n    return 0;\n}\n\nint64_t gubid_lib_85_fn_19(int64_t bits, double *result) {\n    double value;\n    memcpy(&value, &bits, sizeof(value));\n    return finite(value, result);\n}\n"
+    },
+    {
+      "node_id": 1170526,
+      "value": "    if (*result - *result != 0) error = 18;\n"
     }
   ]
 }

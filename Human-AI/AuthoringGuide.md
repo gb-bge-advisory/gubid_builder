@@ -349,14 +349,31 @@ declared before the statement carries the result out of the blocks.
 
 ## Use floating-point numbers
 
-`float64` is a separate type: nothing converts to or from `int64` without
-`int64_to_float64` or `float64_to_int64`. Declare the needed built-ins with
-`ensure_builtins`; the operations are `add`, `subtract`, `multiply`, `divide`,
-`negate`, `absolute` and the six comparisons, each with the suffix `_float64`
-(comparisons give `int64`). A constant is a node of kind 33 whose `value` is a
-finite number or decimal text. A zero divisor raises `division_by_zero`; an
-infinite result, or a conversion that does not fit `int64`, raises
-`numeric_range`.
+`float64` is a separate type (ID `128`): nothing converts to or from `int64`
+without `int64_to_float64` or `float64_to_int64`. Declare the needed built-ins
+with `ensure_builtins`, then call them with `call`. The argument definitions of
+operation `N` are `N+1` and, for two arguments, `N+2`:
+
+| IDs | Operations (comparisons give `int64` 0 or 1) |
+|---|---|
+| 129, 132, 135, 138 | `add`, `subtract`, `multiply`, `divide` `_float64` |
+| 141, 143 | `negate_float64`, `absolute_float64` |
+| 145, 148, 151 | `less`, `equal`, `not_equal` `_float64` |
+| 154, 157, 160 | `less_equal`, `greater`, `greater_equal` `_float64` |
+| 163, 165 | `int64_to_float64`, `float64_to_int64` |
+
+A constant is a node of kind 33. Inline `{"int": ...}` and `{"add": ...}` are
+int64 only.
+
+```text
+{"op": "ensure_builtins", "ids": [128, 157]},
+{"op": "node", "as": "limit", "kind": 33, "value": "1.5", "intention": "Largest accepted."},
+{"op": "call", "as": "above", "function": 157, "arguments": [
+  {"definition": 158, "value": {"var": "x"}}, {"definition": 159, "value": "limit"}]}
+```
+
+A zero divisor raises `division_by_zero`; an infinite result, or a conversion
+that does not fit `int64`, raises `numeric_range`.
 
 Other operations are standard functions, declared like any other
 ([LibraryReference.md](LibraryReference.md)). Library 85 has square root,
@@ -364,6 +381,13 @@ rounding, trigonometry, exponential, logarithms, power, remainder and the bit
 conversions; a result that is not finite raises `numeric_range`. Process
 functions 13 and 14 turn a float64 into its shortest exact text and read it
 back.
+
+## Work with text
+
+Text is UTF-8. `split` and `join` are list operations; the rest are library 3
+functions on `bytes`: turn text into bytes with 3:10 and back with 3:11,
+concatenate with 3:6, take the length with 3:3 and a byte with 3:4, take a part
+with 3:5, test equality with 3:8 (1 or 0) and order with 3:9 (-1, 0 or 1).
 
 ## Write a command-line program
 
@@ -408,9 +432,10 @@ In a batch, `{"op": "library_function", "as": "name", "manifest":
 "PATH/NAME.library.json", "external_id": 1}` imports one export with the
 publisher's intentions; call it like any function (`{"call": "name",
 "args": [...]}`). The path is relative to the current folder. Give `--library`
-to `build` (or `library-build`) for each library the program imports; its link
-kind (`--link static` or `shared`) must match the published one. Only use
-libraries you trust: their code runs inside your program.
+to `build` (or `library-build`) for each library the program imports;
+`library-build --link static|shared` must use the same kind for a library and
+the libraries it imports. Only use libraries you trust: their code runs inside
+your program.
 
 Limits: only int64, text, bytes and float64 signatures can be imported (not
 records or handles); exception types defined by a library cannot be caught by

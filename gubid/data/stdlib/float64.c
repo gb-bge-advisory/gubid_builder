@@ -5,6 +5,9 @@
 
 enum { NUMERIC_RANGE = 18 };
 
+/* macOS math.h declares its own finite(). */
+#define finite gubid_finite
+
 /* Infinity and not-a-number are never values of the language. */
 static int64_t finite(double value, double *result) {
     if (!isfinite(value)) return NUMERIC_RANGE;

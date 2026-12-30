@@ -56,6 +56,8 @@ A handle is an `int64` that carries the C type. Using a released handle, or a
 handle of another type, raises `bounds`. A library that wraps something that
 must be released exports a function for it that uses `close:TYPE`.
 
+A `value` result that is infinite or not a number raises `numeric_range`.
+
 ## Limits
 
 - `graph-apply` imports these libraries with `library_function` (scalar
