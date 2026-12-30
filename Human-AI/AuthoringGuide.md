@@ -498,6 +498,39 @@ cannot be written raises `other_io` (`12`); a failed `download` may leave a
 partial file. `get` needs a writable current folder. Requests are GET only. On
 Windows, give `download` an ASCII path.
 
+## Read CSV and work with tables
+
+The table library, written in GUBID, needs no C library. Build it from
+[libraries/table.json](../libraries/table.json) as the command-line library
+above (`--name table`). A table is text: rows end with a newline, cells are
+separated by tabs, and the first row names the columns, so `table(rows)` of the
+command-line library displays it as it is.
+
+| ID | Function | Result |
+|---|---|---|
+| 1 | `from_csv(csv, separator)` | the table of CSV text |
+| 2 | `rows(table)` | the number of rows, names excluded |
+| 3 | `columns(table)` | the column names joined by `,` |
+| 4 | `cell(table, row, column)` | one cell; rows count from 0 |
+| 5 | `select(table, columns)` | the columns listed as `"a,b"` |
+| 6 | `filter(table, column, operator, value)` | the rows that match |
+| 7 | `sort(table, column)` | the rows in ascending order |
+| 8 | `head(table, count)` | the first rows |
+| 9 | `cross_join(left, right)` | every left row joined to every right row |
+
+`from_csv` takes a one-byte separator, honors double quotes and doubled quotes,
+skips blank lines, and pads or cuts each row to the number of names; a tab or
+newline inside a field becomes a space. The `filter` operators are `=`, `!=`,
+`<`, `<=`, `>`, `>=` and `contains`; two numbers are compared by value, two
+texts as bytes, and `<`, `<=`, `>`, `>=` never match a number against a text
+(so `qty > 9` skips empty cells). `sort` keeps equal rows in order and puts
+numbers before other texts. `cross_join` adds `_2` to a right column name
+already used on the left.
+
+An unknown column or operator raises `not_found` (`10`); a row that does not
+exist or a longer separator raises `bounds` (`16`). A comma cannot be part of a
+name given to `select`.
+
 ## A complete example
 
 In an empty database (`store-init program`), this batch creates a library that
