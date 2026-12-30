@@ -62,7 +62,7 @@ The first release compiles and edits GUBID without Python
    and the data shell that loads, filters and joins datasets from the internet
    (the user's target program) are done. Next, in this order
    ([Questions.md](Questions.md) 38): threads ([done](ThreadsDesign.md)), a
-   numerical array library (done) then typed table columns, a user interface
+   numerical array library and typed table columns (done), a user interface
    (full-screen command line and window library), HTTP POST, headers and status
    code, CSV separator detection and Latin-1, Unix-style options
    (`--name value`, `-n 5`, keeping `name=value`), and a compact `gubid.json`

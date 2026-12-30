@@ -608,8 +608,8 @@ float64 elements; positions count from 0.
 | 4 | `set_at(a, index, value)` | changes one element |
 | 5 | `release(a)` | frees the array |
 | 6 | `range(start, step, count)` | `start`, `start + step`, ... |
-| 7 | `from_text(text, separator)` | the numbers of a text; empty text gives an empty array |
-| 8 | `to_text(a, separator)` | the numbers in their shortest exact form |
+| 7 | `from_text(text, separator)` | the numbers of a text; an empty piece is missing, an empty text has no elements |
+| 8 | `to_text(a, separator)` | the numbers in their shortest exact form; missing ones are empty |
 | 9–12 | `add_arrays`, `subtract_arrays`, `multiply_arrays`, `divide_arrays` `(a, b)` | element by element |
 | 13–14 | `add_number`, `multiply_number` `(a, number)` | the number applied to every element |
 | 15–18 | `sum`, `mean`, `minimum`, `maximum` `(a)` | one number |
@@ -621,12 +621,23 @@ float64 elements; positions count from 0.
 | 24 | `mask(a, operator, number)` | 1 where `element operator number` is true, else 0 (`=`, `!=`, `<`, `<=`, `>`, `>=`) |
 | 25 | `select(a, mask)` | the elements where the mask is not 0 |
 | 26 | `apply(a, name)` | `negate`, `abs`, `sqrt`, `exp`, `log`, `floor`, `ceiling` or `round` on every element |
+| 27 | `column(table, name)` | a column of a table of the table library; cells that are not numbers are missing |
+| 28 | `add_column(table, name, a)` | the table with one more column; missing elements are empty cells |
+| 29 | `present(a)` | 1 where the element is not missing, else 0 |
+
+An element can be missing, like an empty cell. Element-by-element operations
+keep it missing, `sum`, `mean`, `minimum`, `maximum`, `dot` and `deviation` skip
+it, `mask` gives 0 for it, `sorted` puts it last and `get_at` raises
+`numeric_range` (`18`). `select(a, present(a))` removes the missing elements.
+So a new column is, for example,
+`add_column(table, "total", multiply_arrays(column(table, "price"), column(table, "qty")))`.
 
 Every function that returns an array makes a new one; release it when it is no
-longer used. A position outside the array, or two arrays of different lengths,
-raises `bounds` (`16`); `mean`, `minimum` and `maximum` of an empty array too.
-An unknown operator or function name raises `not_found` (`10`), and `sqrt` or
-`log` outside their domain raise as the float64 functions do.
+longer used. A position outside the array, two arrays of different lengths, or
+a column of the wrong length raises `bounds` (`16`), as do `mean`, `minimum` and
+`maximum` without any number. An unknown column, operator or function name
+raises `not_found` (`10`), an existing column name `already_exists` (`11`), and
+`sqrt` or `log` outside their domain raise as the float64 functions do.
 
 ## A complete application: the data shell
 

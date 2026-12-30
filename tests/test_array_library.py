@@ -16,7 +16,8 @@ MANIFEST = "out/compiled-data/array.library.json"
 EXPORTS = ("array", "length_of", "get_at", "set_at", "release", "range", "from_text", "to_text",
            "add_arrays", "subtract_arrays", "multiply_arrays", "divide_arrays", "add_number",
            "multiply_number", "sum", "mean", "minimum", "maximum", "dot", "deviation",
-           "cumulative_sum", "slice", "sorted", "mask", "select", "apply")
+           "cumulative_sum", "slice", "sorted", "mask", "select", "apply", "column", "add_column",
+           "present")
 
 
 def text(value):
@@ -61,6 +62,19 @@ def client():
         source = "2.25 6.25" if operator == "sqrt" else "-2.5 6.25"
         outputs.append(shown(call("apply", call("from_text", text(source), text(" ")), text(operator))))
     outputs.append(shown(call("apply", call("apply", var("ramp"), text("log")), text("exp"))))
+    table = text("item\tprice\tqty\nbread\t2\t3\nmilk\t\t1\neggs\t4\tn/a\ntea\t1.5\t2\n")
+    statements += [local("price", call("column", table, text("price"))),
+                   local("qty", call("column", table, text("qty")))]
+    total = call("multiply_arrays", var("price"), var("qty"))
+    gaps = call("from_text", text("1,,3"), text(","))
+    outputs += [shown(var("price")), shown(call("sorted", var("price"))),
+                call("shortest", call("maximum", var("price"))),
+                call("shortest", call("mean", var("price"))),
+                shown(call("multiply_number", gaps, number("2"))),
+                shown(call("cumulative_sum", gaps)),
+                shown(call("mask", gaps, text("!="), number("3"))),
+                shown(call("select", var("price"), call("present", var("price")))),
+                call("add_column", table, text("total"), total)]
     for index, value in enumerate(outputs):
         statements += [say(f"shown{index}", value), say(f"mark{index}", text("\n"))]
     statements += [{"op": "call_inferred", "as": "changed", "function": "set_at",
@@ -112,6 +126,10 @@ class ArrayLibraryTests(unittest.TestCase):
             "4.0 9.0 4.0",
             "2.5 -6.25", "2.5 6.25", "1.5 2.5", "-3.0 6.0", "-2.0 7.0", "-3.0 6.0",
             "1.0 1.5 2.0 2.5 3.0000000000000004",
+            "2.0  4.0 1.5", "1.5 2.0 4.0 ", "4.0", "2.5", "2.0  6.0", "1.0  4.0", "1.0 0.0 0.0",
+            "2.0 4.0 1.5",
+            "item\tprice\tqty\ttotal", "bread\t2\t3\t6.0", "milk\t\t1\t", "eggs\t4\tn/a\t",
+            "tea\t1.5\t2\t3.0", "",
             "7.0 5"] + ["refused"] * 6)
 
 

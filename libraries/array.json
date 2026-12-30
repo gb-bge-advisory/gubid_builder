@@ -242,6 +242,399 @@
   },
   {
    "op": "function",
+   "as": "before",
+   "body_as": "before__body",
+   "return_as": "before__ghost",
+   "return_argument_as": "before__definition",
+   "result_type": 1,
+   "arguments": [
+    {
+     "as": "before__first",
+     "type": 1,
+     "intention": "Bits of an element."
+    },
+    {
+     "as": "before__second",
+     "type": 1,
+     "intention": "Bits of another."
+    }
+   ],
+   "intention": "Whether the first sorts before the second; missing elements sort last.",
+   "result_intention": "One or zero.",
+   "return_argument_intention": "One or zero."
+  },
+  {
+   "op": "node",
+   "as": "b2",
+   "kind": 4
+  },
+  {
+   "op": "node",
+   "as": "b3",
+   "kind": 4
+  },
+  {
+   "as": "s1",
+   "block": "before__body",
+   "position": 0,
+   "op": "if",
+   "condition": {
+    "equal": [
+     {
+      "arg": "before__first"
+     },
+     {
+      "int": 9221120237041090560
+     }
+    ]
+   },
+   "then": "b2",
+   "else": "b3"
+  },
+  {
+   "as": "s4",
+   "block": "b2",
+   "position": 0,
+   "op": "return",
+   "ghost": "before__ghost",
+   "definition": "before__definition",
+   "value": {
+    "int": 0
+   }
+  },
+  {
+   "op": "node",
+   "as": "b6",
+   "kind": 4
+  },
+  {
+   "op": "node",
+   "as": "b7",
+   "kind": 4
+  },
+  {
+   "as": "s5",
+   "block": "before__body",
+   "position": 1,
+   "op": "if",
+   "condition": {
+    "equal": [
+     {
+      "arg": "before__second"
+     },
+     {
+      "int": 9221120237041090560
+     }
+    ]
+   },
+   "then": "b6",
+   "else": "b7"
+  },
+  {
+   "as": "s8",
+   "block": "b6",
+   "position": 0,
+   "op": "return",
+   "ghost": "before__ghost",
+   "definition": "before__definition",
+   "value": {
+    "int": 1
+   }
+  },
+  {
+   "op": "call",
+   "as": "f10",
+   "function": 145,
+   "arguments": [
+    {
+     "definition": 146,
+     "value": {
+      "call": "from_bits",
+      "args": [
+       {
+        "arg": "before__first"
+       }
+      ]
+     }
+    },
+    {
+     "definition": 147,
+     "value": {
+      "call": "from_bits",
+      "args": [
+       {
+        "arg": "before__second"
+       }
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "as": "before__hit",
+   "block": "before__body",
+   "position": 2,
+   "op": "local",
+   "type": 1,
+   "initial": "f10",
+   "intention": "Whether smaller."
+  },
+  {
+   "as": "s11",
+   "block": "before__body",
+   "position": 3,
+   "op": "return",
+   "ghost": "before__ghost",
+   "definition": "before__definition",
+   "value": {
+    "var": "before__hit"
+   }
+  },
+  {
+   "op": "function",
+   "as": "reading",
+   "body_as": "reading__body",
+   "return_as": "reading__ghost",
+   "return_argument_as": "reading__definition",
+   "result_type": 1,
+   "arguments": [
+    {
+     "as": "reading__text",
+     "type": 5,
+     "intention": "A number as text."
+    }
+   ],
+   "intention": "The bits of the number written, missing when it is not one.",
+   "result_intention": "The bits.",
+   "return_argument_intention": "The bits."
+  },
+  {
+   "as": "reading__made",
+   "block": "reading__body",
+   "position": 0,
+   "op": "local",
+   "type": 1,
+   "initial": {
+    "int": 9221120237041090560
+   },
+   "intention": "The bits."
+  },
+  {
+   "op": "node",
+   "as": "b14",
+   "kind": 4
+  },
+  {
+   "op": "node",
+   "as": "b15",
+   "kind": 4
+  },
+  {
+   "as": "s13",
+   "block": "reading__body",
+   "position": 1,
+   "op": "try_statement",
+   "body": "b14",
+   "catches": [
+    {
+     "type": 6,
+     "block": "b15"
+    }
+   ]
+  },
+  {
+   "as": "s16",
+   "block": "b14",
+   "position": 0,
+   "op": "assign",
+   "variable": "reading__made",
+   "value": {
+    "call": "to_bits",
+    "args": [
+     {
+      "call": "parse",
+      "args": [
+       {
+        "arg": "reading__text"
+       }
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "as": "s17",
+   "block": "b15",
+   "position": 0,
+   "op": "assign",
+   "variable": "reading__made",
+   "value": {
+    "int": 9221120237041090560
+   }
+  },
+  {
+   "as": "s18",
+   "block": "reading__body",
+   "position": 2,
+   "op": "return",
+   "ghost": "reading__ghost",
+   "definition": "reading__definition",
+   "value": {
+    "var": "reading__made"
+   }
+  },
+  {
+   "op": "function",
+   "as": "present_count",
+   "body_as": "present_count__body",
+   "return_as": "present_count__ghost",
+   "return_argument_as": "present_count__definition",
+   "result_type": 1,
+   "arguments": [
+    {
+     "as": "present_count__values",
+     "type": 1,
+     "intention": "Array."
+    }
+   ],
+   "intention": "Number of elements that are not missing.",
+   "result_intention": "The number.",
+   "return_argument_intention": "The number."
+  },
+  {
+   "as": "present_count__found",
+   "block": "present_count__body",
+   "position": 0,
+   "op": "local",
+   "type": 1,
+   "initial": {
+    "int": 0
+   },
+   "intention": "Number found."
+  },
+  {
+   "as": "present_count__i",
+   "block": "present_count__body",
+   "position": 1,
+   "op": "local",
+   "type": 1,
+   "initial": {
+    "int": 0
+   },
+   "intention": "Index."
+  },
+  {
+   "op": "node",
+   "as": "b22",
+   "kind": 4
+  },
+  {
+   "as": "s21",
+   "block": "present_count__body",
+   "position": 2,
+   "op": "while",
+   "condition": {
+    "less": [
+     {
+      "var": "present_count__i"
+     },
+     {
+      "call": "size",
+      "args": [
+       {
+        "arg": "present_count__values"
+       }
+      ]
+     }
+    ]
+   },
+   "body": "b22",
+   "break_as": "stop23",
+   "continue_as": "next24"
+  },
+  {
+   "op": "node",
+   "as": "b26",
+   "kind": 4
+  },
+  {
+   "op": "node",
+   "as": "b27",
+   "kind": 4
+  },
+  {
+   "as": "s25",
+   "block": "b22",
+   "position": 0,
+   "op": "if",
+   "condition": {
+    "equal": [
+     {
+      "call": "read",
+      "args": [
+       {
+        "arg": "present_count__values"
+       },
+       {
+        "var": "present_count__i"
+       }
+      ]
+     },
+     {
+      "int": 9221120237041090560
+     }
+    ]
+   },
+   "then": "b26",
+   "else": "b27"
+  },
+  {
+   "as": "s28",
+   "block": "b27",
+   "position": 0,
+   "op": "assign",
+   "variable": "present_count__found",
+   "value": {
+    "add": [
+     {
+      "var": "present_count__found"
+     },
+     {
+      "int": 1
+     }
+    ]
+   }
+  },
+  {
+   "as": "s29",
+   "block": "b22",
+   "position": 1,
+   "op": "assign",
+   "variable": "present_count__i",
+   "value": {
+    "add": [
+     {
+      "var": "present_count__i"
+     },
+     {
+      "int": 1
+     }
+    ]
+   }
+  },
+  {
+   "as": "s30",
+   "block": "present_count__body",
+   "position": 3,
+   "op": "return",
+   "ghost": "present_count__ghost",
+   "definition": "present_count__definition",
+   "value": {
+    "var": "present_count__found"
+   }
+  },
+  {
+   "op": "function",
    "as": "array",
    "body_as": "array__body",
    "return_as": "array__ghost",
@@ -259,7 +652,7 @@
    "return_argument_intention": "The array."
   },
   {
-   "as": "s1",
+   "as": "s31",
    "block": "array__body",
    "position": 0,
    "op": "return",
@@ -293,7 +686,7 @@
    "return_argument_intention": "The number."
   },
   {
-   "as": "s2",
+   "as": "s32",
    "block": "length_of__body",
    "position": 0,
    "op": "return",
@@ -332,7 +725,7 @@
    "return_argument_intention": "The element."
   },
   {
-   "as": "s3",
+   "as": "s33",
    "block": "get_at__body",
    "position": 0,
    "op": "return",
@@ -384,7 +777,7 @@
    "return_argument_intention": "Zero."
   },
   {
-   "as": "s4",
+   "as": "s34",
    "block": "set_at__body",
    "position": 0,
    "op": "call_inferred",
@@ -413,7 +806,7 @@
    ]
   },
   {
-   "as": "s5",
+   "as": "s35",
    "block": "set_at__body",
    "position": 1,
    "op": "return",
@@ -442,7 +835,7 @@
    "return_argument_intention": "Zero."
   },
   {
-   "as": "s6",
+   "as": "s36",
    "block": "release__body",
    "position": 0,
    "op": "return",
@@ -514,11 +907,11 @@
   },
   {
    "op": "node",
-   "as": "b10",
+   "as": "b40",
    "kind": 4
   },
   {
-   "as": "s9",
+   "as": "s39",
    "block": "range__body",
    "position": 2,
    "op": "while",
@@ -532,13 +925,13 @@
      }
     ]
    },
-   "body": "b10",
-   "break_as": "stop11",
-   "continue_as": "next12"
+   "body": "b40",
+   "break_as": "stop41",
+   "continue_as": "next42"
   },
   {
    "op": "call",
-   "as": "f14",
+   "as": "f44",
    "function": 163,
    "arguments": [
     {
@@ -551,12 +944,12 @@
   },
   {
    "op": "call",
-   "as": "f15",
+   "as": "f45",
    "function": 135,
    "arguments": [
     {
      "definition": 136,
-     "value": "f14"
+     "value": "f44"
     },
     {
      "definition": 137,
@@ -568,7 +961,7 @@
   },
   {
    "op": "call",
-   "as": "f16",
+   "as": "f46",
    "function": 129,
    "arguments": [
     {
@@ -579,13 +972,13 @@
     },
     {
      "definition": 131,
-     "value": "f15"
+     "value": "f45"
     }
    ]
   },
   {
-   "as": "s13",
-   "block": "b10",
+   "as": "s43",
+   "block": "b40",
    "position": 0,
    "op": "call_inferred",
    "function": "write",
@@ -604,15 +997,15 @@
      "value": {
       "call": "to_bits",
       "args": [
-       "f16"
+       "f46"
       ]
      }
     }
    ]
   },
   {
-   "as": "s17",
-   "block": "b10",
+   "as": "s47",
+   "block": "b40",
    "position": 1,
    "op": "assign",
    "variable": "range__i",
@@ -628,7 +1021,7 @@
    }
   },
   {
-   "as": "s18",
+   "as": "s48",
    "block": "range__body",
    "position": 3,
    "op": "return",
@@ -657,22 +1050,22 @@
      "intention": "Text between numbers."
     }
    ],
-   "intention": "Read numbers written with a separator; an empty text gives an empty array.",
+   "intention": "Read numbers written with a separator; an empty piece is missing, an empty text has no elements.",
    "result_intention": "A new array.",
    "return_argument_intention": "A new array."
   },
   {
    "op": "node",
-   "as": "b20",
+   "as": "b50",
    "kind": 4
   },
   {
    "op": "node",
-   "as": "b21",
+   "as": "b51",
    "kind": 4
   },
   {
-   "as": "s19",
+   "as": "s49",
    "block": "from_text__body",
    "position": 0,
    "op": "if",
@@ -696,12 +1089,12 @@
      }
     ]
    },
-   "then": "b20",
-   "else": "b21"
+   "then": "b50",
+   "else": "b51"
   },
   {
-   "as": "s22",
-   "block": "b20",
+   "as": "s52",
+   "block": "b50",
    "position": 0,
    "op": "return",
    "ghost": "from_text__ghost",
@@ -717,7 +1110,7 @@
   },
   {
    "op": "list",
-   "as": "l24",
+   "as": "l54",
    "do": "split",
    "type": "words",
    "args": [
@@ -735,12 +1128,12 @@
    "position": 1,
    "op": "local",
    "type": "words",
-   "initial": "l24",
+   "initial": "l54",
    "intention": "Pieces."
   },
   {
    "op": "list",
-   "as": "l26",
+   "as": "l56",
    "do": "length",
    "type": "words",
    "args": [
@@ -755,8 +1148,8 @@
    "position": 2,
    "op": "local",
    "type": 1,
-   "initial": "l26",
-   "intention": "Number of pieces."
+   "initial": "l56",
+   "intention": "Number of elements."
   },
   {
    "as": "from_text__made",
@@ -787,11 +1180,11 @@
   },
   {
    "op": "node",
-   "as": "b30",
+   "as": "b60",
    "kind": 4
   },
   {
-   "as": "s29",
+   "as": "s59",
    "block": "from_text__body",
    "position": 5,
    "op": "while",
@@ -805,13 +1198,13 @@
      }
     ]
    },
-   "body": "b30",
-   "break_as": "stop31",
-   "continue_as": "next32"
+   "body": "b60",
+   "break_as": "stop61",
+   "continue_as": "next62"
   },
   {
    "op": "list",
-   "as": "l34",
+   "as": "l64",
    "do": "get",
    "type": "words",
    "args": [
@@ -825,17 +1218,86 @@
   },
   {
    "as": "from_text__word",
-   "block": "b30",
+   "block": "b60",
    "position": 0,
    "op": "local",
    "type": 5,
-   "initial": "l34",
+   "initial": "l64",
    "intention": "One piece."
   },
   {
-   "as": "s35",
-   "block": "b30",
+   "as": "from_text__raw",
+   "block": "b60",
    "position": 1,
+   "op": "local",
+   "type": 1,
+   "initial": {
+    "int": 9221120237041090560
+   },
+   "intention": "Element bits."
+  },
+  {
+   "op": "node",
+   "as": "b67",
+   "kind": 4
+  },
+  {
+   "op": "node",
+   "as": "b68",
+   "kind": 4
+  },
+  {
+   "as": "s66",
+   "block": "b60",
+   "position": 2,
+   "op": "if",
+   "condition": {
+    "equal": [
+     {
+      "call": "byte_length",
+      "args": [
+       {
+        "call": "as_bytes",
+        "args": [
+         {
+          "var": "from_text__word"
+         }
+        ]
+       }
+      ]
+     },
+     {
+      "int": 0
+     }
+    ]
+   },
+   "then": "b67",
+   "else": "b68"
+  },
+  {
+   "as": "s69",
+   "block": "b68",
+   "position": 0,
+   "op": "assign",
+   "variable": "from_text__raw",
+   "value": {
+    "call": "to_bits",
+    "args": [
+     {
+      "call": "parse",
+      "args": [
+       {
+        "var": "from_text__word"
+       }
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "as": "s70",
+   "block": "b60",
+   "position": 3,
    "op": "call_inferred",
    "function": "write",
    "arguments": [
@@ -851,25 +1313,15 @@
     },
     {
      "value": {
-      "call": "to_bits",
-      "args": [
-       {
-        "call": "parse",
-        "args": [
-         {
-          "var": "from_text__word"
-         }
-        ]
-       }
-      ]
+      "var": "from_text__raw"
      }
     }
    ]
   },
   {
-   "as": "s36",
-   "block": "b30",
-   "position": 2,
+   "as": "s71",
+   "block": "b60",
+   "position": 4,
    "op": "assign",
    "variable": "from_text__i",
    "value": {
@@ -884,7 +1336,7 @@
    }
   },
   {
-   "as": "s37",
+   "as": "s72",
    "block": "from_text__body",
    "position": 6,
    "op": "list",
@@ -897,7 +1349,7 @@
    ]
   },
   {
-   "as": "s38",
+   "as": "s73",
    "block": "from_text__body",
    "position": 7,
    "op": "return",
@@ -932,7 +1384,7 @@
   },
   {
    "op": "list",
-   "as": "l40",
+   "as": "l75",
    "do": "new",
    "type": "words",
    "args": []
@@ -943,7 +1395,7 @@
    "position": 0,
    "op": "local",
    "type": "words",
-   "initial": "l40",
+   "initial": "l75",
    "intention": "Pieces."
   },
   {
@@ -959,11 +1411,11 @@
   },
   {
    "op": "node",
-   "as": "b43",
+   "as": "b78",
    "kind": 4
   },
   {
-   "as": "s42",
+   "as": "s77",
    "block": "to_text__body",
    "position": 2,
    "op": "while",
@@ -982,14 +1434,92 @@
      }
     ]
    },
-   "body": "b43",
-   "break_as": "stop44",
-   "continue_as": "next45"
+   "body": "b78",
+   "break_as": "stop79",
+   "continue_as": "next80"
   },
   {
-   "as": "s46",
-   "block": "b43",
+   "as": "to_text__raw",
+   "block": "b78",
    "position": 0,
+   "op": "local",
+   "type": 1,
+   "initial": {
+    "call": "read",
+    "args": [
+     {
+      "arg": "to_text__values"
+     },
+     {
+      "var": "to_text__i"
+     }
+    ]
+   },
+   "intention": "Element bits."
+  },
+  {
+   "as": "to_text__cell",
+   "block": "b78",
+   "position": 1,
+   "op": "local",
+   "type": 5,
+   "initial": {
+    "text": ""
+   },
+   "intention": "Its text, empty when missing."
+  },
+  {
+   "op": "node",
+   "as": "b84",
+   "kind": 4
+  },
+  {
+   "op": "node",
+   "as": "b85",
+   "kind": 4
+  },
+  {
+   "as": "s83",
+   "block": "b78",
+   "position": 2,
+   "op": "if",
+   "condition": {
+    "equal": [
+     {
+      "var": "to_text__raw"
+     },
+     {
+      "int": 9221120237041090560
+     }
+    ]
+   },
+   "then": "b84",
+   "else": "b85"
+  },
+  {
+   "as": "s86",
+   "block": "b85",
+   "position": 0,
+   "op": "assign",
+   "variable": "to_text__cell",
+   "value": {
+    "call": "format",
+    "args": [
+     {
+      "call": "from_bits",
+      "args": [
+       {
+        "var": "to_text__raw"
+       }
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "as": "s87",
+   "block": "b78",
+   "position": 3,
    "op": "list",
    "do": "push",
    "type": "words",
@@ -998,32 +1528,14 @@
      "var": "to_text__words"
     },
     {
-     "call": "format",
-     "args": [
-      {
-       "call": "from_bits",
-       "args": [
-        {
-         "call": "read",
-         "args": [
-          {
-           "arg": "to_text__values"
-          },
-          {
-           "var": "to_text__i"
-          }
-         ]
-        }
-       ]
-      }
-     ]
+     "var": "to_text__cell"
     }
    ]
   },
   {
-   "as": "s47",
-   "block": "b43",
-   "position": 1,
+   "as": "s88",
+   "block": "b78",
+   "position": 4,
    "op": "assign",
    "variable": "to_text__i",
    "value": {
@@ -1039,7 +1551,7 @@
   },
   {
    "op": "list",
-   "as": "l49",
+   "as": "l90",
    "do": "join",
    "type": "words",
    "args": [
@@ -1057,11 +1569,11 @@
    "position": 3,
    "op": "local",
    "type": 5,
-   "initial": "l49",
+   "initial": "l90",
    "intention": "The text."
   },
   {
-   "as": "s50",
+   "as": "s91",
    "block": "to_text__body",
    "position": 4,
    "op": "list",
@@ -1074,7 +1586,7 @@
    ]
   },
   {
-   "as": "s51",
+   "as": "s92",
    "block": "to_text__body",
    "position": 5,
    "op": "return",
@@ -1124,9 +1636,25 @@
    "intention": "Number of elements."
   },
   {
-   "as": "s53",
+   "as": "add_arrays__made",
    "block": "add_arrays__body",
    "position": 1,
+   "op": "local",
+   "type": 1,
+   "initial": {
+    "call": "allocate",
+    "args": [
+     {
+      "var": "add_arrays__count"
+     }
+    ]
+   },
+   "intention": "Result."
+  },
+  {
+   "as": "s95",
+   "block": "add_arrays__body",
+   "position": 2,
    "op": "require",
    "condition": {
     "equal": [
@@ -1146,22 +1674,6 @@
    "exception": 16
   },
   {
-   "as": "add_arrays__made",
-   "block": "add_arrays__body",
-   "position": 2,
-   "op": "local",
-   "type": 1,
-   "initial": {
-    "call": "allocate",
-    "args": [
-     {
-      "var": "add_arrays__count"
-     }
-    ]
-   },
-   "intention": "Result."
-  },
-  {
    "as": "add_arrays__i",
    "block": "add_arrays__body",
    "position": 3,
@@ -1174,11 +1686,11 @@
   },
   {
    "op": "node",
-   "as": "b57",
+   "as": "b98",
    "kind": 4
   },
   {
-   "as": "s56",
+   "as": "s97",
    "block": "add_arrays__body",
    "position": 4,
    "op": "while",
@@ -1192,13 +1704,131 @@
      }
     ]
    },
-   "body": "b57",
-   "break_as": "stop58",
-   "continue_as": "next59"
+   "body": "b98",
+   "break_as": "stop99",
+   "continue_as": "next100"
+  },
+  {
+   "as": "add_arrays__x",
+   "block": "b98",
+   "position": 0,
+   "op": "local",
+   "type": 1,
+   "initial": {
+    "call": "read",
+    "args": [
+     {
+      "arg": "add_arrays__values"
+     },
+     {
+      "var": "add_arrays__i"
+     }
+    ]
+   },
+   "intention": "First bits."
+  },
+  {
+   "as": "add_arrays__y",
+   "block": "b98",
+   "position": 1,
+   "op": "local",
+   "type": 1,
+   "initial": {
+    "call": "read",
+    "args": [
+     {
+      "arg": "add_arrays__other"
+     },
+     {
+      "var": "add_arrays__i"
+     }
+    ]
+   },
+   "intention": "Second bits."
+  },
+  {
+   "as": "s103",
+   "block": "b98",
+   "position": 2,
+   "op": "call_inferred",
+   "function": "write",
+   "arguments": [
+    {
+     "value": {
+      "var": "add_arrays__made"
+     }
+    },
+    {
+     "value": {
+      "var": "add_arrays__i"
+     }
+    },
+    {
+     "value": {
+      "int": 9221120237041090560
+     }
+    }
+   ]
+  },
+  {
+   "op": "node",
+   "as": "b105",
+   "kind": 4
+  },
+  {
+   "op": "node",
+   "as": "b106",
+   "kind": 4
+  },
+  {
+   "as": "s104",
+   "block": "b98",
+   "position": 3,
+   "op": "if",
+   "condition": {
+    "equal": [
+     {
+      "var": "add_arrays__x"
+     },
+     {
+      "int": 9221120237041090560
+     }
+    ]
+   },
+   "then": "b105",
+   "else": "b106"
+  },
+  {
+   "op": "node",
+   "as": "b108",
+   "kind": 4
+  },
+  {
+   "op": "node",
+   "as": "b109",
+   "kind": 4
+  },
+  {
+   "as": "s107",
+   "block": "b106",
+   "position": 0,
+   "op": "if",
+   "condition": {
+    "equal": [
+     {
+      "var": "add_arrays__y"
+     },
+     {
+      "int": 9221120237041090560
+     }
+    ]
+   },
+   "then": "b108",
+   "else": "b109"
   },
   {
    "op": "call",
-   "as": "f61",
+   "as": "f111",
    "function": 129,
    "arguments": [
     {
@@ -1207,15 +1837,7 @@
       "call": "from_bits",
       "args": [
        {
-        "call": "read",
-        "args": [
-         {
-          "arg": "add_arrays__values"
-         },
-         {
-          "var": "add_arrays__i"
-         }
-        ]
+        "var": "add_arrays__x"
        }
       ]
      }
@@ -1226,15 +1848,7 @@
       "call": "from_bits",
       "args": [
        {
-        "call": "read",
-        "args": [
-         {
-          "arg": "add_arrays__other"
-         },
-         {
-          "var": "add_arrays__i"
-         }
-        ]
+        "var": "add_arrays__y"
        }
       ]
      }
@@ -1242,8 +1856,8 @@
    ]
   },
   {
-   "as": "s60",
-   "block": "b57",
+   "as": "s110",
+   "block": "b109",
    "position": 0,
    "op": "call_inferred",
    "function": "write",
@@ -1262,16 +1876,16 @@
      "value": {
       "call": "to_bits",
       "args": [
-       "f61"
+       "f111"
       ]
      }
     }
    ]
   },
   {
-   "as": "s62",
-   "block": "b57",
-   "position": 1,
+   "as": "s112",
+   "block": "b98",
+   "position": 4,
    "op": "assign",
    "variable": "add_arrays__i",
    "value": {
@@ -1286,7 +1900,7 @@
    }
   },
   {
-   "as": "s63",
+   "as": "s113",
    "block": "add_arrays__body",
    "position": 5,
    "op": "return",
@@ -1336,9 +1950,25 @@
    "intention": "Number of elements."
   },
   {
-   "as": "s65",
+   "as": "subtract_arrays__made",
    "block": "subtract_arrays__body",
    "position": 1,
+   "op": "local",
+   "type": 1,
+   "initial": {
+    "call": "allocate",
+    "args": [
+     {
+      "var": "subtract_arrays__count"
+     }
+    ]
+   },
+   "intention": "Result."
+  },
+  {
+   "as": "s116",
+   "block": "subtract_arrays__body",
+   "position": 2,
    "op": "require",
    "condition": {
     "equal": [
@@ -1358,22 +1988,6 @@
    "exception": 16
   },
   {
-   "as": "subtract_arrays__made",
-   "block": "subtract_arrays__body",
-   "position": 2,
-   "op": "local",
-   "type": 1,
-   "initial": {
-    "call": "allocate",
-    "args": [
-     {
-      "var": "subtract_arrays__count"
-     }
-    ]
-   },
-   "intention": "Result."
-  },
-  {
    "as": "subtract_arrays__i",
    "block": "subtract_arrays__body",
    "position": 3,
@@ -1386,11 +2000,11 @@
   },
   {
    "op": "node",
-   "as": "b69",
+   "as": "b119",
    "kind": 4
   },
   {
-   "as": "s68",
+   "as": "s118",
    "block": "subtract_arrays__body",
    "position": 4,
    "op": "while",
@@ -1404,13 +2018,131 @@
      }
     ]
    },
-   "body": "b69",
-   "break_as": "stop70",
-   "continue_as": "next71"
+   "body": "b119",
+   "break_as": "stop120",
+   "continue_as": "next121"
+  },
+  {
+   "as": "subtract_arrays__x",
+   "block": "b119",
+   "position": 0,
+   "op": "local",
+   "type": 1,
+   "initial": {
+    "call": "read",
+    "args": [
+     {
+      "arg": "subtract_arrays__values"
+     },
+     {
+      "var": "subtract_arrays__i"
+     }
+    ]
+   },
+   "intention": "First bits."
+  },
+  {
+   "as": "subtract_arrays__y",
+   "block": "b119",
+   "position": 1,
+   "op": "local",
+   "type": 1,
+   "initial": {
+    "call": "read",
+    "args": [
+     {
+      "arg": "subtract_arrays__other"
+     },
+     {
+      "var": "subtract_arrays__i"
+     }
+    ]
+   },
+   "intention": "Second bits."
+  },
+  {
+   "as": "s124",
+   "block": "b119",
+   "position": 2,
+   "op": "call_inferred",
+   "function": "write",
+   "arguments": [
+    {
+     "value": {
+      "var": "subtract_arrays__made"
+     }
+    },
+    {
+     "value": {
+      "var": "subtract_arrays__i"
+     }
+    },
+    {
+     "value": {
+      "int": 9221120237041090560
+     }
+    }
+   ]
+  },
+  {
+   "op": "node",
+   "as": "b126",
+   "kind": 4
+  },
+  {
+   "op": "node",
+   "as": "b127",
+   "kind": 4
+  },
+  {
+   "as": "s125",
+   "block": "b119",
+   "position": 3,
+   "op": "if",
+   "condition": {
+    "equal": [
+     {
+      "var": "subtract_arrays__x"
+     },
+     {
+      "int": 9221120237041090560
+     }
+    ]
+   },
+   "then": "b126",
+   "else": "b127"
+  },
+  {
+   "op": "node",
+   "as": "b129",
+   "kind": 4
+  },
+  {
+   "op": "node",
+   "as": "b130",
+   "kind": 4
+  },
+  {
+   "as": "s128",
+   "block": "b127",
+   "position": 0,
+   "op": "if",
+   "condition": {
+    "equal": [
+     {
+      "var": "subtract_arrays__y"
+     },
+     {
+      "int": 9221120237041090560
+     }
+    ]
+   },
+   "then": "b129",
+   "else": "b130"
   },
   {
    "op": "call",
-   "as": "f73",
+   "as": "f132",
    "function": 132,
    "arguments": [
     {
@@ -1419,15 +2151,7 @@
       "call": "from_bits",
       "args": [
        {
-        "call": "read",
-        "args": [
-         {
-          "arg": "subtract_arrays__values"
-         },
-         {
-          "var": "subtract_arrays__i"
-         }
-        ]
+        "var": "subtract_arrays__x"
        }
       ]
      }
@@ -1438,15 +2162,7 @@
       "call": "from_bits",
       "args": [
        {
-        "call": "read",
-        "args": [
-         {
-          "arg": "subtract_arrays__other"
-         },
-         {
-          "var": "subtract_arrays__i"
-         }
-        ]
+        "var": "subtract_arrays__y"
        }
       ]
      }
@@ -1454,8 +2170,8 @@
    ]
   },
   {
-   "as": "s72",
-   "block": "b69",
+   "as": "s131",
+   "block": "b130",
    "position": 0,
    "op": "call_inferred",
    "function": "write",
@@ -1474,16 +2190,16 @@
      "value": {
       "call": "to_bits",
       "args": [
-       "f73"
+       "f132"
       ]
      }
     }
    ]
   },
   {
-   "as": "s74",
-   "block": "b69",
-   "position": 1,
+   "as": "s133",
+   "block": "b119",
+   "position": 4,
    "op": "assign",
    "variable": "subtract_arrays__i",
    "value": {
@@ -1498,7 +2214,7 @@
    }
   },
   {
-   "as": "s75",
+   "as": "s134",
    "block": "subtract_arrays__body",
    "position": 5,
    "op": "return",
@@ -1548,9 +2264,25 @@
    "intention": "Number of elements."
   },
   {
-   "as": "s77",
+   "as": "multiply_arrays__made",
    "block": "multiply_arrays__body",
    "position": 1,
+   "op": "local",
+   "type": 1,
+   "initial": {
+    "call": "allocate",
+    "args": [
+     {
+      "var": "multiply_arrays__count"
+     }
+    ]
+   },
+   "intention": "Result."
+  },
+  {
+   "as": "s137",
+   "block": "multiply_arrays__body",
+   "position": 2,
    "op": "require",
    "condition": {
     "equal": [
@@ -1570,22 +2302,6 @@
    "exception": 16
   },
   {
-   "as": "multiply_arrays__made",
-   "block": "multiply_arrays__body",
-   "position": 2,
-   "op": "local",
-   "type": 1,
-   "initial": {
-    "call": "allocate",
-    "args": [
-     {
-      "var": "multiply_arrays__count"
-     }
-    ]
-   },
-   "intention": "Result."
-  },
-  {
    "as": "multiply_arrays__i",
    "block": "multiply_arrays__body",
    "position": 3,
@@ -1598,11 +2314,11 @@
   },
   {
    "op": "node",
-   "as": "b81",
+   "as": "b140",
    "kind": 4
   },
   {
-   "as": "s80",
+   "as": "s139",
    "block": "multiply_arrays__body",
    "position": 4,
    "op": "while",
@@ -1616,13 +2332,131 @@
      }
     ]
    },
-   "body": "b81",
-   "break_as": "stop82",
-   "continue_as": "next83"
+   "body": "b140",
+   "break_as": "stop141",
+   "continue_as": "next142"
+  },
+  {
+   "as": "multiply_arrays__x",
+   "block": "b140",
+   "position": 0,
+   "op": "local",
+   "type": 1,
+   "initial": {
+    "call": "read",
+    "args": [
+     {
+      "arg": "multiply_arrays__values"
+     },
+     {
+      "var": "multiply_arrays__i"
+     }
+    ]
+   },
+   "intention": "First bits."
+  },
+  {
+   "as": "multiply_arrays__y",
+   "block": "b140",
+   "position": 1,
+   "op": "local",
+   "type": 1,
+   "initial": {
+    "call": "read",
+    "args": [
+     {
+      "arg": "multiply_arrays__other"
+     },
+     {
+      "var": "multiply_arrays__i"
+     }
+    ]
+   },
+   "intention": "Second bits."
+  },
+  {
+   "as": "s145",
+   "block": "b140",
+   "position": 2,
+   "op": "call_inferred",
+   "function": "write",
+   "arguments": [
+    {
+     "value": {
+      "var": "multiply_arrays__made"
+     }
+    },
+    {
+     "value": {
+      "var": "multiply_arrays__i"
+     }
+    },
+    {
+     "value": {
+      "int": 9221120237041090560
+     }
+    }
+   ]
+  },
+  {
+   "op": "node",
+   "as": "b147",
+   "kind": 4
+  },
+  {
+   "op": "node",
+   "as": "b148",
+   "kind": 4
+  },
+  {
+   "as": "s146",
+   "block": "b140",
+   "position": 3,
+   "op": "if",
+   "condition": {
+    "equal": [
+     {
+      "var": "multiply_arrays__x"
+     },
+     {
+      "int": 9221120237041090560
+     }
+    ]
+   },
+   "then": "b147",
+   "else": "b148"
+  },
+  {
+   "op": "node",
+   "as": "b150",
+   "kind": 4
+  },
+  {
+   "op": "node",
+   "as": "b151",
+   "kind": 4
+  },
+  {
+   "as": "s149",
+   "block": "b148",
+   "position": 0,
+   "op": "if",
+   "condition": {
+    "equal": [
+     {
+      "var": "multiply_arrays__y"
+     },
+     {
+      "int": 9221120237041090560
+     }
+    ]
+   },
+   "then": "b150",
+   "else": "b151"
   },
   {
    "op": "call",
-   "as": "f85",
+   "as": "f153",
    "function": 135,
    "arguments": [
     {
@@ -1631,15 +2465,7 @@
       "call": "from_bits",
       "args": [
        {
-        "call": "read",
-        "args": [
-         {
-          "arg": "multiply_arrays__values"
-         },
-         {
-          "var": "multiply_arrays__i"
-         }
-        ]
+        "var": "multiply_arrays__x"
        }
       ]
      }
@@ -1650,15 +2476,7 @@
       "call": "from_bits",
       "args": [
        {
-        "call": "read",
-        "args": [
-         {
-          "arg": "multiply_arrays__other"
-         },
-         {
-          "var": "multiply_arrays__i"
-         }
-        ]
+        "var": "multiply_arrays__y"
        }
       ]
      }
@@ -1666,8 +2484,8 @@
    ]
   },
   {
-   "as": "s84",
-   "block": "b81",
+   "as": "s152",
+   "block": "b151",
    "position": 0,
    "op": "call_inferred",
    "function": "write",
@@ -1686,16 +2504,16 @@
      "value": {
       "call": "to_bits",
       "args": [
-       "f85"
+       "f153"
       ]
      }
     }
    ]
   },
   {
-   "as": "s86",
-   "block": "b81",
-   "position": 1,
+   "as": "s154",
+   "block": "b140",
+   "position": 4,
    "op": "assign",
    "variable": "multiply_arrays__i",
    "value": {
@@ -1710,7 +2528,7 @@
    }
   },
   {
-   "as": "s87",
+   "as": "s155",
    "block": "multiply_arrays__body",
    "position": 5,
    "op": "return",
@@ -1760,9 +2578,25 @@
    "intention": "Number of elements."
   },
   {
-   "as": "s89",
+   "as": "divide_arrays__made",
    "block": "divide_arrays__body",
    "position": 1,
+   "op": "local",
+   "type": 1,
+   "initial": {
+    "call": "allocate",
+    "args": [
+     {
+      "var": "divide_arrays__count"
+     }
+    ]
+   },
+   "intention": "Result."
+  },
+  {
+   "as": "s158",
+   "block": "divide_arrays__body",
+   "position": 2,
    "op": "require",
    "condition": {
     "equal": [
@@ -1782,22 +2616,6 @@
    "exception": 16
   },
   {
-   "as": "divide_arrays__made",
-   "block": "divide_arrays__body",
-   "position": 2,
-   "op": "local",
-   "type": 1,
-   "initial": {
-    "call": "allocate",
-    "args": [
-     {
-      "var": "divide_arrays__count"
-     }
-    ]
-   },
-   "intention": "Result."
-  },
-  {
    "as": "divide_arrays__i",
    "block": "divide_arrays__body",
    "position": 3,
@@ -1810,11 +2628,11 @@
   },
   {
    "op": "node",
-   "as": "b93",
+   "as": "b161",
    "kind": 4
   },
   {
-   "as": "s92",
+   "as": "s160",
    "block": "divide_arrays__body",
    "position": 4,
    "op": "while",
@@ -1828,13 +2646,131 @@
      }
     ]
    },
-   "body": "b93",
-   "break_as": "stop94",
-   "continue_as": "next95"
+   "body": "b161",
+   "break_as": "stop162",
+   "continue_as": "next163"
+  },
+  {
+   "as": "divide_arrays__x",
+   "block": "b161",
+   "position": 0,
+   "op": "local",
+   "type": 1,
+   "initial": {
+    "call": "read",
+    "args": [
+     {
+      "arg": "divide_arrays__values"
+     },
+     {
+      "var": "divide_arrays__i"
+     }
+    ]
+   },
+   "intention": "First bits."
+  },
+  {
+   "as": "divide_arrays__y",
+   "block": "b161",
+   "position": 1,
+   "op": "local",
+   "type": 1,
+   "initial": {
+    "call": "read",
+    "args": [
+     {
+      "arg": "divide_arrays__other"
+     },
+     {
+      "var": "divide_arrays__i"
+     }
+    ]
+   },
+   "intention": "Second bits."
+  },
+  {
+   "as": "s166",
+   "block": "b161",
+   "position": 2,
+   "op": "call_inferred",
+   "function": "write",
+   "arguments": [
+    {
+     "value": {
+      "var": "divide_arrays__made"
+     }
+    },
+    {
+     "value": {
+      "var": "divide_arrays__i"
+     }
+    },
+    {
+     "value": {
+      "int": 9221120237041090560
+     }
+    }
+   ]
+  },
+  {
+   "op": "node",
+   "as": "b168",
+   "kind": 4
+  },
+  {
+   "op": "node",
+   "as": "b169",
+   "kind": 4
+  },
+  {
+   "as": "s167",
+   "block": "b161",
+   "position": 3,
+   "op": "if",
+   "condition": {
+    "equal": [
+     {
+      "var": "divide_arrays__x"
+     },
+     {
+      "int": 9221120237041090560
+     }
+    ]
+   },
+   "then": "b168",
+   "else": "b169"
+  },
+  {
+   "op": "node",
+   "as": "b171",
+   "kind": 4
+  },
+  {
+   "op": "node",
+   "as": "b172",
+   "kind": 4
+  },
+  {
+   "as": "s170",
+   "block": "b169",
+   "position": 0,
+   "op": "if",
+   "condition": {
+    "equal": [
+     {
+      "var": "divide_arrays__y"
+     },
+     {
+      "int": 9221120237041090560
+     }
+    ]
+   },
+   "then": "b171",
+   "else": "b172"
   },
   {
    "op": "call",
-   "as": "f97",
+   "as": "f174",
    "function": 138,
    "arguments": [
     {
@@ -1843,15 +2779,7 @@
       "call": "from_bits",
       "args": [
        {
-        "call": "read",
-        "args": [
-         {
-          "arg": "divide_arrays__values"
-         },
-         {
-          "var": "divide_arrays__i"
-         }
-        ]
+        "var": "divide_arrays__x"
        }
       ]
      }
@@ -1862,15 +2790,7 @@
       "call": "from_bits",
       "args": [
        {
-        "call": "read",
-        "args": [
-         {
-          "arg": "divide_arrays__other"
-         },
-         {
-          "var": "divide_arrays__i"
-         }
-        ]
+        "var": "divide_arrays__y"
        }
       ]
      }
@@ -1878,8 +2798,8 @@
    ]
   },
   {
-   "as": "s96",
-   "block": "b93",
+   "as": "s173",
+   "block": "b172",
    "position": 0,
    "op": "call_inferred",
    "function": "write",
@@ -1898,16 +2818,16 @@
      "value": {
       "call": "to_bits",
       "args": [
-       "f97"
+       "f174"
       ]
      }
     }
    ]
   },
   {
-   "as": "s98",
-   "block": "b93",
-   "position": 1,
+   "as": "s175",
+   "block": "b161",
+   "position": 4,
    "op": "assign",
    "variable": "divide_arrays__i",
    "value": {
@@ -1922,7 +2842,7 @@
    }
   },
   {
-   "as": "s99",
+   "as": "s176",
    "block": "divide_arrays__body",
    "position": 5,
    "op": "return",
@@ -2000,11 +2920,11 @@
   },
   {
    "op": "node",
-   "as": "b104",
+   "as": "b181",
    "kind": 4
   },
   {
-   "as": "s103",
+   "as": "s180",
    "block": "add_number__body",
    "position": 3,
    "op": "while",
@@ -2018,32 +2938,106 @@
      }
     ]
    },
-   "body": "b104",
-   "break_as": "stop105",
-   "continue_as": "next106"
+   "body": "b181",
+   "break_as": "stop182",
+   "continue_as": "next183"
+  },
+  {
+   "as": "s184",
+   "block": "b181",
+   "position": 0,
+   "op": "call_inferred",
+   "function": "write",
+   "arguments": [
+    {
+     "value": {
+      "var": "add_number__made"
+     }
+    },
+    {
+     "value": {
+      "var": "add_number__i"
+     }
+    },
+    {
+     "value": {
+      "int": 9221120237041090560
+     }
+    }
+   ]
+  },
+  {
+   "as": "add_number__raw",
+   "block": "b181",
+   "position": 1,
+   "op": "local",
+   "type": 1,
+   "initial": {
+    "call": "read",
+    "args": [
+     {
+      "arg": "add_number__values"
+     },
+     {
+      "var": "add_number__i"
+     }
+    ]
+   },
+   "intention": "Element bits."
+  },
+  {
+   "op": "node",
+   "as": "b187",
+   "kind": 4
+  },
+  {
+   "op": "node",
+   "as": "b188",
+   "kind": 4
+  },
+  {
+   "as": "s186",
+   "block": "b181",
+   "position": 2,
+   "op": "if",
+   "condition": {
+    "equal": [
+     {
+      "var": "add_number__raw"
+     },
+     {
+      "int": 9221120237041090560
+     }
+    ]
+   },
+   "then": "b187",
+   "else": "b188"
+  },
+  {
+   "as": "add_number__item",
+   "block": "b188",
+   "position": 0,
+   "op": "local",
+   "type": 128,
+   "initial": {
+    "call": "from_bits",
+    "args": [
+     {
+      "var": "add_number__raw"
+     }
+    ]
+   },
+   "intention": "Element."
   },
   {
    "op": "call",
-   "as": "f108",
+   "as": "f191",
    "function": 129,
    "arguments": [
     {
      "definition": 130,
      "value": {
-      "call": "from_bits",
-      "args": [
-       {
-        "call": "read",
-        "args": [
-         {
-          "arg": "add_number__values"
-         },
-         {
-          "var": "add_number__i"
-         }
-        ]
-       }
-      ]
+      "var": "add_number__item"
      }
     },
     {
@@ -2055,9 +3049,9 @@
    ]
   },
   {
-   "as": "s107",
-   "block": "b104",
-   "position": 0,
+   "as": "s190",
+   "block": "b188",
+   "position": 1,
    "op": "call_inferred",
    "function": "write",
    "arguments": [
@@ -2075,16 +3069,16 @@
      "value": {
       "call": "to_bits",
       "args": [
-       "f108"
+       "f191"
       ]
      }
     }
    ]
   },
   {
-   "as": "s109",
-   "block": "b104",
-   "position": 1,
+   "as": "s192",
+   "block": "b181",
+   "position": 3,
    "op": "assign",
    "variable": "add_number__i",
    "value": {
@@ -2099,7 +3093,7 @@
    }
   },
   {
-   "as": "s110",
+   "as": "s193",
    "block": "add_number__body",
    "position": 4,
    "op": "return",
@@ -2177,11 +3171,11 @@
   },
   {
    "op": "node",
-   "as": "b115",
+   "as": "b198",
    "kind": 4
   },
   {
-   "as": "s114",
+   "as": "s197",
    "block": "multiply_number__body",
    "position": 3,
    "op": "while",
@@ -2195,32 +3189,106 @@
      }
     ]
    },
-   "body": "b115",
-   "break_as": "stop116",
-   "continue_as": "next117"
+   "body": "b198",
+   "break_as": "stop199",
+   "continue_as": "next200"
+  },
+  {
+   "as": "s201",
+   "block": "b198",
+   "position": 0,
+   "op": "call_inferred",
+   "function": "write",
+   "arguments": [
+    {
+     "value": {
+      "var": "multiply_number__made"
+     }
+    },
+    {
+     "value": {
+      "var": "multiply_number__i"
+     }
+    },
+    {
+     "value": {
+      "int": 9221120237041090560
+     }
+    }
+   ]
+  },
+  {
+   "as": "multiply_number__raw",
+   "block": "b198",
+   "position": 1,
+   "op": "local",
+   "type": 1,
+   "initial": {
+    "call": "read",
+    "args": [
+     {
+      "arg": "multiply_number__values"
+     },
+     {
+      "var": "multiply_number__i"
+     }
+    ]
+   },
+   "intention": "Element bits."
+  },
+  {
+   "op": "node",
+   "as": "b204",
+   "kind": 4
+  },
+  {
+   "op": "node",
+   "as": "b205",
+   "kind": 4
+  },
+  {
+   "as": "s203",
+   "block": "b198",
+   "position": 2,
+   "op": "if",
+   "condition": {
+    "equal": [
+     {
+      "var": "multiply_number__raw"
+     },
+     {
+      "int": 9221120237041090560
+     }
+    ]
+   },
+   "then": "b204",
+   "else": "b205"
+  },
+  {
+   "as": "multiply_number__item",
+   "block": "b205",
+   "position": 0,
+   "op": "local",
+   "type": 128,
+   "initial": {
+    "call": "from_bits",
+    "args": [
+     {
+      "var": "multiply_number__raw"
+     }
+    ]
+   },
+   "intention": "Element."
   },
   {
    "op": "call",
-   "as": "f119",
+   "as": "f208",
    "function": 135,
    "arguments": [
     {
      "definition": 136,
      "value": {
-      "call": "from_bits",
-      "args": [
-       {
-        "call": "read",
-        "args": [
-         {
-          "arg": "multiply_number__values"
-         },
-         {
-          "var": "multiply_number__i"
-         }
-        ]
-       }
-      ]
+      "var": "multiply_number__item"
      }
     },
     {
@@ -2232,9 +3300,9 @@
    ]
   },
   {
-   "as": "s118",
-   "block": "b115",
-   "position": 0,
+   "as": "s207",
+   "block": "b205",
+   "position": 1,
    "op": "call_inferred",
    "function": "write",
    "arguments": [
@@ -2252,16 +3320,16 @@
      "value": {
       "call": "to_bits",
       "args": [
-       "f119"
+       "f208"
       ]
      }
     }
    ]
   },
   {
-   "as": "s120",
-   "block": "b115",
-   "position": 1,
+   "as": "s209",
+   "block": "b198",
+   "position": 3,
    "op": "assign",
    "variable": "multiply_number__i",
    "value": {
@@ -2276,7 +3344,7 @@
    }
   },
   {
-   "as": "s121",
+   "as": "s210",
    "block": "multiply_number__body",
    "position": 4,
    "op": "return",
@@ -2300,13 +3368,13 @@
      "intention": "Array."
     }
    ],
-   "intention": "Sum of the elements, 0 when empty.",
+   "intention": "Sum of the elements, 0 when none.",
    "result_intention": "The sum.",
    "return_argument_intention": "The sum."
   },
   {
    "op": "node",
-   "as": "k123",
+   "as": "k212",
    "kind": 33,
    "value": "0.0",
    "intention": "The number 0.0."
@@ -2317,7 +3385,7 @@
    "position": 0,
    "op": "local",
    "type": 128,
-   "initial": "k123",
+   "initial": "k212",
    "intention": "Sum so far."
   },
   {
@@ -2333,11 +3401,11 @@
   },
   {
    "op": "node",
-   "as": "b126",
+   "as": "b215",
    "kind": 4
   },
   {
-   "as": "s125",
+   "as": "s214",
    "block": "sum__body",
    "position": 2,
    "op": "while",
@@ -2356,13 +3424,76 @@
      }
     ]
    },
-   "body": "b126",
-   "break_as": "stop127",
-   "continue_as": "next128"
+   "body": "b215",
+   "break_as": "stop216",
+   "continue_as": "next217"
+  },
+  {
+   "as": "sum__raw",
+   "block": "b215",
+   "position": 0,
+   "op": "local",
+   "type": 1,
+   "initial": {
+    "call": "read",
+    "args": [
+     {
+      "arg": "sum__values"
+     },
+     {
+      "var": "sum__i"
+     }
+    ]
+   },
+   "intention": "Element bits."
+  },
+  {
+   "op": "node",
+   "as": "b220",
+   "kind": 4
+  },
+  {
+   "op": "node",
+   "as": "b221",
+   "kind": 4
+  },
+  {
+   "as": "s219",
+   "block": "b215",
+   "position": 1,
+   "op": "if",
+   "condition": {
+    "equal": [
+     {
+      "var": "sum__raw"
+     },
+     {
+      "int": 9221120237041090560
+     }
+    ]
+   },
+   "then": "b220",
+   "else": "b221"
+  },
+  {
+   "as": "sum__item",
+   "block": "b221",
+   "position": 0,
+   "op": "local",
+   "type": 128,
+   "initial": {
+    "call": "from_bits",
+    "args": [
+     {
+      "var": "sum__raw"
+     }
+    ]
+   },
+   "intention": "Element."
   },
   {
    "op": "call",
-   "as": "f130",
+   "as": "f224",
    "function": 129,
    "arguments": [
     {
@@ -2374,36 +3505,23 @@
     {
      "definition": 131,
      "value": {
-      "call": "from_bits",
-      "args": [
-       {
-        "call": "read",
-        "args": [
-         {
-          "arg": "sum__values"
-         },
-         {
-          "var": "sum__i"
-         }
-        ]
-       }
-      ]
+      "var": "sum__item"
      }
     }
    ]
   },
   {
-   "as": "s129",
-   "block": "b126",
-   "position": 0,
+   "as": "s223",
+   "block": "b221",
+   "position": 1,
    "op": "assign",
    "variable": "sum__total",
-   "value": "f130"
+   "value": "f224"
   },
   {
-   "as": "s131",
-   "block": "b126",
-   "position": 1,
+   "as": "s225",
+   "block": "b215",
+   "position": 2,
    "op": "assign",
    "variable": "sum__i",
    "value": {
@@ -2418,7 +3536,7 @@
    }
   },
   {
-   "as": "s132",
+   "as": "s226",
    "block": "sum__body",
    "position": 3,
    "op": "return",
@@ -2453,7 +3571,7 @@
    "op": "local",
    "type": 1,
    "initial": {
-    "call": "size",
+    "call": "present_count",
     "args": [
      {
       "arg": "mean__values"
@@ -2463,7 +3581,7 @@
    "intention": "Number of elements."
   },
   {
-   "as": "s134",
+   "as": "s228",
    "block": "mean__body",
    "position": 1,
    "op": "require",
@@ -2481,7 +3599,7 @@
   },
   {
    "op": "call",
-   "as": "f136",
+   "as": "f230",
    "function": 163,
    "arguments": [
     {
@@ -2494,7 +3612,7 @@
   },
   {
    "op": "call",
-   "as": "f137",
+   "as": "f231",
    "function": 138,
    "arguments": [
     {
@@ -2510,18 +3628,18 @@
     },
     {
      "definition": 140,
-     "value": "f136"
+     "value": "f230"
     }
    ]
   },
   {
-   "as": "s135",
+   "as": "s229",
    "block": "mean__body",
    "position": 2,
    "op": "return",
    "ghost": "mean__ghost",
    "definition": "mean__definition",
-   "value": "f137"
+   "value": "f231"
   },
   {
    "op": "function",
@@ -2542,7 +3660,7 @@
    "return_argument_intention": "The element."
   },
   {
-   "as": "s138",
+   "as": "s232",
    "block": "minimum__body",
    "position": 0,
    "op": "require",
@@ -2552,7 +3670,7 @@
       "int": 0
      },
      {
-      "call": "size",
+      "call": "present_count",
       "args": [
        {
         "arg": "minimum__values"
@@ -2564,49 +3682,52 @@
    "exception": 16
   },
   {
+   "op": "node",
+   "as": "k234",
+   "kind": 33,
+   "value": "0.0",
+   "intention": "The number 0.0."
+  },
+  {
    "as": "minimum__best",
    "block": "minimum__body",
    "position": 1,
    "op": "local",
    "type": 128,
-   "initial": {
-    "call": "from_bits",
-    "args": [
-     {
-      "call": "read",
-      "args": [
-       {
-        "arg": "minimum__values"
-       },
-       {
-        "int": 0
-       }
-      ]
-     }
-    ]
-   },
+   "initial": "k234",
    "intention": "Best so far."
   },
   {
-   "as": "minimum__i",
+   "as": "minimum__seen",
    "block": "minimum__body",
    "position": 2,
    "op": "local",
    "type": 1,
    "initial": {
-    "int": 1
+    "int": 0
+   },
+   "intention": "Whether there is one."
+  },
+  {
+   "as": "minimum__i",
+   "block": "minimum__body",
+   "position": 3,
+   "op": "local",
+   "type": 1,
+   "initial": {
+    "int": 0
    },
    "intention": "Index."
   },
   {
    "op": "node",
-   "as": "b142",
+   "as": "b238",
    "kind": 4
   },
   {
-   "as": "s141",
+   "as": "s237",
    "block": "minimum__body",
-   "position": 3,
+   "position": 4,
    "op": "while",
    "condition": {
     "less": [
@@ -2623,13 +3744,60 @@
      }
     ]
    },
-   "body": "b142",
-   "break_as": "stop143",
-   "continue_as": "next144"
+   "body": "b238",
+   "break_as": "stop239",
+   "continue_as": "next240"
+  },
+  {
+   "as": "minimum__raw",
+   "block": "b238",
+   "position": 0,
+   "op": "local",
+   "type": 1,
+   "initial": {
+    "call": "read",
+    "args": [
+     {
+      "arg": "minimum__values"
+     },
+     {
+      "var": "minimum__i"
+     }
+    ]
+   },
+   "intention": "Element bits."
+  },
+  {
+   "op": "node",
+   "as": "b243",
+   "kind": 4
+  },
+  {
+   "op": "node",
+   "as": "b244",
+   "kind": 4
+  },
+  {
+   "as": "s242",
+   "block": "b238",
+   "position": 1,
+   "op": "if",
+   "condition": {
+    "equal": [
+     {
+      "var": "minimum__raw"
+     },
+     {
+      "int": 9221120237041090560
+     }
+    ]
+   },
+   "then": "b243",
+   "else": "b244"
   },
   {
    "as": "minimum__item",
-   "block": "b142",
+   "block": "b244",
    "position": 0,
    "op": "local",
    "type": 128,
@@ -2637,33 +3805,15 @@
     "call": "from_bits",
     "args": [
      {
-      "call": "read",
-      "args": [
-       {
-        "arg": "minimum__values"
-       },
-       {
-        "var": "minimum__i"
-       }
-      ]
+      "var": "minimum__raw"
      }
     ]
    },
    "intention": "Element."
   },
   {
-   "op": "node",
-   "as": "b147",
-   "kind": 4
-  },
-  {
-   "op": "node",
-   "as": "b148",
-   "kind": 4
-  },
-  {
    "op": "call",
-   "as": "f149",
+   "as": "f247",
    "function": 145,
    "arguments": [
     {
@@ -2681,17 +3831,76 @@
    ]
   },
   {
-   "as": "s146",
-   "block": "b142",
+   "as": "minimum__taken",
+   "block": "b244",
    "position": 1,
-   "op": "if",
-   "condition": "f149",
-   "then": "b147",
-   "else": "b148"
+   "op": "local",
+   "type": 1,
+   "initial": "f247",
+   "intention": "Whether it replaces the best."
   },
   {
-   "as": "s150",
-   "block": "b147",
+   "op": "node",
+   "as": "b249",
+   "kind": 4
+  },
+  {
+   "op": "node",
+   "as": "b250",
+   "kind": 4
+  },
+  {
+   "as": "s248",
+   "block": "b244",
+   "position": 2,
+   "op": "if",
+   "condition": {
+    "equal": [
+     {
+      "var": "minimum__seen"
+     },
+     {
+      "int": 0
+     }
+    ]
+   },
+   "then": "b249",
+   "else": "b250"
+  },
+  {
+   "as": "s251",
+   "block": "b249",
+   "position": 0,
+   "op": "assign",
+   "variable": "minimum__taken",
+   "value": {
+    "int": 1
+   }
+  },
+  {
+   "op": "node",
+   "as": "b253",
+   "kind": 4
+  },
+  {
+   "op": "node",
+   "as": "b254",
+   "kind": 4
+  },
+  {
+   "as": "s252",
+   "block": "b244",
+   "position": 3,
+   "op": "if",
+   "condition": {
+    "var": "minimum__taken"
+   },
+   "then": "b253",
+   "else": "b254"
+  },
+  {
+   "as": "s255",
+   "block": "b253",
    "position": 0,
    "op": "assign",
    "variable": "minimum__best",
@@ -2700,8 +3909,18 @@
    }
   },
   {
-   "as": "s151",
-   "block": "b142",
+   "as": "s256",
+   "block": "b253",
+   "position": 1,
+   "op": "assign",
+   "variable": "minimum__seen",
+   "value": {
+    "int": 1
+   }
+  },
+  {
+   "as": "s257",
+   "block": "b238",
    "position": 2,
    "op": "assign",
    "variable": "minimum__i",
@@ -2717,9 +3936,9 @@
    }
   },
   {
-   "as": "s152",
+   "as": "s258",
    "block": "minimum__body",
-   "position": 4,
+   "position": 5,
    "op": "return",
    "ghost": "minimum__ghost",
    "definition": "minimum__definition",
@@ -2746,7 +3965,7 @@
    "return_argument_intention": "The element."
   },
   {
-   "as": "s153",
+   "as": "s259",
    "block": "maximum__body",
    "position": 0,
    "op": "require",
@@ -2756,7 +3975,7 @@
       "int": 0
      },
      {
-      "call": "size",
+      "call": "present_count",
       "args": [
        {
         "arg": "maximum__values"
@@ -2768,49 +3987,52 @@
    "exception": 16
   },
   {
+   "op": "node",
+   "as": "k261",
+   "kind": 33,
+   "value": "0.0",
+   "intention": "The number 0.0."
+  },
+  {
    "as": "maximum__best",
    "block": "maximum__body",
    "position": 1,
    "op": "local",
    "type": 128,
-   "initial": {
-    "call": "from_bits",
-    "args": [
-     {
-      "call": "read",
-      "args": [
-       {
-        "arg": "maximum__values"
-       },
-       {
-        "int": 0
-       }
-      ]
-     }
-    ]
-   },
+   "initial": "k261",
    "intention": "Best so far."
   },
   {
-   "as": "maximum__i",
+   "as": "maximum__seen",
    "block": "maximum__body",
    "position": 2,
    "op": "local",
    "type": 1,
    "initial": {
-    "int": 1
+    "int": 0
+   },
+   "intention": "Whether there is one."
+  },
+  {
+   "as": "maximum__i",
+   "block": "maximum__body",
+   "position": 3,
+   "op": "local",
+   "type": 1,
+   "initial": {
+    "int": 0
    },
    "intention": "Index."
   },
   {
    "op": "node",
-   "as": "b157",
+   "as": "b265",
    "kind": 4
   },
   {
-   "as": "s156",
+   "as": "s264",
    "block": "maximum__body",
-   "position": 3,
+   "position": 4,
    "op": "while",
    "condition": {
     "less": [
@@ -2827,13 +4049,60 @@
      }
     ]
    },
-   "body": "b157",
-   "break_as": "stop158",
-   "continue_as": "next159"
+   "body": "b265",
+   "break_as": "stop266",
+   "continue_as": "next267"
+  },
+  {
+   "as": "maximum__raw",
+   "block": "b265",
+   "position": 0,
+   "op": "local",
+   "type": 1,
+   "initial": {
+    "call": "read",
+    "args": [
+     {
+      "arg": "maximum__values"
+     },
+     {
+      "var": "maximum__i"
+     }
+    ]
+   },
+   "intention": "Element bits."
+  },
+  {
+   "op": "node",
+   "as": "b270",
+   "kind": 4
+  },
+  {
+   "op": "node",
+   "as": "b271",
+   "kind": 4
+  },
+  {
+   "as": "s269",
+   "block": "b265",
+   "position": 1,
+   "op": "if",
+   "condition": {
+    "equal": [
+     {
+      "var": "maximum__raw"
+     },
+     {
+      "int": 9221120237041090560
+     }
+    ]
+   },
+   "then": "b270",
+   "else": "b271"
   },
   {
    "as": "maximum__item",
-   "block": "b157",
+   "block": "b271",
    "position": 0,
    "op": "local",
    "type": 128,
@@ -2841,33 +4110,15 @@
     "call": "from_bits",
     "args": [
      {
-      "call": "read",
-      "args": [
-       {
-        "arg": "maximum__values"
-       },
-       {
-        "var": "maximum__i"
-       }
-      ]
+      "var": "maximum__raw"
      }
     ]
    },
    "intention": "Element."
   },
   {
-   "op": "node",
-   "as": "b162",
-   "kind": 4
-  },
-  {
-   "op": "node",
-   "as": "b163",
-   "kind": 4
-  },
-  {
    "op": "call",
-   "as": "f164",
+   "as": "f274",
    "function": 157,
    "arguments": [
     {
@@ -2885,17 +4136,76 @@
    ]
   },
   {
-   "as": "s161",
-   "block": "b157",
+   "as": "maximum__taken",
+   "block": "b271",
    "position": 1,
-   "op": "if",
-   "condition": "f164",
-   "then": "b162",
-   "else": "b163"
+   "op": "local",
+   "type": 1,
+   "initial": "f274",
+   "intention": "Whether it replaces the best."
   },
   {
-   "as": "s165",
-   "block": "b162",
+   "op": "node",
+   "as": "b276",
+   "kind": 4
+  },
+  {
+   "op": "node",
+   "as": "b277",
+   "kind": 4
+  },
+  {
+   "as": "s275",
+   "block": "b271",
+   "position": 2,
+   "op": "if",
+   "condition": {
+    "equal": [
+     {
+      "var": "maximum__seen"
+     },
+     {
+      "int": 0
+     }
+    ]
+   },
+   "then": "b276",
+   "else": "b277"
+  },
+  {
+   "as": "s278",
+   "block": "b276",
+   "position": 0,
+   "op": "assign",
+   "variable": "maximum__taken",
+   "value": {
+    "int": 1
+   }
+  },
+  {
+   "op": "node",
+   "as": "b280",
+   "kind": 4
+  },
+  {
+   "op": "node",
+   "as": "b281",
+   "kind": 4
+  },
+  {
+   "as": "s279",
+   "block": "b271",
+   "position": 3,
+   "op": "if",
+   "condition": {
+    "var": "maximum__taken"
+   },
+   "then": "b280",
+   "else": "b281"
+  },
+  {
+   "as": "s282",
+   "block": "b280",
    "position": 0,
    "op": "assign",
    "variable": "maximum__best",
@@ -2904,8 +4214,18 @@
    }
   },
   {
-   "as": "s166",
-   "block": "b157",
+   "as": "s283",
+   "block": "b280",
+   "position": 1,
+   "op": "assign",
+   "variable": "maximum__seen",
+   "value": {
+    "int": 1
+   }
+  },
+  {
+   "as": "s284",
+   "block": "b265",
    "position": 2,
    "op": "assign",
    "variable": "maximum__i",
@@ -2921,9 +4241,9 @@
    }
   },
   {
-   "as": "s167",
+   "as": "s285",
    "block": "maximum__body",
-   "position": 4,
+   "position": 5,
    "op": "return",
    "ghost": "maximum__ghost",
    "definition": "maximum__definition",
@@ -2971,7 +4291,7 @@
    "intention": "Number of elements."
   },
   {
-   "as": "s169",
+   "as": "s287",
    "block": "dot__body",
    "position": 1,
    "op": "require",
@@ -2994,7 +4314,7 @@
   },
   {
    "op": "node",
-   "as": "k171",
+   "as": "k289",
    "kind": 33,
    "value": "0.0",
    "intention": "The number 0.0."
@@ -3005,7 +4325,7 @@
    "position": 2,
    "op": "local",
    "type": 128,
-   "initial": "k171",
+   "initial": "k289",
    "intention": "Sum so far."
   },
   {
@@ -3021,11 +4341,11 @@
   },
   {
    "op": "node",
-   "as": "b174",
+   "as": "b292",
    "kind": 4
   },
   {
-   "as": "s173",
+   "as": "s291",
    "block": "dot__body",
    "position": 4,
    "op": "while",
@@ -3039,32 +4359,129 @@
      }
     ]
    },
-   "body": "b174",
-   "break_as": "stop175",
-   "continue_as": "next176"
+   "body": "b292",
+   "break_as": "stop293",
+   "continue_as": "next294"
+  },
+  {
+   "as": "dot__raw",
+   "block": "b292",
+   "position": 0,
+   "op": "local",
+   "type": 1,
+   "initial": {
+    "call": "read",
+    "args": [
+     {
+      "arg": "dot__values"
+     },
+     {
+      "var": "dot__i"
+     }
+    ]
+   },
+   "intention": "Element bits."
+  },
+  {
+   "op": "node",
+   "as": "b297",
+   "kind": 4
+  },
+  {
+   "op": "node",
+   "as": "b298",
+   "kind": 4
+  },
+  {
+   "as": "s296",
+   "block": "b292",
+   "position": 1,
+   "op": "if",
+   "condition": {
+    "equal": [
+     {
+      "var": "dot__raw"
+     },
+     {
+      "int": 9221120237041090560
+     }
+    ]
+   },
+   "then": "b297",
+   "else": "b298"
+  },
+  {
+   "as": "dot__item",
+   "block": "b298",
+   "position": 0,
+   "op": "local",
+   "type": 128,
+   "initial": {
+    "call": "from_bits",
+    "args": [
+     {
+      "var": "dot__raw"
+     }
+    ]
+   },
+   "intention": "Element."
+  },
+  {
+   "as": "dot__y",
+   "block": "b298",
+   "position": 1,
+   "op": "local",
+   "type": 1,
+   "initial": {
+    "call": "read",
+    "args": [
+     {
+      "arg": "dot__other"
+     },
+     {
+      "var": "dot__i"
+     }
+    ]
+   },
+   "intention": "Second bits."
+  },
+  {
+   "op": "node",
+   "as": "b302",
+   "kind": 4
+  },
+  {
+   "op": "node",
+   "as": "b303",
+   "kind": 4
+  },
+  {
+   "as": "s301",
+   "block": "b298",
+   "position": 2,
+   "op": "if",
+   "condition": {
+    "equal": [
+     {
+      "var": "dot__y"
+     },
+     {
+      "int": 9221120237041090560
+     }
+    ]
+   },
+   "then": "b302",
+   "else": "b303"
   },
   {
    "op": "call",
-   "as": "f178",
+   "as": "f305",
    "function": 135,
    "arguments": [
     {
      "definition": 136,
      "value": {
-      "call": "from_bits",
-      "args": [
-       {
-        "call": "read",
-        "args": [
-         {
-          "arg": "dot__values"
-         },
-         {
-          "var": "dot__i"
-         }
-        ]
-       }
-      ]
+      "var": "dot__item"
      }
     },
     {
@@ -3073,15 +4490,7 @@
       "call": "from_bits",
       "args": [
        {
-        "call": "read",
-        "args": [
-         {
-          "arg": "dot__other"
-         },
-         {
-          "var": "dot__i"
-         }
-        ]
+        "var": "dot__y"
        }
       ]
      }
@@ -3090,7 +4499,7 @@
   },
   {
    "op": "call",
-   "as": "f179",
+   "as": "f306",
    "function": 129,
    "arguments": [
     {
@@ -3101,22 +4510,22 @@
     },
     {
      "definition": 131,
-     "value": "f178"
+     "value": "f305"
     }
    ]
   },
   {
-   "as": "s177",
-   "block": "b174",
+   "as": "s304",
+   "block": "b303",
    "position": 0,
    "op": "assign",
    "variable": "dot__total",
-   "value": "f179"
+   "value": "f306"
   },
   {
-   "as": "s180",
-   "block": "b174",
-   "position": 1,
+   "as": "s307",
+   "block": "b292",
+   "position": 2,
    "op": "assign",
    "variable": "dot__i",
    "value": {
@@ -3131,7 +4540,7 @@
    }
   },
   {
-   "as": "s181",
+   "as": "s308",
    "block": "dot__body",
    "position": 5,
    "op": "return",
@@ -3176,24 +4585,8 @@
    "intention": "Mean."
   },
   {
-   "as": "deviation__count",
-   "block": "deviation__body",
-   "position": 1,
-   "op": "local",
-   "type": 1,
-   "initial": {
-    "call": "size",
-    "args": [
-     {
-      "arg": "deviation__values"
-     }
-    ]
-   },
-   "intention": "Number of elements."
-  },
-  {
    "op": "node",
-   "as": "k185",
+   "as": "k311",
    "kind": 33,
    "value": "0.0",
    "intention": "The number 0.0."
@@ -3201,16 +4594,16 @@
   {
    "as": "deviation__total",
    "block": "deviation__body",
-   "position": 2,
+   "position": 1,
    "op": "local",
    "type": 128,
-   "initial": "k185",
+   "initial": "k311",
    "intention": "Sum of squared differences."
   },
   {
    "as": "deviation__i",
    "block": "deviation__body",
-   "position": 3,
+   "position": 2,
    "op": "local",
    "type": 1,
    "initial": {
@@ -3220,13 +4613,13 @@
   },
   {
    "op": "node",
-   "as": "b188",
+   "as": "b314",
    "kind": 4
   },
   {
-   "as": "s187",
+   "as": "s313",
    "block": "deviation__body",
-   "position": 4,
+   "position": 3,
    "op": "while",
    "condition": {
     "less": [
@@ -3234,36 +4627,91 @@
       "var": "deviation__i"
      },
      {
-      "var": "deviation__count"
+      "call": "size",
+      "args": [
+       {
+        "arg": "deviation__values"
+       }
+      ]
      }
     ]
    },
-   "body": "b188",
-   "break_as": "stop189",
-   "continue_as": "next190"
+   "body": "b314",
+   "break_as": "stop315",
+   "continue_as": "next316"
+  },
+  {
+   "as": "deviation__raw",
+   "block": "b314",
+   "position": 0,
+   "op": "local",
+   "type": 1,
+   "initial": {
+    "call": "read",
+    "args": [
+     {
+      "arg": "deviation__values"
+     },
+     {
+      "var": "deviation__i"
+     }
+    ]
+   },
+   "intention": "Element bits."
+  },
+  {
+   "op": "node",
+   "as": "b319",
+   "kind": 4
+  },
+  {
+   "op": "node",
+   "as": "b320",
+   "kind": 4
+  },
+  {
+   "as": "s318",
+   "block": "b314",
+   "position": 1,
+   "op": "if",
+   "condition": {
+    "equal": [
+     {
+      "var": "deviation__raw"
+     },
+     {
+      "int": 9221120237041090560
+     }
+    ]
+   },
+   "then": "b319",
+   "else": "b320"
+  },
+  {
+   "as": "deviation__item",
+   "block": "b320",
+   "position": 0,
+   "op": "local",
+   "type": 128,
+   "initial": {
+    "call": "from_bits",
+    "args": [
+     {
+      "var": "deviation__raw"
+     }
+    ]
+   },
+   "intention": "Element."
   },
   {
    "op": "call",
-   "as": "f192",
+   "as": "f323",
    "function": 132,
    "arguments": [
     {
      "definition": 133,
      "value": {
-      "call": "from_bits",
-      "args": [
-       {
-        "call": "read",
-        "args": [
-         {
-          "arg": "deviation__values"
-         },
-         {
-          "var": "deviation__i"
-         }
-        ]
-       }
-      ]
+      "var": "deviation__item"
      }
     },
     {
@@ -3276,16 +4724,16 @@
   },
   {
    "as": "deviation__gap",
-   "block": "b188",
-   "position": 0,
+   "block": "b320",
+   "position": 1,
    "op": "local",
    "type": 128,
-   "initial": "f192",
+   "initial": "f323",
    "intention": "Difference."
   },
   {
    "op": "call",
-   "as": "f194",
+   "as": "f325",
    "function": 135,
    "arguments": [
     {
@@ -3304,7 +4752,7 @@
   },
   {
    "op": "call",
-   "as": "f195",
+   "as": "f326",
    "function": 129,
    "arguments": [
     {
@@ -3315,21 +4763,21 @@
     },
     {
      "definition": 131,
-     "value": "f194"
+     "value": "f325"
     }
    ]
   },
   {
-   "as": "s193",
-   "block": "b188",
-   "position": 1,
+   "as": "s324",
+   "block": "b320",
+   "position": 2,
    "op": "assign",
    "variable": "deviation__total",
-   "value": "f195"
+   "value": "f326"
   },
   {
-   "as": "s196",
-   "block": "b188",
+   "as": "s327",
+   "block": "b314",
    "position": 2,
    "op": "assign",
    "variable": "deviation__i",
@@ -3346,20 +4794,25 @@
   },
   {
    "op": "call",
-   "as": "f198",
+   "as": "f329",
    "function": 163,
    "arguments": [
     {
      "definition": 164,
      "value": {
-      "var": "deviation__count"
+      "call": "present_count",
+      "args": [
+       {
+        "arg": "deviation__values"
+       }
+      ]
      }
     }
    ]
   },
   {
    "op": "call",
-   "as": "f199",
+   "as": "f330",
    "function": 138,
    "arguments": [
     {
@@ -3370,21 +4823,21 @@
     },
     {
      "definition": 140,
-     "value": "f198"
+     "value": "f329"
     }
    ]
   },
   {
-   "as": "s197",
+   "as": "s328",
    "block": "deviation__body",
-   "position": 5,
+   "position": 4,
    "op": "return",
    "ghost": "deviation__ghost",
    "definition": "deviation__definition",
    "value": {
     "call": "root",
     "args": [
-     "f199"
+     "f330"
     ]
    }
   },
@@ -3407,9 +4860,25 @@
    "return_argument_intention": "A new array."
   },
   {
-   "as": "cumulative_sum__count",
+   "op": "node",
+   "as": "k332",
+   "kind": 33,
+   "value": "0.0",
+   "intention": "The number 0.0."
+  },
+  {
+   "as": "cumulative_sum__total",
    "block": "cumulative_sum__body",
    "position": 0,
+   "op": "local",
+   "type": 128,
+   "initial": "k332",
+   "intention": "Sum so far."
+  },
+  {
+   "as": "cumulative_sum__count",
+   "block": "cumulative_sum__body",
+   "position": 1,
    "op": "local",
    "type": 1,
    "initial": {
@@ -3425,7 +4894,7 @@
   {
    "as": "cumulative_sum__made",
    "block": "cumulative_sum__body",
-   "position": 1,
+   "position": 2,
    "op": "local",
    "type": 1,
    "initial": {
@@ -3437,22 +4906,6 @@
     ]
    },
    "intention": "Result."
-  },
-  {
-   "op": "node",
-   "as": "k203",
-   "kind": 33,
-   "value": "0.0",
-   "intention": "The number 0.0."
-  },
-  {
-   "as": "cumulative_sum__total",
-   "block": "cumulative_sum__body",
-   "position": 2,
-   "op": "local",
-   "type": 128,
-   "initial": "k203",
-   "intention": "Sum so far."
   },
   {
    "as": "cumulative_sum__i",
@@ -3467,11 +4920,11 @@
   },
   {
    "op": "node",
-   "as": "b206",
+   "as": "b337",
    "kind": 4
   },
   {
-   "as": "s205",
+   "as": "s336",
    "block": "cumulative_sum__body",
    "position": 4,
    "op": "while",
@@ -3485,13 +4938,100 @@
      }
     ]
    },
-   "body": "b206",
-   "break_as": "stop207",
-   "continue_as": "next208"
+   "body": "b337",
+   "break_as": "stop338",
+   "continue_as": "next339"
+  },
+  {
+   "as": "s340",
+   "block": "b337",
+   "position": 0,
+   "op": "call_inferred",
+   "function": "write",
+   "arguments": [
+    {
+     "value": {
+      "var": "cumulative_sum__made"
+     }
+    },
+    {
+     "value": {
+      "var": "cumulative_sum__i"
+     }
+    },
+    {
+     "value": {
+      "int": 9221120237041090560
+     }
+    }
+   ]
+  },
+  {
+   "as": "cumulative_sum__raw",
+   "block": "b337",
+   "position": 1,
+   "op": "local",
+   "type": 1,
+   "initial": {
+    "call": "read",
+    "args": [
+     {
+      "arg": "cumulative_sum__values"
+     },
+     {
+      "var": "cumulative_sum__i"
+     }
+    ]
+   },
+   "intention": "Element bits."
+  },
+  {
+   "op": "node",
+   "as": "b343",
+   "kind": 4
+  },
+  {
+   "op": "node",
+   "as": "b344",
+   "kind": 4
+  },
+  {
+   "as": "s342",
+   "block": "b337",
+   "position": 2,
+   "op": "if",
+   "condition": {
+    "equal": [
+     {
+      "var": "cumulative_sum__raw"
+     },
+     {
+      "int": 9221120237041090560
+     }
+    ]
+   },
+   "then": "b343",
+   "else": "b344"
+  },
+  {
+   "as": "cumulative_sum__item",
+   "block": "b344",
+   "position": 0,
+   "op": "local",
+   "type": 128,
+   "initial": {
+    "call": "from_bits",
+    "args": [
+     {
+      "var": "cumulative_sum__raw"
+     }
+    ]
+   },
+   "intention": "Element."
   },
   {
    "op": "call",
-   "as": "f210",
+   "as": "f347",
    "function": 129,
    "arguments": [
     {
@@ -3503,36 +5043,23 @@
     {
      "definition": 131,
      "value": {
-      "call": "from_bits",
-      "args": [
-       {
-        "call": "read",
-        "args": [
-         {
-          "arg": "cumulative_sum__values"
-         },
-         {
-          "var": "cumulative_sum__i"
-         }
-        ]
-       }
-      ]
+      "var": "cumulative_sum__item"
      }
     }
    ]
   },
   {
-   "as": "s209",
-   "block": "b206",
-   "position": 0,
+   "as": "s346",
+   "block": "b344",
+   "position": 1,
    "op": "assign",
    "variable": "cumulative_sum__total",
-   "value": "f210"
+   "value": "f347"
   },
   {
-   "as": "s211",
-   "block": "b206",
-   "position": 1,
+   "as": "s348",
+   "block": "b344",
+   "position": 2,
    "op": "call_inferred",
    "function": "write",
    "arguments": [
@@ -3559,9 +5086,9 @@
    ]
   },
   {
-   "as": "s212",
-   "block": "b206",
-   "position": 2,
+   "as": "s349",
+   "block": "b337",
+   "position": 3,
    "op": "assign",
    "variable": "cumulative_sum__i",
    "value": {
@@ -3576,7 +5103,7 @@
    }
   },
   {
-   "as": "s213",
+   "as": "s350",
    "block": "cumulative_sum__body",
    "position": 5,
    "op": "return",
@@ -3615,7 +5142,7 @@
    "return_argument_intention": "A new array."
   },
   {
-   "as": "s214",
+   "as": "s351",
    "block": "slice__body",
    "position": 0,
    "op": "require",
@@ -3646,7 +5173,7 @@
    "exception": 16
   },
   {
-   "as": "s215",
+   "as": "s352",
    "block": "slice__body",
    "position": 1,
    "op": "require",
@@ -3691,7 +5218,7 @@
    "intention": "Result."
   },
   {
-   "as": "s217",
+   "as": "s354",
    "block": "slice__body",
    "position": 3,
    "op": "call_inferred",
@@ -3725,7 +5252,7 @@
    ]
   },
   {
-   "as": "s218",
+   "as": "s355",
    "block": "slice__body",
    "position": 4,
    "op": "return",
@@ -3779,20 +5306,15 @@
    "block": "sift__body",
    "position": 1,
    "op": "local",
-   "type": 128,
+   "type": 1,
    "initial": {
-    "call": "from_bits",
+    "call": "read",
     "args": [
      {
-      "call": "read",
-      "args": [
-       {
-        "arg": "sift__values"
-       },
-       {
-        "arg": "sift__start"
-       }
-      ]
+      "arg": "sift__values"
+     },
+     {
+      "arg": "sift__start"
      }
     ]
    },
@@ -3811,11 +5333,11 @@
   },
   {
    "op": "node",
-   "as": "b223",
+   "as": "b360",
    "kind": 4
   },
   {
-   "as": "s222",
+   "as": "s359",
    "block": "sift__body",
    "position": 3,
    "op": "while",
@@ -3850,13 +5372,13 @@
      }
     ]
    },
-   "body": "b223",
-   "break_as": "stop224",
-   "continue_as": "next225"
+   "body": "b360",
+   "break_as": "stop361",
+   "continue_as": "next362"
   },
   {
    "as": "sift__child",
-   "block": "b223",
+   "block": "b360",
    "position": 0,
    "op": "local",
    "type": 1,
@@ -3881,17 +5403,17 @@
   },
   {
    "op": "node",
-   "as": "b228",
+   "as": "b365",
    "kind": 4
   },
   {
    "op": "node",
-   "as": "b229",
+   "as": "b366",
    "kind": 4
   },
   {
-   "as": "s227",
-   "block": "b223",
+   "as": "s364",
+   "block": "b360",
    "position": 1,
    "op": "if",
    "condition": {
@@ -3911,83 +5433,64 @@
      }
     ]
    },
-   "then": "b228",
-   "else": "b229"
+   "then": "b365",
+   "else": "b366"
   },
   {
    "op": "node",
-   "as": "b231",
+   "as": "b368",
    "kind": 4
   },
   {
    "op": "node",
-   "as": "b232",
+   "as": "b369",
    "kind": 4
   },
   {
-   "op": "call",
-   "as": "f233",
-   "function": 145,
-   "arguments": [
-    {
-     "definition": 146,
-     "value": {
-      "call": "from_bits",
-      "args": [
-       {
-        "call": "read",
-        "args": [
-         {
-          "arg": "sift__values"
-         },
-         {
-          "var": "sift__child"
-         }
-        ]
-       }
-      ]
-     }
-    },
-    {
-     "definition": 147,
-     "value": {
-      "call": "from_bits",
-      "args": [
-       {
-        "call": "read",
-        "args": [
-         {
-          "arg": "sift__values"
-         },
-         {
-          "add": [
-           {
-            "var": "sift__child"
-           },
-           {
-            "int": 1
-           }
-          ]
-         }
-        ]
-       }
-      ]
-     }
-    }
-   ]
-  },
-  {
-   "as": "s230",
-   "block": "b228",
+   "as": "s367",
+   "block": "b365",
    "position": 0,
    "op": "if",
-   "condition": "f233",
-   "then": "b231",
-   "else": "b232"
+   "condition": {
+    "call": "before",
+    "args": [
+     {
+      "call": "read",
+      "args": [
+       {
+        "arg": "sift__values"
+       },
+       {
+        "var": "sift__child"
+       }
+      ]
+     },
+     {
+      "call": "read",
+      "args": [
+       {
+        "arg": "sift__values"
+       },
+       {
+        "add": [
+         {
+          "var": "sift__child"
+         },
+         {
+          "int": 1
+         }
+        ]
+       }
+      ]
+     }
+    ]
+   },
+   "then": "b368",
+   "else": "b369"
   },
   {
-   "as": "s234",
-   "block": "b231",
+   "as": "s370",
+   "block": "b368",
    "position": 0,
    "op": "assign",
    "variable": "sift__child",
@@ -4004,58 +5507,44 @@
   },
   {
    "op": "node",
-   "as": "b236",
+   "as": "b372",
    "kind": 4
   },
   {
    "op": "node",
-   "as": "b237",
+   "as": "b373",
    "kind": 4
   },
   {
-   "op": "call",
-   "as": "f238",
-   "function": 145,
-   "arguments": [
-    {
-     "definition": 146,
-     "value": {
+   "as": "s371",
+   "block": "b360",
+   "position": 2,
+   "op": "if",
+   "condition": {
+    "call": "before",
+    "args": [
+     {
       "var": "sift__value"
-     }
-    },
-    {
-     "definition": 147,
-     "value": {
-      "call": "from_bits",
+     },
+     {
+      "call": "read",
       "args": [
        {
-        "call": "read",
-        "args": [
-         {
-          "arg": "sift__values"
-         },
-         {
-          "var": "sift__child"
-         }
-        ]
+        "arg": "sift__values"
+       },
+       {
+        "var": "sift__child"
        }
       ]
      }
-    }
-   ]
+    ]
+   },
+   "then": "b372",
+   "else": "b373"
   },
   {
-   "as": "s235",
-   "block": "b223",
-   "position": 2,
-   "op": "if",
-   "condition": "f238",
-   "then": "b236",
-   "else": "b237"
-  },
-  {
-   "as": "s239",
-   "block": "b236",
+   "as": "s374",
+   "block": "b372",
    "position": 0,
    "op": "call_inferred",
    "function": "write",
@@ -4072,23 +5561,13 @@
     },
     {
      "value": {
-      "call": "to_bits",
+      "call": "read",
       "args": [
        {
-        "call": "from_bits",
-        "args": [
-         {
-          "call": "read",
-          "args": [
-           {
-            "arg": "sift__values"
-           },
-           {
-            "var": "sift__child"
-           }
-          ]
-         }
-        ]
+        "arg": "sift__values"
+       },
+       {
+        "var": "sift__child"
        }
       ]
      }
@@ -4096,8 +5575,8 @@
    ]
   },
   {
-   "as": "s240",
-   "block": "b236",
+   "as": "s375",
+   "block": "b372",
    "position": 1,
    "op": "assign",
    "variable": "sift__root",
@@ -4106,8 +5585,8 @@
    }
   },
   {
-   "as": "s241",
-   "block": "b237",
+   "as": "s376",
+   "block": "b373",
    "position": 0,
    "op": "assign",
    "variable": "sift__moving",
@@ -4116,7 +5595,7 @@
    }
   },
   {
-   "as": "s242",
+   "as": "s377",
    "block": "sift__body",
    "position": 4,
    "op": "call_inferred",
@@ -4134,18 +5613,13 @@
     },
     {
      "value": {
-      "call": "to_bits",
-      "args": [
-       {
-        "var": "sift__value"
-       }
-      ]
+      "var": "sift__value"
      }
     }
    ]
   },
   {
-   "as": "s243",
+   "as": "s378",
    "block": "sift__body",
    "position": 5,
    "op": "return",
@@ -4169,7 +5643,7 @@
      "intention": "Array."
     }
    ],
-   "intention": "The elements in ascending order.",
+   "intention": "The elements in ascending order, missing ones last.",
    "result_intention": "A new array.",
    "return_argument_intention": "A new array."
   },
@@ -4206,7 +5680,7 @@
    "intention": "Result."
   },
   {
-   "as": "s246",
+   "as": "s381",
    "block": "sorted__body",
    "position": 2,
    "op": "call_inferred",
@@ -4259,11 +5733,11 @@
   },
   {
    "op": "node",
-   "as": "b249",
+   "as": "b384",
    "kind": 4
   },
   {
-   "as": "s248",
+   "as": "s383",
    "block": "sorted__body",
    "position": 4,
    "op": "while",
@@ -4277,13 +5751,13 @@
      }
     ]
    },
-   "body": "b249",
-   "break_as": "stop250",
-   "continue_as": "next251"
+   "body": "b384",
+   "break_as": "stop385",
+   "continue_as": "next386"
   },
   {
-   "as": "s252",
-   "block": "b249",
+   "as": "s387",
+   "block": "b384",
    "position": 0,
    "op": "assign",
    "variable": "sorted__start",
@@ -4299,8 +5773,8 @@
    }
   },
   {
-   "as": "s253",
-   "block": "b249",
+   "as": "s388",
+   "block": "b384",
    "position": 1,
    "op": "call_inferred",
    "function": "sift",
@@ -4335,11 +5809,11 @@
   },
   {
    "op": "node",
-   "as": "b256",
+   "as": "b391",
    "kind": 4
   },
   {
-   "as": "s255",
+   "as": "s390",
    "block": "sorted__body",
    "position": 6,
    "op": "while",
@@ -4353,13 +5827,13 @@
      }
     ]
    },
-   "body": "b256",
-   "break_as": "stop257",
-   "continue_as": "next258"
+   "body": "b391",
+   "break_as": "stop392",
+   "continue_as": "next393"
   },
   {
-   "as": "s259",
-   "block": "b256",
+   "as": "s394",
+   "block": "b391",
    "position": 0,
    "op": "assign",
    "variable": "sorted__end",
@@ -4376,31 +5850,26 @@
   },
   {
    "as": "sorted__top",
-   "block": "b256",
+   "block": "b391",
    "position": 1,
    "op": "local",
-   "type": 128,
+   "type": 1,
    "initial": {
-    "call": "from_bits",
+    "call": "read",
     "args": [
      {
-      "call": "read",
-      "args": [
-       {
-        "var": "sorted__made"
-       },
-       {
-        "int": 0
-       }
-      ]
+      "var": "sorted__made"
+     },
+     {
+      "int": 0
      }
     ]
    },
    "intention": "Largest."
   },
   {
-   "as": "s261",
-   "block": "b256",
+   "as": "s396",
+   "block": "b391",
    "position": 2,
    "op": "call_inferred",
    "function": "write",
@@ -4417,23 +5886,13 @@
     },
     {
      "value": {
-      "call": "to_bits",
+      "call": "read",
       "args": [
        {
-        "call": "from_bits",
-        "args": [
-         {
-          "call": "read",
-          "args": [
-           {
-            "var": "sorted__made"
-           },
-           {
-            "var": "sorted__end"
-           }
-          ]
-         }
-        ]
+        "var": "sorted__made"
+       },
+       {
+        "var": "sorted__end"
        }
       ]
      }
@@ -4441,8 +5900,8 @@
    ]
   },
   {
-   "as": "s262",
-   "block": "b256",
+   "as": "s397",
+   "block": "b391",
    "position": 3,
    "op": "call_inferred",
    "function": "write",
@@ -4459,19 +5918,14 @@
     },
     {
      "value": {
-      "call": "to_bits",
-      "args": [
-       {
-        "var": "sorted__top"
-       }
-      ]
+      "var": "sorted__top"
      }
     }
    ]
   },
   {
-   "as": "s263",
-   "block": "b256",
+   "as": "s398",
+   "block": "b391",
    "position": 4,
    "op": "call_inferred",
    "function": "sift",
@@ -4494,7 +5948,7 @@
    ]
   },
   {
-   "as": "s264",
+   "as": "s399",
    "block": "sorted__body",
    "position": 7,
    "op": "return",
@@ -4528,7 +5982,7 @@
      "intention": "Compared with."
     }
    ],
-   "intention": "Compare every element with a number: 1 where true, else 0.",
+   "intention": "1 where the comparison with a number is true, else 0 (also for missing elements).",
    "result_intention": "A new array.",
    "return_argument_intention": "A new array."
   },
@@ -4545,16 +5999,16 @@
   },
   {
    "op": "node",
-   "as": "b267",
+   "as": "b402",
    "kind": 4
   },
   {
    "op": "node",
-   "as": "b268",
+   "as": "b403",
    "kind": 4
   },
   {
-   "as": "s266",
+   "as": "s401",
    "block": "mask__body",
    "position": 1,
    "op": "if",
@@ -4579,12 +6033,12 @@
      }
     ]
    },
-   "then": "b267",
-   "else": "b268"
+   "then": "b402",
+   "else": "b403"
   },
   {
-   "as": "s269",
-   "block": "b267",
+   "as": "s404",
+   "block": "b402",
    "position": 0,
    "op": "assign",
    "variable": "mask__code",
@@ -4594,17 +6048,17 @@
   },
   {
    "op": "node",
-   "as": "b271",
+   "as": "b406",
    "kind": 4
   },
   {
    "op": "node",
-   "as": "b272",
+   "as": "b407",
    "kind": 4
   },
   {
-   "as": "s270",
-   "block": "b268",
+   "as": "s405",
+   "block": "b403",
    "position": 0,
    "op": "if",
    "condition": {
@@ -4628,12 +6082,12 @@
      }
     ]
    },
-   "then": "b271",
-   "else": "b272"
+   "then": "b406",
+   "else": "b407"
   },
   {
-   "as": "s273",
-   "block": "b271",
+   "as": "s408",
+   "block": "b406",
    "position": 0,
    "op": "assign",
    "variable": "mask__code",
@@ -4643,17 +6097,17 @@
   },
   {
    "op": "node",
-   "as": "b275",
+   "as": "b410",
    "kind": 4
   },
   {
    "op": "node",
-   "as": "b276",
+   "as": "b411",
    "kind": 4
   },
   {
-   "as": "s274",
-   "block": "b272",
+   "as": "s409",
+   "block": "b407",
    "position": 0,
    "op": "if",
    "condition": {
@@ -4677,12 +6131,12 @@
      }
     ]
    },
-   "then": "b275",
-   "else": "b276"
+   "then": "b410",
+   "else": "b411"
   },
   {
-   "as": "s277",
-   "block": "b275",
+   "as": "s412",
+   "block": "b410",
    "position": 0,
    "op": "assign",
    "variable": "mask__code",
@@ -4692,17 +6146,17 @@
   },
   {
    "op": "node",
-   "as": "b279",
+   "as": "b414",
    "kind": 4
   },
   {
    "op": "node",
-   "as": "b280",
+   "as": "b415",
    "kind": 4
   },
   {
-   "as": "s278",
-   "block": "b276",
+   "as": "s413",
+   "block": "b411",
    "position": 0,
    "op": "if",
    "condition": {
@@ -4726,12 +6180,12 @@
      }
     ]
    },
-   "then": "b279",
-   "else": "b280"
+   "then": "b414",
+   "else": "b415"
   },
   {
-   "as": "s281",
-   "block": "b279",
+   "as": "s416",
+   "block": "b414",
    "position": 0,
    "op": "assign",
    "variable": "mask__code",
@@ -4741,17 +6195,17 @@
   },
   {
    "op": "node",
-   "as": "b283",
+   "as": "b418",
    "kind": 4
   },
   {
    "op": "node",
-   "as": "b284",
+   "as": "b419",
    "kind": 4
   },
   {
-   "as": "s282",
-   "block": "b280",
+   "as": "s417",
+   "block": "b415",
    "position": 0,
    "op": "if",
    "condition": {
@@ -4775,12 +6229,12 @@
      }
     ]
    },
-   "then": "b283",
-   "else": "b284"
+   "then": "b418",
+   "else": "b419"
   },
   {
-   "as": "s285",
-   "block": "b283",
+   "as": "s420",
+   "block": "b418",
    "position": 0,
    "op": "assign",
    "variable": "mask__code",
@@ -4790,17 +6244,17 @@
   },
   {
    "op": "node",
-   "as": "b287",
+   "as": "b422",
    "kind": 4
   },
   {
    "op": "node",
-   "as": "b288",
+   "as": "b423",
    "kind": 4
   },
   {
-   "as": "s286",
-   "block": "b284",
+   "as": "s421",
+   "block": "b419",
    "position": 0,
    "op": "if",
    "condition": {
@@ -4824,12 +6278,12 @@
      }
     ]
    },
-   "then": "b287",
-   "else": "b288"
+   "then": "b422",
+   "else": "b423"
   },
   {
-   "as": "s289",
-   "block": "b287",
+   "as": "s424",
+   "block": "b422",
    "position": 0,
    "op": "assign",
    "variable": "mask__code",
@@ -4838,7 +6292,7 @@
    }
   },
   {
-   "as": "s290",
+   "as": "s425",
    "block": "mask__body",
    "position": 2,
    "op": "require",
@@ -4899,11 +6353,11 @@
   },
   {
    "op": "node",
-   "as": "b295",
+   "as": "b430",
    "kind": 4
   },
   {
-   "as": "s294",
+   "as": "s429",
    "block": "mask__body",
    "position": 6,
    "op": "while",
@@ -4917,37 +6371,32 @@
      }
     ]
    },
-   "body": "b295",
-   "break_as": "stop296",
-   "continue_as": "next297"
+   "body": "b430",
+   "break_as": "stop431",
+   "continue_as": "next432"
   },
   {
-   "as": "mask__item",
-   "block": "b295",
+   "as": "mask__raw",
+   "block": "b430",
    "position": 0,
    "op": "local",
-   "type": 128,
+   "type": 1,
    "initial": {
-    "call": "from_bits",
+    "call": "read",
     "args": [
      {
-      "call": "read",
-      "args": [
-       {
-        "arg": "mask__values"
-       },
-       {
-        "var": "mask__i"
-       }
-      ]
+      "arg": "mask__values"
+     },
+     {
+      "var": "mask__i"
      }
     ]
    },
-   "intention": "Element."
+   "intention": "Element bits."
   },
   {
    "as": "mask__hit",
-   "block": "b295",
+   "block": "b430",
    "position": 1,
    "op": "local",
    "type": 1,
@@ -4958,18 +6407,62 @@
   },
   {
    "op": "node",
-   "as": "b301",
+   "as": "b436",
    "kind": 4
   },
   {
    "op": "node",
-   "as": "b302",
+   "as": "b437",
    "kind": 4
   },
   {
-   "as": "s300",
-   "block": "b295",
+   "as": "s435",
+   "block": "b430",
    "position": 2,
+   "op": "if",
+   "condition": {
+    "equal": [
+     {
+      "var": "mask__raw"
+     },
+     {
+      "int": 9221120237041090560
+     }
+    ]
+   },
+   "then": "b436",
+   "else": "b437"
+  },
+  {
+   "as": "mask__item",
+   "block": "b437",
+   "position": 0,
+   "op": "local",
+   "type": 128,
+   "initial": {
+    "call": "from_bits",
+    "args": [
+     {
+      "var": "mask__raw"
+     }
+    ]
+   },
+   "intention": "Element."
+  },
+  {
+   "op": "node",
+   "as": "b440",
+   "kind": 4
+  },
+  {
+   "op": "node",
+   "as": "b441",
+   "kind": 4
+  },
+  {
+   "as": "s439",
+   "block": "b437",
+   "position": 1,
    "op": "if",
    "condition": {
     "equal": [
@@ -4981,12 +6474,12 @@
      }
     ]
    },
-   "then": "b301",
-   "else": "b302"
+   "then": "b440",
+   "else": "b441"
   },
   {
    "op": "call",
-   "as": "f304",
+   "as": "f443",
    "function": 148,
    "arguments": [
     {
@@ -5004,26 +6497,26 @@
    ]
   },
   {
-   "as": "s303",
-   "block": "b301",
+   "as": "s442",
+   "block": "b440",
    "position": 0,
    "op": "assign",
    "variable": "mask__hit",
-   "value": "f304"
+   "value": "f443"
   },
   {
    "op": "node",
-   "as": "b306",
+   "as": "b445",
    "kind": 4
   },
   {
    "op": "node",
-   "as": "b307",
+   "as": "b446",
    "kind": 4
   },
   {
-   "as": "s305",
-   "block": "b302",
+   "as": "s444",
+   "block": "b441",
    "position": 0,
    "op": "if",
    "condition": {
@@ -5036,12 +6529,12 @@
      }
     ]
    },
-   "then": "b306",
-   "else": "b307"
+   "then": "b445",
+   "else": "b446"
   },
   {
    "op": "call",
-   "as": "f309",
+   "as": "f448",
    "function": 151,
    "arguments": [
     {
@@ -5059,26 +6552,26 @@
    ]
   },
   {
-   "as": "s308",
-   "block": "b306",
+   "as": "s447",
+   "block": "b445",
    "position": 0,
    "op": "assign",
    "variable": "mask__hit",
-   "value": "f309"
+   "value": "f448"
   },
   {
    "op": "node",
-   "as": "b311",
+   "as": "b450",
    "kind": 4
   },
   {
    "op": "node",
-   "as": "b312",
+   "as": "b451",
    "kind": 4
   },
   {
-   "as": "s310",
-   "block": "b307",
+   "as": "s449",
+   "block": "b446",
    "position": 0,
    "op": "if",
    "condition": {
@@ -5091,12 +6584,12 @@
      }
     ]
    },
-   "then": "b311",
-   "else": "b312"
+   "then": "b450",
+   "else": "b451"
   },
   {
    "op": "call",
-   "as": "f314",
+   "as": "f453",
    "function": 145,
    "arguments": [
     {
@@ -5114,26 +6607,26 @@
    ]
   },
   {
-   "as": "s313",
-   "block": "b311",
+   "as": "s452",
+   "block": "b450",
    "position": 0,
    "op": "assign",
    "variable": "mask__hit",
-   "value": "f314"
+   "value": "f453"
   },
   {
    "op": "node",
-   "as": "b316",
+   "as": "b455",
    "kind": 4
   },
   {
    "op": "node",
-   "as": "b317",
+   "as": "b456",
    "kind": 4
   },
   {
-   "as": "s315",
-   "block": "b312",
+   "as": "s454",
+   "block": "b451",
    "position": 0,
    "op": "if",
    "condition": {
@@ -5146,12 +6639,12 @@
      }
     ]
    },
-   "then": "b316",
-   "else": "b317"
+   "then": "b455",
+   "else": "b456"
   },
   {
    "op": "call",
-   "as": "f319",
+   "as": "f458",
    "function": 154,
    "arguments": [
     {
@@ -5169,26 +6662,26 @@
    ]
   },
   {
-   "as": "s318",
-   "block": "b316",
+   "as": "s457",
+   "block": "b455",
    "position": 0,
    "op": "assign",
    "variable": "mask__hit",
-   "value": "f319"
+   "value": "f458"
   },
   {
    "op": "node",
-   "as": "b321",
+   "as": "b460",
    "kind": 4
   },
   {
    "op": "node",
-   "as": "b322",
+   "as": "b461",
    "kind": 4
   },
   {
-   "as": "s320",
-   "block": "b317",
+   "as": "s459",
+   "block": "b456",
    "position": 0,
    "op": "if",
    "condition": {
@@ -5201,12 +6694,12 @@
      }
     ]
    },
-   "then": "b321",
-   "else": "b322"
+   "then": "b460",
+   "else": "b461"
   },
   {
    "op": "call",
-   "as": "f324",
+   "as": "f463",
    "function": 157,
    "arguments": [
     {
@@ -5224,16 +6717,16 @@
    ]
   },
   {
-   "as": "s323",
-   "block": "b321",
+   "as": "s462",
+   "block": "b460",
    "position": 0,
    "op": "assign",
    "variable": "mask__hit",
-   "value": "f324"
+   "value": "f463"
   },
   {
    "op": "call",
-   "as": "f326",
+   "as": "f465",
    "function": 160,
    "arguments": [
     {
@@ -5251,16 +6744,16 @@
    ]
   },
   {
-   "as": "s325",
-   "block": "b322",
+   "as": "s464",
+   "block": "b461",
    "position": 0,
    "op": "assign",
    "variable": "mask__hit",
-   "value": "f326"
+   "value": "f465"
   },
   {
    "op": "call",
-   "as": "f328",
+   "as": "f467",
    "function": 163,
    "arguments": [
     {
@@ -5272,8 +6765,8 @@
    ]
   },
   {
-   "as": "s327",
-   "block": "b295",
+   "as": "s466",
+   "block": "b430",
    "position": 3,
    "op": "call_inferred",
    "function": "write",
@@ -5292,15 +6785,15 @@
      "value": {
       "call": "to_bits",
       "args": [
-       "f328"
+       "f467"
       ]
      }
     }
    ]
   },
   {
-   "as": "s329",
-   "block": "b295",
+   "as": "s468",
+   "block": "b430",
    "position": 4,
    "op": "assign",
    "variable": "mask__i",
@@ -5316,7 +6809,7 @@
    }
   },
   {
-   "as": "s330",
+   "as": "s469",
    "block": "mask__body",
    "position": 7,
    "op": "return",
@@ -5342,7 +6835,7 @@
     {
      "as": "select__chosen",
      "type": 1,
-     "intention": "Mask: elements kept where not 0."
+     "intention": "Mask: elements kept where a number other than 0."
     }
    ],
    "intention": "The elements chosen by a mask.",
@@ -5366,7 +6859,7 @@
    "intention": "Number of elements."
   },
   {
-   "as": "s332",
+   "as": "s471",
    "block": "select__body",
    "position": 1,
    "op": "require",
@@ -5411,11 +6904,11 @@
   },
   {
    "op": "node",
-   "as": "b336",
+   "as": "b475",
    "kind": 4
   },
   {
-   "as": "s335",
+   "as": "s474",
    "block": "select__body",
    "position": 4,
    "op": "while",
@@ -5429,30 +6922,78 @@
      }
     ]
    },
-   "body": "b336",
-   "break_as": "stop337",
-   "continue_as": "next338"
+   "body": "b475",
+   "break_as": "stop476",
+   "continue_as": "next477"
+  },
+  {
+   "as": "select__mark",
+   "block": "b475",
+   "position": 0,
+   "op": "local",
+   "type": 1,
+   "initial": {
+    "call": "read",
+    "args": [
+     {
+      "arg": "select__chosen"
+     },
+     {
+      "var": "select__i"
+     }
+    ]
+   },
+   "intention": "Mask element bits."
+  },
+  {
+   "as": "select__keep",
+   "block": "b475",
+   "position": 1,
+   "op": "local",
+   "type": 1,
+   "initial": {
+    "int": 0
+   },
+   "intention": "Whether it is kept."
   },
   {
    "op": "node",
-   "as": "b340",
+   "as": "b481",
    "kind": 4
   },
   {
    "op": "node",
-   "as": "b341",
+   "as": "b482",
    "kind": 4
   },
   {
+   "as": "s480",
+   "block": "b475",
+   "position": 2,
+   "op": "if",
+   "condition": {
+    "equal": [
+     {
+      "var": "select__mark"
+     },
+     {
+      "int": 9221120237041090560
+     }
+    ]
+   },
+   "then": "b481",
+   "else": "b482"
+  },
+  {
    "op": "node",
-   "as": "k342",
+   "as": "k484",
    "kind": 33,
    "value": "0.0",
    "intention": "The number 0.0."
   },
   {
    "op": "call",
-   "as": "f343",
+   "as": "f485",
    "function": 151,
    "arguments": [
     {
@@ -5461,37 +7002,49 @@
       "call": "from_bits",
       "args": [
        {
-        "call": "read",
-        "args": [
-         {
-          "arg": "select__chosen"
-         },
-         {
-          "var": "select__i"
-         }
-        ]
+        "var": "select__mark"
        }
       ]
      }
     },
     {
      "definition": 153,
-     "value": "k342"
+     "value": "k484"
     }
    ]
   },
   {
-   "as": "s339",
-   "block": "b336",
+   "as": "s483",
+   "block": "b482",
    "position": 0,
-   "op": "if",
-   "condition": "f343",
-   "then": "b340",
-   "else": "b341"
+   "op": "assign",
+   "variable": "select__keep",
+   "value": "f485"
   },
   {
-   "as": "s344",
-   "block": "b340",
+   "op": "node",
+   "as": "b487",
+   "kind": 4
+  },
+  {
+   "op": "node",
+   "as": "b488",
+   "kind": 4
+  },
+  {
+   "as": "s486",
+   "block": "b475",
+   "position": 3,
+   "op": "if",
+   "condition": {
+    "var": "select__keep"
+   },
+   "then": "b487",
+   "else": "b488"
+  },
+  {
+   "as": "s489",
+   "block": "b487",
    "position": 0,
    "op": "assign",
    "variable": "select__kept",
@@ -5507,9 +7060,9 @@
    }
   },
   {
-   "as": "s345",
-   "block": "b336",
-   "position": 1,
+   "as": "s490",
+   "block": "b475",
+   "position": 4,
    "op": "assign",
    "variable": "select__i",
    "value": {
@@ -5563,11 +7116,11 @@
   },
   {
    "op": "node",
-   "as": "b350",
+   "as": "b495",
    "kind": 4
   },
   {
-   "as": "s349",
+   "as": "s494",
    "block": "select__body",
    "position": 8,
    "op": "while",
@@ -5581,30 +7134,78 @@
      }
     ]
    },
-   "body": "b350",
-   "break_as": "stop351",
-   "continue_as": "next352"
+   "body": "b495",
+   "break_as": "stop496",
+   "continue_as": "next497"
+  },
+  {
+   "as": "select__again",
+   "block": "b495",
+   "position": 0,
+   "op": "local",
+   "type": 1,
+   "initial": {
+    "call": "read",
+    "args": [
+     {
+      "arg": "select__chosen"
+     },
+     {
+      "var": "select__j"
+     }
+    ]
+   },
+   "intention": "Mask element bits."
+  },
+  {
+   "as": "select__taken",
+   "block": "b495",
+   "position": 1,
+   "op": "local",
+   "type": 1,
+   "initial": {
+    "int": 0
+   },
+   "intention": "Whether it is kept."
   },
   {
    "op": "node",
-   "as": "b354",
+   "as": "b501",
    "kind": 4
   },
   {
    "op": "node",
-   "as": "b355",
+   "as": "b502",
    "kind": 4
   },
   {
+   "as": "s500",
+   "block": "b495",
+   "position": 2,
+   "op": "if",
+   "condition": {
+    "equal": [
+     {
+      "var": "select__again"
+     },
+     {
+      "int": 9221120237041090560
+     }
+    ]
+   },
+   "then": "b501",
+   "else": "b502"
+  },
+  {
    "op": "node",
-   "as": "k356",
+   "as": "k504",
    "kind": 33,
    "value": "0.0",
    "intention": "The number 0.0."
   },
   {
    "op": "call",
-   "as": "f357",
+   "as": "f505",
    "function": 151,
    "arguments": [
     {
@@ -5613,37 +7214,49 @@
       "call": "from_bits",
       "args": [
        {
-        "call": "read",
-        "args": [
-         {
-          "arg": "select__chosen"
-         },
-         {
-          "var": "select__j"
-         }
-        ]
+        "var": "select__again"
        }
       ]
      }
     },
     {
      "definition": 153,
-     "value": "k356"
+     "value": "k504"
     }
    ]
   },
   {
-   "as": "s353",
-   "block": "b350",
+   "as": "s503",
+   "block": "b502",
    "position": 0,
-   "op": "if",
-   "condition": "f357",
-   "then": "b354",
-   "else": "b355"
+   "op": "assign",
+   "variable": "select__taken",
+   "value": "f505"
   },
   {
-   "as": "s358",
-   "block": "b354",
+   "op": "node",
+   "as": "b507",
+   "kind": 4
+  },
+  {
+   "op": "node",
+   "as": "b508",
+   "kind": 4
+  },
+  {
+   "as": "s506",
+   "block": "b495",
+   "position": 3,
+   "op": "if",
+   "condition": {
+    "var": "select__taken"
+   },
+   "then": "b507",
+   "else": "b508"
+  },
+  {
+   "as": "s509",
+   "block": "b507",
    "position": 0,
    "op": "call_inferred",
    "function": "write",
@@ -5660,23 +7273,13 @@
     },
     {
      "value": {
-      "call": "to_bits",
+      "call": "read",
       "args": [
        {
-        "call": "from_bits",
-        "args": [
-         {
-          "call": "read",
-          "args": [
-           {
-            "arg": "select__values"
-           },
-           {
-            "var": "select__j"
-           }
-          ]
-         }
-        ]
+        "arg": "select__values"
+       },
+       {
+        "var": "select__j"
        }
       ]
      }
@@ -5684,8 +7287,8 @@
    ]
   },
   {
-   "as": "s359",
-   "block": "b354",
+   "as": "s510",
+   "block": "b507",
    "position": 1,
    "op": "assign",
    "variable": "select__at",
@@ -5701,9 +7304,9 @@
    }
   },
   {
-   "as": "s360",
-   "block": "b350",
-   "position": 1,
+   "as": "s511",
+   "block": "b495",
+   "position": 4,
    "op": "assign",
    "variable": "select__j",
    "value": {
@@ -5718,7 +7321,7 @@
    }
   },
   {
-   "as": "s361",
+   "as": "s512",
    "block": "select__body",
    "position": 9,
    "op": "return",
@@ -5764,16 +7367,16 @@
   },
   {
    "op": "node",
-   "as": "b364",
+   "as": "b515",
    "kind": 4
   },
   {
    "op": "node",
-   "as": "b365",
+   "as": "b516",
    "kind": 4
   },
   {
-   "as": "s363",
+   "as": "s514",
    "block": "apply__body",
    "position": 1,
    "op": "if",
@@ -5798,12 +7401,12 @@
      }
     ]
    },
-   "then": "b364",
-   "else": "b365"
+   "then": "b515",
+   "else": "b516"
   },
   {
-   "as": "s366",
-   "block": "b364",
+   "as": "s517",
+   "block": "b515",
    "position": 0,
    "op": "assign",
    "variable": "apply__code",
@@ -5813,17 +7416,17 @@
   },
   {
    "op": "node",
-   "as": "b368",
+   "as": "b519",
    "kind": 4
   },
   {
    "op": "node",
-   "as": "b369",
+   "as": "b520",
    "kind": 4
   },
   {
-   "as": "s367",
-   "block": "b365",
+   "as": "s518",
+   "block": "b516",
    "position": 0,
    "op": "if",
    "condition": {
@@ -5847,12 +7450,12 @@
      }
     ]
    },
-   "then": "b368",
-   "else": "b369"
+   "then": "b519",
+   "else": "b520"
   },
   {
-   "as": "s370",
-   "block": "b368",
+   "as": "s521",
+   "block": "b519",
    "position": 0,
    "op": "assign",
    "variable": "apply__code",
@@ -5862,17 +7465,17 @@
   },
   {
    "op": "node",
-   "as": "b372",
+   "as": "b523",
    "kind": 4
   },
   {
    "op": "node",
-   "as": "b373",
+   "as": "b524",
    "kind": 4
   },
   {
-   "as": "s371",
-   "block": "b369",
+   "as": "s522",
+   "block": "b520",
    "position": 0,
    "op": "if",
    "condition": {
@@ -5896,12 +7499,12 @@
      }
     ]
    },
-   "then": "b372",
-   "else": "b373"
+   "then": "b523",
+   "else": "b524"
   },
   {
-   "as": "s374",
-   "block": "b372",
+   "as": "s525",
+   "block": "b523",
    "position": 0,
    "op": "assign",
    "variable": "apply__code",
@@ -5911,17 +7514,17 @@
   },
   {
    "op": "node",
-   "as": "b376",
+   "as": "b527",
    "kind": 4
   },
   {
    "op": "node",
-   "as": "b377",
+   "as": "b528",
    "kind": 4
   },
   {
-   "as": "s375",
-   "block": "b373",
+   "as": "s526",
+   "block": "b524",
    "position": 0,
    "op": "if",
    "condition": {
@@ -5945,12 +7548,12 @@
      }
     ]
    },
-   "then": "b376",
-   "else": "b377"
+   "then": "b527",
+   "else": "b528"
   },
   {
-   "as": "s378",
-   "block": "b376",
+   "as": "s529",
+   "block": "b527",
    "position": 0,
    "op": "assign",
    "variable": "apply__code",
@@ -5960,17 +7563,17 @@
   },
   {
    "op": "node",
-   "as": "b380",
+   "as": "b531",
    "kind": 4
   },
   {
    "op": "node",
-   "as": "b381",
+   "as": "b532",
    "kind": 4
   },
   {
-   "as": "s379",
-   "block": "b377",
+   "as": "s530",
+   "block": "b528",
    "position": 0,
    "op": "if",
    "condition": {
@@ -5994,12 +7597,12 @@
      }
     ]
    },
-   "then": "b380",
-   "else": "b381"
+   "then": "b531",
+   "else": "b532"
   },
   {
-   "as": "s382",
-   "block": "b380",
+   "as": "s533",
+   "block": "b531",
    "position": 0,
    "op": "assign",
    "variable": "apply__code",
@@ -6009,17 +7612,17 @@
   },
   {
    "op": "node",
-   "as": "b384",
+   "as": "b535",
    "kind": 4
   },
   {
    "op": "node",
-   "as": "b385",
+   "as": "b536",
    "kind": 4
   },
   {
-   "as": "s383",
-   "block": "b381",
+   "as": "s534",
+   "block": "b532",
    "position": 0,
    "op": "if",
    "condition": {
@@ -6043,12 +7646,12 @@
      }
     ]
    },
-   "then": "b384",
-   "else": "b385"
+   "then": "b535",
+   "else": "b536"
   },
   {
-   "as": "s386",
-   "block": "b384",
+   "as": "s537",
+   "block": "b535",
    "position": 0,
    "op": "assign",
    "variable": "apply__code",
@@ -6058,17 +7661,17 @@
   },
   {
    "op": "node",
-   "as": "b388",
+   "as": "b539",
    "kind": 4
   },
   {
    "op": "node",
-   "as": "b389",
+   "as": "b540",
    "kind": 4
   },
   {
-   "as": "s387",
-   "block": "b385",
+   "as": "s538",
+   "block": "b536",
    "position": 0,
    "op": "if",
    "condition": {
@@ -6092,12 +7695,12 @@
      }
     ]
    },
-   "then": "b388",
-   "else": "b389"
+   "then": "b539",
+   "else": "b540"
   },
   {
-   "as": "s390",
-   "block": "b388",
+   "as": "s541",
+   "block": "b539",
    "position": 0,
    "op": "assign",
    "variable": "apply__code",
@@ -6107,17 +7710,17 @@
   },
   {
    "op": "node",
-   "as": "b392",
+   "as": "b543",
    "kind": 4
   },
   {
    "op": "node",
-   "as": "b393",
+   "as": "b544",
    "kind": 4
   },
   {
-   "as": "s391",
-   "block": "b389",
+   "as": "s542",
+   "block": "b540",
    "position": 0,
    "op": "if",
    "condition": {
@@ -6141,12 +7744,12 @@
      }
     ]
    },
-   "then": "b392",
-   "else": "b393"
+   "then": "b543",
+   "else": "b544"
   },
   {
-   "as": "s394",
-   "block": "b392",
+   "as": "s545",
+   "block": "b543",
    "position": 0,
    "op": "assign",
    "variable": "apply__code",
@@ -6155,7 +7758,7 @@
    }
   },
   {
-   "as": "s395",
+   "as": "s546",
    "block": "apply__body",
    "position": 2,
    "op": "require",
@@ -6216,11 +7819,11 @@
   },
   {
    "op": "node",
-   "as": "b400",
+   "as": "b551",
    "kind": 4
   },
   {
-   "as": "s399",
+   "as": "s550",
    "block": "apply__body",
    "position": 6,
    "op": "while",
@@ -6234,13 +7837,84 @@
      }
     ]
    },
-   "body": "b400",
-   "break_as": "stop401",
-   "continue_as": "next402"
+   "body": "b551",
+   "break_as": "stop552",
+   "continue_as": "next553"
+  },
+  {
+   "as": "s554",
+   "block": "b551",
+   "position": 0,
+   "op": "call_inferred",
+   "function": "write",
+   "arguments": [
+    {
+     "value": {
+      "var": "apply__made"
+     }
+    },
+    {
+     "value": {
+      "var": "apply__i"
+     }
+    },
+    {
+     "value": {
+      "int": 9221120237041090560
+     }
+    }
+   ]
+  },
+  {
+   "as": "apply__raw",
+   "block": "b551",
+   "position": 1,
+   "op": "local",
+   "type": 1,
+   "initial": {
+    "call": "read",
+    "args": [
+     {
+      "arg": "apply__values"
+     },
+     {
+      "var": "apply__i"
+     }
+    ]
+   },
+   "intention": "Element bits."
+  },
+  {
+   "op": "node",
+   "as": "b557",
+   "kind": 4
+  },
+  {
+   "op": "node",
+   "as": "b558",
+   "kind": 4
+  },
+  {
+   "as": "s556",
+   "block": "b551",
+   "position": 2,
+   "op": "if",
+   "condition": {
+    "equal": [
+     {
+      "var": "apply__raw"
+     },
+     {
+      "int": 9221120237041090560
+     }
+    ]
+   },
+   "then": "b557",
+   "else": "b558"
   },
   {
    "as": "apply__item",
-   "block": "b400",
+   "block": "b558",
    "position": 0,
    "op": "local",
    "type": 128,
@@ -6248,15 +7922,7 @@
     "call": "from_bits",
     "args": [
      {
-      "call": "read",
-      "args": [
-       {
-        "arg": "apply__values"
-       },
-       {
-        "var": "apply__i"
-       }
-      ]
+      "var": "apply__raw"
      }
     ]
    },
@@ -6264,17 +7930,17 @@
   },
   {
    "op": "node",
-   "as": "b405",
+   "as": "b561",
    "kind": 4
   },
   {
    "op": "node",
-   "as": "b406",
+   "as": "b562",
    "kind": 4
   },
   {
-   "as": "s404",
-   "block": "b400",
+   "as": "s560",
+   "block": "b558",
    "position": 1,
    "op": "if",
    "condition": {
@@ -6287,12 +7953,12 @@
      }
     ]
    },
-   "then": "b405",
-   "else": "b406"
+   "then": "b561",
+   "else": "b562"
   },
   {
    "op": "call",
-   "as": "f408",
+   "as": "f564",
    "function": 141,
    "arguments": [
     {
@@ -6304,26 +7970,26 @@
    ]
   },
   {
-   "as": "s407",
-   "block": "b405",
+   "as": "s563",
+   "block": "b561",
    "position": 0,
    "op": "assign",
    "variable": "apply__item",
-   "value": "f408"
+   "value": "f564"
   },
   {
    "op": "node",
-   "as": "b410",
+   "as": "b566",
    "kind": 4
   },
   {
    "op": "node",
-   "as": "b411",
+   "as": "b567",
    "kind": 4
   },
   {
-   "as": "s409",
-   "block": "b406",
+   "as": "s565",
+   "block": "b562",
    "position": 0,
    "op": "if",
    "condition": {
@@ -6336,12 +8002,12 @@
      }
     ]
    },
-   "then": "b410",
-   "else": "b411"
+   "then": "b566",
+   "else": "b567"
   },
   {
    "op": "call",
-   "as": "f413",
+   "as": "f569",
    "function": 143,
    "arguments": [
     {
@@ -6353,26 +8019,26 @@
    ]
   },
   {
-   "as": "s412",
-   "block": "b410",
+   "as": "s568",
+   "block": "b566",
    "position": 0,
    "op": "assign",
    "variable": "apply__item",
-   "value": "f413"
+   "value": "f569"
   },
   {
    "op": "node",
-   "as": "b415",
+   "as": "b571",
    "kind": 4
   },
   {
    "op": "node",
-   "as": "b416",
+   "as": "b572",
    "kind": 4
   },
   {
-   "as": "s414",
-   "block": "b411",
+   "as": "s570",
+   "block": "b567",
    "position": 0,
    "op": "if",
    "condition": {
@@ -6385,12 +8051,12 @@
      }
     ]
    },
-   "then": "b415",
-   "else": "b416"
+   "then": "b571",
+   "else": "b572"
   },
   {
-   "as": "s417",
-   "block": "b415",
+   "as": "s573",
+   "block": "b571",
    "position": 0,
    "op": "assign",
    "variable": "apply__item",
@@ -6405,17 +8071,17 @@
   },
   {
    "op": "node",
-   "as": "b419",
+   "as": "b575",
    "kind": 4
   },
   {
    "op": "node",
-   "as": "b420",
+   "as": "b576",
    "kind": 4
   },
   {
-   "as": "s418",
-   "block": "b416",
+   "as": "s574",
+   "block": "b572",
    "position": 0,
    "op": "if",
    "condition": {
@@ -6428,12 +8094,12 @@
      }
     ]
    },
-   "then": "b419",
-   "else": "b420"
+   "then": "b575",
+   "else": "b576"
   },
   {
-   "as": "s421",
-   "block": "b419",
+   "as": "s577",
+   "block": "b575",
    "position": 0,
    "op": "assign",
    "variable": "apply__item",
@@ -6448,17 +8114,17 @@
   },
   {
    "op": "node",
-   "as": "b423",
+   "as": "b579",
    "kind": 4
   },
   {
    "op": "node",
-   "as": "b424",
+   "as": "b580",
    "kind": 4
   },
   {
-   "as": "s422",
-   "block": "b420",
+   "as": "s578",
+   "block": "b576",
    "position": 0,
    "op": "if",
    "condition": {
@@ -6471,12 +8137,12 @@
      }
     ]
    },
-   "then": "b423",
-   "else": "b424"
+   "then": "b579",
+   "else": "b580"
   },
   {
-   "as": "s425",
-   "block": "b423",
+   "as": "s581",
+   "block": "b579",
    "position": 0,
    "op": "assign",
    "variable": "apply__item",
@@ -6491,17 +8157,17 @@
   },
   {
    "op": "node",
-   "as": "b427",
+   "as": "b583",
    "kind": 4
   },
   {
    "op": "node",
-   "as": "b428",
+   "as": "b584",
    "kind": 4
   },
   {
-   "as": "s426",
-   "block": "b424",
+   "as": "s582",
+   "block": "b580",
    "position": 0,
    "op": "if",
    "condition": {
@@ -6514,12 +8180,12 @@
      }
     ]
    },
-   "then": "b427",
-   "else": "b428"
+   "then": "b583",
+   "else": "b584"
   },
   {
-   "as": "s429",
-   "block": "b427",
+   "as": "s585",
+   "block": "b583",
    "position": 0,
    "op": "assign",
    "variable": "apply__item",
@@ -6534,17 +8200,17 @@
   },
   {
    "op": "node",
-   "as": "b431",
+   "as": "b587",
    "kind": 4
   },
   {
    "op": "node",
-   "as": "b432",
+   "as": "b588",
    "kind": 4
   },
   {
-   "as": "s430",
-   "block": "b428",
+   "as": "s586",
+   "block": "b584",
    "position": 0,
    "op": "if",
    "condition": {
@@ -6557,12 +8223,12 @@
      }
     ]
    },
-   "then": "b431",
-   "else": "b432"
+   "then": "b587",
+   "else": "b588"
   },
   {
-   "as": "s433",
-   "block": "b431",
+   "as": "s589",
+   "block": "b587",
    "position": 0,
    "op": "assign",
    "variable": "apply__item",
@@ -6576,8 +8242,8 @@
    }
   },
   {
-   "as": "s434",
-   "block": "b432",
+   "as": "s590",
+   "block": "b588",
    "position": 0,
    "op": "assign",
    "variable": "apply__item",
@@ -6591,8 +8257,8 @@
    }
   },
   {
-   "as": "s435",
-   "block": "b400",
+   "as": "s591",
+   "block": "b558",
    "position": 2,
    "op": "call_inferred",
    "function": "write",
@@ -6620,8 +8286,8 @@
    ]
   },
   {
-   "as": "s436",
-   "block": "b400",
+   "as": "s592",
+   "block": "b551",
    "position": 3,
    "op": "assign",
    "variable": "apply__i",
@@ -6637,7 +8303,7 @@
    }
   },
   {
-   "as": "s437",
+   "as": "s593",
    "block": "apply__body",
    "position": 7,
    "op": "return",
@@ -6645,6 +8311,1406 @@
    "definition": "apply__definition",
    "value": {
     "var": "apply__made"
+   }
+  },
+  {
+   "op": "function",
+   "as": "column",
+   "body_as": "column__body",
+   "return_as": "column__ghost",
+   "return_argument_as": "column__definition",
+   "result_type": 1,
+   "arguments": [
+    {
+     "as": "column__table",
+     "type": 5,
+     "intention": "Tab-separated table whose first row names the columns."
+    },
+    {
+     "as": "column__name",
+     "type": 5,
+     "intention": "Column name."
+    }
+   ],
+   "intention": "A column of a table as numbers; cells that are not numbers are missing.",
+   "result_intention": "A new array.",
+   "return_argument_intention": "A new array."
+  },
+  {
+   "op": "list",
+   "as": "l595",
+   "do": "split",
+   "type": "words",
+   "args": [
+    {
+     "arg": "column__table"
+    },
+    {
+     "text": "\n"
+    }
+   ]
+  },
+  {
+   "as": "column__lines",
+   "block": "column__body",
+   "position": 0,
+   "op": "local",
+   "type": "words",
+   "initial": "l595",
+   "intention": "Rows of the table."
+  },
+  {
+   "op": "list",
+   "as": "l597",
+   "do": "length",
+   "type": "words",
+   "args": [
+    {
+     "var": "column__lines"
+    }
+   ]
+  },
+  {
+   "as": "column__count",
+   "block": "column__body",
+   "position": 1,
+   "op": "local",
+   "type": 1,
+   "initial": {
+    "subtract": [
+     "l597",
+     {
+      "int": 2
+     }
+    ]
+   },
+   "intention": "Number of rows, names excluded."
+  },
+  {
+   "as": "s598",
+   "block": "column__body",
+   "position": 2,
+   "op": "require",
+   "condition": {
+    "greater_equal": [
+     {
+      "var": "column__count"
+     },
+     {
+      "int": 0
+     }
+    ]
+   },
+   "exception": 16
+  },
+  {
+   "op": "list",
+   "as": "l600",
+   "do": "get",
+   "type": "words",
+   "args": [
+    {
+     "var": "column__lines"
+    },
+    {
+     "int": 0
+    }
+   ]
+  },
+  {
+   "as": "column__header",
+   "block": "column__body",
+   "position": 3,
+   "op": "local",
+   "type": 5,
+   "initial": "l600",
+   "intention": "Row of names."
+  },
+  {
+   "op": "list",
+   "as": "l602",
+   "do": "split",
+   "type": "words",
+   "args": [
+    {
+     "var": "column__header"
+    },
+    {
+     "text": "\t"
+    }
+   ]
+  },
+  {
+   "as": "column__names",
+   "block": "column__body",
+   "position": 4,
+   "op": "local",
+   "type": "words",
+   "initial": "l602",
+   "intention": "Column names."
+  },
+  {
+   "as": "column__found",
+   "block": "column__body",
+   "position": 5,
+   "op": "local",
+   "type": 1,
+   "initial": {
+    "int": -1
+   },
+   "intention": "Position of the column."
+  },
+  {
+   "as": "column__c",
+   "block": "column__body",
+   "position": 6,
+   "op": "local",
+   "type": 1,
+   "initial": {
+    "int": 0
+   },
+   "intention": "Index."
+  },
+  {
+   "op": "node",
+   "as": "b606",
+   "kind": 4
+  },
+  {
+   "op": "list",
+   "as": "l607",
+   "do": "length",
+   "type": "words",
+   "args": [
+    {
+     "var": "column__names"
+    }
+   ]
+  },
+  {
+   "as": "s605",
+   "block": "column__body",
+   "position": 7,
+   "op": "while",
+   "condition": {
+    "less": [
+     {
+      "var": "column__c"
+     },
+     "l607"
+    ]
+   },
+   "body": "b606",
+   "break_as": "stop608",
+   "continue_as": "next609"
+  },
+  {
+   "op": "list",
+   "as": "l611",
+   "do": "get",
+   "type": "words",
+   "args": [
+    {
+     "var": "column__names"
+    },
+    {
+     "var": "column__c"
+    }
+   ]
+  },
+  {
+   "as": "column__other",
+   "block": "b606",
+   "position": 0,
+   "op": "local",
+   "type": 5,
+   "initial": "l611",
+   "intention": "One name."
+  },
+  {
+   "op": "node",
+   "as": "b613",
+   "kind": 4
+  },
+  {
+   "op": "node",
+   "as": "b614",
+   "kind": 4
+  },
+  {
+   "as": "s612",
+   "block": "b606",
+   "position": 1,
+   "op": "if",
+   "condition": {
+    "call": "equals",
+    "args": [
+     {
+      "call": "as_bytes",
+      "args": [
+       {
+        "var": "column__other"
+       }
+      ]
+     },
+     {
+      "call": "as_bytes",
+      "args": [
+       {
+        "arg": "column__name"
+       }
+      ]
+     }
+    ]
+   },
+   "then": "b613",
+   "else": "b614"
+  },
+  {
+   "as": "s615",
+   "block": "b613",
+   "position": 0,
+   "op": "assign",
+   "variable": "column__found",
+   "value": {
+    "var": "column__c"
+   }
+  },
+  {
+   "as": "s616",
+   "block": "b606",
+   "position": 2,
+   "op": "assign",
+   "variable": "column__c",
+   "value": {
+    "add": [
+     {
+      "var": "column__c"
+     },
+     {
+      "int": 1
+     }
+    ]
+   }
+  },
+  {
+   "as": "s617",
+   "block": "column__body",
+   "position": 8,
+   "op": "list",
+   "do": "release",
+   "type": "words",
+   "args": [
+    {
+     "var": "column__names"
+    }
+   ]
+  },
+  {
+   "as": "s618",
+   "block": "column__body",
+   "position": 9,
+   "op": "require",
+   "condition": {
+    "greater_equal": [
+     {
+      "var": "column__found"
+     },
+     {
+      "int": 0
+     }
+    ]
+   },
+   "exception": 10
+  },
+  {
+   "as": "column__made",
+   "block": "column__body",
+   "position": 10,
+   "op": "local",
+   "type": 1,
+   "initial": {
+    "call": "allocate",
+    "args": [
+     {
+      "var": "column__count"
+     }
+    ]
+   },
+   "intention": "Result."
+  },
+  {
+   "as": "column__i",
+   "block": "column__body",
+   "position": 11,
+   "op": "local",
+   "type": 1,
+   "initial": {
+    "int": 0
+   },
+   "intention": "Index."
+  },
+  {
+   "op": "node",
+   "as": "b622",
+   "kind": 4
+  },
+  {
+   "as": "s621",
+   "block": "column__body",
+   "position": 12,
+   "op": "while",
+   "condition": {
+    "less": [
+     {
+      "var": "column__i"
+     },
+     {
+      "var": "column__count"
+     }
+    ]
+   },
+   "body": "b622",
+   "break_as": "stop623",
+   "continue_as": "next624"
+  },
+  {
+   "op": "list",
+   "as": "l626",
+   "do": "get",
+   "type": "words",
+   "args": [
+    {
+     "var": "column__lines"
+    },
+    {
+     "add": [
+      {
+       "var": "column__i"
+      },
+      {
+       "int": 1
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "as": "column__line",
+   "block": "b622",
+   "position": 0,
+   "op": "local",
+   "type": 5,
+   "initial": "l626",
+   "intention": "One row."
+  },
+  {
+   "op": "list",
+   "as": "l628",
+   "do": "split",
+   "type": "words",
+   "args": [
+    {
+     "var": "column__line"
+    },
+    {
+     "text": "\t"
+    }
+   ]
+  },
+  {
+   "as": "column__cells",
+   "block": "b622",
+   "position": 1,
+   "op": "local",
+   "type": "words",
+   "initial": "l628",
+   "intention": "Its cells."
+  },
+  {
+   "op": "list",
+   "as": "l630",
+   "do": "get",
+   "type": "words",
+   "args": [
+    {
+     "var": "column__cells"
+    },
+    {
+     "var": "column__found"
+    }
+   ]
+  },
+  {
+   "as": "column__cell",
+   "block": "b622",
+   "position": 2,
+   "op": "local",
+   "type": 5,
+   "initial": "l630",
+   "intention": "The cell of the column."
+  },
+  {
+   "as": "s631",
+   "block": "b622",
+   "position": 3,
+   "op": "call_inferred",
+   "function": "write",
+   "arguments": [
+    {
+     "value": {
+      "var": "column__made"
+     }
+    },
+    {
+     "value": {
+      "var": "column__i"
+     }
+    },
+    {
+     "value": {
+      "call": "reading",
+      "args": [
+       {
+        "var": "column__cell"
+       }
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "as": "s632",
+   "block": "b622",
+   "position": 4,
+   "op": "list",
+   "do": "release",
+   "type": "words",
+   "args": [
+    {
+     "var": "column__cells"
+    }
+   ]
+  },
+  {
+   "as": "s633",
+   "block": "b622",
+   "position": 5,
+   "op": "assign",
+   "variable": "column__i",
+   "value": {
+    "add": [
+     {
+      "var": "column__i"
+     },
+     {
+      "int": 1
+     }
+    ]
+   }
+  },
+  {
+   "as": "s634",
+   "block": "column__body",
+   "position": 13,
+   "op": "list",
+   "do": "release",
+   "type": "words",
+   "args": [
+    {
+     "var": "column__lines"
+    }
+   ]
+  },
+  {
+   "as": "s635",
+   "block": "column__body",
+   "position": 14,
+   "op": "return",
+   "ghost": "column__ghost",
+   "definition": "column__definition",
+   "value": {
+    "var": "column__made"
+   }
+  },
+  {
+   "op": "function",
+   "as": "add_column",
+   "body_as": "add_column__body",
+   "return_as": "add_column__ghost",
+   "return_argument_as": "add_column__definition",
+   "result_type": 5,
+   "arguments": [
+    {
+     "as": "add_column__table",
+     "type": 5,
+     "intention": "Tab-separated table whose first row names the columns."
+    },
+    {
+     "as": "add_column__name",
+     "type": 5,
+     "intention": "Column name."
+    },
+    {
+     "as": "add_column__values",
+     "type": 1,
+     "intention": "Array."
+    }
+   ],
+   "intention": "The table with one more column of numbers; missing elements are empty cells.",
+   "result_intention": "The table.",
+   "return_argument_intention": "The table."
+  },
+  {
+   "op": "list",
+   "as": "l637",
+   "do": "split",
+   "type": "words",
+   "args": [
+    {
+     "arg": "add_column__table"
+    },
+    {
+     "text": "\n"
+    }
+   ]
+  },
+  {
+   "as": "add_column__lines",
+   "block": "add_column__body",
+   "position": 0,
+   "op": "local",
+   "type": "words",
+   "initial": "l637",
+   "intention": "Rows of the table."
+  },
+  {
+   "op": "list",
+   "as": "l639",
+   "do": "length",
+   "type": "words",
+   "args": [
+    {
+     "var": "add_column__lines"
+    }
+   ]
+  },
+  {
+   "as": "add_column__count",
+   "block": "add_column__body",
+   "position": 1,
+   "op": "local",
+   "type": 1,
+   "initial": {
+    "subtract": [
+     "l639",
+     {
+      "int": 2
+     }
+    ]
+   },
+   "intention": "Number of rows, names excluded."
+  },
+  {
+   "as": "s640",
+   "block": "add_column__body",
+   "position": 2,
+   "op": "require",
+   "condition": {
+    "greater_equal": [
+     {
+      "var": "add_column__count"
+     },
+     {
+      "int": 0
+     }
+    ]
+   },
+   "exception": 16
+  },
+  {
+   "op": "list",
+   "as": "l642",
+   "do": "get",
+   "type": "words",
+   "args": [
+    {
+     "var": "add_column__lines"
+    },
+    {
+     "int": 0
+    }
+   ]
+  },
+  {
+   "as": "add_column__header",
+   "block": "add_column__body",
+   "position": 3,
+   "op": "local",
+   "type": 5,
+   "initial": "l642",
+   "intention": "Row of names."
+  },
+  {
+   "op": "list",
+   "as": "l644",
+   "do": "split",
+   "type": "words",
+   "args": [
+    {
+     "var": "add_column__header"
+    },
+    {
+     "text": "\t"
+    }
+   ]
+  },
+  {
+   "as": "add_column__names",
+   "block": "add_column__body",
+   "position": 4,
+   "op": "local",
+   "type": "words",
+   "initial": "l644",
+   "intention": "Column names."
+  },
+  {
+   "as": "add_column__found",
+   "block": "add_column__body",
+   "position": 5,
+   "op": "local",
+   "type": 1,
+   "initial": {
+    "int": -1
+   },
+   "intention": "Position of the column."
+  },
+  {
+   "as": "add_column__c",
+   "block": "add_column__body",
+   "position": 6,
+   "op": "local",
+   "type": 1,
+   "initial": {
+    "int": 0
+   },
+   "intention": "Index."
+  },
+  {
+   "op": "node",
+   "as": "b648",
+   "kind": 4
+  },
+  {
+   "op": "list",
+   "as": "l649",
+   "do": "length",
+   "type": "words",
+   "args": [
+    {
+     "var": "add_column__names"
+    }
+   ]
+  },
+  {
+   "as": "s647",
+   "block": "add_column__body",
+   "position": 7,
+   "op": "while",
+   "condition": {
+    "less": [
+     {
+      "var": "add_column__c"
+     },
+     "l649"
+    ]
+   },
+   "body": "b648",
+   "break_as": "stop650",
+   "continue_as": "next651"
+  },
+  {
+   "op": "list",
+   "as": "l653",
+   "do": "get",
+   "type": "words",
+   "args": [
+    {
+     "var": "add_column__names"
+    },
+    {
+     "var": "add_column__c"
+    }
+   ]
+  },
+  {
+   "as": "add_column__other",
+   "block": "b648",
+   "position": 0,
+   "op": "local",
+   "type": 5,
+   "initial": "l653",
+   "intention": "One name."
+  },
+  {
+   "op": "node",
+   "as": "b655",
+   "kind": 4
+  },
+  {
+   "op": "node",
+   "as": "b656",
+   "kind": 4
+  },
+  {
+   "as": "s654",
+   "block": "b648",
+   "position": 1,
+   "op": "if",
+   "condition": {
+    "call": "equals",
+    "args": [
+     {
+      "call": "as_bytes",
+      "args": [
+       {
+        "var": "add_column__other"
+       }
+      ]
+     },
+     {
+      "call": "as_bytes",
+      "args": [
+       {
+        "arg": "add_column__name"
+       }
+      ]
+     }
+    ]
+   },
+   "then": "b655",
+   "else": "b656"
+  },
+  {
+   "as": "s657",
+   "block": "b655",
+   "position": 0,
+   "op": "assign",
+   "variable": "add_column__found",
+   "value": {
+    "var": "add_column__c"
+   }
+  },
+  {
+   "as": "s658",
+   "block": "b648",
+   "position": 2,
+   "op": "assign",
+   "variable": "add_column__c",
+   "value": {
+    "add": [
+     {
+      "var": "add_column__c"
+     },
+     {
+      "int": 1
+     }
+    ]
+   }
+  },
+  {
+   "as": "s659",
+   "block": "add_column__body",
+   "position": 8,
+   "op": "list",
+   "do": "release",
+   "type": "words",
+   "args": [
+    {
+     "var": "add_column__names"
+    }
+   ]
+  },
+  {
+   "as": "s660",
+   "block": "add_column__body",
+   "position": 9,
+   "op": "require",
+   "condition": {
+    "equal": [
+     {
+      "call": "size",
+      "args": [
+       {
+        "arg": "add_column__values"
+       }
+      ]
+     },
+     {
+      "var": "add_column__count"
+     }
+    ]
+   },
+   "exception": 16
+  },
+  {
+   "as": "s661",
+   "block": "add_column__body",
+   "position": 10,
+   "op": "require",
+   "condition": {
+    "less": [
+     {
+      "var": "add_column__found"
+     },
+     {
+      "int": 0
+     }
+    ]
+   },
+   "exception": 11
+  },
+  {
+   "op": "list",
+   "as": "l663",
+   "do": "new",
+   "type": "words",
+   "args": []
+  },
+  {
+   "as": "add_column__pieces",
+   "block": "add_column__body",
+   "position": 11,
+   "op": "local",
+   "type": "words",
+   "initial": "l663",
+   "intention": "Pieces of the new table."
+  },
+  {
+   "as": "s664",
+   "block": "add_column__body",
+   "position": 12,
+   "op": "list",
+   "do": "push",
+   "type": "words",
+   "args": [
+    {
+     "var": "add_column__pieces"
+    },
+    {
+     "var": "add_column__header"
+    }
+   ]
+  },
+  {
+   "as": "s665",
+   "block": "add_column__body",
+   "position": 13,
+   "op": "list",
+   "do": "push",
+   "type": "words",
+   "args": [
+    {
+     "var": "add_column__pieces"
+    },
+    {
+     "text": "\t"
+    }
+   ]
+  },
+  {
+   "as": "s666",
+   "block": "add_column__body",
+   "position": 14,
+   "op": "list",
+   "do": "push",
+   "type": "words",
+   "args": [
+    {
+     "var": "add_column__pieces"
+    },
+    {
+     "arg": "add_column__name"
+    }
+   ]
+  },
+  {
+   "as": "s667",
+   "block": "add_column__body",
+   "position": 15,
+   "op": "list",
+   "do": "push",
+   "type": "words",
+   "args": [
+    {
+     "var": "add_column__pieces"
+    },
+    {
+     "text": "\n"
+    }
+   ]
+  },
+  {
+   "as": "add_column__i",
+   "block": "add_column__body",
+   "position": 16,
+   "op": "local",
+   "type": 1,
+   "initial": {
+    "int": 0
+   },
+   "intention": "Index."
+  },
+  {
+   "op": "node",
+   "as": "b670",
+   "kind": 4
+  },
+  {
+   "as": "s669",
+   "block": "add_column__body",
+   "position": 17,
+   "op": "while",
+   "condition": {
+    "less": [
+     {
+      "var": "add_column__i"
+     },
+     {
+      "var": "add_column__count"
+     }
+    ]
+   },
+   "body": "b670",
+   "break_as": "stop671",
+   "continue_as": "next672"
+  },
+  {
+   "op": "list",
+   "as": "l674",
+   "do": "get",
+   "type": "words",
+   "args": [
+    {
+     "var": "add_column__lines"
+    },
+    {
+     "add": [
+      {
+       "var": "add_column__i"
+      },
+      {
+       "int": 1
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "as": "add_column__line",
+   "block": "b670",
+   "position": 0,
+   "op": "local",
+   "type": 5,
+   "initial": "l674",
+   "intention": "One row."
+  },
+  {
+   "as": "add_column__raw",
+   "block": "b670",
+   "position": 1,
+   "op": "local",
+   "type": 1,
+   "initial": {
+    "call": "read",
+    "args": [
+     {
+      "arg": "add_column__values"
+     },
+     {
+      "var": "add_column__i"
+     }
+    ]
+   },
+   "intention": "Element bits."
+  },
+  {
+   "as": "add_column__cell",
+   "block": "b670",
+   "position": 2,
+   "op": "local",
+   "type": 5,
+   "initial": {
+    "text": ""
+   },
+   "intention": "Its text, empty when missing."
+  },
+  {
+   "op": "node",
+   "as": "b678",
+   "kind": 4
+  },
+  {
+   "op": "node",
+   "as": "b679",
+   "kind": 4
+  },
+  {
+   "as": "s677",
+   "block": "b670",
+   "position": 3,
+   "op": "if",
+   "condition": {
+    "equal": [
+     {
+      "var": "add_column__raw"
+     },
+     {
+      "int": 9221120237041090560
+     }
+    ]
+   },
+   "then": "b678",
+   "else": "b679"
+  },
+  {
+   "as": "s680",
+   "block": "b679",
+   "position": 0,
+   "op": "assign",
+   "variable": "add_column__cell",
+   "value": {
+    "call": "format",
+    "args": [
+     {
+      "call": "from_bits",
+      "args": [
+       {
+        "var": "add_column__raw"
+       }
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "as": "s681",
+   "block": "b670",
+   "position": 4,
+   "op": "list",
+   "do": "push",
+   "type": "words",
+   "args": [
+    {
+     "var": "add_column__pieces"
+    },
+    {
+     "var": "add_column__line"
+    }
+   ]
+  },
+  {
+   "as": "s682",
+   "block": "b670",
+   "position": 5,
+   "op": "list",
+   "do": "push",
+   "type": "words",
+   "args": [
+    {
+     "var": "add_column__pieces"
+    },
+    {
+     "text": "\t"
+    }
+   ]
+  },
+  {
+   "as": "s683",
+   "block": "b670",
+   "position": 6,
+   "op": "list",
+   "do": "push",
+   "type": "words",
+   "args": [
+    {
+     "var": "add_column__pieces"
+    },
+    {
+     "var": "add_column__cell"
+    }
+   ]
+  },
+  {
+   "as": "s684",
+   "block": "b670",
+   "position": 7,
+   "op": "list",
+   "do": "push",
+   "type": "words",
+   "args": [
+    {
+     "var": "add_column__pieces"
+    },
+    {
+     "text": "\n"
+    }
+   ]
+  },
+  {
+   "as": "s685",
+   "block": "b670",
+   "position": 8,
+   "op": "assign",
+   "variable": "add_column__i",
+   "value": {
+    "add": [
+     {
+      "var": "add_column__i"
+     },
+     {
+      "int": 1
+     }
+    ]
+   }
+  },
+  {
+   "op": "list",
+   "as": "l687",
+   "do": "join",
+   "type": "words",
+   "args": [
+    {
+     "var": "add_column__pieces"
+    },
+    {
+     "text": ""
+    }
+   ]
+  },
+  {
+   "as": "add_column__joined",
+   "block": "add_column__body",
+   "position": 18,
+   "op": "local",
+   "type": 5,
+   "initial": "l687",
+   "intention": "The table."
+  },
+  {
+   "as": "s688",
+   "block": "add_column__body",
+   "position": 19,
+   "op": "list",
+   "do": "release",
+   "type": "words",
+   "args": [
+    {
+     "var": "add_column__pieces"
+    }
+   ]
+  },
+  {
+   "as": "s689",
+   "block": "add_column__body",
+   "position": 20,
+   "op": "list",
+   "do": "release",
+   "type": "words",
+   "args": [
+    {
+     "var": "add_column__lines"
+    }
+   ]
+  },
+  {
+   "as": "s690",
+   "block": "add_column__body",
+   "position": 21,
+   "op": "return",
+   "ghost": "add_column__ghost",
+   "definition": "add_column__definition",
+   "value": {
+    "var": "add_column__joined"
+   }
+  },
+  {
+   "op": "function",
+   "as": "present",
+   "body_as": "present__body",
+   "return_as": "present__ghost",
+   "return_argument_as": "present__definition",
+   "result_type": 1,
+   "arguments": [
+    {
+     "as": "present__values",
+     "type": 1,
+     "intention": "Array."
+    }
+   ],
+   "intention": "Mask of the elements that are not missing.",
+   "result_intention": "A new array.",
+   "return_argument_intention": "A new array."
+  },
+  {
+   "as": "present__count",
+   "block": "present__body",
+   "position": 0,
+   "op": "local",
+   "type": 1,
+   "initial": {
+    "call": "size",
+    "args": [
+     {
+      "arg": "present__values"
+     }
+    ]
+   },
+   "intention": "Number of elements."
+  },
+  {
+   "as": "present__made",
+   "block": "present__body",
+   "position": 1,
+   "op": "local",
+   "type": 1,
+   "initial": {
+    "call": "allocate",
+    "args": [
+     {
+      "var": "present__count"
+     }
+    ]
+   },
+   "intention": "Result."
+  },
+  {
+   "as": "present__i",
+   "block": "present__body",
+   "position": 2,
+   "op": "local",
+   "type": 1,
+   "initial": {
+    "int": 0
+   },
+   "intention": "Index."
+  },
+  {
+   "op": "node",
+   "as": "b695",
+   "kind": 4
+  },
+  {
+   "as": "s694",
+   "block": "present__body",
+   "position": 3,
+   "op": "while",
+   "condition": {
+    "less": [
+     {
+      "var": "present__i"
+     },
+     {
+      "var": "present__count"
+     }
+    ]
+   },
+   "body": "b695",
+   "break_as": "stop696",
+   "continue_as": "next697"
+  },
+  {
+   "as": "present__hit",
+   "block": "b695",
+   "position": 0,
+   "op": "local",
+   "type": 1,
+   "initial": {
+    "not_equal": [
+     {
+      "call": "read",
+      "args": [
+       {
+        "arg": "present__values"
+       },
+       {
+        "var": "present__i"
+       }
+      ]
+     },
+     {
+      "int": 9221120237041090560
+     }
+    ]
+   },
+   "intention": "Whether it is there."
+  },
+  {
+   "op": "call",
+   "as": "f700",
+   "function": 163,
+   "arguments": [
+    {
+     "definition": 164,
+     "value": {
+      "var": "present__hit"
+     }
+    }
+   ]
+  },
+  {
+   "as": "s699",
+   "block": "b695",
+   "position": 1,
+   "op": "call_inferred",
+   "function": "write",
+   "arguments": [
+    {
+     "value": {
+      "var": "present__made"
+     }
+    },
+    {
+     "value": {
+      "var": "present__i"
+     }
+    },
+    {
+     "value": {
+      "call": "to_bits",
+      "args": [
+       "f700"
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "as": "s701",
+   "block": "b695",
+   "position": 2,
+   "op": "assign",
+   "variable": "present__i",
+   "value": {
+    "add": [
+     {
+      "var": "present__i"
+     },
+     {
+      "int": 1
+     }
+    ]
+   }
+  },
+  {
+   "as": "s702",
+   "block": "present__body",
+   "position": 4,
+   "op": "return",
+   "ghost": "present__ghost",
+   "definition": "present__definition",
+   "value": {
+    "var": "present__made"
    }
   },
   {
@@ -6776,6 +9842,21 @@
    "op": "export",
    "node": "apply",
    "external_id": 26
+  },
+  {
+   "op": "export",
+   "node": "column",
+   "external_id": 27
+  },
+  {
+   "op": "export",
+   "node": "add_column",
+   "external_id": 28
+  },
+  {
+   "op": "export",
+   "node": "present",
+   "external_id": 29
   }
  ]
 }
