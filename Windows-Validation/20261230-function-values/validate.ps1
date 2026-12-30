@@ -1,6 +1,6 @@
 # Function values (language version 27) and the Python freeze: gubid import, export, graph-apply
 # replace_body, gubid test and the behaviour cases, run by the full suite on the committed snapshot
-# (which includes the authoring guide the tests read).
+# (which includes the authoring guide the tests read and keeps the program JSON as LF).
 param([string]$ToolchainBin)
 
 $ErrorActionPreference = "Stop"
