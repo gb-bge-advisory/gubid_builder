@@ -37,7 +37,8 @@ status changes, and keep history elsewhere.
   is frozen at language version 26 and the generators are removed
   ([PythonFreeze.md](PythonFreeze.md)): the committed JSON programs are the
   source. Function values (language version 27) are done in GUBID only
-  ([FunctionValues.md](FunctionValues.md)). Next: closures, then lists and maps.
+  ([FunctionValues.md](FunctionValues.md)). Next: lists and maps
+  ([Collections.md](Collections.md)), then closures.
   Priority B is in good shape:
   three evaluation rounds, the last passed by all three models, and a fourth on
   using a library without its source, also passed by all three

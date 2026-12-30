@@ -2,8 +2,9 @@
 
 Decision of the user: [Questions.md](Questions.md) 29, 30 and 33. The first
 feature written only in GUBID ([PythonFreeze.md](PythonFreeze.md)). Language
-version 27; databases without the new kinds do not change. Slices 1 to 3 are
-done except `inspect` rendering; closures are next.
+version 27; databases without the new kinds do not change. Slices 1 and 2 and
+records and variants of slice 3 are done. Lists and maps come next
+([Collections.md](Collections.md)), then closures.
 
 ## Nodes
 
