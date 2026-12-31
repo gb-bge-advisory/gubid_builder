@@ -277,6 +277,63 @@ class ProcessLibraryTests(unittest.TestCase):
             self.assertEqual(done.returncode, 1)
             self.assertIn(b"exception 12", done.stderr)
 
+    def test_program_exchanges_lines_with_a_running_program(self):
+        script = ("import sys; [sys.stdout.buffer.write(line.upper().replace(b'\\n', b'\\r\\n')) "
+                  "and sys.stdout.buffer.flush() for line in iter(sys.stdin.buffer.readline, b'stop\\n')]; "
+                  "sys.exit(3)")
+
+        def operations(command, lines):
+            result = [
+                {"op": "ensure_builtins", "ids": [1, 23]},
+                *({"op": "standard_function", "as": name, "library_id": 84, "external_id": number}
+                  for name, number in (("output", 3), ("start", 21), ("write", 22), ("read", 23), ("close", 24))),
+                {"op": "function", "as": "main", "body_as": "body", "return_as": "return",
+                 "return_argument_as": "returned", "result_type": 1, "arguments": [],
+                 "intention": "Exchange lines with a program.", "result_intention": "Its exit status.",
+                 "return_argument_intention": "Exit status."},
+                {"op": "entry", "node": "main"},
+                {"op": "local", "as": "child", "type": 1, "block": "body", "position": 0,
+                 "initial": {"call": "start", "args": [{"text": command}]}, "intention": "Running program."},
+            ]
+            read = {"call": "read", "args": [{"var": "child"}]}
+            steps = []
+            for line in lines:
+                steps.append(("write", [{"text": line}, {"var": "child"}]))
+                steps.append(("output", [read]))
+            steps += [("write", [{"text": "stop\n"}, {"var": "child"}]), ("output", [{"text": "["}]),
+                      ("output", [read]), ("output", [{"text": "]"}])]
+            for position, (function, values) in enumerate(steps, 1):
+                result.append({"op": "call_inferred", "as": f"step{position}", "function": function,
+                               "arguments": [{"value": value} for value in values],
+                               "block": "body", "position": position})
+            result.append({"op": "return", "as": "done", "ghost": "return", "definition": "returned",
+                           "block": "body", "position": len(steps) + 1,
+                           "value": {"call": "close", "args": [{"var": "child"}]}})
+            return result
+
+        with tempfile.TemporaryDirectory() as directory:
+            tool = build_gubid(Path(directory, "tool"), cc=CC, ar=AR)
+
+            def gubid(*values):
+                subprocess.run([tool, *values], cwd=directory, check=True, capture_output=True)
+
+            def run(name, command, lines):
+                gubid("store-init", name)
+                Path(directory, f"{name}.json").write_text(json.dumps(
+                    {"format": "gubid-graph-batch", "version": 1, "profile": "executable", "semantic": True,
+                     "operations": operations(command, lines)}), encoding="utf-8")
+                gubid("graph-apply", name, f"{name}.json")
+                gubid("build", name, "--name", name)
+                program = next(Path(directory, "build", "test-versions").glob(f"{name}*"))
+                return subprocess.run([program], capture_output=True, timeout=30)
+
+            done = run("talk", f"{sys.executable}\n-c\n{script}\n", ["é one\n", "x" * 9000 + "\n"])
+            self.assertEqual((done.returncode, done.stdout.decode()),
+                             (3, "é ONE\n" + "X" * 9000 + "\n[]"))
+            done = run("absent", "gubid-no-such-program", [])
+            self.assertEqual(done.returncode, 1)
+            self.assertIn(b"exception 12", done.stderr)
+
 
 if __name__ == "__main__":
     unittest.main()

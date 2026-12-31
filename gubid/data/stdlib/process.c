@@ -1110,3 +1110,287 @@ int64_t gubid_lib_84_fn_20(int64_t axis, int64_t *result) {
 #endif
     return 0;
 }
+
+/* A running program whose standard input and output are pipes of this program. */
+typedef struct child {
+    int64_t id;
+#ifdef _WIN32
+    HANDLE process, to, from;
+#else
+    pid_t process;
+    int to, from;
+#endif
+    unsigned char *unread;
+    size_t length, capacity;
+    struct child *next;
+} child;
+/* A handle belongs to the thread that started the program. */
+#if defined(__MINGW32__) && !defined(__clang__)
+static volatile LONG children_slot;
+#define children (*(child **)gubid_thread_block(&children_slot, sizeof(child *), NULL))
+#else
+static GUBID_THREAD child *children;
+#endif
+
+static child *found_child(int64_t id) {
+    child *item = children;
+    while (item && item->id != id) item = item->next;
+    return item;
+}
+
+#ifdef _WIN32
+static int64_t open_child(char **values, size_t count, size_t length, child *item) {
+    char *line = malloc(2 * length + 3 * count);
+    if (!line) return ALLOCATION;
+    char *end = line;
+    for (size_t i = 0; i < count; i++) {
+        if (i) *end++ = ' ';
+        end = quoted(end, values[i]);
+    }
+    *end = 0;
+    wchar_t *wide = widened(line);
+    free(line);
+    if (!wide) return ALLOCATION;
+    SECURITY_ATTRIBUTES inherited = {sizeof(inherited), NULL, TRUE};
+    HANDLE source = NULL, sink = NULL;
+    if (!CreatePipe(&source, &item->to, &inherited, 0) ||
+        !SetHandleInformation(item->to, HANDLE_FLAG_INHERIT, 0) ||
+        !CreatePipe(&item->from, &sink, &inherited, 0) ||
+        !SetHandleInformation(item->from, HANDLE_FLAG_INHERIT, 0)) {
+        if (source) CloseHandle(source);
+        if (item->to) CloseHandle(item->to);
+        if (sink) CloseHandle(sink);
+        if (item->from) CloseHandle(item->from);
+        free(wide);
+        return IO_ERROR;
+    }
+    STARTUPINFOW startup;
+    PROCESS_INFORMATION process;
+    memset(&startup, 0, sizeof(startup));
+    startup.cb = sizeof(startup);
+    startup.dwFlags = STARTF_USESTDHANDLES;
+    startup.hStdInput = source;
+    startup.hStdOutput = sink;
+    startup.hStdError = GetStdHandle(STD_ERROR_HANDLE);
+    BOOL started = CreateProcessW(NULL, wide, NULL, NULL, TRUE, 0, NULL, NULL, &startup, &process);
+    free(wide);
+    CloseHandle(source);
+    CloseHandle(sink);
+    if (!started) {
+        CloseHandle(item->to);
+        CloseHandle(item->from);
+        return IO_ERROR;
+    }
+    CloseHandle(process.hThread);
+    item->process = process.hProcess;
+    return 0;
+}
+
+static int send_bytes(child *item, const unsigned char *data, size_t length) {
+    while (length) {
+        DWORD written = 0, part = length > 1 << 20 ? 1 << 20 : (DWORD)length;
+        if (!WriteFile(item->to, data, part, &written, NULL) || !written) return 0;
+        data += written;
+        length -= written;
+    }
+    return 1;
+}
+
+/* The bytes read, 0 at the end of the output, -1 on failure. */
+static long receive_bytes(child *item, unsigned char *data, size_t length) {
+    DWORD got = 0;
+    if (ReadFile(item->from, data, (DWORD)length, &got, NULL)) return (long)got;
+    return GetLastError() == ERROR_BROKEN_PIPE ? 0 : -1;
+}
+
+static void close_input(child *item) { CloseHandle(item->to); }
+
+static int wait_child(child *item, int64_t *status) {
+    DWORD code = 0;
+    int ok = WaitForSingleObject(item->process, INFINITE) == WAIT_OBJECT_0 &&
+             GetExitCodeProcess(item->process, &code);
+    CloseHandle(item->from);
+    CloseHandle(item->process);
+    *status = (int64_t)code;
+    return ok;
+}
+#else
+static int64_t open_child(char **values, size_t count, size_t length, child *item) {
+    (void)count;
+    (void)length;
+#ifdef __APPLE__
+    char **environment = *_NSGetEnviron();
+#else
+    char **environment = environ;
+#endif
+    int input[2], output[2];
+    if (pipe(input)) return IO_ERROR;
+    if (pipe(output)) {
+        close(input[0]);
+        close(input[1]);
+        return IO_ERROR;
+    }
+    /* Later programs must not keep these ends open, or this one would never see its input end. */
+    fcntl(input[1], F_SETFD, FD_CLOEXEC);
+    fcntl(output[0], F_SETFD, FD_CLOEXEC);
+    posix_spawn_file_actions_t actions;
+    int error = posix_spawn_file_actions_init(&actions);
+    if (!error) {
+        posix_spawn_file_actions_adddup2(&actions, input[0], 0);
+        posix_spawn_file_actions_adddup2(&actions, output[1], 1);
+        posix_spawn_file_actions_addclose(&actions, input[0]);
+        posix_spawn_file_actions_addclose(&actions, output[1]);
+        error = posix_spawnp(&item->process, values[0], &actions, NULL, values, environment);
+        posix_spawn_file_actions_destroy(&actions);
+    }
+    close(input[0]);
+    close(output[1]);
+    if (error) {
+        close(input[1]);
+        close(output[0]);
+        return error == ENOMEM ? ALLOCATION : IO_ERROR;
+    }
+    item->to = input[1];
+    item->from = output[0];
+    return 0;
+}
+
+static int send_bytes(child *item, const unsigned char *data, size_t length) {
+    /* A program that has ended must give an error here, not stop this one. */
+    void (*previous)(int) = signal(SIGPIPE, SIG_IGN);
+    while (length) {
+        ssize_t written = write(item->to, data, length);
+        if (written < 0 && errno == EINTR) continue;
+        if (written <= 0) break;
+        data += written;
+        length -= (size_t)written;
+    }
+    signal(SIGPIPE, previous);
+    return !length;
+}
+
+static long receive_bytes(child *item, unsigned char *data, size_t length) {
+    ssize_t got;
+    do got = read(item->from, data, length);
+    while (got < 0 && errno == EINTR);
+    return (long)got;
+}
+
+static void close_input(child *item) { close(item->to); }
+
+static int wait_child(child *item, int64_t *status) {
+    int state;
+    close(item->from);
+    while (waitpid(item->process, &state, 0) < 0)
+        if (errno != EINTR) return 0;
+    *status = WIFEXITED(state) ? WEXITSTATUS(state) : 128 + WTERMSIG(state);
+    return 1;
+}
+#endif
+
+/* Start a program without a shell. `command` is its name and arguments, one on each line. */
+int64_t gubid_lib_84_fn_21(gubid_text command, int64_t *result) {
+    size_t length = command.length;
+    if (length && command.data[length - 1] == '\n') length--;
+    if (!length || command.data[0] == '\n' || memchr(command.data, 0, length)) return BOUNDS;
+    if (!valid_utf8(command.data, length)) return INVALID_UTF8;
+    char *text = malloc(length + 1);
+    if (!text) return ALLOCATION;
+    memcpy(text, command.data, length);
+    text[length] = 0;
+    size_t count = 1;
+    for (size_t i = 0; i < length; i++) count += text[i] == '\n';
+    char **values = count < SIZE_MAX / sizeof(char *) ? malloc((count + 1) * sizeof(char *)) : NULL;
+    child *item = calloc(1, sizeof(*item));
+    int64_t status = values && item ? gubid_lib_84_fn_10(&item->id) : ALLOCATION;
+    if (!status) {
+        size_t made = 0;
+        values[made++] = text;
+        for (size_t i = 0; i < length; i++)
+            if (text[i] == '\n') {
+                text[i] = 0;
+                values[made++] = text + i + 1;
+            }
+        values[made] = NULL;
+        fflush(NULL);
+        status = open_child(values, count, length + 1, item);
+    }
+    if (!status) {
+        item->next = children;
+        children = item;
+        *result = item->id;
+    } else free(item);
+    free(values);
+    free(text);
+    return status;
+}
+
+/* Send a text to the standard input of a started program. */
+int64_t gubid_lib_84_fn_22(gubid_text text, int64_t id, int64_t *result) {
+    child *item = found_child(id);
+    if (!item) return BOUNDS;
+    if (!send_bytes(item, text.data, text.length)) return IO_ERROR;
+    *result = 0;
+    return 0;
+}
+
+/* The next line a started program writes, with its "\n"; empty text at the end of its output. */
+int64_t gubid_lib_84_fn_23(int64_t id, gubid_text *result) {
+    child *item = found_child(id);
+    if (!item) return BOUNDS;
+    size_t searched = 0, end;
+    for (;;) {
+        const unsigned char *found = item->length > searched
+            ? memchr(item->unread + searched, '\n', item->length - searched) : NULL;
+        if (found) {
+            end = (size_t)(found - item->unread) + 1;
+            break;
+        }
+        searched = item->length;
+        if (item->capacity - item->length < 4096) {
+            size_t capacity = item->capacity ? item->capacity * 2 : 8192;
+            unsigned char *larger = item->capacity > SIZE_MAX / 2 ? NULL : realloc(item->unread, capacity);
+            if (!larger) return ALLOCATION;
+            item->unread = larger;
+            item->capacity = capacity;
+        }
+        long got = receive_bytes(item, item->unread + item->length, 4096);
+        if (got < 0) return IO_ERROR;
+        if (!got) {
+            end = item->length;
+            break;
+        }
+        item->length += (size_t)got;
+    }
+    unsigned char *line = malloc(end ? end : 1);
+    if (!line) return ALLOCATION;
+    size_t used = end;
+    if (end) memcpy(line, item->unread, end);
+    if (end >= 2 && line[end - 2] == '\r' && line[end - 1] == '\n') {
+        line[end - 2] = '\n';
+        used--;
+    }
+    if (end) memmove(item->unread, item->unread + end, item->length - end);
+    item->length -= end;
+    return keep(line, used, result);
+}
+
+/* Close the input of a started program, wait for it and give its exit status. */
+int64_t gubid_lib_84_fn_24(int64_t id, int64_t *result) {
+    child *item = found_child(id);
+    if (!item) return BOUNDS;
+    child *first = children;
+    if (first == item) children = item->next;
+    else {
+        while (first->next != item) first = first->next;
+        first->next = item->next;
+    }
+    close_input(item);
+    /* Read what is left, so that the program is not stopped by a full pipe. */
+    unsigned char rest[4096];
+    while (receive_bytes(item, rest, sizeof(rest)) > 0) {}
+    int ok = wait_child(item, result);
+    free(item->unread);
+    free(item);
+    return ok ? 0 : IO_ERROR;
+}

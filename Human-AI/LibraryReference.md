@@ -420,6 +420,10 @@ catches them by ID, and `6` catches any.
 | 18 | `(int64) -> int64` | Turn full-screen mode on (1) or off (0): single keys without echo on a second screen; return 1 when input is a terminal. | `12` other_io, `16` bounds |
 | 19 | `() -> text` | Read one key press: a character, or a name such as up, enter or escape; empty text at the end of the input. | `9` invalid_utf8, `12` other_io, `13` allocation |
 | 20 | `(int64) -> int64` | Return the rows (0) or columns (1) of the terminal, 24 or 80 without one. | `16` bounds |
+| 21 | `(text) -> int64` | Start a program without a shell, its name and arguments one per line; return its handle. | `9` invalid_utf8, `12` other_io, `13` allocation, `16` bounds |
+| 22 | `(text, int64) -> int64` | Send a text to the standard input of a started program; return 0. | `12` other_io, `16` bounds |
+| 23 | `(int64) -> text` | Read the next line a started program writes, with its newline; empty text at the end of its output. | `9` invalid_utf8, `12` other_io, `13` allocation, `16` bounds |
+| 24 | `(int64) -> int64` | Close the input of a started program, wait for it and return its exit status. | `12` other_io, `16` bounds |
 
 ## Library 85 (`float64.c`)
 

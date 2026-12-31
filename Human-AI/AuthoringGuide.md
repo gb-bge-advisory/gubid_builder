@@ -412,6 +412,15 @@ imported with `standard_function`:
 | 18 | `(int64) -> int64` full-screen mode on (1) or off (0); returns 1 when input is a terminal |
 | 19 | `() -> text` one key press; empty text at the end of input |
 | 20 | `(int64) -> int64` rows (0) or columns (1) of the terminal, 24 or 80 without one |
+| 21 | `(text) -> int64` start a program, its name and arguments one per line; returns a handle |
+| 22 | `(text, int64) -> int64` send a text to the program's standard input |
+| 23 | `(int64) -> text` next line the program writes, with its `\n`; empty text at the end |
+| 24 | `(int64) -> int64` close its input, wait for it and return its exit status |
+
+Operations 21 to 24 keep a program running and exchange lines with it; 8 and 11
+only run one to its end. No shell is used, and the program's error output is
+this program's. Make the other program flush each line it writes, or 23 waits
+for ever; a handle belongs to the thread that started the program.
 
 In full-screen mode each key is read at once and not echoed, and the program
 draws on the terminal's second screen; the previous screen returns with 18 (0),
