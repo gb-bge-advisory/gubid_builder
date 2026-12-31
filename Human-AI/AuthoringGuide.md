@@ -490,7 +490,7 @@ back.
 Text is UTF-8. `split` and `join` are list operations; the rest are library 3
 functions on `bytes`: turn text into bytes with 3:10 and back with 3:11,
 concatenate with 3:6, take the length with 3:3 and a byte with 3:4, take a part
-with 3:5, test equality with 3:8 (1 or 0) and order with 3:9 (-1, 0 or 1).
+with 3:5 `(bytes, start, length)`, test equality with 3:8 (1 or 0) and order with 3:9 (-1, 0 or 1).
 
 For everyday text work, build [libraries/text.json](../libraries/text.json)
 (written in GUBID) with `--name text`; positions and sizes are UTF-8 bytes:
@@ -684,6 +684,12 @@ gubid build PROGRAM --name NEW-NAME --library build/compiled-data/cli.library.js
 | 5 | `option(line, name)` | the value given as `name=value`, `--name=value`, `--name value` or `-n value`, or empty text |
 | 6 | `table(rows)` | rows (newlines) of cells (tabs) aligned in columns |
 | 7 | `flag(line, name)` | 1 when the option is present, with or without a value, else 0 |
+| 8 | `arguments_line()` | the program's arguments as such a line, for `option`, `flag` and `word` |
+
+For the options a program was started with, call `arguments_line` once and read
+the line: `option(line, "input")`. It quotes an argument that is empty or has
+spaces, and raises `bounds` for one that contains a double quote; read such an
+argument with process function 2.
 
 `-n value` is for one-letter names. The last occurrence wins. A following word
 is the value unless it starts with `-` and is not a number such as `-5`. These
@@ -767,6 +773,51 @@ with `block` and `position`, as a statement. Ensure builtin `5` (text).
   other.
 
 Examples: [tests/cases/tasks.json](../tests/cases/tasks.json).
+
+## Read and write JSON
+
+The JSON library, written in GUBID, reads and writes strict JSON (RFC 8259) and
+needs no C library. Its source is a database export,
+[libraries/json.json](../gubid/data/tools/json.json), so import it (this creates
+the database) instead of applying it:
+
+```text
+gubid import json-source libraries/json.json
+gubid library-build json-source --name json
+```
+
+Then import the functions and give `build/compiled-data/json.library.json` to
+`build --library`. A `document` is a handle from `json_parse` or `json_create`;
+release it with `json_free`. A `node` is an integer inside a document; 0 means
+none. Kinds are 0 null, 1 false, 2 true, 3 number, 4 string, 5 array, 6 object.
+Names and texts are `bytes` (convert with 3:10 and 3:11).
+
+| ID | Function | Result |
+|---|---|---|
+| 1 | `json_parse(bytes)` | a document; check `json_error` before using it |
+| 2, 3, 4 | `json_error(document)`, `json_error_line(document)`, `json_error_column(document)` | 0 when parsing succeeded, else the reason, line and byte column |
+| 27 | `json_error_message(document) -> bytes` | the reason in English |
+| 5, 6 | `json_create()`, `json_free(document)` | an empty document; release |
+| 7, 8 | `json_root(document)`, `json_set_root(document, node)` | the root node; make a detached node the root |
+| 9, 10 | `json_kind(document, node)`, `json_size(document, node)` | kind; number of elements or members |
+| 11, 12 | `json_first(document, node)`, `json_next(document, node)` | first element or member; the one after `node`; 0 at the end |
+| 13, 14 | `json_element(document, node, index)`, `json_member(document, node, name)` | a node, or 0 |
+| 15, 16 | `json_key(document, node)`, `json_text(document, node)` | `bytes`: a member's name; the text of a string or number |
+| 17, 18 | `json_is_int(document, node)`, `json_int(document, node)` | whether it is an int64; its value |
+| 28 | `json_float(document, node) -> float64` | the number |
+| 19 | `json_new(document, kind)` | a new detached node (a number is 0) |
+| 20 | `json_set_string(document, node, bytes)` | make it a string |
+| 21, 29 | `json_set_int(document, node, int64)`, `json_set_float(document, node, float64)` | make it a number |
+| 22 | `json_set_kind(document, node, kind)` | make it null, false, true, an empty array or object |
+| 23, 24 | `json_append(document, array, node)`, `json_put(document, object, name, node)` | add a detached node |
+| 25 | `json_remove(document, parent, child)` | detach it |
+| 26 | `json_write(document, node, indent) -> bytes` | JSON text; indent -1 is compact |
+
+A repeated member name keeps the last value. Numbers keep their text, so they
+are written back unchanged; `json_int` and `json_float` raise `numeric_range`
+for another kind of value or a number that does not fit. A wrong node, or a node
+that is already attached, raises `bounds`. [applications/json_report.json](../applications/json_report.json)
+is a complete program that reads an array of orders and prints a JSON summary.
 
 ## Read CSV and work with tables
 

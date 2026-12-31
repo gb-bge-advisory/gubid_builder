@@ -46,6 +46,7 @@ def release_documents():
     """The text files of the archive, with links that point inside it."""
     guide = (ROOT / "Human-AI" / "AuthoringGuide.md").read_text(encoding="utf-8")
     guide = guide.replace("../tests/cases", "examples").replace("tests/cases", "examples")
+    guide = guide.replace("../gubid/data/tools/json.json", "libraries/json.json")
     documents = {
         "AUTHORING.md": guide.replace("../libraries/", "libraries/").replace("../applications/", "applications/"),
         "LibraryReference.md": native_reference(),
@@ -55,6 +56,8 @@ def release_documents():
         documents[name] = (ROOT / "release" / name).read_text(encoding="utf-8")
     for path in sorted((ROOT / "libraries").glob("*.json")):
         documents[f"libraries/{path.name}"] = path.read_text(encoding="utf-8")
+    # A database export rather than a batch: the compiler uses this library too.
+    documents["libraries/json.json"] = (ROOT / "gubid" / "data" / "tools" / "json.json").read_text(encoding="utf-8")
     for path in sorted((ROOT / "applications").glob("*.json")):
         documents[f"applications/{path.name}"] = path.read_text(encoding="utf-8")
     for path in sorted((ROOT / "tests" / "cases").glob("*.json")):
@@ -123,8 +126,8 @@ def verify(archive):
     with tempfile.TemporaryDirectory() as temp:
         folder = unpack(archive, temp)
 
-        def run(*command):
-            return subprocess.run([str(item) for item in command], cwd=folder, check=True,
+        def run(*command, stdin=None):
+            return subprocess.run([str(item) for item in command], cwd=folder, check=True, input=stdin,
                                   stdout=subprocess.PIPE, encoding="utf-8").stdout
 
         gubid = folder / EXECUTABLE
@@ -143,9 +146,20 @@ def verify(archive):
         run(gubid, "graph-apply", "imports", "every-operation.json", "--preview", "--brief")
         # Only the CLI library builds without a third-party C library; the others are only checked.
         for path in sorted((folder / "libraries").glob("*.json")):
-            run(gubid, "store-init", f"source-{path.stem}")
-            run(gubid, "graph-apply", f"source-{path.stem}", f"libraries/{path.name}", "--brief")
+            if path.stem == "json":  # An export: import creates its database.
+                run(gubid, "import", f"source-{path.stem}", f"libraries/{path.name}")
+            else:
+                run(gubid, "store-init", f"source-{path.stem}")
+                run(gubid, "graph-apply", f"source-{path.stem}", f"libraries/{path.name}", "--brief")
         run(gubid, "library-build", "source-cli", "--name", "cli")
+        run(gubid, "library-build", "source-json", "--name", "json")
+        run(gubid, "store-init", "report")
+        run(gubid, "graph-apply", "report", "applications/json_report.json", "--brief")
+        run(gubid, "build", "report", "--name", "report", "--library", "build/compiled-data/json.library.json")
+        answer = run(folder / "build" / "test-versions" / f"report{'.exe' if WINDOWS else ''}",
+                     stdin='[{"amount": 12.5}, {"amount": 3}]')
+        if answer.strip() != '{"orders":2,"total":15.5}':
+            raise SystemExit(f"json_report printed {answer!r}")
 
 
 def import_every_operation(folder):

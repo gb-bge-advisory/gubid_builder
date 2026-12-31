@@ -84,3 +84,35 @@ class CliLibraryTests(unittest.TestCase):
                              "> --limit|||1|2\n"
                              "> Name? Ada\n"
                              "name    qty\néclair  3\nx       12\n")
+
+    def test_program_arguments_read_as_a_line(self):
+        with tempfile.TemporaryDirectory() as directory:
+            tool = build_gubid(Path(directory, "tool"), cc=CC, ar=AR)
+            workspace = Workspace(directory, tool)
+            library = json.loads((ROOT / "libraries" / "cli.json").read_text(encoding="utf-8"))
+            manifest = workspace.library("cli", library)
+            workspace.gubid("store-init", "app")
+            line = {"var": "line"}
+            statements = [
+                {"op": "local", "as": "line", "type": 5, "initial": call("arguments_line"),
+                 "intention": "The arguments."},
+                say("in", call("option", line, {"text": "input"})),
+                say("a", {"text": "|"}),
+                say("low", call("option", line, {"text": "min"})),
+                say("b", {"text": "|"}),
+                say("all", call("format", call("flag", line, {"text": "all"}))),
+                say("c", {"text": "|"}),
+                say("words", call("format", call("word_count", line))),
+            ]
+            exports = [(name, "out/compiled-data/cli.library.json", number)
+                       for name, number in {**EXPORTS, "arguments_line": 8}.items()]
+            workspace.apply("app", program(statements, exports))
+            workspace.gubid("build", "app", "--name", "app", "--output", "out", "--library", manifest)
+            executable = next(p for p in Path(directory, "out", "test-versions").iterdir()
+                              if p.stem.endswith("app") and p.suffix in ("", ".exe"))
+            done = subprocess.run([str(executable), "--input", "my file.txt", "--min=-2.5", "--all", ""],
+                                  capture_output=True, check=True)
+            self.assertEqual(done.stdout.decode(), "my file.txt|-2.5|1|5")
+            refused = subprocess.run([str(executable), 'say "hi"'], capture_output=True)
+            self.assertEqual(refused.returncode, 1)
+            self.assertIn(b"exception 16 (bounds)", refused.stderr)
