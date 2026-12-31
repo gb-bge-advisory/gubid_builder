@@ -728,10 +728,15 @@ terminal, so `open` returns 0 and a program can print its result instead.
 ## Open windows
 
 [libraries/window.json](../libraries/window.json) is written in GUBID; build it
-with `--name window`. It starts the installed Tcl/Tk (`tclsh`, or the program
-named by `GUBID_TCLSH`) and exchanges lines with it, so only the computer that
-runs the program needs Tcl/Tk, not the one that builds it. Install it with `apt
-install tk`, or `pacman -S mingw-w64-ucrt-x86_64-tk` in MSYS2.
+with `--name window`. It calls the Tcl C library and loads Tk when a window
+opens, so both the computer that builds and the one that runs the program need
+Tcl/Tk 8.6:
+
+- Debian or Ubuntu: `apt install tcl-dev tk`
+- MSYS2 (UCRT64): `pacman -S mingw-w64-ucrt-x86_64-tk`
+- macOS: `brew install tcl-tk@8`, then build with
+  `CPATH="$(brew --prefix tcl-tk@8)/include/tcl-tk"` and
+  `LIBRARY_PATH="$(brew --prefix tcl-tk@8)/lib"`
 
 | Operation | Function |
 |---|---|
@@ -746,15 +751,15 @@ install tk`, or `pacman -S mingw-w64-ucrt-x86_64-tk` in MSYS2.
 | 9 | `wait(window) -> text` name of the next event |
 | 10 | `select(window, name, position)` choose a list item as a user would |
 | 11 | `press(window, name)` give a widget's event as a user would |
-| 12 | `close(window) -> int64` exit status of `tclsh`, 0 when all went well |
+| 12 | `close(window) -> int64` close and release it, 0 when all went well |
 
 Widgets are placed left to right and are known by their names. A program adds
 them, then repeats `wait`: it returns the name of a pressed button, of an input
 field where Enter was pressed or of a list whose choice changed, and `close`
 when the user closes the window (call `close` then). Nothing happens between
 two `wait` calls, so do long work in pieces or show a message first. Text is
-passed as data, never run as Tcl. When the window cannot be opened (no `tclsh`,
-no Tk or no screen) the program prints the reason and raises `other_io`; a wrong
+passed as data, never run as Tcl. When the window cannot be opened (no Tk or no
+screen) the program prints the reason and raises `other_io`; a wrong
 widget name raises `bounds`. Operations 10 and 11 let a test drive the program
 (`press(window, "close")` closes the window); on Linux without a screen run it
 under `xvfb-run`.

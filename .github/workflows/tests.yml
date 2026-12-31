@@ -35,7 +35,14 @@ jobs:
           install: mingw-w64-ucrt-x86_64-gcc mingw-w64-ucrt-x86_64-curl mingw-w64-ucrt-x86_64-tk
       - name: Install libcurl, Tcl/Tk and a virtual display
         if: runner.os == 'Linux'
-        run: sudo apt-get update -qq && sudo apt-get install -y -qq libcurl4-openssl-dev tk xvfb
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq libcurl4-openssl-dev tcl-dev tk xvfb
+      - name: Install Tcl/Tk
+        if: runner.os == 'macOS'
+        run: |
+          brew install -q tcl-tk@8
+          prefix="$(brew --prefix tcl-tk@8)"
+          echo "CPATH=$prefix/include/tcl-tk:$prefix/include" >> "$GITHUB_ENV"
+          echo "LIBRARY_PATH=$prefix/lib" >> "$GITHUB_ENV"
       - name: Add GCC to path
         if: runner.os == 'Windows'
         shell: pwsh

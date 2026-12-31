@@ -4,6 +4,7 @@ import os
 from pathlib import Path
 import shutil
 import subprocess
+import sys
 import tempfile
 import unittest
 
@@ -14,22 +15,37 @@ from tests.test_c_bindings import Workspace, call, program, say
 ROOT = Path(__file__).resolve().parents[1]
 CC = shutil.which("cc") or shutil.which("gcc")
 AR = shutil.which("ar")
-TCLSH = os.environ.get("GUBID_TCLSH") or shutil.which("tclsh")
 MANIFEST = "out/compiled-data/window.library.json"
 EXPORTS = ("open", "label", "button", "entry", "list", "row", "get", "set", "wait", "select", "press", "close")
 # Text that Tcl would run or split if it were not carried as plain data.
-HOSTILE = "é 漢 [exit 9] $env {x} \"q\" \\n \\ ;\ttab\r\nsecond line \\"
+HOSTILE = "é 漢 😀 [exit 9] $env {x} \"q\" \\n \\ ;\ttab\r\nsecond line \\"
+PROBE = """#if __has_include(<tcl8.6/tcl.h>)
+#include <tcl8.6/tcl.h>
+#else
+#include <tcl.h>
+#endif
+int main(void) {
+    Tcl_FindExecutable(0);
+    Tcl_Interp *interp = Tcl_CreateInterp();
+    return Tcl_Init(interp) != TCL_OK || Tcl_Eval(interp, "package require Tk") != TCL_OK;
+}
+"""
 
 
 def windows_work():
-    if not TCLSH:
+    """Whether a program using the Tcl C library can be built and can open windows."""
+    if not CC:
         return False
-    try:
-        done = subprocess.run([TCLSH], input=b"package require Tk\nputs ok\nexit\n", capture_output=True,
-                              timeout=30)
-    except (OSError, subprocess.TimeoutExpired):
-        return False
-    return done.stdout.strip() == b"ok"
+    library = "tcl86" if sys.platform == "win32" else "tcl8.6"
+    with tempfile.TemporaryDirectory() as directory:
+        source, probe = Path(directory, "probe.c"), Path(directory, "probe.exe")
+        source.write_text(PROBE)
+        if subprocess.run([CC, str(source), "-o", str(probe), "-l" + library], capture_output=True).returncode:
+            return False
+        try:
+            return subprocess.run([str(probe)], capture_output=True, timeout=30).returncode == 0
+        except (OSError, subprocess.TimeoutExpired):
+            return False
 
 
 def text(value):
@@ -75,6 +91,11 @@ def client(ending):
     if ending:
         do(call("get", window, text(ending)), 5)
     show(call("format", call("close", window)))
+    statements.append({"op": "assign", "as": "reopen", "variable": "window",
+                       "value": call("open", text("Again"))})
+    do(call("label", window, text("title"), text("again")))
+    show(call("get", window, text("title")))
+    show(call("format", call("close", window)))
     return program(statements, [(name, MANIFEST, key) for key, name in enumerate(EXPORTS, 1)])
 
 
@@ -93,26 +114,26 @@ class WindowLibraryTests(unittest.TestCase):
                 workspace.gubid("build", name, "--name", name, "--output", "out", *options)
                 executable = next(p for p in Path(directory, "out", "test-versions").iterdir()
                                   if p.stem.endswith(name) and p.suffix in ("", ".exe"))
-                return subprocess.run([executable], capture_output=True, timeout=60,
-                                      env={**os.environ, "GUBID_TCLSH": TCLSH})
+                return subprocess.run([executable], capture_output=True, timeout=60)
 
             done = run("shown", client(""))
             self.assertEqual(done.returncode, 0, done.stderr)
             line = HOSTILE.split("\n")[0]
             self.assertEqual(done.stdout.decode().split("|"),
                              [HOSTILE, "first", "Go [now]", "", "go", "items", "{gamma", line, "items", "delta",
-                              "0", ""])
+                              "0", "again", "0", ""])
             done = run("unknown", client("nothing"))
             self.assertEqual(done.returncode, 1)
-            self.assertIn(b"error no widget named nothing", done.stderr)
+            self.assertIn(b"window: no widget named nothing", done.stderr)
             self.assertIn(b"exception 16", done.stderr)
-            executable = next(p for p in Path(directory, "out", "test-versions").iterdir()
-                              if p.stem.endswith("shown") and p.suffix in ("", ".exe"))
-            done = subprocess.run([executable], capture_output=True, timeout=60,
-                                  env={**os.environ, "GUBID_TCLSH": "gubid-no-tclsh"})
-            self.assertEqual(done.returncode, 1)
-            self.assertIn(b"cannot start Tcl shell gubid-no-tclsh", done.stderr)
-            self.assertIn(b"exception 12", done.stderr)
+            if sys.platform == "linux":
+                executable = next(p for p in Path(directory, "out", "test-versions").iterdir()
+                                  if p.stem.endswith("shown") and p.suffix in ("", ".exe"))
+                environment = {key: value for key, value in os.environ.items() if key != "DISPLAY"}
+                done = subprocess.run([executable], capture_output=True, timeout=60, env=environment)
+                self.assertEqual(done.returncode, 1)
+                self.assertIn(b"window: no display name", done.stderr)
+                self.assertIn(b"exception 12", done.stderr)
 
             text_library = json.loads((ROOT / "libraries" / "text.json").read_text(encoding="utf-8"))
             self.check_expenses(run, workspace.library("text", text_library))

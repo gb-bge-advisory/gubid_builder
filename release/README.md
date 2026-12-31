@@ -29,7 +29,8 @@ and `ar`:
 - Windows: MinGW-w64 GCC, for example from MSYS2 (UCRT64), with its `bin` folder
   on `PATH`.
 
-Programs that use the HTTP library also need `libcurl` (see `AUTHORING.md`).
+Programs that use the HTTP library also need `libcurl`, and programs that open
+windows need Tcl/Tk 8.6 with its development files (see `AUTHORING.md`).
 
 ## First program
 

@@ -27,6 +27,18 @@ value is followed by the GUBID expression giving it. Use the node as a value
 `c_call` is refused outside a library: a program imports the library and calls
 its exports.
 
+## Names that differ between systems
+
+- Header: alternatives separated by `|`, for example `tcl8.6/tcl.h|tcl.h`. The
+  first one the C compiler finds is included; the last one is used otherwise.
+- Libraries: a name may start with `linux:`, `windows:` or `macos:`, for example
+  `linux:tcl8.6 windows:tcl86 macos:tcl9.0`. `library-build` keeps the names of
+  the system the C compiler builds for (cross-compilation included) and the
+  names without a prefix; the manifest lists them without prefixes.
+
+Headers or libraries outside the compiler's default folders are found through
+the C compiler's variables `CPATH` and `LIBRARY_PATH`.
+
 ## Argument modes
 
 | Mode | GUBID value | C argument |

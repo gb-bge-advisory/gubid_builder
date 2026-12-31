@@ -41,1084 +41,10 @@
    "result": "Result."
   },
   {
-   "op": "standard_function",
-   "as": "environment",
-   "library_id": 84,
-   "external_id": 9,
-   "parameters": [
-    "Name."
-   ],
-   "result": "Result."
-  },
-  {
-   "op": "standard_function",
-   "as": "child_start",
-   "library_id": 84,
-   "external_id": 21,
-   "parameters": [
-    "Program."
-   ],
-   "result": "Result."
-  },
-  {
-   "op": "standard_function",
-   "as": "child_write",
-   "library_id": 84,
-   "external_id": 22,
-   "parameters": [
-    "Text.",
-    "Program."
-   ],
-   "result": "Result."
-  },
-  {
-   "op": "standard_function",
-   "as": "child_read_line",
-   "library_id": 84,
-   "external_id": 23,
-   "parameters": [
-    "Program."
-   ],
-   "result": "Result."
-  },
-  {
-   "op": "standard_function",
-   "as": "child_close",
-   "library_id": 84,
-   "external_id": 24,
-   "parameters": [
-    "Program."
-   ],
-   "result": "Result."
-  },
-  {
-   "op": "standard_function",
-   "as": "byte_length",
-   "library_id": 3,
-   "external_id": 3,
-   "parameters": [
-    "Bytes."
-   ],
-   "result": "Result."
-  },
-  {
-   "op": "standard_function",
-   "as": "slice",
-   "library_id": 3,
-   "external_id": 5,
-   "parameters": [
-    "Bytes.",
-    "Offset.",
-    "Length."
-   ],
-   "result": "Result."
-  },
-  {
-   "op": "standard_function",
-   "as": "equals",
-   "library_id": 3,
-   "external_id": 8,
-   "parameters": [
-    "First.",
-    "Second."
-   ],
-   "result": "Result."
-  },
-  {
-   "op": "standard_function",
-   "as": "as_bytes",
-   "library_id": 3,
-   "external_id": 10,
-   "parameters": [
-    "Text."
-   ],
-   "result": "Result."
-  },
-  {
-   "op": "standard_function",
-   "as": "as_text",
-   "library_id": 3,
-   "external_id": 11,
-   "parameters": [
-    "UTF-8 bytes."
-   ],
-   "result": "Result."
-  },
-  {
    "op": "list_type",
    "as": "words",
    "element": 5,
    "intention": "Texts."
-  },
-  {
-   "op": "function",
-   "as": "escaped",
-   "body_as": "escaped__body",
-   "return_as": "escaped__ghost",
-   "return_argument_as": "escaped__definition",
-   "result_type": 5,
-   "arguments": [
-    {
-     "as": "escaped__text",
-     "type": 5,
-     "intention": "Any text."
-    }
-   ],
-   "intention": "The text on one line without tabs, as the Tcl side reads it back.",
-   "result_intention": "The escaped text.",
-   "return_argument_intention": "The escaped text."
-  },
-  {
-   "as": "escaped__value",
-   "block": "escaped__body",
-   "position": 0,
-   "op": "local",
-   "type": 5,
-   "initial": {
-    "arg": "escaped__text"
-   },
-   "intention": "Text being escaped."
-  },
-  {
-   "op": "list",
-   "as": "l7",
-   "do": "split",
-   "type": "words",
-   "args": [
-    {
-     "var": "escaped__value"
-    },
-    {
-     "text": "\\"
-    }
-   ]
-  },
-  {
-   "as": "escaped__parts1",
-   "block": "escaped__body",
-   "position": 1,
-   "op": "local",
-   "type": "words",
-   "initial": "l7",
-   "intention": "Parts around the replaced text."
-  },
-  {
-   "op": "list",
-   "as": "l9",
-   "do": "join",
-   "type": "words",
-   "args": [
-    {
-     "var": "escaped__parts1"
-    },
-    {
-     "text": "\\\\"
-    }
-   ]
-  },
-  {
-   "as": "s8",
-   "block": "escaped__body",
-   "position": 2,
-   "op": "assign",
-   "variable": "escaped__value",
-   "value": "l9"
-  },
-  {
-   "as": "s10",
-   "block": "escaped__body",
-   "position": 3,
-   "op": "list",
-   "do": "release",
-   "type": "words",
-   "args": [
-    {
-     "var": "escaped__parts1"
-    }
-   ]
-  },
-  {
-   "op": "list",
-   "as": "l12",
-   "do": "split",
-   "type": "words",
-   "args": [
-    {
-     "var": "escaped__value"
-    },
-    {
-     "text": "\n"
-    }
-   ]
-  },
-  {
-   "as": "escaped__parts2",
-   "block": "escaped__body",
-   "position": 4,
-   "op": "local",
-   "type": "words",
-   "initial": "l12",
-   "intention": "Parts around the replaced text."
-  },
-  {
-   "op": "list",
-   "as": "l14",
-   "do": "join",
-   "type": "words",
-   "args": [
-    {
-     "var": "escaped__parts2"
-    },
-    {
-     "text": "\\n"
-    }
-   ]
-  },
-  {
-   "as": "s13",
-   "block": "escaped__body",
-   "position": 5,
-   "op": "assign",
-   "variable": "escaped__value",
-   "value": "l14"
-  },
-  {
-   "as": "s15",
-   "block": "escaped__body",
-   "position": 6,
-   "op": "list",
-   "do": "release",
-   "type": "words",
-   "args": [
-    {
-     "var": "escaped__parts2"
-    }
-   ]
-  },
-  {
-   "op": "list",
-   "as": "l17",
-   "do": "split",
-   "type": "words",
-   "args": [
-    {
-     "var": "escaped__value"
-    },
-    {
-     "text": "\t"
-    }
-   ]
-  },
-  {
-   "as": "escaped__parts3",
-   "block": "escaped__body",
-   "position": 7,
-   "op": "local",
-   "type": "words",
-   "initial": "l17",
-   "intention": "Parts around the replaced text."
-  },
-  {
-   "op": "list",
-   "as": "l19",
-   "do": "join",
-   "type": "words",
-   "args": [
-    {
-     "var": "escaped__parts3"
-    },
-    {
-     "text": "\\t"
-    }
-   ]
-  },
-  {
-   "as": "s18",
-   "block": "escaped__body",
-   "position": 8,
-   "op": "assign",
-   "variable": "escaped__value",
-   "value": "l19"
-  },
-  {
-   "as": "s20",
-   "block": "escaped__body",
-   "position": 9,
-   "op": "list",
-   "do": "release",
-   "type": "words",
-   "args": [
-    {
-     "var": "escaped__parts3"
-    }
-   ]
-  },
-  {
-   "op": "list",
-   "as": "l22",
-   "do": "split",
-   "type": "words",
-   "args": [
-    {
-     "var": "escaped__value"
-    },
-    {
-     "text": "\r"
-    }
-   ]
-  },
-  {
-   "as": "escaped__parts4",
-   "block": "escaped__body",
-   "position": 10,
-   "op": "local",
-   "type": "words",
-   "initial": "l22",
-   "intention": "Parts around the replaced text."
-  },
-  {
-   "op": "list",
-   "as": "l24",
-   "do": "join",
-   "type": "words",
-   "args": [
-    {
-     "var": "escaped__parts4"
-    },
-    {
-     "text": "\\r"
-    }
-   ]
-  },
-  {
-   "as": "s23",
-   "block": "escaped__body",
-   "position": 11,
-   "op": "assign",
-   "variable": "escaped__value",
-   "value": "l24"
-  },
-  {
-   "as": "s25",
-   "block": "escaped__body",
-   "position": 12,
-   "op": "list",
-   "do": "release",
-   "type": "words",
-   "args": [
-    {
-     "var": "escaped__parts4"
-    }
-   ]
-  },
-  {
-   "as": "s26",
-   "block": "escaped__body",
-   "position": 13,
-   "op": "return",
-   "ghost": "escaped__ghost",
-   "definition": "escaped__definition",
-   "value": {
-    "var": "escaped__value"
-   }
-  },
-  {
-   "op": "function",
-   "as": "plain",
-   "body_as": "plain__body",
-   "return_as": "plain__ghost",
-   "return_argument_as": "plain__definition",
-   "result_type": 5,
-   "arguments": [
-    {
-     "as": "plain__text",
-     "type": 5,
-     "intention": "Escaped text."
-    }
-   ],
-   "intention": "The text that was escaped on the Tcl side.",
-   "result_intention": "The text.",
-   "return_argument_intention": "The text."
-  },
-  {
-   "op": "list",
-   "as": "l31",
-   "do": "split",
-   "type": "words",
-   "args": [
-    {
-     "arg": "plain__text"
-    },
-    {
-     "text": "\\\\"
-    }
-   ]
-  },
-  {
-   "as": "plain__pieces",
-   "block": "plain__body",
-   "position": 0,
-   "op": "local",
-   "type": "words",
-   "initial": "l31",
-   "intention": "Parts around escaped backslashes."
-  },
-  {
-   "op": "list",
-   "as": "l33",
-   "do": "length",
-   "type": "words",
-   "args": [
-    {
-     "var": "plain__pieces"
-    }
-   ]
-  },
-  {
-   "as": "plain__count",
-   "block": "plain__body",
-   "position": 1,
-   "op": "local",
-   "type": 1,
-   "initial": "l33",
-   "intention": "Number of parts."
-  },
-  {
-   "op": "list",
-   "as": "l35",
-   "do": "new",
-   "type": "words",
-   "args": []
-  },
-  {
-   "as": "plain__results",
-   "block": "plain__body",
-   "position": 2,
-   "op": "local",
-   "type": "words",
-   "initial": "l35",
-   "intention": "Parts read back."
-  },
-  {
-   "as": "plain__i",
-   "block": "plain__body",
-   "position": 3,
-   "op": "local",
-   "type": 1,
-   "initial": {
-    "int": 0
-   },
-   "intention": "Index."
-  },
-  {
-   "op": "node",
-   "as": "b38",
-   "kind": 4
-  },
-  {
-   "as": "s37",
-   "block": "plain__body",
-   "position": 4,
-   "op": "while",
-   "condition": {
-    "less": [
-     {
-      "var": "plain__i"
-     },
-     {
-      "var": "plain__count"
-     }
-    ]
-   },
-   "body": "b38",
-   "break_as": "stop39",
-   "continue_as": "next40"
-  },
-  {
-   "op": "list",
-   "as": "l42",
-   "do": "get",
-   "type": "words",
-   "args": [
-    {
-     "var": "plain__pieces"
-    },
-    {
-     "var": "plain__i"
-    }
-   ]
-  },
-  {
-   "as": "plain__value",
-   "block": "b38",
-   "position": 0,
-   "op": "local",
-   "type": 5,
-   "initial": "l42",
-   "intention": "One part."
-  },
-  {
-   "op": "list",
-   "as": "l44",
-   "do": "split",
-   "type": "words",
-   "args": [
-    {
-     "var": "plain__value"
-    },
-    {
-     "text": "\\n"
-    }
-   ]
-  },
-  {
-   "as": "plain__parts27",
-   "block": "b38",
-   "position": 1,
-   "op": "local",
-   "type": "words",
-   "initial": "l44",
-   "intention": "Parts around the replaced text."
-  },
-  {
-   "op": "list",
-   "as": "l46",
-   "do": "join",
-   "type": "words",
-   "args": [
-    {
-     "var": "plain__parts27"
-    },
-    {
-     "text": "\n"
-    }
-   ]
-  },
-  {
-   "as": "s45",
-   "block": "b38",
-   "position": 2,
-   "op": "assign",
-   "variable": "plain__value",
-   "value": "l46"
-  },
-  {
-   "as": "s47",
-   "block": "b38",
-   "position": 3,
-   "op": "list",
-   "do": "release",
-   "type": "words",
-   "args": [
-    {
-     "var": "plain__parts27"
-    }
-   ]
-  },
-  {
-   "op": "list",
-   "as": "l49",
-   "do": "split",
-   "type": "words",
-   "args": [
-    {
-     "var": "plain__value"
-    },
-    {
-     "text": "\\t"
-    }
-   ]
-  },
-  {
-   "as": "plain__parts28",
-   "block": "b38",
-   "position": 4,
-   "op": "local",
-   "type": "words",
-   "initial": "l49",
-   "intention": "Parts around the replaced text."
-  },
-  {
-   "op": "list",
-   "as": "l51",
-   "do": "join",
-   "type": "words",
-   "args": [
-    {
-     "var": "plain__parts28"
-    },
-    {
-     "text": "\t"
-    }
-   ]
-  },
-  {
-   "as": "s50",
-   "block": "b38",
-   "position": 5,
-   "op": "assign",
-   "variable": "plain__value",
-   "value": "l51"
-  },
-  {
-   "as": "s52",
-   "block": "b38",
-   "position": 6,
-   "op": "list",
-   "do": "release",
-   "type": "words",
-   "args": [
-    {
-     "var": "plain__parts28"
-    }
-   ]
-  },
-  {
-   "op": "list",
-   "as": "l54",
-   "do": "split",
-   "type": "words",
-   "args": [
-    {
-     "var": "plain__value"
-    },
-    {
-     "text": "\\r"
-    }
-   ]
-  },
-  {
-   "as": "plain__parts29",
-   "block": "b38",
-   "position": 7,
-   "op": "local",
-   "type": "words",
-   "initial": "l54",
-   "intention": "Parts around the replaced text."
-  },
-  {
-   "op": "list",
-   "as": "l56",
-   "do": "join",
-   "type": "words",
-   "args": [
-    {
-     "var": "plain__parts29"
-    },
-    {
-     "text": "\r"
-    }
-   ]
-  },
-  {
-   "as": "s55",
-   "block": "b38",
-   "position": 8,
-   "op": "assign",
-   "variable": "plain__value",
-   "value": "l56"
-  },
-  {
-   "as": "s57",
-   "block": "b38",
-   "position": 9,
-   "op": "list",
-   "do": "release",
-   "type": "words",
-   "args": [
-    {
-     "var": "plain__parts29"
-    }
-   ]
-  },
-  {
-   "as": "s58",
-   "block": "b38",
-   "position": 10,
-   "op": "list",
-   "do": "push",
-   "type": "words",
-   "args": [
-    {
-     "var": "plain__results"
-    },
-    {
-     "var": "plain__value"
-    }
-   ]
-  },
-  {
-   "as": "s59",
-   "block": "b38",
-   "position": 11,
-   "op": "assign",
-   "variable": "plain__i",
-   "value": {
-    "add": [
-     {
-      "var": "plain__i"
-     },
-     {
-      "int": 1
-     }
-    ]
-   }
-  },
-  {
-   "op": "list",
-   "as": "l61",
-   "do": "join",
-   "type": "words",
-   "args": [
-    {
-     "var": "plain__results"
-    },
-    {
-     "text": "\\"
-    }
-   ]
-  },
-  {
-   "as": "plain__joined",
-   "block": "plain__body",
-   "position": 5,
-   "op": "local",
-   "type": 5,
-   "initial": "l61",
-   "intention": "The text."
-  },
-  {
-   "as": "s62",
-   "block": "plain__body",
-   "position": 6,
-   "op": "list",
-   "do": "release",
-   "type": "words",
-   "args": [
-    {
-     "var": "plain__pieces"
-    }
-   ]
-  },
-  {
-   "as": "s63",
-   "block": "plain__body",
-   "position": 7,
-   "op": "list",
-   "do": "release",
-   "type": "words",
-   "args": [
-    {
-     "var": "plain__results"
-    }
-   ]
-  },
-  {
-   "as": "s64",
-   "block": "plain__body",
-   "position": 8,
-   "op": "return",
-   "ghost": "plain__ghost",
-   "definition": "plain__definition",
-   "value": {
-    "var": "plain__joined"
-   }
-  },
-  {
-   "op": "function",
-   "as": "answer",
-   "body_as": "answer__body",
-   "return_as": "answer__ghost",
-   "return_argument_as": "answer__definition",
-   "result_type": 5,
-   "arguments": [
-    {
-     "as": "answer__window",
-     "type": 1,
-     "intention": "Window."
-    }
-   ],
-   "intention": "Read the reply of the Tcl side; an error reply is shown and raised.",
-   "result_intention": "The reply value.",
-   "return_argument_intention": "The reply value."
-  },
-  {
-   "as": "answer__line",
-   "block": "answer__body",
-   "position": 0,
-   "op": "local",
-   "type": 5,
-   "initial": {
-    "call": "child_read_line",
-    "args": [
-     {
-      "arg": "answer__window"
-     }
-    ]
-   },
-   "intention": "Reply line."
-  },
-  {
-   "as": "answer__data",
-   "block": "answer__body",
-   "position": 1,
-   "op": "local",
-   "type": 15,
-   "initial": {
-    "call": "as_bytes",
-    "args": [
-     {
-      "var": "answer__line"
-     }
-    ]
-   },
-   "intention": "Reply bytes."
-  },
-  {
-   "as": "answer__length",
-   "block": "answer__body",
-   "position": 2,
-   "op": "local",
-   "type": 1,
-   "initial": {
-    "call": "byte_length",
-    "args": [
-     {
-      "var": "answer__data"
-     }
-    ]
-   },
-   "intention": "Reply length."
-  },
-  {
-   "as": "s68",
-   "block": "answer__body",
-   "position": 3,
-   "op": "require",
-   "condition": {
-    "less": [
-     {
-      "int": 2
-     },
-     {
-      "var": "answer__length"
-     }
-    ]
-   },
-   "exception": 12
-  },
-  {
-   "as": "answer__good",
-   "block": "answer__body",
-   "position": 4,
-   "op": "local",
-   "type": 1,
-   "initial": {
-    "call": "equals",
-    "args": [
-     {
-      "call": "slice",
-      "args": [
-       {
-        "var": "answer__data"
-       },
-       {
-        "int": 0
-       },
-       {
-        "int": 3
-       }
-      ]
-     },
-     {
-      "call": "as_bytes",
-      "args": [
-       {
-        "text": "ok "
-       }
-      ]
-     }
-    ]
-   },
-   "intention": "Whether the request succeeded."
-  },
-  {
-   "op": "node",
-   "as": "b71",
-   "kind": 4
-  },
-  {
-   "op": "node",
-   "as": "b72",
-   "kind": 4
-  },
-  {
-   "as": "s70",
-   "block": "answer__body",
-   "position": 5,
-   "op": "if",
-   "condition": {
-    "equal": [
-     {
-      "var": "answer__good"
-     },
-     {
-      "int": 0
-     }
-    ]
-   },
-   "then": "b71",
-   "else": "b72"
-  },
-  {
-   "as": "s73",
-   "block": "b71",
-   "position": 0,
-   "op": "call_inferred",
-   "function": "error_output",
-   "arguments": [
-    {
-     "value": {
-      "var": "answer__line"
-     }
-    }
-   ]
-  },
-  {
-   "op": "node",
-   "as": "b75",
-   "kind": 4
-  },
-  {
-   "op": "node",
-   "as": "b76",
-   "kind": 4
-  },
-  {
-   "as": "s74",
-   "block": "b71",
-   "position": 1,
-   "op": "if",
-   "condition": {
-    "equal": [
-     {
-      "call": "equals",
-      "args": [
-       {
-        "call": "slice",
-        "args": [
-         {
-          "var": "answer__data"
-         },
-         {
-          "int": 0
-         },
-         {
-          "int": 1
-         }
-        ]
-       },
-       {
-        "call": "as_bytes",
-        "args": [
-         {
-          "text": "f"
-         }
-        ]
-       }
-      ]
-     },
-     {
-      "int": 1
-     }
-    ]
-   },
-   "then": "b75",
-   "else": "b76"
-  },
-  {
-   "as": "s77",
-   "block": "b75",
-   "position": 0,
-   "op": "require",
-   "condition": {
-    "equal": [
-     {
-      "int": 0
-     },
-     {
-      "int": 1
-     }
-    ]
-   },
-   "exception": 12
-  },
-  {
-   "as": "s78",
-   "block": "b71",
-   "position": 2,
-   "op": "require",
-   "condition": {
-    "equal": [
-     {
-      "int": 0
-     },
-     {
-      "int": 1
-     }
-    ]
-   },
-   "exception": 16
-  },
-  {
-   "as": "answer__value",
-   "block": "answer__body",
-   "position": 6,
-   "op": "local",
-   "type": 5,
-   "initial": {
-    "call": "as_text",
-    "args": [
-     {
-      "call": "slice",
-      "args": [
-       {
-        "var": "answer__data"
-       },
-       {
-        "int": 3
-       },
-       {
-        "subtract": [
-         {
-          "var": "answer__length"
-         },
-         {
-          "int": 4
-         }
-        ]
-       }
-      ]
-     }
-    ]
-   },
-   "intention": "Escaped value."
-  },
-  {
-   "as": "s80",
-   "block": "answer__body",
-   "position": 7,
-   "op": "return",
-   "ghost": "answer__ghost",
-   "definition": "answer__definition",
-   "value": {
-    "call": "plain",
-    "args": [
-     {
-      "var": "answer__value"
-     }
-    ]
-   }
   },
   {
    "op": "function",
@@ -1149,65 +75,134 @@
      "intention": "Text given to it."
     }
    ],
-   "intention": "Send one request to the Tcl side and return its reply.",
-   "result_intention": "The reply value.",
-   "return_argument_intention": "The reply value."
+   "intention": "Run one operation of the Tcl side and return its result.",
+   "result_intention": "The result.",
+   "return_argument_intention": "The result."
+  },
+  {
+   "op": "c_call",
+   "as": "c2",
+   "type": 5,
+   "intention": "Store text as the value of a variable; it is never run.",
+   "args": [
+    {
+     "text": "tcl8.6/tcl.h|tcl.h"
+    },
+    {
+     "text": "linux:tcl8.6 windows:tcl86 macos:tcl8.6"
+    },
+    {
+     "text": "Tcl_SetVar2"
+    },
+    {
+     "text": "text"
+    },
+    {
+     "text": "handle:Tcl_Interp"
+    },
+    {
+     "arg": "request__window"
+    },
+    {
+     "text": "text"
+    },
+    {
+     "text": "gb_name"
+    },
+    {
+     "text": "const:NULL"
+    },
+    {
+     "text": "text"
+    },
+    {
+     "arg": "request__name"
+    },
+    {
+     "text": "const:TCL_GLOBAL_ONLY"
+    }
+   ]
+  },
+  {
+   "as": "request__named",
+   "block": "request__body",
+   "position": 0,
+   "op": "local",
+   "type": 5,
+   "initial": "c2",
+   "intention": "Copy of the name."
+  },
+  {
+   "op": "c_call",
+   "as": "c4",
+   "type": 5,
+   "intention": "Store text as the value of a variable; it is never run.",
+   "args": [
+    {
+     "text": "tcl8.6/tcl.h|tcl.h"
+    },
+    {
+     "text": "linux:tcl8.6 windows:tcl86 macos:tcl8.6"
+    },
+    {
+     "text": "Tcl_SetVar2"
+    },
+    {
+     "text": "text"
+    },
+    {
+     "text": "handle:Tcl_Interp"
+    },
+    {
+     "arg": "request__window"
+    },
+    {
+     "text": "text"
+    },
+    {
+     "text": "gb_value"
+    },
+    {
+     "text": "const:NULL"
+    },
+    {
+     "text": "text"
+    },
+    {
+     "arg": "request__value"
+    },
+    {
+     "text": "const:TCL_GLOBAL_ONLY"
+    }
+   ]
+  },
+  {
+   "as": "request__valued",
+   "block": "request__body",
+   "position": 1,
+   "op": "local",
+   "type": 5,
+   "initial": "c4",
+   "intention": "Copy of the text."
   },
   {
    "op": "list",
-   "as": "l82",
+   "as": "l6",
    "do": "new",
    "type": "words",
    "args": []
   },
   {
-   "as": "request__words",
-   "block": "request__body",
-   "position": 0,
-   "op": "local",
-   "type": "words",
-   "initial": "l82",
-   "intention": "Words of the request."
-  },
-  {
-   "as": "s83",
-   "block": "request__body",
-   "position": 1,
-   "op": "list",
-   "do": "push",
-   "type": "words",
-   "args": [
-    {
-     "var": "request__words"
-    },
-    {
-     "arg": "request__command"
-    }
-   ]
-  },
-  {
-   "as": "s84",
+   "as": "request__parts",
    "block": "request__body",
    "position": 2,
-   "op": "list",
-   "do": "push",
+   "op": "local",
    "type": "words",
-   "args": [
-    {
-     "var": "request__words"
-    },
-    {
-     "call": "escaped",
-     "args": [
-      {
-       "arg": "request__name"
-      }
-     ]
-    }
-   ]
+   "initial": "l6",
+   "intention": "Words of the script."
   },
   {
-   "as": "s85",
+   "as": "s7",
    "block": "request__body",
    "position": 3,
    "op": "list",
@@ -1215,106 +210,255 @@
    "type": "words",
    "args": [
     {
-     "var": "request__words"
+     "var": "request__parts"
     },
     {
-     "call": "escaped",
-     "args": [
-      {
-       "arg": "request__value"
-      }
-     ]
+     "text": "gb_do"
+    }
+   ]
+  },
+  {
+   "as": "s8",
+   "block": "request__body",
+   "position": 4,
+   "op": "list",
+   "do": "push",
+   "type": "words",
+   "args": [
+    {
+     "var": "request__parts"
+    },
+    {
+     "arg": "request__command"
+    }
+   ]
+  },
+  {
+   "as": "s9",
+   "block": "request__body",
+   "position": 5,
+   "op": "list",
+   "do": "push",
+   "type": "words",
+   "args": [
+    {
+     "var": "request__parts"
+    },
+    {
+     "text": "$gb_name $gb_value"
     }
    ]
   },
   {
    "op": "list",
-   "as": "l87",
+   "as": "l11",
    "do": "join",
    "type": "words",
    "args": [
     {
-     "var": "request__words"
+     "var": "request__parts"
     },
     {
-     "text": "\t"
+     "text": " "
     }
    ]
   },
   {
-   "as": "request__line",
+   "as": "request__script",
    "block": "request__body",
-   "position": 4,
+   "position": 6,
    "op": "local",
    "type": 5,
-   "initial": "l87",
-   "intention": "Request line."
+   "initial": "l11",
+   "intention": "Script naming the variables."
   },
   {
-   "as": "s88",
+   "as": "s12",
    "block": "request__body",
-   "position": 5,
+   "position": 7,
    "op": "list",
    "do": "release",
    "type": "words",
    "args": [
     {
-     "var": "request__words"
+     "var": "request__parts"
     }
    ]
   },
   {
-   "as": "s89",
+   "op": "c_call",
+   "as": "c14",
+   "type": 1,
+   "intention": "Run a script of the library.",
+   "args": [
+    {
+     "text": "tcl8.6/tcl.h|tcl.h"
+    },
+    {
+     "text": "linux:tcl8.6 windows:tcl86 macos:tcl8.6"
+    },
+    {
+     "text": "Tcl_Eval"
+    },
+    {
+     "text": "value"
+    },
+    {
+     "text": "handle:Tcl_Interp"
+    },
+    {
+     "arg": "request__window"
+    },
+    {
+     "text": "text"
+    },
+    {
+     "var": "request__script"
+    }
+   ]
+  },
+  {
+   "as": "request__status",
    "block": "request__body",
-   "position": 6,
+   "position": 8,
+   "op": "local",
+   "type": 1,
+   "initial": "c14",
+   "intention": "0 when it succeeded."
+  },
+  {
+   "op": "c_call",
+   "as": "c16",
+   "type": 5,
+   "intention": "Message or result left by Tcl.",
+   "args": [
+    {
+     "text": "tcl8.6/tcl.h|tcl.h"
+    },
+    {
+     "text": "linux:tcl8.6 windows:tcl86 macos:tcl8.6"
+    },
+    {
+     "text": "Tcl_GetStringResult"
+    },
+    {
+     "text": "text"
+    },
+    {
+     "text": "handle:Tcl_Interp"
+    },
+    {
+     "arg": "request__window"
+    }
+   ]
+  },
+  {
+   "as": "request__answer",
+   "block": "request__body",
+   "position": 9,
+   "op": "local",
+   "type": 5,
+   "initial": "c16",
+   "intention": "Result or message."
+  },
+  {
+   "op": "node",
+   "as": "b18",
+   "kind": 4
+  },
+  {
+   "op": "node",
+   "as": "b19",
+   "kind": 4
+  },
+  {
+   "as": "s17",
+   "block": "request__body",
+   "position": 10,
+   "op": "if",
+   "condition": {
+    "not": {
+     "equal": [
+      {
+       "var": "request__status"
+      },
+      {
+       "int": 0
+      }
+     ]
+    }
+   },
+   "then": "b18",
+   "else": "b19"
+  },
+  {
+   "as": "s20",
+   "block": "b18",
+   "position": 0,
    "op": "call_inferred",
-   "function": "child_write",
+   "function": "error_output",
    "arguments": [
     {
      "value": {
-      "var": "request__line"
-     }
-    },
-    {
-     "value": {
-      "arg": "request__window"
+      "text": "window: "
      }
     }
    ]
   },
   {
-   "as": "s90",
-   "block": "request__body",
-   "position": 7,
+   "as": "s21",
+   "block": "b18",
+   "position": 1,
    "op": "call_inferred",
-   "function": "child_write",
+   "function": "error_output",
+   "arguments": [
+    {
+     "value": {
+      "var": "request__answer"
+     }
+    }
+   ]
+  },
+  {
+   "as": "s22",
+   "block": "b18",
+   "position": 2,
+   "op": "call_inferred",
+   "function": "error_output",
    "arguments": [
     {
      "value": {
       "text": "\n"
      }
-    },
-    {
-     "value": {
-      "arg": "request__window"
-     }
     }
    ]
   },
   {
-   "as": "s91",
+   "as": "s23",
+   "block": "b18",
+   "position": 3,
+   "op": "require",
+   "condition": {
+    "equal": [
+     {
+      "int": 0
+     },
+     {
+      "int": 1
+     }
+    ]
+   },
+   "exception": 16
+  },
+  {
+   "as": "s24",
    "block": "request__body",
-   "position": 8,
+   "position": 11,
    "op": "return",
    "ghost": "request__ghost",
    "definition": "request__definition",
    "value": {
-    "call": "answer",
-    "args": [
-     {
-      "arg": "request__window"
-     }
-    ]
+    "var": "request__answer"
    }
   },
   {
@@ -1331,169 +475,320 @@
      "intention": "Title of the window."
     }
    ],
-   "intention": "Open a window and return it. Needs Tcl/Tk: the program named by the environment variable GUBID_TCLSH, or tclsh. Pair with close.",
+   "intention": "Open a window and return it. Needs Tcl/Tk. Pair with close.",
    "result_intention": "The window.",
    "return_argument_intention": "The window."
   },
   {
-   "as": "open__program",
+   "op": "c_call",
+   "as": "c26",
+   "type": 1,
+   "intention": "Let Tcl find its files.",
+   "args": [
+    {
+     "text": "tcl8.6/tcl.h|tcl.h"
+    },
+    {
+     "text": "linux:tcl8.6 windows:tcl86 macos:tcl8.6"
+    },
+    {
+     "text": "Tcl_FindExecutable"
+    },
+    {
+     "text": "void"
+    },
+    {
+     "text": "const:NULL"
+    }
+   ]
+  },
+  {
+   "as": "open__found",
    "block": "open__body",
    "position": 0,
    "op": "local",
-   "type": 5,
-   "initial": {
-    "call": "environment",
-    "args": [
-     {
-      "text": "GUBID_TCLSH"
-     }
-    ]
-   },
-   "intention": "Tcl shell to start."
+   "type": 1,
+   "initial": "c26",
+   "intention": "Zero."
   },
   {
-   "op": "node",
-   "as": "b94",
-   "kind": 4
+   "op": "c_call",
+   "as": "c28",
+   "type": 1,
+   "intention": "New Tcl interpreter.",
+   "args": [
+    {
+     "text": "tcl8.6/tcl.h|tcl.h"
+    },
+    {
+     "text": "linux:tcl8.6 windows:tcl86 macos:tcl8.6"
+    },
+    {
+     "text": "Tcl_CreateInterp"
+    },
+    {
+     "text": "handle:Tcl_Interp"
+    }
+   ]
   },
   {
-   "op": "node",
-   "as": "b95",
-   "kind": 4
-  },
-  {
-   "as": "s93",
+   "as": "open__window",
    "block": "open__body",
    "position": 1,
+   "op": "local",
+   "type": 1,
+   "initial": "c28",
+   "intention": "The window."
+  },
+  {
+   "op": "c_call",
+   "as": "c30",
+   "type": 1,
+   "intention": "Load the Tcl scripts.",
+   "args": [
+    {
+     "text": "tcl8.6/tcl.h|tcl.h"
+    },
+    {
+     "text": "linux:tcl8.6 windows:tcl86 macos:tcl8.6"
+    },
+    {
+     "text": "Tcl_Init"
+    },
+    {
+     "text": "value"
+    },
+    {
+     "text": "handle:Tcl_Interp"
+    },
+    {
+     "var": "open__window"
+    }
+   ]
+  },
+  {
+   "as": "open__status",
+   "block": "open__body",
+   "position": 2,
+   "op": "local",
+   "type": 1,
+   "initial": "c30",
+   "intention": "0 when loaded."
+  },
+  {
+   "op": "node",
+   "as": "b32",
+   "kind": 4
+  },
+  {
+   "op": "node",
+   "as": "b33",
+   "kind": 4
+  },
+  {
+   "as": "s31",
+   "block": "open__body",
+   "position": 3,
    "op": "if",
    "condition": {
     "equal": [
      {
-      "call": "byte_length",
-      "args": [
-       {
-        "call": "as_bytes",
-        "args": [
-         {
-          "var": "open__program"
-         }
-        ]
-       }
-      ]
+      "var": "open__status"
      },
      {
       "int": 0
      }
     ]
    },
-   "then": "b94",
-   "else": "b95"
+   "then": "b32",
+   "else": "b33"
   },
   {
-   "as": "s96",
-   "block": "b94",
-   "position": 0,
-   "op": "assign",
-   "variable": "open__program",
-   "value": {
-    "text": "tclsh"
-   }
-  },
-  {
-   "as": "open__window",
-   "block": "open__body",
-   "position": 2,
-   "op": "local",
+   "op": "c_call",
+   "as": "c35",
    "type": 1,
-   "initial": {
-    "int": 0
-   },
-   "intention": "The window."
-  },
-  {
-   "op": "node",
-   "as": "b99",
-   "kind": 4
-  },
-  {
-   "op": "node",
-   "as": "b100",
-   "kind": 4
-  },
-  {
-   "as": "s98",
-   "block": "open__body",
-   "position": 3,
-   "op": "try_statement",
-   "body": "b99",
-   "catches": [
+   "intention": "Run a script of the library.",
+   "args": [
     {
-     "type": 12,
-     "block": "b100"
+     "text": "tcl8.6/tcl.h|tcl.h"
+    },
+    {
+     "text": "linux:tcl8.6 windows:tcl86 macos:tcl8.6"
+    },
+    {
+     "text": "Tcl_Eval"
+    },
+    {
+     "text": "value"
+    },
+    {
+     "text": "handle:Tcl_Interp"
+    },
+    {
+     "var": "open__window"
+    },
+    {
+     "text": "text"
+    },
+    {
+     "text": "package require Tk\nset gb_events {}\nset gb_signal 0\nset gb_count 0\nset gb_current {}\narray set gb_widgets {}\nproc gb_event {name} {\n  global gb_events gb_signal\n  lappend gb_events $name\n  incr gb_signal\n}\nproc gb_row {} {\n  global gb_count gb_current\n  set gb_current [frame .r[incr gb_count]]\n  pack $gb_current -fill x -padx 6 -pady 3\n}\nproc gb_widget {name} {\n  global gb_widgets\n  if {![info exists gb_widgets($name)]} {error \"no widget named $name\"}\n  return $gb_widgets($name)\n}\nproc gb_add {kind name} {\n  global gb_count gb_current gb_widgets\n  if {[info exists gb_widgets($name)]} {error \"a widget is already named $name\"}\n  if {$gb_current eq {}} gb_row\n  set widget [$kind $gb_current.w[incr gb_count]]\n  set gb_widgets($name) $widget\n  return $widget\n}\nproc gb_fill {widget value} {\n  switch [winfo class $widget] {\n    Entry {$widget delete 0 end; $widget insert 0 $value}\n    Listbox {\n      $widget delete 0 end\n      set lines [split $value \\n]\n      if {[lindex $lines end] eq {}} {set lines [lrange $lines 0 end-1]}\n      foreach line $lines {$widget insert end $line}\n    }\n    default {$widget configure -text $value}\n  }\n}\nproc gb_value {widget} {\n  switch [winfo class $widget] {\n    Entry {return [$widget get]}\n    Listbox {\n      set chosen [$widget curselection]\n      if {$chosen eq {}} {return {}}\n      return [$widget get [lindex $chosen 0]]\n    }\n    default {return [$widget cget -text]}\n  }\n}\nproc gb_do {command name value} {\n  global gb_current gb_events gb_signal\n  switch $command {\n    title {wm title . $value}\n    row gb_row\n    label {set w [gb_add label $name]; gb_fill $w $value; pack $w -side left}\n    button {set w [gb_add button $name]; gb_fill $w $value; $w configure -command [list gb_event $name]; pack $w -side left -padx 2}\n    entry {set w [gb_add entry $name]; gb_fill $w $value; bind $w <Return> [list gb_event $name]; pack $w -side left -fill x -expand 1}\n    list {\n      set w [gb_add listbox $name]\n      $w configure -height 12 -width 60 -font TkFixedFont -exportselection 0\n      gb_fill $w $value\n      bind $w <<ListboxSelect>> [list gb_event $name]\n      pack [scrollbar $w-bar -command [list $w yview]] -side right -fill y\n      $w configure -yscrollcommand [list $w-bar set]\n      pack $w -side left -fill both -expand 1\n      pack configure $gb_current -fill both -expand 1\n    }\n    get {return [gb_value [gb_widget $name]]}\n    set {gb_fill [gb_widget $name] $value}\n    press {if {$name ne \"close\"} {gb_widget $name}; gb_event $name}\n    select {\n      set w [gb_widget $name]\n      $w selection clear 0 end\n      $w selection set $value\n      gb_event $name\n    }\n    wait {\n      while {![llength $gb_events]} {vwait gb_signal}\n      set gb_events [lassign $gb_events event]\n      return $event\n    }\n  }\n  update\n  return {}\n}\nwm protocol . WM_DELETE_WINDOW {gb_event close}\n"
     }
    ]
   },
   {
-   "as": "s101",
-   "block": "b99",
+   "as": "s34",
+   "block": "b32",
    "position": 0,
    "op": "assign",
-   "variable": "open__window",
-   "value": {
-    "call": "child_start",
-    "args": [
-     {
-      "var": "open__program"
-     }
-    ]
-   }
+   "variable": "open__status",
+   "value": "c35"
   },
   {
-   "as": "s102",
-   "block": "b100",
-   "position": 0,
-   "op": "call_inferred",
-   "function": "error_output",
-   "arguments": [
+   "op": "node",
+   "as": "b37",
+   "kind": 4
+  },
+  {
+   "op": "node",
+   "as": "b38",
+   "kind": 4
+  },
+  {
+   "as": "s36",
+   "block": "open__body",
+   "position": 4,
+   "op": "if",
+   "condition": {
+    "not": {
+     "equal": [
+      {
+       "var": "open__status"
+      },
+      {
+       "int": 0
+      }
+     ]
+    }
+   },
+   "then": "b37",
+   "else": "b38"
+  },
+  {
+   "op": "c_call",
+   "as": "c40",
+   "type": 5,
+   "intention": "Message or result left by Tcl.",
+   "args": [
     {
-     "value": {
-      "text": "window: cannot start Tcl shell "
-     }
+     "text": "tcl8.6/tcl.h|tcl.h"
+    },
+    {
+     "text": "linux:tcl8.6 windows:tcl86 macos:tcl8.6"
+    },
+    {
+     "text": "Tcl_GetStringResult"
+    },
+    {
+     "text": "text"
+    },
+    {
+     "text": "handle:Tcl_Interp"
+    },
+    {
+     "var": "open__window"
     }
    ]
   },
   {
-   "as": "s103",
-   "block": "b100",
+   "as": "open__message",
+   "block": "b37",
+   "position": 0,
+   "op": "local",
+   "type": 5,
+   "initial": "c40",
+   "intention": "Why Tk could not start."
+  },
+  {
+   "as": "s41",
+   "block": "b37",
    "position": 1,
    "op": "call_inferred",
    "function": "error_output",
    "arguments": [
     {
      "value": {
-      "var": "open__program"
+      "text": "window: "
      }
     }
    ]
   },
   {
-   "as": "s104",
-   "block": "b100",
+   "as": "s42",
+   "block": "b37",
    "position": 2,
    "op": "call_inferred",
    "function": "error_output",
    "arguments": [
     {
      "value": {
-      "text": "; install Tcl/Tk or set GUBID_TCLSH\n"
+      "var": "open__message"
      }
     }
    ]
   },
   {
-   "as": "s105",
-   "block": "b100",
+   "as": "s43",
+   "block": "b37",
    "position": 3,
+   "op": "call_inferred",
+   "function": "error_output",
+   "arguments": [
+    {
+     "value": {
+      "text": "\n"
+     }
+    }
+   ]
+  },
+  {
+   "op": "c_call",
+   "as": "c45",
+   "type": 1,
+   "intention": "Release the interpreter.",
+   "args": [
+    {
+     "text": "tcl8.6/tcl.h|tcl.h"
+    },
+    {
+     "text": "linux:tcl8.6 windows:tcl86 macos:tcl8.6"
+    },
+    {
+     "text": "Tcl_DeleteInterp"
+    },
+    {
+     "text": "void"
+    },
+    {
+     "text": "close:Tcl_Interp"
+    },
+    {
+     "var": "open__window"
+    }
+   ]
+  },
+  {
+   "as": "open__deleted",
+   "block": "b37",
+   "position": 4,
+   "op": "local",
+   "type": 1,
+   "initial": "c45",
+   "intention": "Zero."
+  },
+  {
+   "as": "s46",
+   "block": "b37",
+   "position": 5,
    "op": "require",
    "condition": {
     "equal": [
@@ -1508,44 +803,9 @@
    "exception": 12
   },
   {
-   "as": "s106",
-   "block": "open__body",
-   "position": 4,
-   "op": "call_inferred",
-   "function": "child_write",
-   "arguments": [
-    {
-     "value": {
-      "text": "if {[catch {package require Tk} problem]} {puts \"fail $problem\"; exit 1}\nfconfigure stdin -encoding utf-8 -translation auto\nfconfigure stdout -encoding utf-8 -translation lf\nset gb_events {}\nset gb_waiting 0\nset gb_count 0\nset gb_current {}\narray set gb_widgets {}\nproc gb_escape {value} {string map {\\\\ \\\\\\\\ \\n \\\\n \\t \\\\t \\r \\\\r} $value}\nproc gb_plain {value} {string map {\\\\\\\\ \\\\ \\\\n \\n \\\\t \\t \\\\r \\r} $value}\nproc gb_reply {status value} {puts \"$status [gb_escape $value]\"; flush stdout}\nproc gb_event {name} {\n  global gb_events gb_waiting\n  if {$gb_waiting} {set gb_waiting 0; gb_reply ok $name} else {lappend gb_events $name}\n}\nproc gb_row {} {\n  global gb_count gb_current\n  set gb_current [frame .r[incr gb_count]]\n  pack $gb_current -fill x -padx 6 -pady 3\n}\nproc gb_widget {name} {\n  global gb_widgets\n  if {![info exists gb_widgets($name)]} {error \"no widget named $name\"}\n  return $gb_widgets($name)\n}\nproc gb_add {kind name} {\n  global gb_count gb_current gb_widgets\n  if {[info exists gb_widgets($name)]} {error \"a widget is already named $name\"}\n  if {$gb_current eq {}} gb_row\n  set widget [$kind $gb_current.w[incr gb_count]]\n  set gb_widgets($name) $widget\n  return $widget\n}\nproc gb_fill {widget value} {\n  switch [winfo class $widget] {\n    Entry {$widget delete 0 end; $widget insert 0 $value}\n    Listbox {\n      $widget delete 0 end\n      set lines [split $value \\n]\n      if {[lindex $lines end] eq {}} {set lines [lrange $lines 0 end-1]}\n      foreach line $lines {$widget insert end $line}\n    }\n    default {$widget configure -text $value}\n  }\n}\nproc gb_value {widget} {\n  switch [winfo class $widget] {\n    Entry {return [$widget get]}\n    Listbox {\n      set chosen [$widget curselection]\n      if {$chosen eq {}} {return {}}\n      return [$widget get [lindex $chosen 0]]\n    }\n    default {return [$widget cget -text]}\n  }\n}\nproc gb_do {command name value} {\n  global gb_current gb_events gb_waiting\n  switch $command {\n    title {wm title . $value}\n    row gb_row\n    label {set w [gb_add label $name]; gb_fill $w $value; pack $w -side left}\n    button {set w [gb_add button $name]; gb_fill $w $value; $w configure -command [list gb_event $name]; pack $w -side left -padx 2}\n    entry {set w [gb_add entry $name]; gb_fill $w $value; bind $w <Return> [list gb_event $name]; pack $w -side left -fill x -expand 1}\n    list {\n      set w [gb_add listbox $name]\n      $w configure -height 12 -width 60 -font TkFixedFont -exportselection 0\n      gb_fill $w $value\n      bind $w <<ListboxSelect>> [list gb_event $name]\n      pack [scrollbar $w-bar -command [list $w yview]] -side right -fill y\n      $w configure -yscrollcommand [list $w-bar set]\n      pack $w -side left -fill both -expand 1\n      pack configure $gb_current -fill both -expand 1\n    }\n    get {gb_reply ok [gb_value [gb_widget $name]]; return}\n    set {gb_fill [gb_widget $name] $value}\n    press {if {$name ne \"close\"} {gb_widget $name}; gb_event $name}\n    select {\n      set w [gb_widget $name]\n      $w selection clear 0 end\n      $w selection set $value\n      gb_event $name\n    }\n    wait {\n      if {[llength $gb_events]} {\n        set event [lindex $gb_events 0]\n        set gb_events [lrange $gb_events 1 end]\n        gb_reply ok $event\n      } else {set gb_waiting 1}\n      return\n    }\n  }\n  update idletasks\n  gb_reply ok {}\n}\nproc gb_request {} {\n  if {[gets stdin line] < 0} {if {[eof stdin]} exit; return}\n  set words {}\n  foreach word [split $line \\t] {lappend words [gb_plain $word]}\n  if {[catch {gb_do {*}$words} problem]} {gb_reply error $problem}\n}\nwm protocol . WM_DELETE_WINDOW {gb_event close}\nif 1 {\n  fileevent stdin readable gb_request\n  gb_reply ok {}\n  vwait forever\n}\n"
-     }
-    },
-    {
-     "value": {
-      "var": "open__window"
-     }
-    }
-   ]
-  },
-  {
-   "as": "open__ready",
-   "block": "open__body",
-   "position": 5,
-   "op": "local",
-   "type": 5,
-   "initial": {
-    "call": "answer",
-    "args": [
-     {
-      "var": "open__window"
-     }
-    ]
-   },
-   "intention": "Empty reply when Tk has started."
-  },
-  {
    "as": "open__reply",
    "block": "open__body",
-   "position": 6,
+   "position": 5,
    "op": "local",
    "type": 5,
    "initial": {
@@ -1568,9 +828,9 @@
    "intention": "Empty reply."
   },
   {
-   "as": "s109",
+   "as": "s48",
    "block": "open__body",
-   "position": 7,
+   "position": 6,
    "op": "return",
    "ghost": "open__ghost",
    "definition": "open__definition",
@@ -1632,7 +892,7 @@
    "intention": "Empty reply."
   },
   {
-   "as": "s111",
+   "as": "s50",
    "block": "label__body",
    "position": 1,
    "op": "return",
@@ -1696,7 +956,7 @@
    "intention": "Empty reply."
   },
   {
-   "as": "s113",
+   "as": "s52",
    "block": "button__body",
    "position": 1,
    "op": "return",
@@ -1760,7 +1020,7 @@
    "intention": "Empty reply."
   },
   {
-   "as": "s115",
+   "as": "s54",
    "block": "entry__body",
    "position": 1,
    "op": "return",
@@ -1824,7 +1084,7 @@
    "intention": "Empty reply."
   },
   {
-   "as": "s117",
+   "as": "s56",
    "block": "list__body",
    "position": 1,
    "op": "return",
@@ -1878,7 +1138,7 @@
    "intention": "Empty reply."
   },
   {
-   "as": "s119",
+   "as": "s58",
    "block": "row__body",
    "position": 1,
    "op": "return",
@@ -1912,7 +1172,7 @@
    "return_argument_intention": "The content."
   },
   {
-   "as": "s120",
+   "as": "s59",
    "block": "get__body",
    "position": 0,
    "op": "return",
@@ -1990,7 +1250,7 @@
    "intention": "Empty reply."
   },
   {
-   "as": "s122",
+   "as": "s61",
    "block": "set__body",
    "position": 1,
    "op": "return",
@@ -2019,7 +1279,7 @@
    "return_argument_intention": "The event."
   },
   {
-   "as": "s123",
+   "as": "s62",
    "block": "wait__body",
    "position": 0,
    "op": "return",
@@ -2113,7 +1373,7 @@
    "intention": "Empty reply."
   },
   {
-   "as": "s126",
+   "as": "s65",
    "block": "select__body",
    "position": 2,
    "op": "return",
@@ -2172,7 +1432,7 @@
    "intention": "Empty reply."
   },
   {
-   "as": "s128",
+   "as": "s67",
    "block": "press__body",
    "position": 1,
    "op": "return",
@@ -2196,24 +1456,95 @@
      "intention": "Window from open."
     }
    ],
-   "intention": "Close the window; return the exit status of the Tcl shell, 0 when all went well.",
-   "result_intention": "The status.",
-   "return_argument_intention": "The status."
+   "intention": "Close the window and release it.",
+   "result_intention": "0 when all went well.",
+   "return_argument_intention": "0 when all went well."
   },
   {
-   "as": "s129",
+   "op": "c_call",
+   "as": "c69",
+   "type": 1,
+   "intention": "Run a script of the library.",
+   "args": [
+    {
+     "text": "tcl8.6/tcl.h|tcl.h"
+    },
+    {
+     "text": "linux:tcl8.6 windows:tcl86 macos:tcl8.6"
+    },
+    {
+     "text": "Tcl_Eval"
+    },
+    {
+     "text": "value"
+    },
+    {
+     "text": "handle:Tcl_Interp"
+    },
+    {
+     "arg": "close__window"
+    },
+    {
+     "text": "text"
+    },
+    {
+     "text": "destroy .; update"
+    }
+   ]
+  },
+  {
+   "as": "close__status",
    "block": "close__body",
    "position": 0,
+   "op": "local",
+   "type": 1,
+   "initial": "c69",
+   "intention": "0 when destroyed."
+  },
+  {
+   "op": "c_call",
+   "as": "c71",
+   "type": 1,
+   "intention": "Release the interpreter.",
+   "args": [
+    {
+     "text": "tcl8.6/tcl.h|tcl.h"
+    },
+    {
+     "text": "linux:tcl8.6 windows:tcl86 macos:tcl8.6"
+    },
+    {
+     "text": "Tcl_DeleteInterp"
+    },
+    {
+     "text": "void"
+    },
+    {
+     "text": "close:Tcl_Interp"
+    },
+    {
+     "arg": "close__window"
+    }
+   ]
+  },
+  {
+   "as": "close__deleted",
+   "block": "close__body",
+   "position": 1,
+   "op": "local",
+   "type": 1,
+   "initial": "c71",
+   "intention": "Zero."
+  },
+  {
+   "as": "s72",
+   "block": "close__body",
+   "position": 2,
    "op": "return",
    "ghost": "close__ghost",
    "definition": "close__definition",
    "value": {
-    "call": "child_close",
-    "args": [
-     {
-      "arg": "close__window"
-     }
-    ]
+    "var": "close__status"
    }
   },
   {

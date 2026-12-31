@@ -244,6 +244,29 @@ class CBindingTests(unittest.TestCase):
                 workspace.run_program("overflow", [manifest])
             self.assertIn("exception 18", failure.exception.stderr)
 
+    def test_library_names_per_system_and_header_alternatives(self):
+        system = {"win32": "windows", "darwin": "macos"}.get(sys.platform, "linux")
+        others = [name for name in ("linux", "windows", "macos") if name != system]
+        link = " ".join([f"{name}:gubid_absent" for name in others] + [f"{system}:m"])
+        cube_root = lambda link: library(7103, function(
+            "cbrt", [("x", FLOAT)], FLOAT, "gubid_absent.h|math.h", link, "cbrt", "value",
+            modes(("value", "x")), 1))
+        with tempfile.TemporaryDirectory() as directory:
+            workspace = Workspace(directory, self.program)
+            manifest = workspace.library("roots", cube_root(link))
+            self.assertIn('"link":["m"]', Path(directory, manifest).read_text().replace(" ", ""))
+            workspace.gubid("store-init", "consumer")
+            workspace.apply("consumer", program(
+                [say("first", call("shortest", call("root", "eight")))], [("root", manifest, 1)],
+                [{"op": "node", "as": "eight", "kind": 33, "value": 8.0, "intention": "A float64 constant."}]))
+            self.assertEqual(workspace.run_program("consumer", [manifest]), "2.0")
+            workspace.gubid("store-init", "unknown")
+            refused = workspace.apply("unknown", cube_root("plan9:m"), check=False)
+            if not refused.returncode:
+                refused = workspace.gubid("library-build", "unknown", "--name", "unknown", check=False)
+            self.assertNotEqual(refused.returncode, 0)
+            self.assertIn("invalid C library name", refused.stderr)
+
     def test_native_import_matches_the_python_one(self):
         """Compares the whole database: prototype, meanings, import record and language version."""
         with tempfile.TemporaryDirectory() as directory:
