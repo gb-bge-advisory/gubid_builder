@@ -42,6 +42,21 @@ class BehaviourCaseTests(unittest.TestCase):
                 done = self.run_cases(CASES / name, shutil.which("clang"))
                 self.assertEqual(done.returncode, 0, done.stdout.decode(errors="replace"))
 
+    @unittest.skipUnless(shutil.which("x86_64-w64-mingw32-gcc-posix") or os.name == "nt", "MinGW GCC required")
+    def test_windows_programs_with_lists_need_no_mingw_runtime(self):
+        # __thread would make the program depend on libwinpthread-1.dll, absent outside MSYS2
+        compiler = shutil.which("x86_64-w64-mingw32-gcc-posix") or CC
+        objdump = shutil.which("x86_64-w64-mingw32-objdump") or shutil.which("objdump")
+        case = json.loads((CASES / "text_lists.json").read_text(encoding="utf-8"))["cases"][0]
+        (self.root / "batch.json").write_text(json.dumps(case["batch"]), encoding="utf-8")
+        for arguments in (["store-init", "source"], ["graph-apply", "source", "batch.json"],
+                          ["build", "source", "--name", "lists", "--cc", compiler]):
+            subprocess.run([self.program, *arguments], cwd=self.root, check=True, capture_output=True)
+        executable = next((self.root / "build" / "test-versions").glob("*lists.exe"))
+        imports = subprocess.run([objdump, "-p", str(executable)], check=True, capture_output=True).stdout
+        self.assertIn(b"KERNEL32.dll", imports)
+        self.assertNotIn(b"libwinpthread", imports)
+
     def test_every_committed_case_passes(self):
         for path in sorted(CASES.glob("*.json")):
             with self.subTest(path.name):
