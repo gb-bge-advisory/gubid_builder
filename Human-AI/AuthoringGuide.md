@@ -733,9 +733,21 @@ them, then repeats `wait`: it returns the name of a pressed button, of an input
 field where Enter was pressed or of a list whose choice changed, and `close`
 when the user closes the window (call `close` then). Nothing happens between
 two `wait` calls, so do long work in pieces or show a message first. Text is
-passed as data, never run as Tcl. A missing `tclsh` raises `other_io`; a missing
-Tk or a wrong widget name prints the reason and raises. Operations 10 and 11 let
-a test drive the program; on Linux without a screen run it under `xvfb-run`.
+passed as data, never run as Tcl. When the window cannot be opened (no `tclsh`,
+no Tk or no screen) the program prints the reason and raises `other_io`; a wrong
+widget name raises `bounds`. Operations 10 and 11 let a test drive the program
+(`press(window, "close")` closes the window); on Linux without a screen run it
+under `xvfb-run`.
+
+[applications/expenses.json](../applications/expenses.json) is a complete window
+program: input fields, a button, a list, a running total in whole cents and a
+message when the amount is not a number. Build the library as `window`, then:
+
+```text
+gubid store-init expenses-source
+gubid graph-apply expenses-source applications/expenses.json
+gubid build expenses-source --name expenses --library build/compiled-data/window.library.json
+```
 
 ## A complete application: the data shell
 

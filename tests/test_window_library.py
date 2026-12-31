@@ -86,25 +86,76 @@ class WindowLibraryTests(unittest.TestCase):
             library = json.loads((ROOT / "libraries" / "window.json").read_text(encoding="utf-8"))
             workspace.library("window", library)
 
-            def run(name, ending):
+            def run(name, batch):
                 workspace.gubid("store-init", name)
-                workspace.apply(name, client(ending))
+                workspace.apply(name, batch)
                 workspace.gubid("build", name, "--name", name, "--output", "out", "--library", MANIFEST)
                 executable = next(p for p in Path(directory, "out", "test-versions").iterdir()
                                   if p.stem.endswith(name) and p.suffix in ("", ".exe"))
                 return subprocess.run([executable], capture_output=True, timeout=60,
                                       env={**os.environ, "GUBID_TCLSH": TCLSH})
 
-            done = run("shown", "")
+            done = run("shown", client(""))
             self.assertEqual(done.returncode, 0, done.stderr)
             line = HOSTILE.split("\n")[0]
             self.assertEqual(done.stdout.decode().split("|"),
                              [HOSTILE, "first", "Go [now]", "", "go", "items", "{gamma", line, "items", "delta",
                               "0", ""])
-            done = run("unknown", "nothing")
+            done = run("unknown", client("nothing"))
             self.assertEqual(done.returncode, 1)
             self.assertIn(b"error no widget named nothing", done.stderr)
             self.assertIn(b"exception 16", done.stderr)
+            executable = next(p for p in Path(directory, "out", "test-versions").iterdir()
+                              if p.stem.endswith("shown") and p.suffix in ("", ".exe"))
+            done = subprocess.run([executable], capture_output=True, timeout=60,
+                                  env={**os.environ, "GUBID_TCLSH": "gubid-no-tclsh"})
+            self.assertEqual(done.returncode, 1)
+            self.assertIn(b"cannot start Tcl shell gubid-no-tclsh", done.stderr)
+            self.assertIn(b"exception 12", done.stderr)
+
+            self.check_expenses(run)
+
+    def check_expenses(self, run):
+        """The shipped application, driven by user actions inserted before its own event loop."""
+        application = json.loads((ROOT / "applications" / "expenses.json").read_text(encoding="utf-8"))
+        operations = application["operations"]
+        for operation in operations:
+            if operation["op"] == "library_function":
+                operation["manifest"] = MANIFEST
+        first = next(item for item in operations if item.get("as") == "first_event")
+        start = first["position"]
+        actions = []
+
+        def add(operation):
+            actions.append({**operation, "as": f"act{len(actions)}", "block": "work",
+                            "position": start + len(actions)})
+
+        def do(function, *values):
+            add({"op": "call_inferred", "function": function,
+                 "arguments": [{"value": value} for value in values]})
+
+        window = {"var": "win"}
+        for name, amount in (("bread", "2.5"), ("milk", "much"), ("tea", "10")):
+            do("set", window, text("name"), text(name))
+            do("set", window, text("amount"), text(amount))
+            do("press", window, text("add"))
+            add({"op": "assign", "variable": "total",
+                 "value": call("handle", window, {"var": "shown"}, {"var": "total"}, call("wait", window))})
+            for label in ("total", "message"):
+                do("output", call("get", window, text(label)))
+                do("output", text("|"))
+        do("press", window, text("close"))
+        for operation in operations:
+            if operation.get("block") == "work" and operation["position"] >= start:
+                operation["position"] += len(actions)
+        at = operations.index(first)
+        operations[at:at] = [
+            {"op": "standard_function", "as": "output", "library_id": 84, "external_id": 3},
+            {"op": "library_function", "as": "press", "manifest": MANIFEST, "external_id": 11}, *actions]
+        done = run("expenses", application)
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertEqual(done.stdout.decode(),
+                         "Total: 2.50||Total: 2.50|The amount is not a number.|Total: 12.50||")
 
 
 if __name__ == "__main__":

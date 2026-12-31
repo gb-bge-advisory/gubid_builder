@@ -985,9 +985,78 @@
    ]
   },
   {
+   "op": "node",
+   "as": "b75",
+   "kind": 4
+  },
+  {
+   "op": "node",
+   "as": "b76",
+   "kind": 4
+  },
+  {
    "as": "s74",
    "block": "b71",
    "position": 1,
+   "op": "if",
+   "condition": {
+    "equal": [
+     {
+      "call": "equals",
+      "args": [
+       {
+        "call": "slice",
+        "args": [
+         {
+          "var": "answer__data"
+         },
+         {
+          "int": 0
+         },
+         {
+          "int": 1
+         }
+        ]
+       },
+       {
+        "call": "as_bytes",
+        "args": [
+         {
+          "text": "f"
+         }
+        ]
+       }
+      ]
+     },
+     {
+      "int": 1
+     }
+    ]
+   },
+   "then": "b75",
+   "else": "b76"
+  },
+  {
+   "as": "s77",
+   "block": "b75",
+   "position": 0,
+   "op": "require",
+   "condition": {
+    "equal": [
+     {
+      "int": 0
+     },
+     {
+      "int": 1
+     }
+    ]
+   },
+   "exception": 12
+  },
+  {
+   "as": "s78",
+   "block": "b71",
+   "position": 2,
    "op": "require",
    "condition": {
     "equal": [
@@ -1036,7 +1105,7 @@
    "intention": "Escaped value."
   },
   {
-   "as": "s76",
+   "as": "s80",
    "block": "answer__body",
    "position": 7,
    "op": "return",
@@ -1086,7 +1155,7 @@
   },
   {
    "op": "list",
-   "as": "l78",
+   "as": "l82",
    "do": "new",
    "type": "words",
    "args": []
@@ -1097,11 +1166,11 @@
    "position": 0,
    "op": "local",
    "type": "words",
-   "initial": "l78",
+   "initial": "l82",
    "intention": "Words of the request."
   },
   {
-   "as": "s79",
+   "as": "s83",
    "block": "request__body",
    "position": 1,
    "op": "list",
@@ -1117,7 +1186,7 @@
    ]
   },
   {
-   "as": "s80",
+   "as": "s84",
    "block": "request__body",
    "position": 2,
    "op": "list",
@@ -1138,7 +1207,7 @@
    ]
   },
   {
-   "as": "s81",
+   "as": "s85",
    "block": "request__body",
    "position": 3,
    "op": "list",
@@ -1160,7 +1229,7 @@
   },
   {
    "op": "list",
-   "as": "l83",
+   "as": "l87",
    "do": "join",
    "type": "words",
    "args": [
@@ -1178,11 +1247,11 @@
    "position": 4,
    "op": "local",
    "type": 5,
-   "initial": "l83",
+   "initial": "l87",
    "intention": "Request line."
   },
   {
-   "as": "s84",
+   "as": "s88",
    "block": "request__body",
    "position": 5,
    "op": "list",
@@ -1195,7 +1264,7 @@
    ]
   },
   {
-   "as": "s85",
+   "as": "s89",
    "block": "request__body",
    "position": 6,
    "op": "call_inferred",
@@ -1214,7 +1283,7 @@
    ]
   },
   {
-   "as": "s86",
+   "as": "s90",
    "block": "request__body",
    "position": 7,
    "op": "call_inferred",
@@ -1233,7 +1302,7 @@
    ]
   },
   {
-   "as": "s87",
+   "as": "s91",
    "block": "request__body",
    "position": 8,
    "op": "return",
@@ -1284,16 +1353,16 @@
   },
   {
    "op": "node",
-   "as": "b90",
+   "as": "b94",
    "kind": 4
   },
   {
    "op": "node",
-   "as": "b91",
+   "as": "b95",
    "kind": 4
   },
   {
-   "as": "s89",
+   "as": "s93",
    "block": "open__body",
    "position": 1,
    "op": "if",
@@ -1317,12 +1386,12 @@
      }
     ]
    },
-   "then": "b90",
-   "else": "b91"
+   "then": "b94",
+   "else": "b95"
   },
   {
-   "as": "s92",
-   "block": "b90",
+   "as": "s96",
+   "block": "b94",
    "position": 0,
    "op": "assign",
    "variable": "open__program",
@@ -1337,25 +1406,117 @@
    "op": "local",
    "type": 1,
    "initial": {
+    "int": 0
+   },
+   "intention": "The window."
+  },
+  {
+   "op": "node",
+   "as": "b99",
+   "kind": 4
+  },
+  {
+   "op": "node",
+   "as": "b100",
+   "kind": 4
+  },
+  {
+   "as": "s98",
+   "block": "open__body",
+   "position": 3,
+   "op": "try_statement",
+   "body": "b99",
+   "catches": [
+    {
+     "type": 12,
+     "block": "b100"
+    }
+   ]
+  },
+  {
+   "as": "s101",
+   "block": "b99",
+   "position": 0,
+   "op": "assign",
+   "variable": "open__window",
+   "value": {
     "call": "child_start",
     "args": [
      {
       "var": "open__program"
      }
     ]
-   },
-   "intention": "The window."
+   }
   },
   {
-   "as": "s94",
-   "block": "open__body",
+   "as": "s102",
+   "block": "b100",
+   "position": 0,
+   "op": "call_inferred",
+   "function": "error_output",
+   "arguments": [
+    {
+     "value": {
+      "text": "window: cannot start Tcl shell "
+     }
+    }
+   ]
+  },
+  {
+   "as": "s103",
+   "block": "b100",
+   "position": 1,
+   "op": "call_inferred",
+   "function": "error_output",
+   "arguments": [
+    {
+     "value": {
+      "var": "open__program"
+     }
+    }
+   ]
+  },
+  {
+   "as": "s104",
+   "block": "b100",
+   "position": 2,
+   "op": "call_inferred",
+   "function": "error_output",
+   "arguments": [
+    {
+     "value": {
+      "text": "; install Tcl/Tk or set GUBID_TCLSH\n"
+     }
+    }
+   ]
+  },
+  {
+   "as": "s105",
+   "block": "b100",
    "position": 3,
+   "op": "require",
+   "condition": {
+    "equal": [
+     {
+      "int": 0
+     },
+     {
+      "int": 1
+     }
+    ]
+   },
+   "exception": 12
+  },
+  {
+   "as": "s106",
+   "block": "open__body",
+   "position": 4,
    "op": "call_inferred",
    "function": "child_write",
    "arguments": [
     {
      "value": {
-      "text": "if {[catch {package require Tk} problem]} {puts \"error $problem\"; exit 1}\nfconfigure stdin -encoding utf-8 -translation auto\nfconfigure stdout -encoding utf-8 -translation lf\nset gb_events {}\nset gb_waiting 0\nset gb_count 0\nset gb_current {}\narray set gb_widgets {}\nproc gb_escape {value} {string map {\\\\ \\\\\\\\ \\n \\\\n \\t \\\\t \\r \\\\r} $value}\nproc gb_plain {value} {string map {\\\\\\\\ \\\\ \\\\n \\n \\\\t \\t \\\\r \\r} $value}\nproc gb_reply {status value} {puts \"$status [gb_escape $value]\"; flush stdout}\nproc gb_event {name} {\n  global gb_events gb_waiting\n  if {$gb_waiting} {set gb_waiting 0; gb_reply ok $name} else {lappend gb_events $name}\n}\nproc gb_row {} {\n  global gb_count gb_current\n  set gb_current [frame .r[incr gb_count]]\n  pack $gb_current -fill x -padx 6 -pady 3\n}\nproc gb_widget {name} {\n  global gb_widgets\n  if {![info exists gb_widgets($name)]} {error \"no widget named $name\"}\n  return $gb_widgets($name)\n}\nproc gb_add {kind name} {\n  global gb_count gb_current gb_widgets\n  if {[info exists gb_widgets($name)]} {error \"a widget is already named $name\"}\n  if {$gb_current eq {}} gb_row\n  set widget [$kind $gb_current.w[incr gb_count]]\n  set gb_widgets($name) $widget\n  return $widget\n}\nproc gb_fill {widget value} {\n  switch [winfo class $widget] {\n    Entry {$widget delete 0 end; $widget insert 0 $value}\n    Listbox {\n      $widget delete 0 end\n      set lines [split $value \\n]\n      if {[lindex $lines end] eq {}} {set lines [lrange $lines 0 end-1]}\n      foreach line $lines {$widget insert end $line}\n    }\n    default {$widget configure -text $value}\n  }\n}\nproc gb_value {widget} {\n  switch [winfo class $widget] {\n    Entry {return [$widget get]}\n    Listbox {\n      set chosen [$widget curselection]\n      if {$chosen eq {}} {return {}}\n      return [$widget get [lindex $chosen 0]]\n    }\n    default {return [$widget cget -text]}\n  }\n}\nproc gb_do {command name value} {\n  global gb_current gb_events gb_waiting\n  switch $command {\n    title {wm title . $value}\n    row gb_row\n    label {set w [gb_add label $name]; gb_fill $w $value; pack $w -side left}\n    button {set w [gb_add button $name]; gb_fill $w $value; $w configure -command [list gb_event $name]; pack $w -side left -padx 2}\n    entry {set w [gb_add entry $name]; gb_fill $w $value; bind $w <Return> [list gb_event $name]; pack $w -side left -fill x -expand 1}\n    list {\n      set w [gb_add listbox $name]\n      $w configure -height 12 -width 60 -font TkFixedFont -exportselection 0\n      gb_fill $w $value\n      bind $w <<ListboxSelect>> [list gb_event $name]\n      pack [scrollbar $w-bar -command [list $w yview]] -side right -fill y\n      $w configure -yscrollcommand [list $w-bar set]\n      pack $w -side left -fill both -expand 1\n      pack configure $gb_current -fill both -expand 1\n    }\n    get {gb_reply ok [gb_value [gb_widget $name]]; return}\n    set {gb_fill [gb_widget $name] $value}\n    press {gb_widget $name; gb_event $name}\n    select {\n      set w [gb_widget $name]\n      $w selection clear 0 end\n      $w selection set $value\n      gb_event $name\n    }\n    wait {\n      if {[llength $gb_events]} {\n        set event [lindex $gb_events 0]\n        set gb_events [lrange $gb_events 1 end]\n        gb_reply ok $event\n      } else {set gb_waiting 1}\n      return\n    }\n  }\n  update idletasks\n  gb_reply ok {}\n}\nproc gb_request {} {\n  if {[gets stdin line] < 0} {if {[eof stdin]} exit; return}\n  set words {}\n  foreach word [split $line \\t] {lappend words [gb_plain $word]}\n  if {[catch {gb_do {*}$words} problem]} {gb_reply error $problem}\n}\nwm protocol . WM_DELETE_WINDOW {gb_event close}\nif 1 {\n  fileevent stdin readable gb_request\n  gb_reply ok {}\n  vwait forever\n}\n"
+      "text": "if {[catch {package require Tk} problem]} {puts \"fail $problem\"; exit 1}\nfconfigure stdin -encoding utf-8 -translation auto\nfconfigure stdout -encoding utf-8 -translation lf\nset gb_events {}\nset gb_waiting 0\nset gb_count 0\nset gb_current {}\narray set gb_widgets {}\nproc gb_escape {value} {string map {\\\\ \\\\\\\\ \\n \\\\n \\t \\\\t \\r \\\\r} $value}\nproc gb_plain {value} {string map {\\\\\\\\ \\\\ \\\\n \\n \\\\t \\t \\\\r \\r} $value}\nproc gb_reply {status value} {puts \"$status [gb_escape $value]\"; flush stdout}\nproc gb_event {name} {\n  global gb_events gb_waiting\n  if {$gb_waiting} {set gb_waiting 0; gb_reply ok $name} else {lappend gb_events $name}\n}\nproc gb_row {} {\n  global gb_count gb_current\n  set gb_current [frame .r[incr gb_count]]\n  pack $gb_current -fill x -padx 6 -pady 3\n}\nproc gb_widget {name} {\n  global gb_widgets\n  if {![info exists gb_widgets($name)]} {error \"no widget named $name\"}\n  return $gb_widgets($name)\n}\nproc gb_add {kind name} {\n  global gb_count gb_current gb_widgets\n  if {[info exists gb_widgets($name)]} {error \"a widget is already named $name\"}\n  if {$gb_current eq {}} gb_row\n  set widget [$kind $gb_current.w[incr gb_count]]\n  set gb_widgets($name) $widget\n  return $widget\n}\nproc gb_fill {widget value} {\n  switch [winfo class $widget] {\n    Entry {$widget delete 0 end; $widget insert 0 $value}\n    Listbox {\n      $widget delete 0 end\n      set lines [split $value \\n]\n      if {[lindex $lines end] eq {}} {set lines [lrange $lines 0 end-1]}\n      foreach line $lines {$widget insert end $line}\n    }\n    default {$widget configure -text $value}\n  }\n}\nproc gb_value {widget} {\n  switch [winfo class $widget] {\n    Entry {return [$widget get]}\n    Listbox {\n      set chosen [$widget curselection]\n      if {$chosen eq {}} {return {}}\n      return [$widget get [lindex $chosen 0]]\n    }\n    default {return [$widget cget -text]}\n  }\n}\nproc gb_do {command name value} {\n  global gb_current gb_events gb_waiting\n  switch $command {\n    title {wm title . $value}\n    row gb_row\n    label {set w [gb_add label $name]; gb_fill $w $value; pack $w -side left}\n    button {set w [gb_add button $name]; gb_fill $w $value; $w configure -command [list gb_event $name]; pack $w -side left -padx 2}\n    entry {set w [gb_add entry $name]; gb_fill $w $value; bind $w <Return> [list gb_event $name]; pack $w -side left -fill x -expand 1}\n    list {\n      set w [gb_add listbox $name]\n      $w configure -height 12 -width 60 -font TkFixedFont -exportselection 0\n      gb_fill $w $value\n      bind $w <<ListboxSelect>> [list gb_event $name]\n      pack [scrollbar $w-bar -command [list $w yview]] -side right -fill y\n      $w configure -yscrollcommand [list $w-bar set]\n      pack $w -side left -fill both -expand 1\n      pack configure $gb_current -fill both -expand 1\n    }\n    get {gb_reply ok [gb_value [gb_widget $name]]; return}\n    set {gb_fill [gb_widget $name] $value}\n    press {if {$name ne \"close\"} {gb_widget $name}; gb_event $name}\n    select {\n      set w [gb_widget $name]\n      $w selection clear 0 end\n      $w selection set $value\n      gb_event $name\n    }\n    wait {\n      if {[llength $gb_events]} {\n        set event [lindex $gb_events 0]\n        set gb_events [lrange $gb_events 1 end]\n        gb_reply ok $event\n      } else {set gb_waiting 1}\n      return\n    }\n  }\n  update idletasks\n  gb_reply ok {}\n}\nproc gb_request {} {\n  if {[gets stdin line] < 0} {if {[eof stdin]} exit; return}\n  set words {}\n  foreach word [split $line \\t] {lappend words [gb_plain $word]}\n  if {[catch {gb_do {*}$words} problem]} {gb_reply error $problem}\n}\nwm protocol . WM_DELETE_WINDOW {gb_event close}\nif 1 {\n  fileevent stdin readable gb_request\n  gb_reply ok {}\n  vwait forever\n}\n"
      }
     },
     {
@@ -1368,7 +1529,7 @@
   {
    "as": "open__ready",
    "block": "open__body",
-   "position": 4,
+   "position": 5,
    "op": "local",
    "type": 5,
    "initial": {
@@ -1384,7 +1545,7 @@
   {
    "as": "open__reply",
    "block": "open__body",
-   "position": 5,
+   "position": 6,
    "op": "local",
    "type": 5,
    "initial": {
@@ -1407,9 +1568,9 @@
    "intention": "Empty reply."
   },
   {
-   "as": "s97",
+   "as": "s109",
    "block": "open__body",
-   "position": 6,
+   "position": 7,
    "op": "return",
    "ghost": "open__ghost",
    "definition": "open__definition",
@@ -1471,7 +1632,7 @@
    "intention": "Empty reply."
   },
   {
-   "as": "s99",
+   "as": "s111",
    "block": "label__body",
    "position": 1,
    "op": "return",
@@ -1535,7 +1696,7 @@
    "intention": "Empty reply."
   },
   {
-   "as": "s101",
+   "as": "s113",
    "block": "button__body",
    "position": 1,
    "op": "return",
@@ -1599,7 +1760,7 @@
    "intention": "Empty reply."
   },
   {
-   "as": "s103",
+   "as": "s115",
    "block": "entry__body",
    "position": 1,
    "op": "return",
@@ -1663,7 +1824,7 @@
    "intention": "Empty reply."
   },
   {
-   "as": "s105",
+   "as": "s117",
    "block": "list__body",
    "position": 1,
    "op": "return",
@@ -1717,7 +1878,7 @@
    "intention": "Empty reply."
   },
   {
-   "as": "s107",
+   "as": "s119",
    "block": "row__body",
    "position": 1,
    "op": "return",
@@ -1751,7 +1912,7 @@
    "return_argument_intention": "The content."
   },
   {
-   "as": "s108",
+   "as": "s120",
    "block": "get__body",
    "position": 0,
    "op": "return",
@@ -1829,7 +1990,7 @@
    "intention": "Empty reply."
   },
   {
-   "as": "s110",
+   "as": "s122",
    "block": "set__body",
    "position": 1,
    "op": "return",
@@ -1858,7 +2019,7 @@
    "return_argument_intention": "The event."
   },
   {
-   "as": "s111",
+   "as": "s123",
    "block": "wait__body",
    "position": 0,
    "op": "return",
@@ -1952,7 +2113,7 @@
    "intention": "Empty reply."
   },
   {
-   "as": "s114",
+   "as": "s126",
    "block": "select__body",
    "position": 2,
    "op": "return",
@@ -2011,7 +2172,7 @@
    "intention": "Empty reply."
   },
   {
-   "as": "s116",
+   "as": "s128",
    "block": "press__body",
    "position": 1,
    "op": "return",
@@ -2040,7 +2201,7 @@
    "return_argument_intention": "The status."
   },
   {
-   "as": "s117",
+   "as": "s129",
    "block": "close__body",
    "position": 0,
    "op": "return",
