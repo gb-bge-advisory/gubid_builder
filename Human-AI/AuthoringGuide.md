@@ -428,7 +428,11 @@ and returns 1 when a case fails.
 ## Handle an error
 
 Catch what a statement block raises with `try_statement`. It adds its own
-built-ins; `finally` is an optional block that always runs.
+built-ins; `finally` is an optional block that always runs. `catches` needs at
+least one entry, also when there is a `finally`; to only release a list or map
+on every way out, declare it `owned` instead. There is no rethrow: after
+handling, raise the type again, for example
+`{"op": "require", "condition": {"int": 0}, "exception": 10}`.
 
 ```text
 {"op": "try_statement",
@@ -593,7 +597,8 @@ gubid build PROGRAM --name NEW-NAME --library PATH/NAME.library.json
 ```
 
 `library-info` lists each export with its intention, parameter and result types,
-and in `raises` the errors it can raise.
+and in `raises` the errors it can raise. A record type is shown as
+`{"aggregate": [field types], "names": [field names]}`.
 In a batch, `{"op": "library_function", "as": "name", "manifest":
 "PATH/NAME.library.json", "external_id": 1}` imports one export with the
 publisher's intentions; call it like any function (`{"call": "name",

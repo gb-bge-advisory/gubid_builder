@@ -380,6 +380,8 @@ def main(argv=None):
 def _print_batch_result(result, brief):
     if brief:
         result = {key: value for key, value in result.items() if key not in ("nodes", "edges", "shifts")}
+        result["aliases"] = {alias: node for alias, node in result["aliases"].items()
+                             if not alias.startswith("__gubid_")}
     print(json.dumps(result, indent=2))
 
 

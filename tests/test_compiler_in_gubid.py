@@ -862,6 +862,9 @@ class CompilerInGubidTests(unittest.TestCase):
                 {"op": "export", "node": "units", "external_id": 2}])
             gubid("library-build", "shop", "--name", "shop")
             manifest = "build/compiled-data/shop.library.json"
+            described = json.loads(gubid("library-info", manifest))["exports"][1]["parameters"][0]["type"]
+            self.assertEqual(described, {"aggregate": [{"aggregate": ["text", "int64"], "names": ["name", "count"]},
+                                                       "int64"], "names": ["item", "size"]})
             pack = {"op": "library_function", "as": "pack", "manifest": manifest, "external_id": 1,
                     "result_type_as": "box"}
             units = {"op": "library_function", "as": "units", "manifest": manifest, "external_id": 2,
@@ -884,6 +887,16 @@ class CompilerInGubidTests(unittest.TestCase):
             self.assertEqual(done.stdout.strip(), "37", done.stderr)
             self.assertIn("needs one name or null for each parameter",
                           author("short", "executable", [{**units, "parameter_types_as": []}], status=2))
+            set_to = lambda value: [{"op": "assign", "variable": "seen", "value": {"int": value}}]
+            # The names made for the statement are internal, so --brief does not list them.
+            self.assertNotIn("__gubid", author("tidy", "executable", [
+                {"op": "ensure_builtins", "ids": [INT]},
+                {"op": "function", "as": "main", "result_type": INT, "intention": "main", "arguments": [], "body": [
+                    {"op": "local", "as": "seen", "type": INT, "initial": {"int": 0}},
+                    {"op": "try_statement", "body": set_to(1), "catches": [{"type": 10, "block": set_to(2)}],
+                     "finally": set_to(3)},
+                    {"op": "return", "value": {"var": "seen"}}]},
+                {"op": "entry", "node": "main"}]))
             self.assertIn("Only a record, list or map type of a library can be named",
                           author("plain", "executable", [{**units, "external_id": 2, "parameter_types_as": [None],
                                                          "result_type_as": "count"}], status=2))
