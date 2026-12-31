@@ -112,15 +112,15 @@
    {"op": "return", "value": "circle_done"}
   ]},
 
-  {"op": "function", "as": "draw_text", "result_type": 1, "intention": "Draw one line of text with the built-in font; each character is 8 by 8 pixels times scale.", "result_intention": "0.", "arguments": [
+  {"op": "function", "as": "draw_text", "result_type": 1, "intention": "Draw one line of text in the embedded font, its top left corner at (x, y).", "result_intention": "0.", "arguments": [
    {"as": "text_window", "type": 1, "intention": "Window."},
    {"as": "text_x", "type": 1, "intention": "Left."},
    {"as": "text_y", "type": 1, "intention": "Top."},
    {"as": "text_value", "type": 5, "intention": "Text."},
    {"as": "text_color", "type": 1, "intention": "Color 0xRRGGBB."},
-   {"as": "text_scale", "type": 1, "intention": "Magnification, 1 to 64."}
+   {"as": "text_size", "type": 1, "intention": "Pixels of one em, 4 to 256."}
   ], "body": [
-   {"op": "c_call", "as": "text_done", "type": 1, "intention": "Text.", "args": [{"text": "gubid_gfx.h"}, {"text": "SDL3"}, {"text": "gfx_text"}, {"text": "status"}, {"text": "handle:gubid_window"}, {"arg": "text_window"}, {"text": "value"}, {"arg": "text_x"}, {"text": "value"}, {"arg": "text_y"}, {"text": "text"}, {"arg": "text_value"}, {"text": "value"}, {"arg": "text_color"}, {"text": "value"}, {"arg": "text_scale"}]},
+   {"op": "c_call", "as": "text_done", "type": 1, "intention": "Text.", "args": [{"text": "gubid_gfx.h"}, {"text": "SDL3"}, {"text": "gfx_text"}, {"text": "status"}, {"text": "handle:gubid_window"}, {"arg": "text_window"}, {"text": "value"}, {"arg": "text_x"}, {"text": "value"}, {"arg": "text_y"}, {"text": "text"}, {"arg": "text_value"}, {"text": "value"}, {"arg": "text_color"}, {"text": "value"}, {"arg": "text_size"}]},
    {"op": "return", "value": "text_done"}
   ]},
 
@@ -208,6 +208,45 @@
    {"op": "return", "value": "ticks_value"}
   ]},
 
+  {"op": "function", "as": "text_width", "result_type": 1, "intention": "Width that draw_text would use for a line.", "result_intention": "Pixels.", "arguments": [
+   {"as": "measured_text", "type": 5, "intention": "Text."},
+   {"as": "measured_size", "type": 1, "intention": "Pixels of one em, 4 to 256."}
+  ], "body": [
+   {"op": "c_call", "as": "measured", "type": 1, "intention": "Measure.", "args": [{"text": "gubid_gfx.h"}, {"text": "SDL3"}, {"text": "gfx_text_width"}, {"text": "value"}, {"text": "text"}, {"arg": "measured_text"}, {"text": "value"}, {"arg": "measured_size"}]},
+   {"op": "return", "value": "measured"}
+  ]},
+
+  {"op": "function", "as": "line_height", "result_type": 1, "intention": "Height of one line of text, for laying out.", "result_intention": "Pixels.", "arguments": [
+   {"as": "line_size", "type": 1, "intention": "Pixels of one em, 4 to 256."}
+  ], "body": [
+   {"op": "c_call", "as": "line_value", "type": 1, "intention": "Height.", "args": [{"text": "gubid_gfx.h"}, {"text": "SDL3"}, {"text": "gfx_line_height"}, {"text": "value"}, {"text": "value"}, {"arg": "line_size"}]},
+   {"op": "return", "value": "line_value"}
+  ]},
+
+  {"op": "function", "as": "fill_round_rect", "result_type": 1, "intention": "Fill a rectangle with smooth round corners.", "result_intention": "0.", "arguments": [
+   {"as": "round_window", "type": 1, "intention": "Window."},
+   {"as": "round_x", "type": 1, "intention": "Left."},
+   {"as": "round_y", "type": 1, "intention": "Top."},
+   {"as": "round_width", "type": 1, "intention": "Width."},
+   {"as": "round_height", "type": 1, "intention": "Height."},
+   {"as": "round_radius", "type": 1, "intention": "Corner radius, at most half a side."},
+   {"as": "round_color", "type": 1, "intention": "Color 0xRRGGBB."}
+  ], "body": [
+   {"op": "c_call", "as": "round_done", "type": 1, "intention": "Fill.", "args": [{"text": "gubid_gfx.h"}, {"text": "SDL3"}, {"text": "gfx_fill_round_rect"}, {"text": "status"}, {"text": "handle:gubid_window"}, {"arg": "round_window"}, {"text": "value"}, {"arg": "round_x"}, {"text": "value"}, {"arg": "round_y"}, {"text": "value"}, {"arg": "round_width"}, {"text": "value"}, {"arg": "round_height"}, {"text": "value"}, {"arg": "round_radius"}, {"text": "value"}, {"arg": "round_color"}]},
+   {"op": "return", "value": "round_done"}
+  ]},
+
+  {"op": "function", "as": "clip", "result_type": 1, "intention": "Keep drawing inside a rectangle, for scrolling views and widgets.", "result_intention": "0.", "arguments": [
+   {"as": "clip_window", "type": 1, "intention": "Window."},
+   {"as": "clip_x", "type": 1, "intention": "Left."},
+   {"as": "clip_y", "type": 1, "intention": "Top."},
+   {"as": "clip_width", "type": 1, "intention": "Width; negative removes the limit."},
+   {"as": "clip_height", "type": 1, "intention": "Height."}
+  ], "body": [
+   {"op": "c_call", "as": "clip_done", "type": 1, "intention": "Clip.", "args": [{"text": "gubid_gfx.h"}, {"text": "SDL3"}, {"text": "gfx_clip"}, {"text": "status"}, {"text": "handle:gubid_window"}, {"arg": "clip_window"}, {"text": "value"}, {"arg": "clip_x"}, {"text": "value"}, {"arg": "clip_y"}, {"text": "value"}, {"arg": "clip_width"}, {"text": "value"}, {"arg": "clip_height"}]},
+   {"op": "return", "value": "clip_done"}
+  ]},
+
   {"op": "export", "node": "open", "external_id": 1},
   {"op": "export", "node": "close", "external_id": 2},
   {"op": "export", "node": "next_event", "external_id": 3},
@@ -228,6 +267,10 @@
   {"op": "export", "node": "image_height", "external_id": 18},
   {"op": "export", "node": "draw_image", "external_id": 19},
   {"op": "export", "node": "free_image", "external_id": 20},
-  {"op": "export", "node": "ticks", "external_id": 21}
+  {"op": "export", "node": "ticks", "external_id": 21},
+  {"op": "export", "node": "text_width", "external_id": 22},
+  {"op": "export", "node": "line_height", "external_id": 23},
+  {"op": "export", "node": "fill_round_rect", "external_id": 24},
+  {"op": "export", "node": "clip", "external_id": 25}
  ]
 }

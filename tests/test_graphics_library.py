@@ -24,7 +24,8 @@ AR = shutil.which("ar")
 MANIFEST = "out/compiled-data/graphics.library.json"
 EXPORTS = ("open", "close", "next_event", "post_event", "clear", "fill_rect", "draw_rect", "line",
            "fill_circle", "draw_text", "present", "width", "height", "pixel", "save_png", "load_png",
-           "image_width", "image_height", "draw_image", "free_image", "ticks")
+           "image_width", "image_height", "draw_image", "free_image", "ticks", "text_width",
+           "line_height", "fill_round_rect", "clip")
 FIELDS = ("kind", "x", "y", "button", "key")
 RED, GREEN, BLUE, WHITE, YELLOW = 0xFF0000, 0x00FF00, 0x0000FF, 0xFFFFFF, 0xFFFF00
 PROBE = """#include <SDL3/SDL.h>
@@ -105,7 +106,7 @@ def client():
     do(call("draw_rect", window, number(40), number(10), number(10), number(10), number(GREEN)))
     do(call("line", window, number(0), number(50), number(199), number(50), number(BLUE)))
     do(call("fill_circle", window, number(100), number(80), number(10), number(WHITE)))
-    do(call("draw_text", window, number(120), number(10), {"text": "HI"}, number(YELLOW), number(2)))
+    do(call("draw_text", window, number(120), number(10), {"text": "HÉ"}, number(YELLOW), number(16)))
     for x, y in ((0, 0), (10, 10), (29, 29), (30, 30), (40, 10), (45, 15), (100, 50),
                  (100, 70), (100, 90), (110, 80), (100, 69), (108, 72), (200, 0)):
         show(call("pixel", window, number(x), number(y)))
@@ -121,6 +122,18 @@ def client():
     do(call("present", window))
     do(call("free_image", image))
 
+    for value in (call("text_width", {"text": ""}, number(16)), call("text_width", {"text": "i"}, number(16)),
+                  call("text_width", {"text": "W"}, number(16)), call("line_height", number(16))):
+        show(value)
+    do(call("clear", window, number(0)))
+    do(call("clip", window, number(0), number(0), number(50), number(50)))
+    do(call("fill_round_rect", window, number(20), number(20), number(80), number(40), number(10),
+            number(WHITE)))
+    for x, y in ((20, 20), (30, 30), (20, 35), (49, 49), (60, 30)):
+        show(call("pixel", window, number(x), number(y)))
+    do(call("clip", window, number(0), number(0), number(-1), number(0)))
+    do(call("fill_rect", window, number(60), number(30), number(1), number(1), number(RED)))
+    show(call("pixel", window, number(60), number(30)))
     # Events of creating the window come first.
     drained = local("drained", call("next_event", window, number(0)), "event")
     statements.append({"op": "while", "as": "drain", "condition": {"not_equal": [field(drained, "kind"), number(0)]},
@@ -186,7 +199,12 @@ class GraphicsLibraryTests(unittest.TestCase):
             drawn = [0, RED, RED, 0, GREEN, 0, BLUE, WHITE, WHITE, WHITE, 0, 0, -1]
             self.assertEqual(out[:13], [str(value) for value in drawn])
             self.assertEqual(out[13:18], ["200", "100", "200", "100", str(RED)])
-            events = out[18:-1]
+            empty, narrow, wide, height = map(int, out[18:22])
+            self.assertEqual((empty, height), (0, 20))
+            self.assertLess(narrow, wide)
+            # A round corner is empty; the clip keeps the right part of the rectangle dark.
+            self.assertEqual(out[22:28], [str(value) for value in (0, WHITE, WHITE, WHITE, 0, RED)])
+            events = out[28:-1]
             expected = []
             for kind, x, y, button, key in (*posted, (0, 0, 0, 0, "")):
                 expected += [str(kind), str(x), str(y), str(button), key]
@@ -194,8 +212,13 @@ class GraphicsLibraryTests(unittest.TestCase):
             self.assertEqual(out[-1], "20")
             rows = png_pixels(Path(directory, "shot.png"))
             self.assertEqual((len(rows[0]), len(rows), rows[15][15], rows[50][3]), (200, 100, RED, BLUE))
-            letters = {value for row in rows[10:26] for value in row[120:152]}
-            self.assertEqual(letters, {0, YELLOW})
+            letters = {value for row in rows[10:30] for value in row[120:150]}
+            # Smooth yellow on black: full color inside the strokes, shades at their edges.
+            self.assertIn(YELLOW, letters)
+            self.assertGreater(len(letters), 2)
+            self.assertTrue(all(value & 255 == 0 and value >> 16 == value >> 8 & 255 for value in letters))
+            accent = [value for row in rows[8:14] for value in row[128:150]]
+            self.assertTrue(any(accent), "the accent of É is drawn above the letters")
 
             done = run("twice", twice())
             self.assertEqual(done.returncode, 1)

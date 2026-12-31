@@ -51,3 +51,5 @@ Each stage is usable on its own and ends with a fresh-agent trial.
 Stage 1 is built: [libraries/graphics.json](../libraries/graphics.json) on
 `libraries/gubid_gfx.h` (SDL3 3.4 or newer), checked without a screen in CI on
 Linux, Windows and macOS. Its fresh-agent trial (a bar chart viewer) passed.
+Text uses an embedded subset of Inter, drawn by stb_truetype; rounded
+rectangles and clipping are ready for the widgets of stage 2.

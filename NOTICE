@@ -1,2 +1,7 @@
 GUBID
 Copyright 2026 The GUBID authors from BGE Advisory
+
+The graphics library includes:
+- stb_truetype by Sean Barrett (libraries/stb_truetype.h), public domain or MIT;
+- a subset of the Inter font (libraries/gubid_font.h), Copyright (c) 2016 The
+  Inter Project Authors, SIL Open Font License 1.1, whose text is in that file.

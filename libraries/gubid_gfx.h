@@ -17,6 +17,25 @@
 #error "The graphics library needs SDL 3.4 or newer"
 #endif
 
+/* Text is drawn by stb_truetype (public domain), on SDL so that no math library is linked. */
+#define STBTT_STATIC
+#define STBTT_ifloor(x) ((int)SDL_floor(x))
+#define STBTT_iceil(x) ((int)SDL_ceil(x))
+#define STBTT_sqrt(x) SDL_sqrt(x)
+#define STBTT_pow(x, y) SDL_pow(x, y)
+#define STBTT_fmod(x, y) SDL_fmod(x, y)
+#define STBTT_cos(x) SDL_cos(x)
+#define STBTT_acos(x) SDL_acos(x)
+#define STBTT_fabs(x) SDL_fabs(x)
+#define STBTT_malloc(x, u) ((void)(u), SDL_malloc(x))
+#define STBTT_free(x, u) ((void)(u), SDL_free(x))
+#define STB_TRUETYPE_IMPLEMENTATION
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wunused-function"
+#include "stb_truetype.h"
+#pragma GCC diagnostic pop
+#include "gubid_font.h"
+
 enum {
     GFX_NONE, GFX_CLOSE, GFX_KEY_DOWN, GFX_KEY_UP, GFX_TEXT, GFX_MOUSE_MOVE,
     GFX_MOUSE_DOWN, GFX_MOUSE_UP, GFX_WHEEL, GFX_RESIZE
@@ -34,7 +53,16 @@ typedef struct gubid_image {
     int width, height, window_number;
 } gubid_image;
 
+/* A rendered character of one size: white, colored when drawn. */
+typedef struct gfx_glyph {
+    Uint32 code;
+    int size, x, y, width, height;
+    SDL_Texture *texture;
+} gfx_glyph;
+
 /* One window per program for now, so that every event belongs to it. */
+static gfx_glyph gfx_glyphs[1024];
+static stbtt_fontinfo gfx_font;
 static gubid_window gfx_window;
 static int gfx_open_count;
 static int gfx_window_number;
@@ -43,6 +71,7 @@ static inline gubid_window *gfx_open(const char *title, int64_t width, int64_t h
     if (gfx_open_count || width < 1 || width > 16384 || height < 1 || height > 16384) return NULL;
     if (!SDL_Init(SDL_INIT_VIDEO)) return NULL;
     memset(&gfx_window, 0, sizeof(gfx_window));
+    memset(gfx_glyphs, 0, sizeof(gfx_glyphs)); /* The old textures went with their renderer. */
     if (!SDL_CreateWindowAndRenderer(title, (int)width, (int)height, SDL_WINDOW_RESIZABLE,
                                      &gfx_window.window, &gfx_window.renderer)) {
         SDL_Quit();
@@ -254,15 +283,141 @@ static inline int gfx_fill_circle(gubid_window *w, int64_t x, int64_t y, int64_t
     return 0;
 }
 
-/* SDL's built-in 8x8 font, magnified by a whole factor. */
+static inline const stbtt_fontinfo *gfx_get_font(void) {
+    if (!gfx_font.data) stbtt_InitFont(&gfx_font, gubid_font_data, 0);
+    return &gfx_font;
+}
+
+/* The pixels of one em, limited to what can be drawn. */
+static inline int gfx_size(int64_t size) { return size < 4 ? 4 : size > 256 ? 256 : (int)size; }
+
+static inline float gfx_scale(int64_t size) {
+    return stbtt_ScaleForMappingEmToPixels(gfx_get_font(), (float)gfx_size(size));
+}
+
+static inline int64_t gfx_line_height(int64_t size) {
+    int ascent, descent, gap;
+    stbtt_GetFontVMetrics(gfx_get_font(), &ascent, &descent, &gap);
+    return (int64_t)SDL_ceilf((float)(ascent - descent + gap) * gfx_scale(size));
+}
+
+static inline gfx_glyph *gfx_load_glyph(gubid_window *w, Uint32 code, int size) {
+    gfx_glyph *glyph = &gfx_glyphs[(code * 31u + (Uint32)size) % SDL_arraysize(gfx_glyphs)];
+    if (glyph->size == size && glyph->code == code) return glyph;
+    if (glyph->texture) SDL_DestroyTexture(glyph->texture);
+    memset(glyph, 0, sizeof(*glyph));
+    float scale = gfx_scale(size);
+    int width = 0, height = 0, x = 0, y = 0;
+    unsigned char *coverage =
+        stbtt_GetCodepointBitmap(gfx_get_font(), 0, scale, (int)code, &width, &height, &x, &y);
+    if (coverage && width > 0 && height > 0) {
+        SDL_Surface *surface = SDL_CreateSurface(width, height, SDL_PIXELFORMAT_ARGB8888);
+        if (surface) {
+            for (int row = 0; row < height; row++) {
+                Uint32 *pixels = (Uint32 *)((Uint8 *)surface->pixels + row * surface->pitch);
+                for (int column = 0; column < width; column++)
+                    pixels[column] = (Uint32)coverage[row * width + column] << 24 | 0xFFFFFF;
+            }
+            glyph->texture = SDL_CreateTextureFromSurface(w->renderer, surface);
+            SDL_DestroySurface(surface);
+        }
+        if (!glyph->texture) {
+            stbtt_FreeBitmap(coverage, NULL);
+            return NULL;
+        }
+    }
+    if (coverage) stbtt_FreeBitmap(coverage, NULL);
+    glyph->code = code;
+    glyph->size = size;
+    glyph->x = x;
+    glyph->y = y;
+    glyph->width = width;
+    glyph->height = height;
+    return glyph;
+}
+
+/* Walks one line of text; draws it when `w` is not NULL. Returns its width in pixels. */
+static inline int gfx_walk_text(gubid_window *w, int64_t x, int64_t y, const char *text,
+                                int64_t color, int64_t size, int64_t *width) {
+    const stbtt_fontinfo *font = gfx_get_font();
+    float scale = gfx_scale(size), pen = 0;
+    int ascent, descent, gap;
+    stbtt_GetFontVMetrics(font, &ascent, &descent, &gap);
+    int baseline = (int)SDL_roundf((float)ascent * scale);
+    Uint32 code = SDL_StepUTF8(&text, NULL), next;
+    for (; code; code = next) {
+        next = SDL_StepUTF8(&text, NULL);
+        if (w) {
+            gfx_glyph *glyph = gfx_load_glyph(w, code, gfx_size(size));
+            if (!glyph) return 1;
+            if (glyph->texture) {
+                SDL_FRect target = {(float)(x + (int64_t)SDL_roundf(pen) + glyph->x),
+                                    (float)(y + baseline + glyph->y),
+                                    (float)glyph->width, (float)glyph->height};
+                SDL_SetTextureColorMod(glyph->texture, (Uint8)(color >> 16), (Uint8)(color >> 8),
+                                       (Uint8)color);
+                if (!SDL_RenderTexture(w->renderer, glyph->texture, NULL, &target)) return 1;
+            }
+        }
+        int advance, bearing;
+        stbtt_GetCodepointHMetrics(font, (int)code, &advance, &bearing);
+        pen += (float)advance * scale;
+        if (next) pen += (float)stbtt_GetCodepointKernAdvance(font, (int)code, (int)next) * scale;
+    }
+    *width = (int64_t)SDL_ceilf(pen);
+    return 0;
+}
+
+/* One line of text with its top left corner at (x, y); `size` is the pixels of one em. */
 static inline int gfx_text(gubid_window *w, int64_t x, int64_t y, const char *text,
-                           int64_t color, int64_t scale) {
-    if (scale < 1 || scale > 64 || gfx_color(w, color)) return 1;
-    float factor = (float)scale;
-    SDL_SetRenderScale(w->renderer, factor, factor);
-    bool drawn = SDL_RenderDebugText(w->renderer, (float)x / factor, (float)y / factor, text);
-    SDL_SetRenderScale(w->renderer, 1, 1);
-    return !drawn;
+                           int64_t color, int64_t size) {
+    int64_t width;
+    return gfx_walk_text(w, x, y, text, color, size, &width);
+}
+
+static inline int64_t gfx_text_width(const char *text, int64_t size) {
+    int64_t width = 0;
+    gfx_walk_text(NULL, 0, 0, text, 0, size, &width);
+    return width;
+}
+
+/* Only draws inside the rectangle until the next call; a negative width removes the limit. */
+static inline int gfx_clip(gubid_window *w, int64_t x, int64_t y, int64_t width, int64_t height) {
+    SDL_Rect area = {(int)x, (int)y, (int)width, height > 0 ? (int)height : 0};
+    return !SDL_SetRenderClipRect(w->renderer, width < 0 ? NULL : &area);
+}
+
+/* A filled rectangle with round, smooth corners. */
+static inline int gfx_fill_round_rect(gubid_window *w, int64_t x, int64_t y, int64_t width,
+                                      int64_t height, int64_t radius, int64_t color) {
+    if (width <= 0 || height <= 0) return 0;
+    if (radius > width / 2) radius = width / 2;
+    if (radius > height / 2) radius = height / 2;
+    if (radius < 0) radius = 0;
+    if (gfx_fill_rect(w, x + radius, y, width - 2 * radius, height, color) ||
+        gfx_fill_rect(w, x, y + radius, radius, height - 2 * radius, color) ||
+        gfx_fill_rect(w, x + width - radius, y + radius, radius, height - 2 * radius, color))
+        return 1;
+    SDL_SetRenderDrawBlendMode(w->renderer, SDL_BLENDMODE_BLEND);
+    int failed = 0;
+    for (int64_t row = 0; row < radius && !failed; row++) {
+        for (int64_t column = 0; column < radius; column++) {
+            float dx = (float)(radius - column) - 0.5f, dy = (float)(radius - row) - 0.5f;
+            float inside = (float)radius - SDL_sqrtf(dx * dx + dy * dy) + 0.5f;
+            if (inside <= 0) continue;
+            Uint8 alpha = inside >= 1 ? 255 : (Uint8)(inside * 255);
+            float left = (float)(x + column), right = (float)(x + width - 1 - column);
+            float top = (float)(y + row), bottom = (float)(y + height - 1 - row);
+            failed = !SDL_SetRenderDrawColor(w->renderer, (Uint8)(color >> 16), (Uint8)(color >> 8),
+                                             (Uint8)color, alpha) ||
+                     !SDL_RenderPoint(w->renderer, left, top) || !SDL_RenderPoint(w->renderer, right, top) ||
+                     !SDL_RenderPoint(w->renderer, left, bottom) ||
+                     !SDL_RenderPoint(w->renderer, right, bottom);
+            if (failed) break;
+        }
+    }
+    SDL_SetRenderDrawBlendMode(w->renderer, SDL_BLENDMODE_NONE);
+    return failed;
 }
 
 static inline int gfx_present(gubid_window *w) { return !SDL_RenderPresent(w->renderer); }

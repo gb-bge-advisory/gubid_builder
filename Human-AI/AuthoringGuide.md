@@ -1276,7 +1276,7 @@ gubid library-build graphics-source --name graphics
 | 6, 7 | `fill_rect`, `draw_rect(window, x, y, width, height, color)` |
 | 8 | `line(window, x1, y1, x2, y2, color)` |
 | 9 | `fill_circle(window, x, y, radius, color)` |
-| 10 | `draw_text(window, x, y, text, color, scale)` the built-in 8x8 font, magnified `scale` times |
+| 10 | `draw_text(window, x, y, text, color, size)` one line in the embedded Inter font, top left at (x, y); `size` is the pixels of one em, such as 14 |
 | 11 | `present(window)` show what was drawn |
 | 12, 13 | `width(window)`, `height(window)` |
 | 14 | `pixel(window, x, y) -> int64` the color drawn there, -1 outside |
@@ -1286,6 +1286,13 @@ gubid library-build graphics-source --name graphics
 | 19 | `draw_image(window, image, x, y, width, height)` |
 | 20 | `free_image(image)` |
 | 21 | `ticks() -> int64` milliseconds since SDL started |
+| 22 | `text_width(text, size) -> int64` pixels `draw_text` would use |
+| 23 | `line_height(size) -> int64` pixels from one line to the next |
+| 24 | `fill_round_rect(window, x, y, width, height, radius, color)` smooth round corners |
+| 25 | `clip(window, x, y, width, height)` draw only inside; a negative width removes the limit |
+
+The font covers Latin, Greek, Cyrillic, currency signs, arrows and common
+symbols (Inter, SIL Open Font License, embedded in `gubid_font.h`).
 
 Colors are `0xRRGGBB` integers. Call `pixel` and `save_png` after drawing and
 before `present`. An event is a record `kind, x, y, button, key` (`key` is
