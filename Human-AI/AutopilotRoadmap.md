@@ -84,13 +84,14 @@ The items above are done. Next, one verified step at a time, each challenged by
 2. Done: dates for data analysis, the `dates` library (date, datetime and
    timestamp as `int64`, parsing, formatting, calendar arithmetic). Add core
    types only if that proves unclear or unsafe.
-3. A binary serialization library (like Python's `pickle`, but reading a file
-   never runs code). Use it as a fresh-agent trial: several agents write it,
-   keep the best acceptable result, and tell the user whether it was harder in
-   GUBID than in Python.
+3. Done: the binary serialization library `pack` (like Python's `pickle`, but
+   reading a file never runs code), taken from a two-agent trial. It was clearly
+   harder to write in GUBID than in Python (4 to 20 times more tool calls, 5 to
+   6 times more text), though the result ran about 4 times faster.
 4. Function values across library boundaries, needed for callbacks.
 5. Named time zones with summer time in the `dates` library (the user's choice),
-   reading the standard zone files (TZif) written in GUBID.
+   reading the standard zone files (TZif) written in GUBID. The release ships
+   the compiled zone files for Windows (user's choice).
 6. A data analysis library (like pandas) on the table and array libraries:
    typed columns (text, integer, number, date, datetime, timestamp, missing
    values), select, filter, sort, group, aggregate, join, reading and saving

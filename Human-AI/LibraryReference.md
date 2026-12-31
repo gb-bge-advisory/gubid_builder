@@ -114,6 +114,7 @@ catches them by ID, and `6` catches any.
 | 26 | `(int64, int64) -> int64` | Return the caller value noted on an unchanged byte buffer for one of four kinds, or zero; a write clears notes, and a 4096-byte page recalls notes made on identical content. | `16` bounds |
 | 27 | `(int64, int64, int64) -> int64` | Note a caller value derived only from a byte buffer's current content. | `16` bounds, `18` numeric_range |
 | 28 | `(int64, int64) -> int64` | Read a nonnegative little-endian int64 at a checked byte-buffer offset. | `16` bounds, `17` binary_format |
+| 29 | `(int64, int64, int64) -> bytes` | Copy a checked byte-buffer range into new immutable bytes. | `13` allocation, `16` bounds |
 
 ## Library 7 (`int64-vector.json`)
 

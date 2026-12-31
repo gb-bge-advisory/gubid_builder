@@ -23,9 +23,13 @@ evaluate their second value only when the first does not decide the result.
 `equal` compares int64 values; text and bytes have their own comparison
 functions.
 
-Every function body ends with `return`, after any `if`, `while` or `match`; a
-`return` inside one of those does not end the function's body, so set a local
-and return it last.
+Every function body ends with `return`, after any `if`, `while` or `match`. A
+`return` inside one of those leaves the function at once, but it does not replace
+the final one.
+
+`bit_shift_right` fills with zero bits (`bit_shift_right_arithmetic` keeps the
+sign), bits shifted out by `bit_shift_left` are dropped without an overflow
+error, and a shift count outside 0-63 raises `numeric_range`.
 
 ## Read a program
 
@@ -949,6 +953,32 @@ decimals. Years run from 1 to 9999. Text or parts that are no date raise
 `numeric_range` (18). Named time zones and summer time are not known.
 To read a timestamp in the calendar of an offset, add `offset * 60000000` and
 use it as a datetime.
+
+## Save values as bytes
+
+Build [libraries/pack.json](../libraries/pack.json) with `--name pack`. It
+writes a tree of nulls, booleans, integers, floats, texts, bytes, lists and
+maps with text keys into one `bytes` value and reads it back, like a small
+binary JSON. Reading checks all the data first and never crashes on damaged
+input. Write the result to a file with library 6.
+
+| Operation | Function |
+|---|---|
+| 1 | `pack_start()` a writer handle |
+| 2-7 | `pack_null(w)`, `pack_bool(w, 0 or 1)`, `pack_int(w, n)`, `pack_float(w, x)`, `pack_text(w, t)`, `pack_bytes(w, b)` |
+| 8, 9 | `pack_list(w, count)`, `pack_map(w, count)`: the next `count` values are the items (for a map, `count` pairs of a text key and a value) |
+| 10 | `pack_finish(w) -> bytes` releases the writer; an incomplete list or map raises `binary_format` |
+| 11 | `unpack_start(data) -> reader`; damaged data raises `binary_format` (17) |
+| 12 | `next_kind(r)`: 0 end, 1 null, 2 bool, 3 int, 4 float, 5 text, 6 bytes, 7 list, 8 map |
+| 13-18 | `unpack_null`, `unpack_bool`, `unpack_int`, `unpack_float`, `unpack_text`, `unpack_bytes`; another kind raises `binary_format` |
+| 19, 20 | `unpack_list(r)`, `unpack_map(r)` return the count; then read the items |
+| 21, 22 | `unpack_skip(r)` skips one whole value, `unpack_finish(r)` releases the reader |
+
+A library that collects output in a byte buffer (library 6 operations 10-20)
+can turn a range of it into `bytes` with 6:29 `(buffer, start, count)`. Every
+`bytes` value an operation creates is kept until its thread or program ends, so
+collect many small pieces in a byte buffer instead of concatenating them one by
+one.
 
 ## Compute with numerical arrays
 

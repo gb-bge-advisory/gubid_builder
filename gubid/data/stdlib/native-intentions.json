@@ -133,7 +133,8 @@
     "25": "Discover a regular journal alongside the locked database and lock it the same way, or return zero if absent.",
     "26": "Return the caller value noted on an unchanged byte buffer for one of four kinds, or zero; a write clears notes, and a 4096-byte page recalls notes made on identical content.",
     "27": "Note a caller value derived only from a byte buffer's current content.",
-    "28": "Read a nonnegative little-endian int64 at a checked byte-buffer offset."
+    "28": "Read a nonnegative little-endian int64 at a checked byte-buffer offset.",
+    "29": "Copy a checked byte-buffer range into new immutable bytes."
   },
   "8": {
     "1": "Request synchronization of a directory's entries, or report that the platform is unsupported.",

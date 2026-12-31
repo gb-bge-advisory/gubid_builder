@@ -17,5 +17,6 @@
   {"external_id": 25, "label": "open_locked_journal", "parameters": ["int64", "text", "text", "text"], "result": "int64", "throws": [10, 12, 13, 14, 16, 18]},
   {"external_id": 26, "label": "buffer_note", "parameters": ["int64", "int64"], "result": "int64", "throws": [16]},
   {"external_id": 27, "label": "buffer_set_note", "parameters": ["int64", "int64", "int64"], "result": "int64", "throws": [16, 18]},
-  {"external_id": 28, "label": "buffer_get_int64le", "parameters": ["int64", "int64"], "result": "int64", "throws": [16, 17]}
+  {"external_id": 28, "label": "buffer_get_int64le", "parameters": ["int64", "int64"], "result": "int64", "throws": [16, 17]},
+  {"external_id": 29, "label": "buffer_to_bytes", "parameters": ["int64", "int64", "int64"], "result": "bytes", "throws": [13, 16]}
 ]

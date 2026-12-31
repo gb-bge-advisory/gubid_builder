@@ -1,0 +1,28 @@
+{"cases": [
+ {"name": "byte buffer range becomes bytes", "output": "0700\n\nbounds\n",
+  "batch": {"format": "gubid-graph-batch", "version": 1, "profile": "executable", "semantic": true, "operations": [
+   {"op": "ensure_builtins", "ids": [1, 5, 15, 16]},
+   {"op": "standard_function", "as": "say", "library_id": 84, "external_id": 3, "parameters": ["Text."], "result": "Bytes written."},
+   {"op": "standard_function", "as": "hex", "library_id": 3, "external_id": 2, "parameters": ["Bytes."], "result": "Hex."},
+   {"op": "standard_function", "as": "make", "library_id": 6, "external_id": 10, "parameters": ["Length."], "result": "Handle."},
+   {"op": "standard_function", "as": "put", "library_id": 6, "external_id": 13, "parameters": ["Handle.", "Index.", "Value."], "result": "0."},
+   {"op": "standard_function", "as": "copy", "library_id": 6, "external_id": 29, "parameters": ["Handle.", "Start.", "Count."], "result": "Bytes."},
+   {"op": "function", "as": "show", "result_type": 1, "intention": "Write a range as hex.", "result_intention": "0.",
+    "arguments": [{"as": "sh_h", "type": 1, "intention": "Buffer."}, {"as": "sh_at", "type": 1, "intention": "Start."}, {"as": "sh_n", "type": 1, "intention": "Count."}],
+    "body": [
+     {"op": "call_inferred", "function": "say", "arguments": [{"value": {"call": "hex", "args": [{"call": "copy", "args": [{"arg": "sh_h"}, {"arg": "sh_at"}, {"arg": "sh_n"}]}]}}]},
+     {"op": "call_inferred", "function": "say", "arguments": [{"value": {"text": "\n"}}]},
+     {"op": "return", "value": {"int": 0}}]},
+   {"op": "function", "as": "main", "result_type": 1, "intention": "Copy ranges.", "result_intention": "0.", "arguments": [], "body": [
+     {"op": "local", "as": "buffer", "type": 1, "initial": {"call": "make", "args": [{"int": 3}]}, "intention": "Buffer."},
+     {"op": "call_inferred", "function": "put", "arguments": [{"value": {"var": "buffer"}}, {"value": {"int": 1}}, {"value": {"int": 7}}]},
+     {"op": "call_inferred", "function": "show", "arguments": [{"value": {"var": "buffer"}}, {"value": {"int": 1}}, {"value": {"int": 2}}]},
+     {"op": "call_inferred", "function": "show", "arguments": [{"value": {"var": "buffer"}}, {"value": {"int": 3}}, {"value": {"int": 0}}]},
+     {"op": "try_statement", "body": [
+       {"op": "call_inferred", "function": "show", "arguments": [{"value": {"var": "buffer"}}, {"value": {"int": 2}}, {"value": {"int": 2}}]}],
+      "catches": [{"type": 16, "block": [
+       {"op": "call_inferred", "function": "say", "arguments": [{"value": {"text": "bounds\n"}}]}]}]},
+     {"op": "return", "value": {"int": 0}}]},
+   {"op": "entry", "node": "main"}
+  ]}}
+]}

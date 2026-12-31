@@ -705,6 +705,22 @@ int64_t gubid_lib_6_fn_28(int64_t buffer, int64_t offset, int64_t *result) {
     return 0;
 }
 
+int64_t gubid_lib_6_fn_29(int64_t buffer, int64_t start, int64_t count, gubid_bytes *result) {
+    byte_buffer *item = find_buffer(buffer);
+    if (!buffer_range(item, start, count)) return BOUNDS;
+    allocation *allocation = malloc(sizeof(*allocation));
+    if (!allocation) return ALLOCATION;
+    unsigned char *data = malloc(count ? (size_t)count : 1);
+    if (!data) { free(allocation); return ALLOCATION; }
+    if (count) memcpy(data, item->data + (size_t)start, (size_t)count);
+    allocation->data = data;
+    allocation->next = allocations;
+    allocations = allocation;
+    result->data = data;
+    result->length = (size_t)count;
+    return 0;
+}
+
 int64_t gubid_lib_6_fn_21(int64_t id, int64_t *result) {
     file_handle *item = find(id);
     if (!item) return BOUNDS;
