@@ -17,7 +17,7 @@ MANIFEST = "out/compiled-data/widgets.library.json"
 EXPORTS = ("new_ui", "close_ui", "column", "row", "grid", "label", "button", "field", "checkbox",
            "listbox", "get_text", "set_text", "get_value", "set_value", "set_items", "set_enabled",
            "set_visible", "set_stretch", "draw", "handle", "run", "quit", "bounds", "set_theme", "win",
-           "get_focus", "set_focus")
+           "get_focus", "set_focus", "save_picture")
 TYPED = {"new_ui": {"result_type_as": "ui"}, "handle": {"parameter_types_as": [None, "event"]},
          "button": {"parameter_types_as": [None, None, None, "action"]},
          "listbox": {"parameter_types_as": [None, None, "words", None]}}
@@ -219,10 +219,23 @@ def client():
     program.do(call("set_visible", ui, status, number(0)))
     program.show(call("bounds", ui, name, number(1)))
     program.do(call("set_theme", ui, number(1)))
-    program.do(call("draw", ui))
-    program.do(call("save_png", window, {"text": "dark.png"}))
+    program.do(call("save_picture", ui, {"text": "dark.png"}))
     program.show(click(var("w_bye")))
     program.do(call("close_ui", ui))
+
+    # A window too small for its widgets: fields and lists give way, nothing leaves it.
+    small = program.local("small", call("new_ui", {"text": "Small"}, number(360), number(120)), "ui")
+    wide = program.local("w_wide", call("row", small, number(0)))
+    cramped = [program.local(f"w_c{index}", value) for index, value in enumerate((
+        call("label", small, wide, {"text": "Name"}), call("field", small, wide, {"text": ""}, "on_pick_value"),
+        call("label", small, wide, {"text": "Quantity"}), call("field", small, wide, {"text": ""}, "on_pick_value"),
+        call("button", small, wide, {"text": "Add"}, "on_pick_value"),
+        call("listbox", small, number(0), words, "on_pick_value")))]
+    program.do(call("draw", small))
+    for id_ in cramped:
+        for which in range(4):
+            program.show(call("bounds", small, id_, number(which)))
+    program.do(call("close_ui", small))
     return program.finish(), list(ids)
 
 
@@ -247,6 +260,13 @@ class WidgetsLibraryTests(unittest.TestCase):
             workspace.apply("app", batch)
             output = workspace.run_program("app", [MANIFEST, GRAPHICS])
             lines = output.splitlines()
+            cramped = [tuple(map(int, lines[at:at + 4])) for at in range(len(lines) - 24, len(lines), 4)]
+            lines = lines[:-24]
+            for x, y, width, height in cramped:
+                self.assertTrue(width > 0 and height > 0 and x + width <= 360 and y + height <= 120, cramped)
+            for left, right in zip(cramped[:4], cramped[1:5]):
+                self.assertLessEqual(left[0] + left[2], right[0], cramped)
+            self.assertEqual(cramped[4][2], 63, "the button keeps its natural width")
             count = len(names) * 4
             bounds = {name: tuple(map(int, lines[at * 4:at * 4 + 4])) for at, name in enumerate(names)}
             status, name, greet, row, dark, listed, _, bye = (bounds[key] for key in names)

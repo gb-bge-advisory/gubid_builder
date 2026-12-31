@@ -26,8 +26,7 @@
   {"op": "library_function", "as": "run_ui", "manifest": "build/compiled-data/widgets.library.json", "external_id": 21},
   {"op": "library_function", "as": "quit", "manifest": "build/compiled-data/widgets.library.json", "external_id": 22},
   {"op": "library_function", "as": "set_theme", "manifest": "build/compiled-data/widgets.library.json", "external_id": 24},
-  {"op": "library_function", "as": "window_of", "manifest": "build/compiled-data/widgets.library.json", "external_id": 25},
-  {"op": "library_function", "as": "save_png", "manifest": "build/compiled-data/graphics.library.json", "external_id": 15},
+  {"op": "library_function", "as": "save_picture", "manifest": "build/compiled-data/widgets.library.json", "external_id": 28},
 
   {"op": "function", "as": "main", "body_as": "body", "return_as": "ghost", "return_argument_as": "returned", "result_type": 1, "arguments": [], "intention": "Keep a list of notes; with --shot PATH, only save a picture of the window.", "result_intention": "Status.", "return_argument_intention": "Status."},
 
@@ -83,8 +82,7 @@
 
   {"op": "local", "as": "status", "type": 1, "initial": {"int": 0}, "intention": "Last result.", "block": "body", "position": 12},
   {"op": "if", "as": "mode", "condition": {"equal": [{"call": "argument_count", "args": []}, {"int": 2}]}, "then": [
-     {"op": "assign", "variable": "status", "value": {"call": "draw", "args": [{"var": "screen"}]}},
-     {"op": "assign", "variable": "status", "value": {"call": "save_png", "args": [{"call": "window_of", "args": [{"var": "screen"}]}, {"call": "argument", "args": [{"int": 1}]}]}}],
+     {"op": "assign", "variable": "status", "value": {"call": "save_picture", "args": [{"var": "screen"}, {"call": "argument", "args": [{"int": 1}]}]}}],
    "else": [
      {"op": "assign", "variable": "status", "value": {"call": "run_ui", "args": [{"var": "screen"}]}}], "block": "body", "position": 13},
   {"op": "assign", "as": "closed", "variable": "status", "value": {"call": "close_ui", "args": [{"var": "screen"}]}, "block": "body", "position": 14},

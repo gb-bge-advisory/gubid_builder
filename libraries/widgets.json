@@ -22,6 +22,7 @@
   {"op": "library_function", "as": "g_line", "manifest": "build/compiled-data/graphics.library.json", "external_id": 8},
   {"op": "library_function", "as": "g_text", "manifest": "build/compiled-data/graphics.library.json", "external_id": 10},
   {"op": "library_function", "as": "g_present", "manifest": "build/compiled-data/graphics.library.json", "external_id": 11},
+  {"op": "library_function", "as": "g_save", "manifest": "build/compiled-data/graphics.library.json", "external_id": 15},
   {"op": "library_function", "as": "g_width", "manifest": "build/compiled-data/graphics.library.json", "external_id": 12},
   {"op": "library_function", "as": "g_height", "manifest": "build/compiled-data/graphics.library.json", "external_id": 13},
   {"op": "library_function", "as": "g_text_width", "manifest": "build/compiled-data/graphics.library.json", "external_id": 22},
@@ -283,11 +284,21 @@
      {"op": "assign", "variable": "to_sum", "value": {"add": [{"var": "to_sum"}, {"add": [{"list": "numbers", "do": "get", "args": [{"arg": "to_list"}, {"var": "to_i"}]}, {"int": 8}]}]}},
      {"op": "assign", "variable": "to_i", "value": {"add": [{"var": "to_i"}, {"int": 1}]}}]},
    {"op": "return", "value": {"var": "to_sum"}}]},
-  {"op": "function", "as": "spread", "result_type": 1, "intention": "Share the room left over among the growing entries; the last one takes the rest.", "result_intention": "0.", "arguments": [{"as": "sp_sizes", "type": "numbers", "intention": "Sizes, changed."}, {"as": "sp_flags", "type": "numbers", "intention": "Not 0 where growing."}, {"as": "sp_room", "type": 1, "intention": "Room, the gaps of 8 pixels included."}], "body": [
+  {"op": "function", "as": "spread", "result_type": 1, "intention": "Share the room left over among the growing entries, the last one taking the rest; when there is too little room, narrow the largest entries first.", "result_intention": "0.", "arguments": [{"as": "sp_sizes", "type": "numbers", "intention": "Sizes, changed."}, {"as": "sp_flags", "type": "numbers", "intention": "Not 0 where growing."}, {"as": "sp_room", "type": 1, "intention": "Room, the gaps of 8 pixels included."}], "body": [
    {"op": "local", "as": "sp_n", "type": 1, "initial": {"list": "numbers", "do": "length", "args": [{"arg": "sp_sizes"}]}, "intention": "Entries."},
    {"op": "local", "as": "sp_extra", "type": 1, "initial": {"subtract": [{"add": [{"arg": "sp_room"}, {"int": 8}]}, {"call": "total", "args": [{"arg": "sp_sizes"}, {"var": "sp_n"}]}]}, "intention": "Left over."},
    {"op": "local", "as": "sp_growing", "type": 1, "initial": {"int": 0}, "intention": "Growing entries."},
    {"op": "local", "as": "sp_i", "type": 1, "initial": {"int": 0}, "intention": "Entry."},
+   {"op": "if", "condition": {"less": [{"var": "sp_extra"}, {"int": 0}]}, "then": [
+     {"op": "local", "as": "sp_cap", "type": 1, "initial": {"arg": "sp_room"}, "intention": "Largest size allowed."},
+     {"op": "while", "condition": {"and": [{"greater": [{"call": "total", "args": [{"arg": "sp_sizes"}, {"var": "sp_n"}]}, {"add": [{"arg": "sp_room"}, {"int": 8}]}]}, {"greater": [{"var": "sp_cap"}, {"int": 8}]}]}, "body": [
+       {"op": "assign", "variable": "sp_cap", "value": {"subtract": [{"var": "sp_cap"}, {"int": 4}]}},
+       {"op": "assign", "variable": "sp_i", "value": {"int": 0}},
+       {"op": "while", "condition": {"less": [{"var": "sp_i"}, {"var": "sp_n"}]}, "body": [
+         {"op": "if", "condition": {"greater": [{"list": "numbers", "do": "get", "args": [{"arg": "sp_sizes"}, {"var": "sp_i"}]}, {"var": "sp_cap"}]}, "then": [
+           {"op": "list", "do": "set", "type": "numbers", "args": [{"arg": "sp_sizes"}, {"var": "sp_i"}, {"var": "sp_cap"}]}]},
+         {"op": "assign", "variable": "sp_i", "value": {"add": [{"var": "sp_i"}, {"int": 1}]}}]}]},
+     {"op": "return", "value": {"int": 0}}]},
    {"op": "while", "condition": {"less": [{"var": "sp_i"}, {"var": "sp_n"}]}, "body": [
      {"op": "if", "condition": {"not_equal": [{"list": "numbers", "do": "get", "args": [{"arg": "sp_flags"}, {"var": "sp_i"}]}, {"int": 0}]}, "then": [
        {"op": "assign", "variable": "sp_growing", "value": {"add": [{"var": "sp_growing"}, {"int": 1}]}}]},
@@ -401,6 +412,8 @@
      {"op": "assign", "variable": "pl_cell", "value": {"list": "numbers", "do": "get", "args": [{"var": "pl_rh"}, {"var": "pl_r"}]}},
      {"op": "assign", "variable": "pl_h", "value": {"call": "get_h", "args": [{"arg": "pl_u"}, {"var": "pl_id"}]}},
      {"op": "if", "condition": {"not_equal": [{"bit_and": [{"call": "get_grow", "args": [{"arg": "pl_u"}, {"var": "pl_id"}]}, {"int": 2}]}, {"int": 0}]}, "then": [
+       {"op": "assign", "variable": "pl_h", "value": {"var": "pl_cell"}}]},
+     {"op": "if", "condition": {"greater": [{"var": "pl_h"}, {"var": "pl_cell"}]}, "then": [
        {"op": "assign", "variable": "pl_h", "value": {"var": "pl_cell"}}]},
      {"op": "assign", "variable": "pl_z", "value": {"call": "put_rect", "args": [{"arg": "pl_u"}, {"var": "pl_id"},
        {"add": [{"var": "pl_ix"}, {"call": "total", "args": [{"var": "pl_cw"}, {"var": "pl_c"}]}]},
@@ -567,14 +580,21 @@
        {"add": [{"add": [{"var": "dw_y"}, {"int": 4}]}, {"divide": [{"multiply": [{"subtract": [{"subtract": [{"var": "dw_ht"}, {"int": 8}]}, {"var": "dw_s"}]}, {"call": "get_scroll", "args": [{"arg": "dw_u"}, {"arg": "dw_i"}]}]}, {"subtract": [{"var": "dw_n"}, {"var": "dw_t"}]}]}]},
        {"int": 4}, {"var": "dw_s"}, {"int": 2}, {"call": "tint", "args": [{"arg": "dw_u"}, {"int": 4}]}]}}]},
    {"op": "return", "value": {"int": 0}}]},
-  {"op": "function", "as": "draw", "result_type": 1, "intention": "Lay out, draw and show the window.", "result_intention": "0.", "arguments": [{"as": "dr_u", "type": "ui", "intention": "User interface."}], "body": [
+  {"op": "function", "as": "paint", "result_type": 1, "intention": "Lay out and draw the window without showing it.", "result_intention": "0.", "arguments": [{"as": "dr_u", "type": "ui", "intention": "User interface."}], "body": [
    {"op": "local", "as": "dr_z", "type": 1, "initial": {"call": "layout", "args": [{"arg": "dr_u"}]}, "intention": "Placed."},
    {"op": "local", "as": "dr_i", "type": 1, "initial": {"int": 1}, "intention": "Widget."},
    {"op": "assign", "variable": "dr_z", "value": {"call": "g_clear", "args": [{"call": "win", "args": [{"arg": "dr_u"}]}, {"call": "tint", "args": [{"arg": "dr_u"}, {"int": 0}]}]}},
    {"op": "while", "condition": {"less": [{"var": "dr_i"}, {"call": "count", "args": [{"arg": "dr_u"}]}]}, "body": [
      {"op": "assign", "variable": "dr_z", "value": {"call": "draw_widget", "args": [{"arg": "dr_u"}, {"var": "dr_i"}]}},
      {"op": "assign", "variable": "dr_i", "value": {"add": [{"var": "dr_i"}, {"int": 1}]}}]},
-   {"op": "return", "value": {"call": "g_present", "args": [{"call": "win", "args": [{"arg": "dr_u"}]}]}}]},
+   {"op": "return", "value": {"int": 0}}]},
+  {"op": "function", "as": "draw", "result_type": 1, "intention": "Lay out, draw and show the window.", "result_intention": "0.", "arguments": [{"as": "shw_u", "type": "ui", "intention": "User interface."}], "body": [
+   {"op": "local", "as": "shw_z", "type": 1, "initial": {"call": "paint", "args": [{"arg": "shw_u"}]}, "intention": "Painted."},
+   {"op": "return", "value": {"call": "g_present", "args": [{"call": "win", "args": [{"arg": "shw_u"}]}]}}]},
+  {"op": "function", "as": "save_picture", "result_type": 1, "intention": "Draw the window, save it as a PNG file and show it.", "result_intention": "0.", "arguments": [{"as": "pic_u", "type": "ui", "intention": "User interface."}, {"as": "pic_path", "type": 5, "intention": "File to write."}], "body": [
+   {"op": "local", "as": "pic_z", "type": 1, "initial": {"call": "paint", "args": [{"arg": "pic_u"}]}, "intention": "Painted."},
+   {"op": "assign", "variable": "pic_z", "value": {"call": "g_save", "args": [{"call": "win", "args": [{"arg": "pic_u"}]}, {"arg": "pic_path"}]}},
+   {"op": "return", "value": {"call": "g_present", "args": [{"call": "win", "args": [{"arg": "pic_u"}]}]}}]},
   {"op": "function", "as": "is", "result_type": 1, "intention": "Compare a key name.", "result_intention": "1 when equal.", "arguments": [{"as": "is_key", "type": 5, "intention": "Key."}, {"as": "is_name", "type": 5, "intention": "Name."}], "body": [
    {"op": "return", "value": {"call": "equals", "args": [{"call": "as_bytes", "args": [{"arg": "is_key"}]}, {"call": "as_bytes", "args": [{"arg": "is_name"}]}]}}]},
   {"op": "function", "as": "size_of", "result_type": 1, "intention": "Bytes of a text.", "result_intention": "Count.", "arguments": [{"as": "so_text", "type": 5, "intention": "Text."}], "body": [
@@ -814,6 +834,7 @@
   {"op": "export", "node": "set_theme", "external_id": 24},
   {"op": "export", "node": "win", "external_id": 25},
   {"op": "export", "node": "get_focus", "external_id": 26},
-  {"op": "export", "node": "set_focus", "external_id": 27}
+  {"op": "export", "node": "set_focus", "external_id": 27},
+  {"op": "export", "node": "save_picture", "external_id": 28}
  ]
 }

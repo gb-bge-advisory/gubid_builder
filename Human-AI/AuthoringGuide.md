@@ -1352,6 +1352,12 @@ A program names both libraries when it builds:
 | 24 | `set_theme(ui, dark)` |
 | 25 | `win(ui) -> int64` the window, for graphics operations |
 | 26, 27 | `get_focus(ui)`, `set_focus(ui, id)` |
+| 28 | `save_picture(ui, path)` draw the window and save it as a PNG (use it instead of graphics `save_png`, which cannot read a window already presented) |
+
+Layout: a column or row that has too little room narrows its widest (or
+tallest) entries first, so fields and list boxes give way before buttons and
+labels; a window much too small clips captions. List box rows are 24 pixels
+high; a click selects a row, and Up, Down, Home and End move the selection.
 
 Functions adding a widget return its id. Name the types when importing:
 `"result_type_as": "ui"` on `new_ui`, and on a function taking a callback
