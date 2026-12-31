@@ -5,6 +5,8 @@ programs are stored in a database. The requirements are unfinished.
 
 - [Writing programs in GUBID](Human-AI/AuthoringGuide.md) — start here to read,
   write or change a GUBID program
+- [Graphics library](Human-AI/GraphicsLibrary.md) — windows, drawing and widgets
+  from a GUBID program
 - [JSON library](Human-AI/JsonLibrary.md) — read, change and write JSON from
   a GUBID program
 - [Requirements](Requirements/MainRequirement.md)

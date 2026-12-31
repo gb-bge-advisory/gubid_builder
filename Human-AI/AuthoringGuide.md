@@ -1311,6 +1311,70 @@ replaces an existing file. For tests without a
 screen set `SDL_VIDEO_DRIVER=dummy` and `SDL_RENDER_DRIVER=software`, post
 events and check pixels.
 
+## Build a window of widgets
+
+[libraries/widgets.json](../libraries/widgets.json) is the second stage of the
+toolkit, written in GUBID on the graphics library: labels, buttons, text fields,
+check boxes and list boxes, laid out in rows, columns and grids, with the mouse,
+the keyboard (Tab, Shift+Tab, Enter, Space, arrows) and a light and a dark theme.
+Build it after `graphics`, in the same folder:
+
+```text
+export CPATH="$PWD/libraries"
+gubid store-init widgets-source
+gubid graph-apply widgets-source libraries/widgets.json
+gubid library-build widgets-source --name widgets --library build/compiled-data/graphics.library.json
+```
+
+A program names both libraries when it builds:
+`--library build/compiled-data/widgets.library.json --library build/compiled-data/graphics.library.json`.
+
+| Operation | Function |
+|---|---|
+| 1 | `new_ui(title, width, height) -> ui` open the window; it is container 0 |
+| 2 | `close_ui(ui)` close and release; callbacks stay yours |
+| 3, 4 | `column`, `row(ui, parent) -> int64` containers |
+| 5 | `grid(ui, parent, columns)` cells filled left to right |
+| 6 | `label(ui, parent, text)` |
+| 7 | `button(ui, parent, text, action)` |
+| 8 | `field(ui, parent, text, action)` one line; the action runs on Enter |
+| 9 | `checkbox(ui, parent, text, checked, action)` |
+| 10 | `listbox(ui, parent, items, action)` the rows are a list of texts, copied |
+| 11, 12 | `get_text(ui, id)`, `set_text(ui, id, text)` |
+| 13, 14 | `get_value`, `set_value(ui, id, value)` checked (0, 1) or selected row (-1 none) |
+| 15 | `set_items(ui, id, items)` |
+| 16, 17, 18 | `set_enabled`, `set_visible`, `set_stretch(ui, id, on)` |
+| 19 | `draw(ui)` draw and present |
+| 20 | `handle(ui, event) -> int64` react to one event; 0 after quit or close |
+| 21 | `run(ui)` draw and handle events until quit or close |
+| 22 | `quit(ui)` make `run` return |
+| 23 | `bounds(ui, id, which) -> int64` 0 left, 1 top, 2 width, 3 height |
+| 24 | `set_theme(ui, dark)` |
+| 25 | `win(ui) -> int64` the window, for graphics operations |
+| 26, 27 | `get_focus(ui)`, `set_focus(ui, id)` |
+
+Functions adding a widget return its id. Name the types when importing:
+`"result_type_as": "ui"` on `new_ui`, and on a function taking a callback
+`"parameter_types_as": [null, null, null, "action"]` (for `button`). An `action`
+is a function of the widget id returning `int64`. It gets only the id, so make
+it a closure that reads the `ui` local and the ids it needs; those locals must
+exist before its `function_value` (give containers an id first, then fill them):
+
+```text
+{"op":"local","as":"screen","type":"ui","initial":{"call":"new_ui", ...}}
+{"op":"local","as":"status","type":1,"initial":{"call":"label","args":[{"var":"screen"},{"int":0},{"text":""}]}}
+{"op":"function","as":"pressed", ... "body":[{"op":"return","value":{"call":"set_text",
+  "args":[{"var":"screen"},{"var":"status"},{"text":"Pressed"}]}}]}
+{"op":"function_value","as":"pressed_value","function":"pressed","type":"action"}
+{"op":"local", ... "initial":{"call":"button","args":[{"var":"screen"},{"int":0},{"text":"Go"},"pressed_value"]}}
+```
+
+[applications/notes.json](../applications/notes.json) is a complete small
+program (`notes --shot picture.png` saves the window without waiting for input).
+To test without a screen, set the SDL dummy drivers as above, post events with
+graphics `post_event`, and pass each one from `next_event` to `handle`; events
+are the graphics `event` record.
+
 ## A complete application: the data shell
 
 [applications/data_shell.json](../applications/data_shell.json) is a program

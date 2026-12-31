@@ -51,5 +51,12 @@ Each stage is usable on its own and ends with a fresh-agent trial.
 Stage 1 is built: [libraries/graphics.json](../libraries/graphics.json) on
 `libraries/gubid_gfx.h` (SDL3 3.4 or newer), checked without a screen in CI on
 Linux, Windows and macOS. Its fresh-agent trial (a bar chart viewer) passed.
-Text uses an embedded subset of Inter, drawn by stb_truetype; rounded
-rectangles and clipping are ready for the widgets of stage 2.
+Text uses an embedded subset of Inter, drawn by stb_truetype.
+
+Stage 2, first part, is built:
+[libraries/widgets.json](../libraries/widgets.json) (label, button, field, check
+box, list box; row, column and grid layouts; focus, keyboard, mouse; light and
+dark themes) and the demo [applications/notes.json](../applications/notes.json).
+Callbacks are GUBID function values, usually closures over the window. Not yet
+in it: multi-line text, selection and clipboard in fields, scroll bars,
+drop-down lists, radio buttons, menus and dialogs.

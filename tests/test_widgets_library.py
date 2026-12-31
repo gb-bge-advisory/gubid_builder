@@ -1,0 +1,293 @@
+"""The widgets library shipped in libraries/widgets.json, driven by posted events without a display."""
+import json
+import os
+from pathlib import Path
+import subprocess
+import tempfile
+import unittest
+from unittest import mock
+
+from tests.seed import build_gubid
+from tests.test_c_bindings import Workspace, call, say
+from tests.test_graphics_library import AR, CC, ROOT, number, png_pixels, sdl_works
+
+
+GRAPHICS = "out/compiled-data/graphics.library.json"
+MANIFEST = "out/compiled-data/widgets.library.json"
+EXPORTS = ("new_ui", "close_ui", "column", "row", "grid", "label", "button", "field", "checkbox",
+           "listbox", "get_text", "set_text", "get_value", "set_value", "set_items", "set_enabled",
+           "set_visible", "set_stretch", "draw", "handle", "run", "quit", "bounds", "set_theme", "win",
+           "get_focus", "set_focus")
+TYPED = {"new_ui": {"result_type_as": "ui"}, "handle": {"parameter_types_as": [None, "event"]},
+         "button": {"parameter_types_as": [None, None, None, "action"]},
+         "listbox": {"parameter_types_as": [None, None, "words", None]}}
+
+
+def var(name):
+    return {"var": name}
+
+
+def arg(name):
+    return {"arg": name}
+
+
+def add(first, second):
+    return {"add": [first, second]}
+
+
+def concat(first, second):
+    return call("as_text", call("concat", call("as_bytes", first), call("as_bytes", second)))
+
+
+class Program:
+    """A batch whose `main` statements and helper functions are written in reading order."""
+
+    def __init__(self):
+        self.operations = [{"op": "ensure_builtins", "ids": [1, 5, 15, 128]},
+                           {"op": "function", "as": "main", "body_as": "body", "return_as": "return",
+                            "return_argument_as": "returned", "result_type": 1, "arguments": [],
+                            "intention": "Run.", "result_intention": "Status.",
+                            "return_argument_intention": "Status."}]
+        self.position = 0
+
+    def add(self, **operation):
+        self.operations.append(operation)
+
+    def main(self, **operation):
+        self.add(**operation, block="body", position=self.position)
+        self.position += 1
+
+    def local(self, name, value, type_=1):
+        self.main(op="local", **{"as": name}, type=type_, initial=value, intention="Value.")
+        return var(name)
+
+    def do(self, value):
+        return self.local(f"r{self.position}", value)
+
+    def say(self, value):
+        statement = say(f"said{self.position}", value)
+        self.main(**statement)
+        self.main(**say(f"end{self.position}", {"text": "\n"}))
+
+    def show(self, value):
+        self.say({"call": "format", "args": [value]})
+
+    def finish(self):
+        self.add(op="return", **{"as": "done"}, ghost="return", definition="returned", value=number(0),
+                 block="body", position=self.position)
+        self.add(op="entry", node="main")
+        return {"format": "gubid-graph-batch", "version": 1, "profile": "executable", "semantic": True,
+                "operations": self.operations}
+
+
+def client():
+    program = Program()
+    for name, library, external in (("output", 84, 3), ("format", 84, 6), ("as_bytes", 3, 10),
+                                    ("as_text", 3, 11), ("concat", 3, 6)):
+        program.add(op="standard_function", **{"as": name}, library_id=library, external_id=external)
+    for external, name in enumerate(EXPORTS, 1):
+        program.add(op="library_function", **{"as": name}, manifest=MANIFEST, external_id=external,
+                    **TYPED.get(name, {}))
+    for external, name, typed in ((3, "next_event", {"result_type_as": "event"}),
+                                  (4, "post_event", {"parameter_types_as": [None, "event"]}),
+                                  (15, "save_png", {})):
+        program.add(op="library_function", **{"as": name}, manifest=GRAPHICS, external_id=external, **typed)
+
+    ui_argument = {"as": "s_u", "type": "ui", "intention": "User interface."}
+    program.add(op="function", **{"as": "send"}, result_type=1, intention="Post an event and handle it.",
+                result_intention="1 while running.",
+                arguments=[ui_argument] + [{"as": f"s_{name}", "type": 5 if name == "key" else 1,
+                                            "intention": "Part of the event."}
+                                           for name in ("kind", "x", "y", "button", "key")],
+                body=[
+                    {"op": "aggregate_value", "as": "s_made", "type": "event",
+                     "values": [arg("s_kind"), arg("s_x"), arg("s_y"), arg("s_button"), arg("s_key")]},
+                    {"op": "local", "as": "s_z", "type": 1, "intention": "Posted.",
+                     "initial": call("post_event", call("win", arg("s_u")), "s_made")},
+                    {"op": "local", "as": "s_run", "type": 1, "intention": "Running.", "initial": number(1)},
+                    {"op": "local", "as": "s_e", "type": "event", "intention": "Next.",
+                     "initial": call("next_event", call("win", arg("s_u")), number(0))},
+                    {"op": "aggregate_get", "as": "s_first", "value": var("s_e"), "index": "event.kind"},
+                    {"op": "local", "as": "s_left", "type": 1, "intention": "Kind.", "initial": "s_first"},
+                    {"op": "while", "condition": {"not_equal": [var("s_left"), number(0)]}, "body": [
+                        {"op": "assign", "variable": "s_run", "value": call("handle", arg("s_u"), var("s_e"))},
+                        {"op": "assign", "variable": "s_e",
+                         "value": call("next_event", call("win", arg("s_u")), number(0))},
+                        {"op": "aggregate_get", "as": "s_next", "value": var("s_e"), "index": "event.kind"},
+                        {"op": "assign", "variable": "s_left", "value": "s_next"}]},
+                    {"op": "return", "value": var("s_run")}])
+
+    def send(kind, x=number(0), y=number(0), button=number(0), key=""):
+        return program.do(call("send", var("screen"), number(kind), x, y, button, {"text": key}))
+
+    def middle(id_, which):
+        ui = var("screen")
+        return add(call("bounds", ui, id_, number(which)),
+                   {"divide": [call("bounds", ui, id_, number(which + 2)), number(2)]})
+
+    def click(id_, y=None):
+        x, y = middle(id_, 0), y or middle(id_, 1)
+        send(6, x, y, number(1))
+        return send(7, x, y, number(1))
+
+    ui = program.local("screen", call("new_ui", {"text": "Widgets é"}, number(360), number(380)), "ui")
+    ids = {}
+    ids["status"] = program.local("w_status", call("label", ui, number(0), {"text": "Ready"}))
+
+    def callback(name, statements):
+        program.add(op="function", **{"as": name}, result_type=1, intention="React.",
+                    result_intention="0.",
+                    arguments=[{"as": f"{name}_id", "type": 1, "intention": "Widget."}],
+                    body=statements + [{"op": "return", "value": number(0)}])
+        program.add(op="function_value", **{"as": f"{name}_value"}, function=name, type="action")
+        return f"{name}_value"
+
+    def said(name, label, value):
+        text = concat({"text": label}, value)
+        return [{"op": "call_inferred", "as": f"{name}_said", "function": "output",
+                 "arguments": [{"value": concat(text, {"text": "\n"})}]}]
+
+    def does(name, value):
+        return [{"op": "local", "as": f"{name}_z", "type": 1, "initial": value, "intention": "Done."}]
+
+    own = {name: arg(f"{name}_id") for name in ("on_name", "on_dark", "on_pick", "on_quit")}
+    ids["name"] = program.local("w_name", call("field", ui, number(0), {"text": ""},
+                                             callback("on_name", said("on_name", "name ",
+                                                                      call("get_text", ui, own["on_name"])))))
+    ids["greet"] = program.local("w_greet", call("button", ui, number(0), {"text": "Greet"}, callback(
+        "on_greet", does("on_greet", call("set_text", ui, var("w_status"),
+                                          concat({"text": "Hello "}, call("get_text", ui, var("w_name")))))
+        + said("on_greet", "greet", {"text": ""}))))
+    ids["row"] = program.local("w_row", call("row", ui, number(0)))
+    ids["dark"] = program.local("w_dark", call("checkbox", ui, var("w_row"), {"text": "Dark"}, number(0), callback(
+        "on_dark", does("on_dark", call("set_theme", ui, call("get_value", ui, own["on_dark"])))
+        + said("on_dark", "dark ", call("format", call("get_value", ui, own["on_dark"]))))))
+    program.main(op="list", **{"as": "words_new"}, do="new", type="words", args=[])
+    words = program.local("w_words", "words_new", "words")
+    for index, word in enumerate(("alpha", "beta", "gamma", "delta", "epsilon", "zeta", "eta")):
+        program.main(op="list", **{"as": f"push{index}"}, do="push", type="words",
+                     args=[words, {"text": word}])
+    ids["list"] = program.local("w_list", call("listbox", ui, number(0), words, callback(
+        "on_pick", said("on_pick", "pick ", call("format", call("get_value", ui, own["on_pick"]))))))
+    # Added to the row after the list box: keys follow what is shown, not the order of creation.
+    ids["extra"] = program.local("w_extra", call("button", ui, var("w_row"), {"text": "More"}, "on_pick_value"))
+    ids["bye"] = program.local("w_bye", call("button", ui, number(0), {"text": "Quit"}, callback(
+        "on_quit", does("on_quit", call("quit", ui)) + said("on_quit", "quit", {"text": ""}))))
+
+    program.do(call("draw", ui))
+    for id_ in ids.values():
+        for which in range(4):
+            program.show(call("bounds", ui, id_, number(which)))
+    window = call("win", ui)
+    program.do(call("save_png", window, {"text": "light.png"}))
+
+    name, greet, status = var("w_name"), var("w_greet"), var("w_status")
+    click(name)
+    program.show(call("get_focus", ui))
+    send(4, key="Bobé")
+    send(2, key="Backspace")
+    send(2, key="Left")
+    send(4, key="-")
+    program.say(call("get_text", ui, name))
+    send(2, key="Return")
+    click(greet)
+    program.say(call("get_text", ui, status))
+    click(var("w_dark"))
+    program.show(call("get_value", ui, var("w_dark")))
+    send(2, key="Space")
+
+    row_height = number(24)
+    top = add(call("bounds", ui, var("w_list"), number(1)), number(4))
+    click(var("w_list"), add(add(top, row_height), number(12)))
+    send(2, key="Down")
+    send(2, key="End")
+    program.show(call("get_value", ui, var("w_list")))
+    send(8, middle(var("w_list"), 0), middle(var("w_list"), 1), number(2))
+    click(var("w_list"), add(top, number(12)))
+
+    send(2, key="Tab")
+    program.show(call("get_focus", ui))
+    send(2, key="Left Shift")
+    send(2, key="Tab")
+    program.show(call("get_focus", ui))
+    send(2, key="Tab")
+    send(3, key="Left Shift")
+    program.show(call("get_focus", ui))
+
+    program.do(call("set_enabled", ui, greet, number(0)))
+    click(greet)
+    program.do(call("set_visible", ui, status, number(0)))
+    program.show(call("bounds", ui, name, number(1)))
+    program.do(call("set_theme", ui, number(1)))
+    program.do(call("draw", ui))
+    program.do(call("save_png", window, {"text": "dark.png"}))
+    program.show(click(var("w_bye")))
+    program.do(call("close_ui", ui))
+    return program.finish(), list(ids)
+
+
+@unittest.skipUnless(os.environ.get("GUBID_REQUIRE_SDL") or (CC and AR and sdl_works()),
+                     "C toolchain and SDL 3.4 required")
+class WidgetsLibraryTests(unittest.TestCase):
+    def test_layout_input_and_callbacks(self):
+        environment = {"CPATH": os.pathsep.join(filter(None, [str(ROOT / "libraries"),
+                                                               os.environ.get("CPATH")])),
+                       "SDL_VIDEO_DRIVER": "dummy", "SDL_RENDER_DRIVER": "software"}
+        with tempfile.TemporaryDirectory() as directory, mock.patch.dict(os.environ, environment):
+            workspace = Workspace(directory, build_gubid(Path(directory, "tool"), cc=CC, ar=AR))
+            workspace.library("graphics", json.loads(
+                (ROOT / "libraries" / "graphics.json").read_text(encoding="utf-8")))
+            widgets = (ROOT / "libraries" / "widgets.json").read_text(encoding="utf-8")
+            workspace.gubid("store-init", "widgets")
+            workspace.apply("widgets", json.loads(widgets.replace("build/compiled-data", "out/compiled-data")))
+            workspace.gubid("library-build", "widgets", "--name", "widgets", "--output", "out",
+                            "--library", GRAPHICS)
+            batch, names = client()
+            workspace.gubid("store-init", "app")
+            workspace.apply("app", batch)
+            output = workspace.run_program("app", [MANIFEST, GRAPHICS])
+            lines = output.splitlines()
+            count = len(names) * 4
+            bounds = {name: tuple(map(int, lines[at * 4:at * 4 + 4])) for at, name in enumerate(names)}
+            status, name, greet, row, dark, listed, _, bye = (bounds[key] for key in names)
+            # Widgets stack from top to bottom, inside the window, without overlapping.
+            stacked = (status, name, greet, row, listed, bye)
+            for above, below in zip(stacked, stacked[1:]):
+                self.assertLessEqual(above[1] + above[3], below[1], (above, below))
+            for x, y, width, height in bounds.values():
+                self.assertTrue(x >= 0 and y >= 0 and x + width <= 360 and y + height <= 380,
+                                (x, y, width, height))
+            self.assertTrue(row[0] <= dark[0] and row[1] <= dark[1] and dark[1] + dark[3] <= row[1] + row[3])
+            self.assertEqual(name[0], greet[0])
+            self.assertEqual(name[2], bye[2], "fields and buttons fill the width of a column")
+
+            rest = lines[count:]
+            identifiers = {key: index for index, key in enumerate(names, 1)}
+            self.assertEqual(rest[:-3], [
+                str(identifiers["name"]), "Bo-b", "name Bo-b", "greet", "Hello Bo-b",
+                "dark 1", "1", "dark 0",
+                "pick 1", "pick 2", "pick 6", "6", "pick 0",
+                str(identifiers["bye"]), str(identifiers["list"]), str(identifiers["extra"])])
+            # The hidden label gives its room to the field; a click on Quit ends the interface.
+            self.assertLess(int(rest[-3]), name[1])
+            self.assertEqual(rest[-2:], ["quit", "0"])
+
+            light = png_pixels(Path(directory, "light.png"))
+            dark_rows = png_pixels(Path(directory, "dark.png"))
+            self.assertEqual((len(light[0]), len(light)), (360, 380))
+            self.assertGreater(light[1][1] & 255, 200)
+            self.assertLess(dark_rows[1][1] & 255, 80)
+
+            notes = (ROOT / "applications" / "notes.json").read_text(encoding="utf-8")
+            workspace.gubid("store-init", "notes")
+            workspace.apply("notes", json.loads(notes.replace("build/compiled-data", "out/compiled-data")))
+            workspace.gubid("build", "notes", "--name", "notes", "--output", "out",
+                            "--library", MANIFEST, "--library", GRAPHICS)
+            executable = next(p for p in Path(directory, "out", "test-versions").iterdir()
+                              if p.stem == "notes" and p.suffix in ("", ".exe"))
+            subprocess.run([executable, "--shot", "notes.png"], cwd=directory, check=True, timeout=60)
+            self.assertEqual(len(png_pixels(Path(directory, "notes.png"))[0]), 420)
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -1,0 +1,94 @@
+{
+ "format": "gubid-graph-batch",
+ "version": 1,
+ "profile": "executable",
+ "semantic": true,
+ "operations": [
+  {"op": "ensure_builtins", "ids": [1, 5, 15, 128]},
+  {"op": "standard_function", "as": "argument_count", "library_id": 84, "external_id": 1, "result": "Count."},
+  {"op": "standard_function", "as": "argument", "library_id": 84, "external_id": 2, "parameters": ["Index."], "result": "Argument."},
+  {"op": "standard_function", "as": "length", "library_id": 3, "external_id": 3, "parameters": ["Bytes."], "result": "Length."},
+  {"op": "standard_function", "as": "as_bytes", "library_id": 3, "external_id": 10, "parameters": ["Text."], "result": "Bytes."},
+
+  {"op": "library_function", "as": "new_ui", "manifest": "build/compiled-data/widgets.library.json", "external_id": 1, "result_type_as": "ui"},
+  {"op": "library_function", "as": "close_ui", "manifest": "build/compiled-data/widgets.library.json", "external_id": 2},
+  {"op": "library_function", "as": "add_row", "manifest": "build/compiled-data/widgets.library.json", "external_id": 4},
+  {"op": "library_function", "as": "add_label", "manifest": "build/compiled-data/widgets.library.json", "external_id": 6},
+  {"op": "library_function", "as": "add_button", "manifest": "build/compiled-data/widgets.library.json", "external_id": 7, "parameter_types_as": [null, null, null, "action"]},
+  {"op": "library_function", "as": "add_field", "manifest": "build/compiled-data/widgets.library.json", "external_id": 8},
+  {"op": "library_function", "as": "add_checkbox", "manifest": "build/compiled-data/widgets.library.json", "external_id": 9},
+  {"op": "library_function", "as": "add_listbox", "manifest": "build/compiled-data/widgets.library.json", "external_id": 10, "parameter_types_as": [null, null, "words", null]},
+  {"op": "library_function", "as": "get_text", "manifest": "build/compiled-data/widgets.library.json", "external_id": 11},
+  {"op": "library_function", "as": "set_text", "manifest": "build/compiled-data/widgets.library.json", "external_id": 12},
+  {"op": "library_function", "as": "get_value", "manifest": "build/compiled-data/widgets.library.json", "external_id": 13},
+  {"op": "library_function", "as": "set_items", "manifest": "build/compiled-data/widgets.library.json", "external_id": 15},
+  {"op": "library_function", "as": "draw", "manifest": "build/compiled-data/widgets.library.json", "external_id": 19},
+  {"op": "library_function", "as": "run_ui", "manifest": "build/compiled-data/widgets.library.json", "external_id": 21},
+  {"op": "library_function", "as": "quit", "manifest": "build/compiled-data/widgets.library.json", "external_id": 22},
+  {"op": "library_function", "as": "set_theme", "manifest": "build/compiled-data/widgets.library.json", "external_id": 24},
+  {"op": "library_function", "as": "window_of", "manifest": "build/compiled-data/widgets.library.json", "external_id": 25},
+  {"op": "library_function", "as": "save_png", "manifest": "build/compiled-data/graphics.library.json", "external_id": 15},
+
+  {"op": "function", "as": "main", "body_as": "body", "return_as": "ghost", "return_argument_as": "returned", "result_type": 1, "arguments": [], "intention": "Keep a list of notes; with --shot PATH, only save a picture of the window.", "result_intention": "Status.", "return_argument_intention": "Status."},
+
+  {"op": "list", "as": "items_new", "do": "new", "type": "words", "args": [], "block": "body", "position": 0},
+  {"op": "local", "as": "items", "type": "words", "initial": "items_new", "intention": "Notes.", "block": "body", "position": 1},
+  {"op": "list", "do": "push", "type": "words", "args": [{"var": "items"}, {"text": "Try the dark theme"}], "block": "body", "position": 2, "as": "first_note"},
+  {"op": "local", "as": "screen", "type": "ui", "initial": {"call": "new_ui", "args": [{"text": "GUBID notes"}, {"int": 420}, {"int": 320}]}, "intention": "Window.", "block": "body", "position": 3},
+  {"op": "local", "as": "entry_row", "type": 1, "initial": {"call": "add_row", "args": [{"var": "screen"}, {"int": 0}]}, "intention": "Field and button.", "block": "body", "position": 4},
+
+  {"op": "function", "as": "choose", "result_type": 1, "intention": "A selected note needs no action.", "result_intention": "0.", "arguments": [{"as": "ch_id", "type": 1, "intention": "Widget."}], "body": [
+   {"op": "return", "value": {"int": 0}}]},
+  {"op": "function_value", "as": "choose_value", "function": "choose", "type": "action"},
+  {"op": "local", "as": "notes", "type": 1, "initial": {"call": "add_listbox", "args": [{"var": "screen"}, {"int": 0}, {"var": "items"}, "choose_value"]}, "intention": "List of notes.", "block": "body", "position": 5},
+
+  {"op": "function", "as": "add_note", "result_type": 1, "intention": "Move the text of a field into the list.", "result_intention": "0.", "arguments": [{"as": "an_u", "type": "ui", "intention": "Window."}, {"as": "an_field", "type": 1, "intention": "Field."}, {"as": "an_list", "type": 1, "intention": "List box."}, {"as": "an_items", "type": "words", "intention": "Notes."}], "body": [
+   {"op": "local", "as": "an_text", "type": 5, "initial": {"call": "get_text", "args": [{"arg": "an_u"}, {"arg": "an_field"}]}, "intention": "Typed."},
+   {"op": "if", "condition": {"greater": [{"call": "length", "args": [{"call": "as_bytes", "args": [{"var": "an_text"}]}]}, {"int": 0}]}, "then": [
+     {"op": "list", "do": "push", "type": "words", "args": [{"arg": "an_items"}, {"var": "an_text"}]},
+     {"op": "local", "as": "an_done", "type": 1, "initial": {"call": "set_items", "args": [{"arg": "an_u"}, {"arg": "an_list"}, {"arg": "an_items"}]}, "intention": "Shown."},
+     {"op": "assign", "variable": "an_done", "value": {"call": "set_text", "args": [{"arg": "an_u"}, {"arg": "an_field"}, {"text": ""}]}}]},
+   {"op": "return", "value": {"int": 0}}]},
+
+  {"op": "function", "as": "entered", "result_type": 1, "intention": "Enter in the field adds its note.", "result_intention": "0.", "arguments": [{"as": "en_id", "type": 1, "intention": "Field."}], "body": [
+   {"op": "return", "value": {"call": "add_note", "args": [{"var": "screen"}, {"arg": "en_id"}, {"var": "notes"}, {"var": "items"}]}}]},
+  {"op": "function_value", "as": "entered_value", "function": "entered", "type": "action"},
+  {"op": "local", "as": "entry", "type": 1, "initial": {"call": "add_field", "args": [{"var": "screen"}, {"var": "entry_row"}, {"text": ""}, "entered_value"]}, "intention": "New note.", "block": "body", "position": 6},
+
+  {"op": "function", "as": "pressed_add", "result_type": 1, "intention": "Add the typed note.", "result_intention": "0.", "arguments": [{"as": "pa_id", "type": 1, "intention": "Button."}], "body": [
+   {"op": "return", "value": {"call": "add_note", "args": [{"var": "screen"}, {"var": "entry"}, {"var": "notes"}, {"var": "items"}]}}]},
+  {"op": "function_value", "as": "add_value", "function": "pressed_add", "type": "action"},
+  {"op": "local", "as": "adder", "type": 1, "initial": {"call": "add_button", "args": [{"var": "screen"}, {"var": "entry_row"}, {"text": "Add"}, "add_value"]}, "intention": "Add button.", "block": "body", "position": 7},
+
+  {"op": "local", "as": "buttons", "type": 1, "initial": {"call": "add_row", "args": [{"var": "screen"}, {"int": 0}]}, "intention": "Bottom line.", "block": "body", "position": 8},
+
+  {"op": "function", "as": "removed", "result_type": 1, "intention": "Remove the selected note.", "result_intention": "0.", "arguments": [{"as": "rm_id", "type": 1, "intention": "Button."}], "body": [
+   {"op": "local", "as": "rm_at", "type": 1, "initial": {"call": "get_value", "args": [{"var": "screen"}, {"var": "notes"}]}, "intention": "Selected row."},
+   {"op": "if", "condition": {"greater_equal": [{"var": "rm_at"}, {"int": 0}]}, "then": [
+     {"op": "list", "do": "remove", "type": "words", "args": [{"var": "items"}, {"var": "rm_at"}]},
+     {"op": "local", "as": "rm_done", "type": 1, "initial": {"call": "set_items", "args": [{"var": "screen"}, {"var": "notes"}, {"var": "items"}]}, "intention": "Shown."}]},
+   {"op": "return", "value": {"int": 0}}]},
+  {"op": "function_value", "as": "removed_value", "function": "removed", "type": "action"},
+  {"op": "local", "as": "remover", "type": 1, "initial": {"call": "add_button", "args": [{"var": "screen"}, {"var": "buttons"}, {"text": "Remove"}, "removed_value"]}, "intention": "Remove button.", "block": "body", "position": 9},
+
+  {"op": "function", "as": "themed", "result_type": 1, "intention": "Follow the Dark box.", "result_intention": "0.", "arguments": [{"as": "th_id", "type": 1, "intention": "Check box."}], "body": [
+   {"op": "return", "value": {"call": "set_theme", "args": [{"var": "screen"}, {"call": "get_value", "args": [{"var": "screen"}, {"arg": "th_id"}]}]}}]},
+  {"op": "function_value", "as": "themed_value", "function": "themed", "type": "action"},
+  {"op": "local", "as": "dark", "type": 1, "initial": {"call": "add_checkbox", "args": [{"var": "screen"}, {"var": "buttons"}, {"text": "Dark"}, {"int": 0}, "themed_value"]}, "intention": "Theme box.", "block": "body", "position": 10},
+
+  {"op": "function", "as": "leave", "result_type": 1, "intention": "End the program.", "result_intention": "0.", "arguments": [{"as": "lv_id", "type": 1, "intention": "Button."}], "body": [
+   {"op": "return", "value": {"call": "quit", "args": [{"var": "screen"}]}}]},
+  {"op": "function_value", "as": "leave_value", "function": "leave", "type": "action"},
+  {"op": "local", "as": "leaver", "type": 1, "initial": {"call": "add_button", "args": [{"var": "screen"}, {"var": "buttons"}, {"text": "Quit"}, "leave_value"]}, "intention": "Quit button.", "block": "body", "position": 11},
+
+  {"op": "local", "as": "status", "type": 1, "initial": {"int": 0}, "intention": "Last result.", "block": "body", "position": 12},
+  {"op": "if", "as": "mode", "condition": {"equal": [{"call": "argument_count", "args": []}, {"int": 2}]}, "then": [
+     {"op": "assign", "variable": "status", "value": {"call": "draw", "args": [{"var": "screen"}]}},
+     {"op": "assign", "variable": "status", "value": {"call": "save_png", "args": [{"call": "window_of", "args": [{"var": "screen"}]}, {"call": "argument", "args": [{"int": 1}]}]}}],
+   "else": [
+     {"op": "assign", "variable": "status", "value": {"call": "run_ui", "args": [{"var": "screen"}]}}], "block": "body", "position": 13},
+  {"op": "assign", "as": "closed", "variable": "status", "value": {"call": "close_ui", "args": [{"var": "screen"}]}, "block": "body", "position": 14},
+  {"op": "return", "as": "done", "ghost": "ghost", "block": "body", "position": 15, "definition": "returned", "value": {"int": 0}},
+  {"op": "entry", "node": "main"}
+ ]
+}
