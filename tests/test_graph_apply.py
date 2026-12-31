@@ -107,6 +107,15 @@ class GraphApplyTests(unittest.TestCase):
         self.assertEqual(self.tables(f"{name}-gubid"), self.tables(f"{name}-python"))
         return result
 
+    def test_shows_the_line_and_the_open_bracket_of_a_broken_batch(self):
+        (self.root / "batch.json").write_bytes('{"operations": [\n\t{"é": [1}\n'.encode())
+        done = subprocess.run([self.program, "graph-apply", "store", "batch.json"], cwd=self.root,
+                              capture_output=True)
+        self.assertEqual(done.returncode, 2, done.stderr)
+        self.assertEqual(done.stderr.decode(), "Error: unexpected character: line 2 column 11\n"
+                         "  \t{\"é\": [1}\n  \t        ^\n"
+                         "  the '[' opened at line 2 column 9 is still open there\n")
+
     def test_applies_authored_programs_like_the_python_tool(self):
         guide = (ROOT / "Human-AI" / "AuthoringGuide.md").read_text(encoding="utf-8")
         example = json.loads(re.search(r"```json\n(.*?)```", guide, re.DOTALL)[1])
