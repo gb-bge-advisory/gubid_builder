@@ -76,18 +76,27 @@ CHECKED_FILE_OPERATIONS = {
     24: (("positioned_file_handle", "positioned_file_handle", "text", "text", "text"), "int64"),
     25: (("positioned_file_handle", "text", "text", "text"), "optional_positioned_file_handle"),
 }
-TRACE_HELPERS = """#if defined(_MSC_VER)
+TRACE_HELPERS = """/* MinGW's __thread needs a runtime DLL, so those builds share one trace. */
+#if defined(_MSC_VER)
 #define GUBID_LOCAL __declspec(thread)
+#elif defined(_WIN32)
+#define GUBID_LOCAL
 #else
 #define GUBID_LOCAL __thread
 #endif
 static GUBID_LOCAL const char *gubid_trace[8];
 static GUBID_LOCAL int gubid_trace_count;
 static inline int64_t gubid_raised(const char *function, int64_t error) {
-    if (gubid_trace_count < 8) gubid_trace[gubid_trace_count++] = function;
+    int count = gubid_trace_count;
+    if (count < 8) {
+        gubid_trace[count] = function;
+        gubid_trace_count = count + 1;
+    }
     return error;
 }
-static inline const char *gubid_exception_name(int64_t error) {
+"""
+# Only executables report, so libraries carry no unused functions.
+REPORT_HELPERS = """static const char *gubid_exception_name(int64_t error) {
     static const char *const names[] = {
         " (any)", "", " (input/output)", " (invalid UTF-8)", " (not found)",
         " (already exists)", " (other input/output)", " (allocation)",
@@ -95,7 +104,7 @@ static inline const char *gubid_exception_name(int64_t error) {
     if (error == 49) return " (division by zero)";
     return error >= 6 && error <= 18 ? names[error - 6] : "";
 }
-static inline void gubid_print_trace(void) {
+static void gubid_print_trace(void) {
     int i;
     for (i = 0; i < gubid_trace_count; i++)
         fprintf(stderr, "%s %s", i == 0 ? " in function" : ", called from",
@@ -1684,7 +1693,7 @@ static int gubid_add(int64_t a, int64_t b, int64_t *result) {
         command = any(library_id == 84 and source == 1
                       for library_id, _, source, _ in self.imports_used)
         return (
-            self.render() + "\nint main(void) {\n"
+            self.render() + "\n" + REPORT_HELPERS + "\nint main(void) {\n"
             + "    int64_t result;\n"
             + f"    int64_t error = gubid_fn_{self.entry}(&result);\n"
             + "    if (error) {\n"

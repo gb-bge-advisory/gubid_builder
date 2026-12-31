@@ -4,31 +4,23 @@
 #include <stdio.h>
 typedef struct { const unsigned char *data; size_t length; } gubid_text;
 typedef struct { const unsigned char *data; size_t length; } gubid_bytes;
+/* MinGW's __thread needs a runtime DLL, so those builds share one trace. */
 #if defined(_MSC_VER)
 #define GUBID_LOCAL __declspec(thread)
+#elif defined(_WIN32)
+#define GUBID_LOCAL
 #else
 #define GUBID_LOCAL __thread
 #endif
 static GUBID_LOCAL const char *gubid_trace[8];
 static GUBID_LOCAL int gubid_trace_count;
 static inline int64_t gubid_raised(const char *function, int64_t error) {
-    if (gubid_trace_count < 8) gubid_trace[gubid_trace_count++] = function;
+    int count = gubid_trace_count;
+    if (count < 8) {
+        gubid_trace[count] = function;
+        gubid_trace_count = count + 1;
+    }
     return error;
-}
-static inline const char *gubid_exception_name(int64_t error) {
-    static const char *const names[] = {
-        " (any)", "", " (input/output)", " (invalid UTF-8)", " (not found)",
-        " (already exists)", " (other input/output)", " (allocation)",
-        " (invalid path)", "", " (bounds)", " (binary format)", " (numeric range)"};
-    if (error == 49) return " (division by zero)";
-    return error >= 6 && error <= 18 ? names[error - 6] : "";
-}
-static inline void gubid_print_trace(void) {
-    int i;
-    for (i = 0; i < gubid_trace_count; i++)
-        fprintf(stderr, "%s %s", i == 0 ? " in function" : ", called from",
-                gubid_trace[i] + sizeof "gubid_fn_" - 1);
-    fputc('\n', stderr);
 }
 
 static int gubid_add(int64_t a, int64_t b, int64_t *result) {
