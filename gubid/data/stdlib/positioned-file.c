@@ -977,7 +977,7 @@ int64_t gubid_lib_6_fn_24(int64_t database, int64_t journal, gubid_text director
 }
 
 /* Keep a recovered journal open and locked, or report that there is none. */
-static int register_journal(int error, int fd, int absent, int64_t *result) {
+static int register_journal(int error, int fd, int absent, int locked, int64_t *result) {
     file_handle *item = NULL;
     if (!error && !absent) {
         if (!next_id) error = RANGE;
@@ -994,7 +994,7 @@ static int register_journal(int error, int fd, int absent, int64_t *result) {
     item->link.id = next_id;
     next_id = next_id == INT64_MAX ? 0 : next_id + 1;
     item->fd = fd;
-    item->locked = 2;
+    item->locked = locked;
     item->writable = 1;
     handle_insert(&files, &item->link);
     *result = item->link.id;
@@ -1005,7 +1005,8 @@ int64_t gubid_lib_6_fn_25(int64_t database, gubid_text directory, gubid_text dat
                           gubid_text journal_name, int64_t *result) {
     file_handle *db = find(database);
     if (!db) return BOUNDS;
-    if (!db->writable || db->locked != 2) return IO_ERROR;
+    /* Readers hold a shared lock; recovering the journal still needs exclusive ones. */
+    if (!db->writable || !db->locked) return IO_ERROR;
 #ifdef _WIN32
     wchar_t *dir = NULL, *path = NULL;
     int fd = -1, absent = 0;
@@ -1021,11 +1022,11 @@ int64_t gubid_lib_6_fn_25(int64_t database, gubid_text directory, gubid_text dat
         FILE_ID_INFO opened, database_id;
         error = windows_identity((HANDLE)_get_osfhandle(fd), &opened);
         if (!error) error = windows_identity((HANDLE)_get_osfhandle(db->fd), &database_id);
-        if (!error && (same_identity(&opened, &database_id) || lock_file(fd, 2))) error = IO_ERROR;
+        if (!error && (same_identity(&opened, &database_id) || lock_file(fd, db->locked))) error = IO_ERROR;
     }
     free(dir);
     free(path);
-    return register_journal(error, fd, absent, result);
+    return register_journal(error, fd, absent, db->locked, result);
 #elif !defined(O_NOFOLLOW)
     (void)directory;
     (void)database_name;
@@ -1065,12 +1066,12 @@ int64_t gubid_lib_6_fn_25(int64_t database, gubid_text directory, gubid_text dat
          journal_opened.st_dev != journal_named.st_dev ||
          journal_opened.st_ino != journal_named.st_ino ||
          (journal_opened.st_dev == db_opened.st_dev && journal_opened.st_ino == db_opened.st_ino) ||
-         lock_file(fd, 2)))
+         lock_file(fd, db->locked)))
         error = IO_ERROR;
     if (dir_fd >= 0 && close(dir_fd) && !error) error = IO_ERROR;
     free(dir);
     free(db_name);
     free(name);
-    return register_journal(error, fd, absent, result);
+    return register_journal(error, fd, absent, db->locked, result);
 #endif
 }

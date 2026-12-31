@@ -110,7 +110,7 @@ catches them by ID, and `6` catches any.
 | 22 | `(int64, int64, text, text, text, text) -> int64` | Check locked database and journal identities in one directory, then sync and publish the journal without replacement. | `10` not_found, `11` already_exists, `12` other_io, `13` allocation, `14` invalid_path, `16` bounds |
 | 23 | `(int64, int64, text, text, text) -> int64` | Check that locked database and journal handles match their names in one trusted directory. | `10` not_found, `12` other_io, `13` allocation, `14` invalid_path, `16` bounds |
 | 24 | `(int64, int64, text, text, text) -> int64` | Remove the checked locked journal name and request directory synchronization. | `10` not_found, `12` other_io, `13` allocation, `14` invalid_path, `16` bounds |
-| 25 | `(int64, text, text, text) -> int64` | Discover and exclusively lock a regular journal alongside the locked database, or return zero if absent. | `10` not_found, `12` other_io, `13` allocation, `14` invalid_path, `16` bounds, `18` numeric_range |
+| 25 | `(int64, text, text, text) -> int64` | Discover a regular journal alongside the locked database and lock it the same way, or return zero if absent. | `10` not_found, `12` other_io, `13` allocation, `14` invalid_path, `16` bounds, `18` numeric_range |
 | 26 | `(int64, int64) -> int64` | Return the caller value noted on an unchanged byte buffer for one of four kinds, or zero; a write clears notes, and a 4096-byte page recalls notes made on identical content. | `16` bounds |
 | 27 | `(int64, int64, int64) -> int64` | Note a caller value derived only from a byte buffer's current content. | `16` bounds, `18` numeric_range |
 | 28 | `(int64, int64) -> int64` | Read a nonnegative little-endian int64 at a checked byte-buffer offset. | `16` bounds, `17` binary_format |
@@ -214,7 +214,7 @@ catches them by ID, and `6` catches any.
 
 | Operation | Signature | Intention |
 |---|---|---|
-| 1 | `(int64, int64, int64, int64) -> int64` | Create a bounded read-only cache for an exclusively locked database. |
+| 1 | `(int64, int64, int64, int64) -> int64` | Create a bounded read-only cache for a locked database. |
 | 2 | `(int64) -> int64` | Release cache storage without closing the database. |
 | 3 | `(int64, int64, int64) -> int64` | Read a page, returning one for a hit and zero for a miss. |
 | 4 | `(int64, int64) -> int64` | Invalidate cached pages and revalidate the bound database. |

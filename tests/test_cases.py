@@ -57,6 +57,23 @@ class BehaviourCaseTests(unittest.TestCase):
         self.assertIn(b"KERNEL32.dll", imports)
         self.assertNotIn(b"libwinpthread", imports)
 
+    @unittest.skipIf(os.name == "nt", "POSIX flock")
+    def test_readers_share_the_database_and_say_when_it_is_in_use(self):
+        import fcntl
+
+        subprocess.run([self.program, "store-init", "source"], cwd=self.root, check=True, capture_output=True)
+
+        def run():
+            return subprocess.run([self.program, "functions", "source"], cwd=self.root, capture_output=True)
+
+        with open(self.root / "source" / "code.gubid", "rb") as handle:
+            fcntl.flock(handle, fcntl.LOCK_SH)
+            self.assertEqual(run().returncode, 0)
+            fcntl.flock(handle, fcntl.LOCK_EX)
+            refused = run()
+            self.assertEqual(refused.returncode, 1)
+            self.assertIn(b"in use by another gubid command", refused.stderr)
+
     def test_every_committed_case_passes(self):
         for path in sorted(CASES.glob("*.json")):
             with self.subTest(path.name):

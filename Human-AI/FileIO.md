@@ -195,7 +195,7 @@ bound memory during a long-running process. No operation is thread-safe.
 | 22 | publish locked journal | database file, journal file, directory text, database name text, temporary name text, published name text | 0 after journal-file and directory sync requests |
 | 23 | check locked journal names | database file, journal file, directory text, database name text, journal name text | 0 if both names match the locked handles |
 | 24 | remove locked journal | database file, journal file, directory text, database name text, journal name text | 0 after unlink and directory sync request |
-| 25 | discover locked journal | database file, directory text, database name text, journal name text | 0 if absent; otherwise an exclusively locked file handle |
+| 25 | discover locked journal | database file, directory text, database name text, journal name text | 0 if absent; otherwise a file handle locked like the database (shared or exclusive; recovery needs exclusive) |
 
 Ranges are checked; empty ranges can start at the buffer's end, and copy
 supports overlap. Values must be 0–255. Resize preserves the retained prefix,
