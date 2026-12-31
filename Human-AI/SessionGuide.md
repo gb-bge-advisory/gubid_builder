@@ -40,7 +40,12 @@ status changes, and keep history elsewhere.
   ([FunctionValues.md](FunctionValues.md)), and lists (version 28) and maps
   (version 29) too ([Collections.md](Collections.md)), with sorting, filtering
   and mapping of lists by function values, and `owned`, which releases a list
-  or map at the end of a block. Next: closures.
+  or map at the end of a block. Closures are done. Records, lists and maps
+  cross library boundaries
+  ([StructuredDataAcrossLibraries.md](StructuredDataAcrossLibraries.md));
+  variants and function values do not. The ordered items of
+  [AutopilotRoadmap.md](AutopilotRoadmap.md) are done; new work comes from
+  trials with fresh agents and from the user.
   Priority B is in good shape:
   three evaluation rounds, the last passed by all three models, and a fourth on
   using a library without its source, also passed by all three
