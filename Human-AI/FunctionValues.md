@@ -24,8 +24,9 @@ all of slice 3 are done, including sorting, filtering and mapping lists
   converted or stored in a buffer.
 - A function named by a value is compiled even if nothing calls it directly.
 - An error thrown by the called function propagates like from a direct call.
-- Function values do not cross library boundaries in the first version; the
-  compiler refuses them in an exported or imported signature.
+- Function values cross library boundaries in the compiler written in GUBID,
+  with the signature written `{"function":[result, p1, ...]}` in manifests; the
+  Python reference compiler refuses them in an exported or imported signature.
 
 ## C
 

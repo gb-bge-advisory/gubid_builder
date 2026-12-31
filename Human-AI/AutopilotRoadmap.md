@@ -88,7 +88,8 @@ The items above are done. Next, one verified step at a time, each challenged by
    reading a file never runs code), taken from a two-agent trial. It was clearly
    harder to write in GUBID than in Python (4 to 20 times more tool calls, 5 to
    6 times more text), though the result ran about 4 times faster.
-4. Function values across library boundaries, needed for callbacks.
+4. Done: function values across library boundaries (callbacks, returned
+   closures, and function values in records, lists and maps).
 5. Named time zones with summer time in the `dates` library (the user's choice),
    reading the standard zone files (TZif) written in GUBID. The release ships
    the compiled zone files for Windows (user's choice).

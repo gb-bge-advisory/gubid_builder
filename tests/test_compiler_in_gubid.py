@@ -897,7 +897,7 @@ class CompilerInGubidTests(unittest.TestCase):
                      "finally": set_to(3)},
                     {"op": "return", "value": {"var": "seen"}}]},
                 {"op": "entry", "node": "main"}]))
-            self.assertIn("Only a record, list or map type of a library can be named",
+            self.assertIn("Only a record, list, map or function type of a library can be named",
                           author("plain", "executable", [{**units, "external_id": 2, "parameter_types_as": [None],
                                                          "result_type_as": "count"}], status=2))
 
@@ -976,6 +976,124 @@ class CompilerInGubidTests(unittest.TestCase):
         executable = built.rsplit("Test executable: ", 1)[1].strip()
         done = subprocess.run([Path(work, executable)], cwd=work, capture_output=True, text=True)
         return done.stdout.strip()
+
+    def test_passes_function_values_across_libraries(self):
+        with tempfile.TemporaryDirectory() as directory:
+            program = build_gubid(Path(directory, "tool"), cc=CC, ar=AR)
+            for link in ("static", "shared"):
+                with self.subTest(link=link):
+                    work = Path(directory, link)
+                    work.mkdir()
+                    # 8111 + 22 + 8042 + 7 + 5
+                    self.assertEqual(self.run_function_library(program, work, link), "16187\n")
+
+    def run_function_library(self, program, work, link):
+        def gubid(*arguments):
+            done = subprocess.run([program, *arguments], cwd=work, capture_output=True, text=True)
+            self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+            return done.stdout
+
+        def author(name, profile, operations):
+            gubid("store-init", name)
+            Path(work, f"{name}.json").write_text(json.dumps(
+                {"format": "gubid-graph-batch", "version": 1, "profile": profile, "semantic": True,
+                 "operations": [{"op": "ensure_builtins", "ids": [INT, TEXT]}, *operations]}),
+                encoding="utf-8")
+            gubid("graph-apply", name, f"{name}.json", "--brief")
+
+        def function(name, result, arguments, body):
+            return {"op": "function", "as": name, "result_type": result, "intention": name,
+                    "arguments": [{"as": a, "type": t, "intention": a} for a, t in arguments], "body": body}
+
+        def local(name, kind, initial):
+            return {"op": "local", "as": name, "type": kind, "initial": initial}
+
+        def give(value):
+            return {"op": "return", "value": value}
+
+        def applied(alias, value, *args):
+            return {"op": "call_value", "as": alias, "value": value, "args": list(args)}
+
+        def lists(alias, do, kind, *args):
+            return {"op": "list", "as": alias, "do": do, "type": kind, "args": list(args)}
+
+        unary = {"op": "function_type", "as": "unary", "parameters": [INT], "result": INT, "intention": "f"}
+        author("shop", "library", [
+            {"op": "library_id", "value": 7005}, unary,
+            {"op": "list_type", "as": "steps", "element": "unary"},
+            {"op": "aggregate_type", "as": "rule", "fields": [field("rule_run", "run", "unary")]},
+            function("apply", INT, [("f", "unary"), ("given", INT)], [
+                applied("result", {"arg": "f"}, {"arg": "given"}), give("result")]),
+            {**function("adder", "unary", [("n", INT)], []), "body_as": "adder_body",
+             "return_as": "adder_ghost", "return_argument_as": "adder_result",
+             "result_intention": "v", "return_argument_intention": "v"},
+            {"op": "function", "as": "add_n", "result_type": INT, "intention": "add",
+             "body_as": "add_body", "return_as": "add_ghost", "return_argument_as": "add_result",
+             "result_intention": "v", "return_argument_intention": "v",
+             "arguments": [{"as": "x", "type": INT, "intention": "x"}]},
+            {"op": "return", "as": "add_give", "ghost": "add_ghost", "block": "add_body", "position": 0,
+             "definition": "add_result", "value": {"add": [{"arg": "x"}, {"arg": "n"}]}},
+            {"op": "function_value", "as": "made", "function": "add_n", "type": "unary"},
+            {"op": "return", "as": "adder_give", "ghost": "adder_ghost", "block": "adder_body",
+             "position": 0, "definition": "adder_result", "value": "made"},
+            function("chain", INT, [("fs", "steps"), ("start", INT)], [
+                lists("count", "length", "steps", {"arg": "fs"}),
+                local("i", INT, {"int": 0}), local("acc", INT, {"arg": "start"}),
+                {"op": "while", "condition": {"less": [{"var": "i"}, "count"]}, "body": [
+                    lists("step", "get", "steps", {"arg": "fs"}, {"var": "i"}),
+                    local("held", "unary", "step"),
+                    applied("next", {"var": "held"}, {"var": "acc"}),
+                    {"op": "assign", "variable": "acc", "value": "next"},
+                    {"op": "assign", "variable": "i", "value": {"add": [{"var": "i"}, {"int": 1}]}}]},
+                give({"var": "acc"})]),
+            function("rule_of", "rule", [("bound", INT)], [
+                {"op": "aggregate_value", "as": "made_rule", "type": "rule",
+                 "values": [{"call": "adder", "args": [{"arg": "bound"}]}]},
+                give("made_rule")]),
+            *[{"op": "export", "node": name, "external_id": number} for number, name in
+              enumerate(["apply", "adder", "chain", "rule_of"], 1)]])
+        gubid("library-build", "shop", "--name", "shop", "--link", link)
+        manifest = "build/compiled-data/shop.library.json"
+        imported = lambda name, number, **names: {
+            "op": "library_function", "as": name, "manifest": manifest, "external_id": number, **names}
+        author("app", "executable", [
+            imported("apply", 1, parameter_types_as=["unary", None]),
+            imported("adder", 2, result_type_as="step"),
+            imported("chain", 3, parameter_types_as=["steps", None]),
+            imported("rule_of", 4, result_type_as="rule"),
+            function("twice", INT, [("v", INT)], [give({"multiply": [{"arg": "v"}, {"int": 2}]})]),
+            function("fail", INT, [("w", INT)], [
+                {"op": "require", "condition": {"less": [{"arg": "w"}, {"int": 0}]}, "exception": 10},
+                give({"arg": "w"})]),
+            {"op": "function_value", "as": "twice_value", "function": "twice", "type": "unary"},
+            {"op": "function_value", "as": "twice_again", "function": "twice", "type": "unary"},
+            {"op": "function_value", "as": "fail_value", "function": "fail", "type": "step"},
+            function("caught", INT, [], [
+                {"op": "try_statement",
+                 "body": [give({"call": "apply", "args": ["fail_value", {"int": 1}]})],
+                 "catches": [{"type": 10, "block": [give({"int": 5})]}]},
+                give({"int": 0})]),
+            function("main", INT, [], [
+                local("eight", "step", {"call": "adder", "args": [{"int": 8000}]}),
+                lists("new_list", "new", "steps"), local("fs", "steps", "new_list"),
+                lists("push_a", "push", "steps", {"var": "fs"}, "twice_value"),
+                lists("push_b", "push", "steps", {"var": "fs"}, {"var": "eight"}),
+                local("a", INT, {"call": "apply", "args": [{"var": "eight"}, {"int": 111}]}),
+                local("b", INT, {"call": "apply", "args": ["twice_again", {"int": 11}]}),
+                local("c", INT, {"call": "chain", "args": [{"var": "fs"}, {"int": 21}]}),
+                local("r", "rule", {"call": "rule_of", "args": [{"int": 3}]}),
+                {"op": "aggregate_get", "as": "run", "value": {"var": "r"}, "index": "rule.run"},
+                local("held", "step", "run"),
+                applied("seven", {"var": "held"}, {"int": 4}),
+                local("e", INT, {"call": "caught", "args": []}),
+                # The program releases the closure the library made.
+                lists("done", "release", "step", {"var": "eight"}),
+                give({"add": [{"add": [{"var": "a"}, {"var": "b"}]},
+                              {"add": [{"var": "c"}, {"add": ["seven", {"var": "e"}]}]}]})]),
+            {"op": "entry", "node": "main"}])
+        built = gubid("build", "app", "--name", "app", "--library", manifest)
+        executable = built.rsplit("Test executable: ", 1)[1].strip()
+        return subprocess.run([Path(work, executable)], cwd=work, capture_output=True, text=True).stdout
 
     def test_catches_the_exception_types_of_libraries_by_name(self):
         # Only the compiler written in GUBID publishes a library's own exception types.

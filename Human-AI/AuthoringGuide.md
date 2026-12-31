@@ -229,7 +229,8 @@ variant case, and called:
 Use the function type's alias or ID as a `type`. `call_value` is an expression:
 put it where a value is expected, such as the `initial` of a `local`. The
 function may raise what it raises; `try_statement` catches it as usual. Function
-values cannot be compared and cannot cross library boundaries. They need
+values cannot be compared. They cross library boundaries in the compiler written
+in GUBID ([libraries](#libraries)). They need
 language version 27. Examples:
 [tests/cases/functions.json](../tests/cases/functions.json).
 
@@ -641,7 +642,7 @@ a record type, each field is `box.FIELD` (usable as the `index` of
 with record exports that was built by an earlier `gubid` must be built again.
 
 Lists and maps also cross library boundaries, with any elements a list or map may
-hold except variants and function values.
+hold except variants.
 `result_type_as` and `parameter_types_as` name their types the same way: the
 name is the list or map type. When a list's element is a record, list or map,
 `NAME:element` is its type (for a map's value, `NAME:value`), and
@@ -657,8 +658,23 @@ list or map signatures has its own ABI name, so an older compiler refuses it.
  "external_id":1,"result_type_as":"words"}
 ```
 
-Limits: variants and function values cannot cross, alone or in a list or map.
-Only the compiler written in GUBID (`gubid`) passes lists and maps.
+Function values cross too, as parameters, results, record fields and list or map
+elements, so a library can take callbacks. A closure stays usable on the other
+side and is released like any other function value. An error raised by a
+callback propagates through the library to the caller. The list of exceptions
+`library-info` shows for a function covers only the library's own code; those of
+a callback are the caller's. Name the imported function type with
+`parameter_types_as` or `result_type_as` and use that name in `function_value`:
+a function type declared by the program in the same batch is a different type.
+
+```text
+{"op":"library_function","as":"apply","manifest":"build/compiled-data/shop.library.json",
+ "external_id":1,"parameter_types_as":["unary",null]}
+{"op":"function_value","as":"twice_value","function":"twice","type":"unary"}
+```
+
+Limits: variants cannot cross, alone or in a list or map. Only the compiler
+written in GUBID (`gubid`) passes lists, maps and function values.
 
 ## Write an interactive command line
 

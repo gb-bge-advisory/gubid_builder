@@ -1,9 +1,14 @@
 # Structured data across libraries: design
 
 Status: **steps 1 and 2 done** in the compiler written in GUBID (records, then
-lists and maps in signatures). The user chose A in
-`autopilot_piloting/history/`. Step 3 (variants) waits for a library that needs
-one. The table below describes the state before this work.
+lists and maps in signatures), and function values too (below). The user chose A
+in `autopilot_piloting/history/`. Step 3 (variants) waits for a library that
+needs one. The table below describes the state before this work.
+
+Function values were first not proposed, because they carry captured variables
+of the module that made them. Callbacks needed them: a value is a code pointer
+and a handle, so it crosses like a list, and a published signature writes it as
+`{"function":[result, parameter, ...]}`.
 
 A library that keeps a stock list cannot hand it to its caller. The program
 passes it as text and the library parses it again, which costs code, speed and
@@ -47,8 +52,7 @@ nothing is converted or copied, and use after release is still detected.
    - The C header declares the two structures, so a C host can hold and pass a
      list but cannot read it. Reading it from C would need exported functions
      and is not proposed.
-3. **Variants** later, only when a library needs one. **Function values** are
-   not proposed: they carry captured variables of the module that made them.
+3. **Variants** later, only when a library needs one.
 
 ## Risks and how they are checked
 
