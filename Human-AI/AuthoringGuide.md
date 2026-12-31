@@ -989,6 +989,10 @@ exports one function using a temporary buffer.
   Inspecting the list gives one node per argument, and inspecting that node gives
   the value at position 1.
 - **Remove a statement**: `remove_edge` on the block's edge to it.
+- **Call a different function**: replace the call's `kind 2` edge (position 0)
+  with one to the new function, and in each argument node replace its `kind 2`
+  edge, which names a parameter of the old function, with one to the matching
+  parameter definition (`pN`) of the new one.
 
 End a change batch with `"profile": "library", "semantic": true` to have types,
 scopes and control flow checked before anything is saved.

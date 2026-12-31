@@ -3,6 +3,7 @@
 import json
 import os
 from pathlib import Path
+import re
 import shutil
 import subprocess
 import tempfile
@@ -118,6 +119,37 @@ class BehaviourCaseTests(unittest.TestCase):
         apply(cases[0]["batch"]["operations"])
         apply([{"op": "standard_function", "as": "format", "library_id": 84, "external_id": 6,
                 "parameters": ["Number."], "result": "Text."}])
+
+    def test_a_call_moved_to_another_function_names_the_parameter_it_needs(self):
+        def square_or_double(name, parameter, operation):
+            return {"op": "function", "as": name, "result_type": 1, "intention": name,
+                    "arguments": [{"as": parameter, "type": 1, "intention": "Number."}],
+                    "body": [{"op": "return", "value": {operation: [{"arg": parameter}, {"arg": parameter}]}}]}
+
+        operations = [square_or_double("double", "n", "add"), square_or_double("square", "s", "multiply"),
+                      {"op": "function", "as": "main", "result_type": 1, "intention": "Entry.", "arguments": [],
+                       "body": [{"op": "return", "value": {"call": "double", "args": [{"int": 5}]}}]},
+                      {"op": "entry", "node": "main"}]
+
+        def apply(operations, *options):
+            batch = {"format": "gubid-graph-batch", "version": 1, "profile": "executable", "semantic": True,
+                     "operations": operations}
+            (self.root / "batch.json").write_text(json.dumps(batch), encoding="utf-8")
+            return subprocess.run([self.program, "graph-apply", "program", "batch.json", *options],
+                                  cwd=self.root, capture_output=True)
+
+        subprocess.run([self.program, "store-init", "program"], cwd=self.root, check=True, capture_output=True)
+        nodes = json.loads(apply(operations).stdout)["aliases"]
+        shown = subprocess.run([self.program, "function-show", "program", str(nodes["main"]), "--ids"],
+                               cwd=self.root, check=True, capture_output=True).stdout.decode()
+        call = re.search(rf"f{nodes['double']}\(.*?\)@(\d+)", shown)[1]
+        inspected = subprocess.run([self.program, "inspect", "program", call], cwd=self.root, check=True,
+                                   capture_output=True).stdout.decode()
+        edge = re.search(r"edge (\d+) kind 2 position 0", inspected)[1]
+        refused = apply([{"op": "remove_edge", "id": int(edge)},
+                         {"op": "edge", "source": int(call), "target": nodes["square"], "kind": 2, "position": 0}])
+        self.assertEqual(refused.returncode, 2)
+        self.assertRegex(refused.stderr.decode(), rf"refers to definition \d+ but its call needs \d+")
 
     def test_reports_each_way_a_case_fails(self):
         program = json.loads((CASES / "language.json").read_text(encoding="utf-8"))["cases"][0]["batch"]
