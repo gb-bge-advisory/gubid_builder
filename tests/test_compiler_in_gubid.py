@@ -898,6 +898,10 @@ class CompilerInGubidTests(unittest.TestCase):
                 {"op": "entry", "node": "main"}])
             built = gubid("build", "app", "--name", "app", "--library", manifest("shop"))
             executable = built.rsplit("Test executable: ", 1)[1].strip()
+            done = subprocess.run([program, "function-show", "app", "main"], cwd=directory,
+                                  capture_output=True, text=True)
+            self.assertEqual((done.returncode, done.stderr.split(",")[0]),
+                             (2, "Error: NODE must be a node number"))
             # Child type by name, a type the program never names by its parent, and a normal call.
             self.assertEqual(subprocess.run([str(Path(directory, executable))], capture_output=True,
                                             text=True, check=True).stdout, "303\n")
