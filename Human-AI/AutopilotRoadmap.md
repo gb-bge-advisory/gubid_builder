@@ -96,7 +96,8 @@ The items above are done. Next, one verified step at a time, each challenged by
 6. A data analysis library (like pandas) on the table and array libraries:
    typed columns (text, integer, number, date, datetime, timestamp, missing
    values), select, filter, sort, group, aggregate, join, reading and saving
-   CSV, then the binary format of item 3.
+   CSV, then the binary format of item 3. Done: the `frame` library (ID 7210,
+   operations 1-23), built on the `dates` library. Left: binary save and load.
 7. Faster `import` and `build` of large programs.
 8. The [graphics library](GraphicsLibrary.md), stage by stage.
 

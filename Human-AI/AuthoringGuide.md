@@ -998,6 +998,67 @@ a Windows program to someone else, put that folder beside it. An unknown name
 raises `not_found` (10), a name with `..`, `:`, `\` or a leading `/` raises
 `invalid_path` (14), and a file that is no zone raises `binary_format` (17).
 
+## Typed data frames
+
+[libraries/frame.json](../libraries/frame.json) holds a table whose columns have
+a type, for data analysis (the `table` library keeps text only). It needs the
+`dates` library:
+
+```
+gubid store-init dates-source
+gubid graph-apply dates-source libraries/dates.json --brief
+gubid library-build dates-source --name dates
+gubid store-init frame-source
+gubid graph-apply frame-source libraries/frame.json --brief
+gubid library-build frame-source --name frame --library build/compiled-data/dates.library.json
+```
+
+Build your program with both `--library` manifests. Import `read_csv` with
+`"result_type_as":"frame"`, so that your program can name the type of a frame.
+Name a list parameter the same way, for example
+`"parameter_types_as":[null,"names"]` on `select`, and make your lists with that
+name.
+
+Column kinds are 1 text, 2 integer, 3 number (`float64`), 4 date, 5 datetime and
+6 timestamp. `read_csv` gives each column the narrowest kind that fits all its
+cells; empty cells are missing. Numbers with a needless leading zero (`007`) and
+integers of more than 18 characters stay text. Rows are
+numbered from 0.
+
+| Operation | Function |
+|---|---|
+| 1 | `read_csv(text, separator, decimal, order) -> frame`: separator `""` finds `;`, tab or comma; decimal `.` or `,`; order `ymd` or `dmy` for `31/01/2024` |
+| 2 | `write_csv(frame, separator, decimal, order) -> text` |
+| 3 | `rows(frame)` |
+| 4 | `column_names(frame) -> list<text>` |
+| 5 | `kind_of_column(frame, name)` |
+| 6 | `cell_text(frame, name, row) -> text` |
+| 7 | `is_missing(frame, name, row)` |
+| 8 | `get_int(frame, name, row)`: integers, and the value of a date or time |
+| 9 | `get_number(frame, name, row) -> float64`: integer or number columns |
+| 10 | `with_texts(frame, name, list<text>)`: `""` is missing |
+| 11 | `with_ints(frame, name, kind, list<int64>)`: kind 2, 4, 5 or 6 |
+| 12 | `with_numbers(frame, name, list<float64>)` |
+| 13, 14 | `select(frame, names)`, `rename(frame, old, new)` |
+| 15 | `filter(frame, name, operator, value)`: `== != < <= > >=`, `contains` (text), `missing`, `present`; the value is text with a decimal point and ISO dates |
+| 16 | `sort(frame, names)`: a name with `-` in front sorts downwards; missing values come last |
+| 17 | `slice_rows(frame, start, count)` |
+| 18 | `take(frame, list<int64>)`: rows in that order, `-1` gives a row of missing cells |
+| 19 | `group_by(frame, keys, wanted)`: wanted holds `count`, `count:C`, `sum:C`, `mean:C`, `min:C`, `max:C`, `first:C`; the columns are named `sum_C` and so on |
+| 20 | `join(left, right, keys, how)`: `inner` or `left`; a repeated name from the right gets `_2` |
+| 21 | `concat_rows(first, second)` |
+| 22 | `to_table(frame) -> text`: the text form of the `table` library |
+| 23 | `release(frame)` |
+
+Every operation returns a new frame and leaves the given ones unchanged, so
+release each one. `filter` drops missing cells unless it asks for them. The
+`sum` of no values is 0; the `mean`, `min`, `max` or `first` of no values is
+missing. An unknown column or operator raises `not_found` (10), a kind that does
+not fit and an unclosed quote raise `bounds` (16), and a name already used
+raises `already_exists` (11). To compute a column, read the values with
+`get_int` or `get_number`, fill a list and add it with `with_ints` or
+`with_numbers`.
+
 ## Save values as bytes
 
 Build [libraries/pack.json](../libraries/pack.json) with `--name pack`. It
