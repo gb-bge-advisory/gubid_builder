@@ -60,3 +60,9 @@ dark themes) and the demo [applications/notes.json](../applications/notes.json).
 Callbacks are GUBID function values, usually closures over the window. Not yet
 in it: multi-line text, selection and clipboard in fields, scroll bars,
 drop-down lists, radio buttons, menus and dialogs.
+
+To see the demo on Windows, run
+`Windows-Validation\20261231-try-widgets\validate.ps1` from the project folder.
+It needs the MSYS2 UCRT64 compiler, downloads SDL3 into `build\sdl3` when the
+compiler has none, opens the window and writes your answers to
+`autopilot_piloting\`.

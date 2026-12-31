@@ -87,6 +87,10 @@ jobs:
         if: runner.os == 'Windows' && matrix.shard == '1/4'
         shell: powershell
         run: .\Windows-Validation\20261231-try-window\validate.ps1 -Check -ToolchainBin "${{ steps.msys2.outputs.msys2-location }}\ucrt64\bin"
+      - name: Check the widgets trial script
+        if: runner.os == 'Windows' && matrix.shard == '1/4'
+        shell: powershell
+        run: .\Windows-Validation\20261231-try-widgets\validate.ps1 -Check -DownloadSdl -ToolchainBin "${{ steps.msys2.outputs.msys2-location }}\ucrt64\bin"
       - name: Run tests
         if: runner.os != 'Linux'
         run: python scripts/run_tests.py --shard ${{ matrix.shard }}
