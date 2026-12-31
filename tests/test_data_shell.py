@@ -36,6 +36,13 @@ class DataShellTests(unittest.TestCase):
                 workspace.gubid("graph-apply", name + "-source", str(ROOT / "libraries" / f"{name}.json"))
                 workspace.gubid("library-build", name + "-source", "--name", name)
                 manifests += ["--library", f"build/compiled-data/{name}.library.json"]
+            workspace.gubid("import", "json-source", str(ROOT / "gubid" / "data" / "tools" / "json.json"))
+            workspace.gubid("library-build", "json-source", "--name", "json")
+            json_library = ["--library", "build/compiled-data/json.library.json"]
+            workspace.gubid("store-init", "tj-source")
+            workspace.gubid("graph-apply", "tj-source", str(ROOT / "libraries" / "table_json.json"), "--brief")
+            workspace.gubid("library-build", "tj-source", "--name", "table_json", *json_library)
+            manifests += [*json_library, "--library", "build/compiled-data/table_json.library.json"]
             workspace.gubid("store-init", "app")
             workspace.gubid("graph-apply", "app", str(ROOT / "applications" / "data_shell.json"), "--brief")
             workspace.gubid("build", "app", "--name", "app", *manifests)
@@ -43,6 +50,7 @@ class DataShellTests(unittest.TestCase):
                               if p.stem.endswith("app") and p.suffix in ("", ".exe"))
             Path(directory, "shops.csv").write_text("shop,city\nNord,Lille\nSud,Nice\n", encoding="utf-8")
             Path(directory, "nums.csv").write_text("x,y,m,w\n1,8,1,a\n2,6,,b\n3,4,3,c\n4,2,8,d\n", encoding="utf-8")
+            Path(directory, "items.json").write_text('[{"item": "pen", "qty": 2}, {"item": "cup"}]', encoding="utf-8")
             Path(directory, "old.csv").write_bytes("prix;ville, dépt\r\n5 €;Orléans, 45\r\n".encode("cp1252"))
             typed = "\n".join((
                 f"load stock http://127.0.0.1:{server.server_port}/data.csv",
@@ -94,11 +102,18 @@ class DataShellTests(unittest.TestCase):
                 "show r",
                 "correlate c count sum",
                 "describe all name",
+                "load j items.json",
+                "save j items.csv",
+                "save j copy.json",
                 "quit",
             )) + "\n"
             result = subprocess.run([str(executable)], input=typed.encode(), cwd=directory, capture_output=True,
                                     check=True, env={**os.environ, "no_proxy": "127.0.0.1"})
             saved = Path(directory, "out.csv").read_text(encoding="utf-8").splitlines()
+            items = Path(directory, "items.csv").read_text(encoding="utf-8").splitlines()
+            copied = json.loads(Path(directory, "copy.json").read_text(encoding="utf-8"))
+        self.assertEqual(items, ["item,qty", "pen,2", "cup,"])
+        self.assertEqual(copied, [{"item": "pen", "qty": 2}, {"item": "cup", "qty": None}])
         self.assertEqual([line.split(",")[:3] for line in saved],
                          [["city", "count", "sum"], ["Lille", "1", "3.0"], ["Nice", "1", "3.0"]])
         output = result.stdout.decode().replace("\r\n", "\n").split("data> ")
@@ -153,7 +168,9 @@ class DataShellTests(unittest.TestCase):
         self.assertEqual(answers[44], "r: 1 rows\n")
         self.assertAlmostEqual(float(answers[45].splitlines()[1]), -1.0)
         # A column that never changes has no correlation, and a column of words has no measures.
-        self.assertEqual(answers[46:], ["the command failed\n", "missing or invalid argument\n", ""])
+        self.assertEqual(answers[46:], ["the command failed\n", "missing or invalid argument\n",
+                                        "j: 2 rows, columns item,qty\n", "items.csv: 2 rows written\n",
+                                        "copy.json: 2 rows written\n", ""])
 
 
 if __name__ == "__main__":

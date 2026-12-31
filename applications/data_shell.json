@@ -12,6 +12,9 @@
   {"op": "standard_function", "as": "parse_int", "library_id": 84, "external_id": 7, "parameters": ["Text."], "result": "Result."},
   {"op": "standard_function", "as": "replace_file", "library_id": 2, "external_id": 3, "parameters": ["Path.", "Text."], "result": "Result."},
   {"op": "library_function", "as": "command", "manifest": "build/compiled-data/cli.library.json", "external_id": 1},
+  {"op": "library_function", "as": "from_json", "manifest": "build/compiled-data/table_json.library.json", "external_id": 1},
+  {"op": "library_function", "as": "to_json", "manifest": "build/compiled-data/table_json.library.json", "external_id": 2},
+  {"op": "library_function", "as": "is_table_json", "manifest": "build/compiled-data/table_json.library.json", "external_id": 3},
   {"op": "library_function", "as": "word", "manifest": "build/compiled-data/cli.library.json", "external_id": 4},
   {"op": "library_function", "as": "option", "manifest": "build/compiled-data/cli.library.json", "external_id": 5},
   {"op": "library_function", "as": "align", "manifest": "build/compiled-data/cli.library.json", "external_id": 6},
@@ -85,7 +88,26 @@
   {"op": "if", "as": "i30", "condition": {"call": "equals", "args": [{"call": "slice", "args": [{"var": "v17"}, {"int": 0}, {"int": 8}]}, {"call": "as_bytes", "args": [{"text": "https://"}]}]}, "then": "b28", "else": "b29", "block": "b25", "position": 0},
   {"op": "assign", "as": "s31", "variable": "v16", "value": {"int": 1}, "block": "b28", "position": 0},
   {"op": "return", "as": "r32", "ghost": "is_web_ghost", "definition": "is_web_definition", "value": {"var": "v16"}, "block": "is_web_body", "position": 4},
-  {"op": "function", "as": "load", "body_as": "load_body", "return_as": "load_ghost", "return_argument_as": "load_definition", "result_type": 1, "arguments": [{"as": "load_data", "type": "datasets", "intention": "Loaded tables."}, {"as": "load_line", "type": 5, "intention": "The command."}], "intention": "Load CSV from a web address or a file under a name.", "result_intention": "Zero.", "return_argument_intention": "Zero."},
+  {"op": "function", "as": "parsed", "result_type": 5, "arguments": [{"as": "pa_text", "type": 5, "intention": "What was read."}, {"as": "pa_separator", "type": 5, "intention": "CSV separator, or empty."}], "intention": "Make a table of JSON or CSV text.", "result_intention": "The table.", "body": [
+    {"op": "local", "as": "pa_json", "type": 1, "initial": {"int": 0}, "intention": "Whether the text is JSON."},
+    {"op": "if", "condition": {"equal": [{"call": "length", "args": [{"call": "as_bytes", "args": [{"arg": "pa_separator"}]}]}, {"int": 0}]}, "then": [
+      {"op": "assign", "variable": "pa_json", "value": {"call": "is_table_json", "args": [{"arg": "pa_text"}]}}], "else": []},
+    {"op": "local", "as": "pa_result", "type": 5, "initial": {"text": ""}, "intention": "The table."},
+    {"op": "if", "condition": {"var": "pa_json"}, "then": [
+      {"op": "assign", "variable": "pa_result", "value": {"call": "from_json", "args": [{"arg": "pa_text"}]}}], "else": [
+      {"op": "assign", "variable": "pa_result", "value": {"call": "from_csv", "args": [{"arg": "pa_text"}, {"arg": "pa_separator"}]}}]},
+    {"op": "return", "value": {"var": "pa_result"}}]},
+  {"op": "function", "as": "written", "result_type": 5, "arguments": [{"as": "wr_table", "type": 5, "intention": "A table."}, {"as": "wr_file", "type": 5, "intention": "Where it will be written."}], "intention": "Write a table as JSON when the file name ends with .json, else as CSV.", "result_intention": "The text to write.", "body": [
+    {"op": "local", "as": "wr_length", "type": 1, "initial": {"call": "length", "args": [{"call": "as_bytes", "args": [{"arg": "wr_file"}]}]}, "intention": "Bytes of the name."},
+    {"op": "local", "as": "wr_json", "type": 1, "initial": {"int": 0}, "intention": "Whether to write JSON."},
+    {"op": "if", "condition": {"greater_equal": [{"var": "wr_length"}, {"int": 5}]}, "then": [
+      {"op": "assign", "variable": "wr_json", "value": {"call": "equals", "args": [{"call": "slice", "args": [{"call": "as_bytes", "args": [{"arg": "wr_file"}]}, {"subtract": [{"var": "wr_length"}, {"int": 5}]}, {"int": 5}]}, {"call": "as_bytes", "args": [{"text": ".json"}]}]}}], "else": []},
+    {"op": "local", "as": "wr_result", "type": 5, "initial": {"text": ""}, "intention": "The text."},
+    {"op": "if", "condition": {"var": "wr_json"}, "then": [
+      {"op": "assign", "variable": "wr_result", "value": {"call": "to_json", "args": [{"arg": "wr_table"}]}}], "else": [
+      {"op": "assign", "variable": "wr_result", "value": {"call": "to_csv", "args": [{"arg": "wr_table"}]}}]},
+    {"op": "return", "value": {"var": "wr_result"}}]},
+  {"op": "function", "as": "load", "body_as": "load_body", "return_as": "load_ghost", "return_argument_as": "load_definition", "result_type": 1, "arguments": [{"as": "load_data", "type": "datasets", "intention": "Loaded tables."}, {"as": "load_line", "type": 5, "intention": "The command."}], "intention": "Load CSV or JSON from a web address or a file under a name.", "result_intention": "Zero.", "return_argument_intention": "Zero."},
   {"op": "local", "as": "v33", "type": 5, "initial": {"call": "word", "args": [{"arg": "load_line"}, {"int": 1}]}, "intention": "Name of the new table.", "block": "load_body", "position": 0},
   {"op": "local", "as": "v34", "type": 5, "initial": {"call": "word", "args": [{"arg": "load_line"}, {"int": 2}]}, "intention": "Address or file.", "block": "load_body", "position": 1},
   {"op": "require", "as": "q35", "condition": {"and": [{"greater": [{"call": "length", "args": [{"call": "as_bytes", "args": [{"var": "v33"}]}]}, {"int": 0}]}, {"greater": [{"call": "length", "args": [{"call": "as_bytes", "args": [{"var": "v34"}]}]}, {"int": 0}]}]}, "exception": 16, "block": "load_body", "position": 2},
@@ -96,7 +118,7 @@
   {"op": "if", "as": "i40", "condition": {"call": "is_web", "args": [{"var": "v34"}]}, "then": "b38", "else": "b39", "block": "load_body", "position": 5},
   {"op": "assign", "as": "s41", "variable": "v37", "value": {"call": "get_any", "args": [{"var": "v34"}]}, "block": "b38", "position": 0},
   {"op": "assign", "as": "s42", "variable": "v37", "value": {"call": "read_any", "args": [{"var": "v34"}]}, "block": "b39", "position": 0},
-  {"op": "local", "as": "v43", "type": 5, "initial": {"call": "from_csv", "args": [{"var": "v37"}, {"var": "v36"}]}, "intention": "The new table.", "block": "load_body", "position": 6},
+  {"op": "local", "as": "v43", "type": 5, "initial": {"call": "parsed", "args": [{"var": "v37"}, {"var": "v36"}]}, "intention": "The new table.", "block": "load_body", "position": 6},
   {"op": "map", "as": "m44", "do": "set", "type": "datasets", "args": [{"arg": "load_data"}, {"var": "v33"}, {"var": "v43"}], "block": "load_body", "position": 7},
   {"op": "call_inferred", "as": "c45", "function": "output", "arguments": [{"value": {"call": "as_text", "args": [{"call": "concat", "args": [{"call": "concat", "args": [{"call": "concat", "args": [{"call": "concat", "args": [{"call": "concat", "args": [{"call": "as_bytes", "args": [{"var": "v33"}]}, {"call": "as_bytes", "args": [{"text": ": "}]}]}, {"call": "as_bytes", "args": [{"call": "format", "args": [{"call": "count_rows", "args": [{"var": "v43"}]}]}]}]}, {"call": "as_bytes", "args": [{"text": " rows, columns "}]}]}, {"call": "as_bytes", "args": [{"call": "columns", "args": [{"var": "v43"}]}]}]}, {"call": "as_bytes", "args": [{"text": "\n"}]}]}]}}], "block": "load_body", "position": 8},
   {"op": "return", "as": "r46", "ghost": "load_ghost", "definition": "load_definition", "value": {"int": 0}, "block": "load_body", "position": 9},
@@ -183,7 +205,7 @@
   {"op": "node", "as": "b63", "kind": 4},
   {"op": "if", "as": "i64", "condition": {"call": "equals", "args": [{"call": "as_bytes", "args": [{"var": "v60"}]}, {"call": "as_bytes", "args": [{"text": "help"}]}]}, "then": "b62", "else": "b63", "block": "run_body", "position": 2},
   {"op": "assign", "as": "s65", "variable": "v61", "value": {"int": 1}, "block": "b62", "position": 0},
-  {"op": "call_inferred", "as": "c66", "function": "output", "arguments": [{"value": {"text": "load NAME ADDRESS-OR-FILE [sep=;]   load CSV from the web or a file; separator and encoding detected\nlist                                the loaded tables\nshow NAME [rows=N]                  the first rows (20); also -n N\nview NAME                           the whole table full screen; arrows scroll, q closes\nfilter NAME COLUMN OP VALUE         OP is = != < <= > >= contains\nsort NAME [-]COLUMN,...             several columns; - sorts a column descending\nselect NAME COLUMN,COLUMN\njoin NAME OTHER [on=COLUMN]         rows with the same COLUMN, or every pair\nleftjoin NAME OTHER on=COLUMN       keep every row of NAME\nappend NAME OTHER                   add the rows of OTHER, matched by column name\ncompute NAME NEW A OP B             new column; A and B are columns or numbers, OP is + - * /\nstats NAME COLUMN [by=COLUMN]       count, sum, mean, min and max\ngroup NAME COLUMN,... AGG,...       group rows (- for all); AGG is count or sum:COL mean:COL min:COL max:COL\ndistinct NAME [COLUMN,...]          first row of each distinct value\ndescribe NAME COLUMN                count, missing, mean, deviation, quartiles\ncorrelate NAME COLUMN COLUMN        Pearson correlation\nrename NAME OLD NEW\ndrop NAME COLUMN,COLUMN\nsave NAME FILE                      write the table as CSV, replacing the file\nhelp, quit\nfilter, sort, select, join, leftjoin, append, compute, stats, describe, correlate, group, distinct, rename and drop take as=NEW to keep the result under a name.\n"}}], "block": "b62", "position": 1},
+  {"op": "call_inferred", "as": "c66", "function": "output", "arguments": [{"value": {"text": "load NAME ADDRESS-OR-FILE [sep=;]   load CSV or JSON from the web or a file; separator and encoding detected\nlist                                the loaded tables\nshow NAME [rows=N]                  the first rows (20); also -n N\nview NAME                           the whole table full screen; arrows scroll, q closes\nfilter NAME COLUMN OP VALUE         OP is = != < <= > >= contains\nsort NAME [-]COLUMN,...             several columns; - sorts a column descending\nselect NAME COLUMN,COLUMN\njoin NAME OTHER [on=COLUMN]         rows with the same COLUMN, or every pair\nleftjoin NAME OTHER on=COLUMN       keep every row of NAME\nappend NAME OTHER                   add the rows of OTHER, matched by column name\ncompute NAME NEW A OP B             new column; A and B are columns or numbers, OP is + - * /\nstats NAME COLUMN [by=COLUMN]       count, sum, mean, min and max\ngroup NAME COLUMN,... AGG,...       group rows (- for all); AGG is count or sum:COL mean:COL min:COL max:COL\ndistinct NAME [COLUMN,...]          first row of each distinct value\ndescribe NAME COLUMN                count, missing, mean, deviation, quartiles\ncorrelate NAME COLUMN COLUMN        Pearson correlation\nrename NAME OLD NEW\ndrop NAME COLUMN,COLUMN\nsave NAME FILE                      write the table as CSV, or JSON for FILE.json, replacing the file\nhelp, quit\nfilter, sort, select, join, leftjoin, append, compute, stats, describe, correlate, group, distinct, rename and drop take as=NEW to keep the result under a name.\n"}}], "block": "b62", "position": 1},
   {"op": "node", "as": "b67", "kind": 4},
   {"op": "node", "as": "b68", "kind": 4},
   {"op": "if", "as": "i69", "condition": {"call": "equals", "args": [{"call": "as_bytes", "args": [{"var": "v60"}]}, {"call": "as_bytes", "args": [{"text": "save"}]}]}, "then": "b67", "else": "b68", "block": "run_body", "position": 3},
@@ -191,7 +213,7 @@
   {"op": "local", "as": "v71", "type": 5, "initial": {"call": "table_named", "args": [{"arg": "run_data"}, {"call": "word", "args": [{"arg": "run_line"}, {"int": 1}]}]}, "intention": "The table used.", "block": "b67", "position": 1},
   {"op": "local", "as": "v72", "type": 5, "initial": {"call": "word", "args": [{"arg": "run_line"}, {"int": 2}]}, "intention": "Where to write.", "block": "b67", "position": 2},
   {"op": "require", "as": "q73", "condition": {"greater": [{"call": "length", "args": [{"call": "as_bytes", "args": [{"var": "v72"}]}]}, {"int": 0}]}, "exception": 16, "block": "b67", "position": 3},
-  {"op": "local", "as": "v74", "type": 5, "initial": {"call": "to_csv", "args": [{"var": "v71"}]}, "intention": "The CSV text.", "block": "b67", "position": 4},
+  {"op": "local", "as": "v74", "type": 5, "initial": {"call": "written", "args": [{"var": "v71"}, {"var": "v72"}]}, "intention": "The text to write.", "block": "b67", "position": 4},
   {"op": "node", "as": "b75", "kind": 4},
   {"op": "node", "as": "b76", "kind": 4},
   {"op": "call_inferred", "as": "c77", "function": "replace_file", "arguments": [{"value": {"var": "v72"}}, {"value": {"var": "v74"}}], "block": "b75", "position": 0},

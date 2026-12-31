@@ -79,10 +79,23 @@ The items above are done. Next, one verified step at a time, each challenged by
    JSON), the array library (matrices and more statistics) and the data shell
    commands that use them; list slices. Done: the table operations (ids 14-21)
    and their data shell commands, the array statistics and matrices (ids 30-45)
-   with `describe` and `correlate`. Next: JSON tables, list slices.
-2. Function values across library boundaries, needed for callbacks.
-3. Faster `import` and `build` of large programs.
-4. The [graphics library](GraphicsLibrary.md), stage by stage.
+   with `describe` and `correlate`, and JSON tables. Next: list slices.
+2. Dates for data analysis: at least date, datetime and timestamp, with
+   parsing, formatting, comparison and arithmetic. Start as a library and add
+   core types only if that proves unclear or unsafe.
+3. A binary serialization library (like Python's `pickle`, but reading a file
+   never runs code). Use it as a fresh-agent trial: several agents write it,
+   keep the best acceptable result, and tell the user whether it was harder in
+   GUBID than in Python.
+4. Function values across library boundaries, needed for callbacks.
+5. A data analysis library (like pandas) on the table and array libraries:
+   typed columns including dates, reading and saving CSV, then the binary
+   format of item 3.
+6. Faster `import` and `build` of large programs.
+7. The [graphics library](GraphicsLibrary.md), stage by stage.
+
+Long term, after item 5: connectors to other formats and stores, such as
+Parquet and SQL databases through ODBC.
 
 The phases below are the earlier, longer-term order.
 

@@ -892,6 +892,31 @@ An unknown column or operator raises `not_found` (`10`); a row that does not
 exist or a longer separator raises `bounds` (`16`). A comma cannot be part of a
 name given to `select`.
 
+## Tables and JSON
+
+[libraries/table_json.json](../libraries/table_json.json) is a library written
+in GUBID that uses the JSON library. Build the JSON library first, then give its
+manifest to the build of this one and both manifests to the program:
+
+```text
+gubid store-init table_json-source
+gubid graph-apply table_json-source libraries/table_json.json
+gubid library-build table_json-source --name table_json --library build/compiled-data/json.library.json
+```
+
+| ID | Function | Result |
+|---|---|---|
+| 1 | `from_json(text)` | the table of a JSON array of objects, or of one object |
+| 2 | `to_json(table)` | a JSON array with one object per row |
+| 3 | `is_table_json(text)` | 1 when the text is a JSON array or object |
+
+Columns are the member names in the order first seen. `null` and missing members
+are empty cells; arrays and objects stay as compact JSON; tabs and newlines in
+texts and names become spaces. Text that is not such JSON raises
+`invalid_argument` (`16`). `to_json` writes a cell that reads as a number, or
+`true` or `false`, without quotes, an empty cell as `null` and any other cell as
+a string.
+
 ## Compute with numerical arrays
 
 The array library, written in GUBID, needs no C library. Build it from
@@ -1039,20 +1064,21 @@ gubid build expenses-source --name expenses --library build/compiled-data/window
 ## A complete application: the data shell
 
 [applications/data_shell.json](../applications/data_shell.json) is a program
-written in GUBID that uses the libraries above: it loads CSV from the web
+written in GUBID that uses the libraries above: it loads CSV or JSON from the web
 or from files (separator and UTF-8 or Windows-1252 encoding detected; `sep=;`
 forces a separator), explores it from a command line (including `join ... on=COLUMN`
 and `compute`), groups and reshapes tables (`group`, `distinct`, `rename`,
 `drop`, `leftjoin`, `append`, `sort` on several columns), measures columns
 (`describe NAME COLUMN`, `correlate NAME COLUMN COLUMN`), shows a whole table
-full screen with `view NAME` and saves results with `save NAME FILE`. Type
-`help` for all commands. Build the libraries as `cli`, `http`, `table`,
-`screen` and `array`, then in the same folder:
+full screen with `view NAME` and saves results with `save NAME FILE` (JSON for a
+`.json` file, else CSV). Type `help` for all commands. Build the libraries as
+`cli`, `http`, `table`, `screen`, `array`, `json` and `table_json`, then in the
+same folder:
 
 ```text
 gubid store-init shell-source
 gubid graph-apply shell-source applications/data_shell.json
-gubid build shell-source --name shell --library build/compiled-data/cli.library.json --library build/compiled-data/http.library.json --library build/compiled-data/table.library.json --library build/compiled-data/screen.library.json --library build/compiled-data/array.library.json
+gubid build shell-source --name shell --library build/compiled-data/cli.library.json --library build/compiled-data/http.library.json --library build/compiled-data/table.library.json --library build/compiled-data/screen.library.json --library build/compiled-data/array.library.json --library build/compiled-data/json.library.json --library build/compiled-data/table_json.library.json
 ```
 
 The program is `build/test-versions/shell`:
