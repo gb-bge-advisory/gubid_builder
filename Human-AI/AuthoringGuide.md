@@ -779,7 +779,7 @@ float64 elements; positions count from 0.
 | 4 | `set_at(a, index, value)` | changes one element |
 | 5 | `release(a)` | frees the array |
 | 6 | `range(start, step, count)` | `start`, `start + step`, ... |
-| 7 | `from_text(text, separator)` | the numbers of a text; an empty piece is missing, an empty text has no elements |
+| 7 | `from_text(text, separator)` | the numbers of a text; an empty piece is missing, an empty text has no elements, a piece that is not a number raises `numeric_range` (`18`) |
 | 8 | `to_text(a, separator)` | the numbers in their shortest exact form; missing ones are empty |
 | 9–12 | `add_arrays`, `subtract_arrays`, `multiply_arrays`, `divide_arrays` `(a, b)` | element by element |
 | 13–14 | `add_number`, `multiply_number` `(a, number)` | the number applied to every element |
