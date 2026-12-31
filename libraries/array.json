@@ -9857,6 +9857,229 @@
    "op": "export",
    "node": "present",
    "external_id": 29
-  }
+  },
+  {"op": "function", "as": "variance", "result_type": 128, "arguments": [{"as": "va_values", "type": 1, "intention": "Array."}], "intention": "Population variance of the elements present.", "result_intention": "The variance.", "return_argument_intention": "The variance.", "body": [
+    {"op": "local", "as": "va_spread", "type": 128, "initial": {"call": "deviation", "args": [{"arg": "va_values"}]}, "intention": "Standard deviation."},
+    {"op": "return", "value": {"multiply_float64": [{"var": "va_spread"}, {"var": "va_spread"}]}}]},
+  {"op": "function", "as": "quantile", "result_type": 128, "arguments": [{"as": "qu_values", "type": 1, "intention": "Array."}, {"as": "qu_part", "type": 128, "intention": "Fraction from 0 to 1."}], "intention": "Value below which a fraction of the elements present lies, interpolating between neighbours.", "result_intention": "The value.", "return_argument_intention": "The value.", "body": [
+    {"op": "require", "condition": {"greater_equal_float64": [{"arg": "qu_part"}, {"float": "0"}]}, "exception": 16},
+    {"op": "require", "condition": {"less_equal_float64": [{"arg": "qu_part"}, {"float": "1"}]}, "exception": 16},
+    {"op": "local", "as": "qu_count", "type": 1, "initial": {"call": "present_count", "args": [{"arg": "qu_values"}]}, "intention": "Elements present."},
+    {"op": "require", "condition": {"greater": [{"var": "qu_count"}, {"int": 0}]}, "exception": 16},
+    {"op": "local", "as": "qu_ordered", "type": 1, "initial": {"call": "sorted", "args": [{"arg": "qu_values"}]}, "intention": "Ascending copy, missing elements last."},
+    {"op": "local", "as": "qu_place", "type": 128, "initial": {"multiply_float64": [{"arg": "qu_part"}, {"int64_to_float64": {"subtract": [{"var": "qu_count"}, {"int": 1}]}}]}, "intention": "Position between elements."},
+    {"op": "local", "as": "qu_low", "type": 1, "initial": {"float64_to_int64": {"call": "floor_of", "args": [{"var": "qu_place"}]}}, "intention": "Element below the position."},
+    {"op": "local", "as": "qu_high", "type": 1, "initial": {"var": "qu_low"}, "intention": "Element above the position."},
+    {"op": "if", "condition": {"less": [{"var": "qu_low"}, {"subtract": [{"var": "qu_count"}, {"int": 1}]}]}, "then": [
+      {"op": "assign", "variable": "qu_high", "value": {"add": [{"var": "qu_low"}, {"int": 1}]}}]},
+    {"op": "local", "as": "qu_below", "type": 128, "initial": {"call": "get_at", "args": [{"var": "qu_ordered"}, {"var": "qu_low"}]}, "intention": "Lower value."},
+    {"op": "local", "as": "qu_step", "type": 128, "initial": {"subtract_float64": [{"call": "get_at", "args": [{"var": "qu_ordered"}, {"var": "qu_high"}]}, {"var": "qu_below"}]}, "intention": "Distance to the upper value."},
+    {"op": "local", "as": "qu_found", "type": 128, "initial": {"add_float64": [{"var": "qu_below"}, {"multiply_float64": [{"var": "qu_step"}, {"subtract_float64": [{"var": "qu_place"}, {"int64_to_float64": {"var": "qu_low"}}]}]}]}, "intention": "Interpolated value."},
+    {"op": "call_inferred", "function": "free", "arguments": [{"value": {"var": "qu_ordered"}}]},
+    {"op": "return", "value": {"var": "qu_found"}}]},
+  {"op": "function", "as": "median", "result_type": 128, "arguments": [{"as": "me_values", "type": 1, "intention": "Array."}], "intention": "Middle value of the elements present.", "result_intention": "The median.", "return_argument_intention": "The median.", "body": [
+    {"op": "return", "value": {"call": "quantile", "args": [{"arg": "me_values"}, {"float": "0.5"}]}}]},
+  {"op": "function", "as": "extreme_at", "result_type": 1, "arguments": [{"as": "ex_values", "type": 1, "intention": "Array."}, {"as": "ex_sign", "type": 128, "intention": "1 for the largest, -1 for the smallest."}], "intention": "Position of the first extreme element present.", "result_intention": "The position.", "return_argument_intention": "The position.", "body": [
+    {"op": "local", "as": "ex_found", "type": 1, "initial": {"int": -1}, "intention": "Best position so far."},
+    {"op": "local", "as": "ex_best", "type": 128, "initial": {"float": "0"}, "intention": "Best signed value so far."},
+    {"op": "local", "as": "ex_i", "type": 1, "initial": {"int": 0}, "intention": "Element read."},
+    {"op": "while", "condition": {"less": [{"var": "ex_i"}, {"call": "size", "args": [{"arg": "ex_values"}]}]}, "body": [
+      {"op": "if", "condition": {"not_equal": [{"call": "read", "args": [{"arg": "ex_values"}, {"var": "ex_i"}]}, {"int": 9221120237041090560}]}, "then": [
+        {"op": "local", "as": "ex_signed", "type": 128, "initial": {"multiply_float64": [{"arg": "ex_sign"}, {"call": "get_at", "args": [{"arg": "ex_values"}, {"var": "ex_i"}]}]}, "intention": "Signed element."},
+        {"op": "if", "condition": {"or": [{"less": [{"var": "ex_found"}, {"int": 0}]}, {"greater_float64": [{"var": "ex_signed"}, {"var": "ex_best"}]}]}, "then": [
+          {"op": "assign", "variable": "ex_found", "value": {"var": "ex_i"}},
+          {"op": "assign", "variable": "ex_best", "value": {"var": "ex_signed"}}]}]},
+      {"op": "assign", "variable": "ex_i", "value": {"add": [{"var": "ex_i"}, {"int": 1}]}}]},
+    {"op": "require", "condition": {"greater_equal": [{"var": "ex_found"}, {"int": 0}]}, "exception": 16},
+    {"op": "return", "value": {"var": "ex_found"}}]},
+  {"op": "function", "as": "arg_min", "result_type": 1, "arguments": [{"as": "mi_values", "type": 1, "intention": "Array."}], "intention": "Position of the smallest element.", "result_intention": "The position.", "return_argument_intention": "The position.", "body": [
+    {"op": "return", "value": {"call": "extreme_at", "args": [{"arg": "mi_values"}, {"float": "-1"}]}}]},
+  {"op": "function", "as": "arg_max", "result_type": 1, "arguments": [{"as": "ma_values", "type": 1, "intention": "Array."}], "intention": "Position of the largest element.", "result_intention": "The position.", "return_argument_intention": "The position.", "body": [
+    {"op": "return", "value": {"call": "extreme_at", "args": [{"arg": "ma_values"}, {"float": "1"}]}}]},
+  {"op": "function", "as": "reversed", "result_type": 1, "arguments": [{"as": "rv_values", "type": 1, "intention": "Array."}], "intention": "A copy in the opposite order.", "result_intention": "The array.", "return_argument_intention": "The array.", "body": [
+    {"op": "local", "as": "rv_count", "type": 1, "initial": {"call": "size", "args": [{"arg": "rv_values"}]}, "intention": "Length."},
+    {"op": "local", "as": "rv_made", "type": 1, "initial": {"call": "allocate", "args": [{"var": "rv_count"}]}, "intention": "The copy."},
+    {"op": "local", "as": "rv_i", "type": 1, "initial": {"int": 0}, "intention": "Element written."},
+    {"op": "while", "condition": {"less": [{"var": "rv_i"}, {"var": "rv_count"}]}, "body": [
+      {"op": "call_inferred", "function": "write", "arguments": [{"value": {"var": "rv_made"}}, {"value": {"var": "rv_i"}}, {"value": {"call": "read", "args": [{"arg": "rv_values"}, {"subtract": [{"subtract": [{"var": "rv_count"}, {"int": 1}]}, {"var": "rv_i"}]}]}}]},
+      {"op": "assign", "variable": "rv_i", "value": {"add": [{"var": "rv_i"}, {"int": 1}]}}]},
+    {"op": "return", "value": {"var": "rv_made"}}]},
+  {"op": "function", "as": "concat_arrays", "result_type": 1, "arguments": [{"as": "co_first", "type": 1, "intention": "First array."}, {"as": "co_second", "type": 1, "intention": "Second array."}], "intention": "The elements of the first array followed by those of the second.", "result_intention": "The array.", "return_argument_intention": "The array.", "body": [
+    {"op": "local", "as": "co_count", "type": 1, "initial": {"call": "size", "args": [{"arg": "co_first"}]}, "intention": "Length of the first."},
+    {"op": "local", "as": "co_more", "type": 1, "initial": {"call": "size", "args": [{"arg": "co_second"}]}, "intention": "Length of the second."},
+    {"op": "local", "as": "co_made", "type": 1, "initial": {"call": "allocate", "args": [{"add": [{"var": "co_count"}, {"var": "co_more"}]}]}, "intention": "The result."},
+    {"op": "call_inferred", "function": "copy_range", "arguments": [{"value": {"arg": "co_first"}}, {"value": {"int": 0}}, {"value": {"var": "co_made"}}, {"value": {"int": 0}}, {"value": {"var": "co_count"}}]},
+    {"op": "call_inferred", "function": "copy_range", "arguments": [{"value": {"arg": "co_second"}}, {"value": {"int": 0}}, {"value": {"var": "co_made"}}, {"value": {"var": "co_count"}}, {"value": {"var": "co_more"}}]},
+    {"op": "return", "value": {"var": "co_made"}}]},
+  {"op": "function", "as": "differences", "result_type": 1, "arguments": [{"as": "di_values", "type": 1, "intention": "Array."}], "intention": "Each element minus the one before; one element fewer.", "result_intention": "The array.", "return_argument_intention": "The array.", "body": [
+    {"op": "local", "as": "di_count", "type": 1, "initial": {"subtract": [{"call": "size", "args": [{"arg": "di_values"}]}, {"int": 1}]}, "intention": "Number of differences."},
+    {"op": "if", "condition": {"less": [{"var": "di_count"}, {"int": 0}]}, "then": [{"op": "assign", "variable": "di_count", "value": {"int": 0}}]},
+    {"op": "local", "as": "di_made", "type": 1, "initial": {"call": "allocate", "args": [{"var": "di_count"}]}, "intention": "The result."},
+    {"op": "local", "as": "di_i", "type": 1, "initial": {"int": 0}, "intention": "Difference written."},
+    {"op": "while", "condition": {"less": [{"var": "di_i"}, {"var": "di_count"}]}, "body": [
+      {"op": "local", "as": "di_old", "type": 1, "initial": {"call": "read", "args": [{"arg": "di_values"}, {"var": "di_i"}]}, "intention": "Bits of the earlier element."},
+      {"op": "local", "as": "di_new", "type": 1, "initial": {"call": "read", "args": [{"arg": "di_values"}, {"add": [{"var": "di_i"}, {"int": 1}]}]}, "intention": "Bits of the later element."},
+      {"op": "local", "as": "di_bits", "type": 1, "initial": {"int": 9221120237041090560}, "intention": "Missing unless both exist."},
+      {"op": "if", "condition": {"and": [{"not_equal": [{"var": "di_old"}, {"int": 9221120237041090560}]}, {"not_equal": [{"var": "di_new"}, {"int": 9221120237041090560}]}]}, "then": [
+        {"op": "assign", "variable": "di_bits", "value": {"call": "to_bits", "args": [{"subtract_float64": [{"call": "from_bits", "args": [{"var": "di_new"}]}, {"call": "from_bits", "args": [{"var": "di_old"}]}]}]}}]},
+      {"op": "call_inferred", "function": "write", "arguments": [{"value": {"var": "di_made"}}, {"value": {"var": "di_i"}}, {"value": {"var": "di_bits"}}]},
+      {"op": "assign", "variable": "di_i", "value": {"add": [{"var": "di_i"}, {"int": 1}]}}]},
+    {"op": "return", "value": {"var": "di_made"}}]},
+  {"op": "function", "as": "cumulative_product", "result_type": 1, "arguments": [{"as": "cp_values", "type": 1, "intention": "Array."}], "intention": "Running products; missing elements stay missing.", "result_intention": "The array.", "return_argument_intention": "The array.", "body": [
+    {"op": "local", "as": "cp_count", "type": 1, "initial": {"call": "size", "args": [{"arg": "cp_values"}]}, "intention": "Length."},
+    {"op": "local", "as": "cp_made", "type": 1, "initial": {"call": "allocate", "args": [{"var": "cp_count"}]}, "intention": "The result."},
+    {"op": "local", "as": "cp_total", "type": 128, "initial": {"float": "1"}, "intention": "Product so far."},
+    {"op": "local", "as": "cp_i", "type": 1, "initial": {"int": 0}, "intention": "Element."},
+    {"op": "while", "condition": {"less": [{"var": "cp_i"}, {"var": "cp_count"}]}, "body": [
+      {"op": "local", "as": "cp_bits", "type": 1, "initial": {"call": "read", "args": [{"arg": "cp_values"}, {"var": "cp_i"}]}, "intention": "Bits to write."},
+      {"op": "if", "condition": {"not_equal": [{"var": "cp_bits"}, {"int": 9221120237041090560}]}, "then": [
+        {"op": "assign", "variable": "cp_total", "value": {"multiply_float64": [{"var": "cp_total"}, {"call": "from_bits", "args": [{"var": "cp_bits"}]}]}},
+        {"op": "assign", "variable": "cp_bits", "value": {"call": "to_bits", "args": [{"var": "cp_total"}]}}]},
+      {"op": "call_inferred", "function": "write", "arguments": [{"value": {"var": "cp_made"}}, {"value": {"var": "cp_i"}}, {"value": {"var": "cp_bits"}}]},
+      {"op": "assign", "variable": "cp_i", "value": {"add": [{"var": "cp_i"}, {"int": 1}]}}]},
+    {"op": "return", "value": {"var": "cp_made"}}]},
+  {"op": "function", "as": "unique", "result_type": 1, "arguments": [{"as": "un_values", "type": 1, "intention": "Array."}], "intention": "The distinct values present, ascending.", "result_intention": "The array.", "return_argument_intention": "The array.", "body": [
+    {"op": "local", "as": "un_ordered", "type": 1, "initial": {"call": "sorted", "args": [{"arg": "un_values"}]}, "intention": "Ascending copy."},
+    {"op": "local", "as": "un_count", "type": 1, "initial": {"call": "present_count", "args": [{"arg": "un_values"}]}, "intention": "Elements present."},
+    {"op": "local", "as": "un_kept", "type": 1, "initial": {"int": 0}, "intention": "Distinct values kept at the start of the copy."},
+    {"op": "local", "as": "un_i", "type": 1, "initial": {"int": 0}, "intention": "Element read."},
+    {"op": "while", "condition": {"less": [{"var": "un_i"}, {"var": "un_count"}]}, "body": [
+      {"op": "local", "as": "un_new", "type": 1, "initial": {"int": 1}, "intention": "Whether the value differs from the last kept."},
+      {"op": "if", "condition": {"greater": [{"var": "un_kept"}, {"int": 0}]}, "then": [
+        {"op": "assign", "variable": "un_new", "value": {"not_equal_float64": [{"call": "get_at", "args": [{"var": "un_ordered"}, {"var": "un_i"}]}, {"call": "get_at", "args": [{"var": "un_ordered"}, {"subtract": [{"var": "un_kept"}, {"int": 1}]}]}]}}]},
+      {"op": "if", "condition": {"var": "un_new"}, "then": [
+        {"op": "call_inferred", "function": "write", "arguments": [{"value": {"var": "un_ordered"}}, {"value": {"var": "un_kept"}}, {"value": {"call": "read", "args": [{"var": "un_ordered"}, {"var": "un_i"}]}}]},
+        {"op": "assign", "variable": "un_kept", "value": {"add": [{"var": "un_kept"}, {"int": 1}]}}]},
+      {"op": "assign", "variable": "un_i", "value": {"add": [{"var": "un_i"}, {"int": 1}]}}]},
+    {"op": "local", "as": "un_made", "type": 1, "initial": {"call": "slice", "args": [{"var": "un_ordered"}, {"int": 0}, {"var": "un_kept"}]}, "intention": "The result."},
+    {"op": "call_inferred", "function": "free", "arguments": [{"value": {"var": "un_ordered"}}]},
+    {"op": "return", "value": {"var": "un_made"}}]},
+  {"op": "function", "as": "correlation", "result_type": 128, "arguments": [{"as": "cr_first", "type": 1, "intention": "First array."}, {"as": "cr_second", "type": 1, "intention": "Second array, same length."}], "intention": "Pearson correlation over the positions where both elements exist.", "result_intention": "From -1 to 1.", "return_argument_intention": "From -1 to 1.", "body": [
+    {"op": "local", "as": "cr_count", "type": 1, "initial": {"call": "size", "args": [{"arg": "cr_first"}]}, "intention": "Length."},
+    {"op": "require", "condition": {"equal": [{"var": "cr_count"}, {"call": "size", "args": [{"arg": "cr_second"}]}]}, "exception": 16},
+    {"op": "local", "as": "cr_pairs", "type": 1, "initial": {"int": 0}, "intention": "Complete pairs."},
+    {"op": "local", "as": "cr_x", "type": 128, "initial": {"float": "0"}, "intention": "Mean of the first."},
+    {"op": "local", "as": "cr_y", "type": 128, "initial": {"float": "0"}, "intention": "Mean of the second."},
+    {"op": "local", "as": "cr_xx", "type": 128, "initial": {"float": "0"}, "intention": "Squared spread of the first."},
+    {"op": "local", "as": "cr_yy", "type": 128, "initial": {"float": "0"}, "intention": "Squared spread of the second."},
+    {"op": "local", "as": "cr_xy", "type": 128, "initial": {"float": "0"}, "intention": "Joint spread."},
+    {"op": "local", "as": "cr_i", "type": 1, "initial": {"int": 0}, "intention": "Position."},
+    {"op": "while", "condition": {"less": [{"var": "cr_i"}, {"var": "cr_count"}]}, "body": [
+      {"op": "if", "condition": {"and": [{"not_equal": [{"call": "read", "args": [{"arg": "cr_first"}, {"var": "cr_i"}]}, {"int": 9221120237041090560}]}, {"not_equal": [{"call": "read", "args": [{"arg": "cr_second"}, {"var": "cr_i"}]}, {"int": 9221120237041090560}]}]}, "then": [
+        {"op": "assign", "variable": "cr_pairs", "value": {"add": [{"var": "cr_pairs"}, {"int": 1}]}},
+        {"op": "local", "as": "cr_dx", "type": 128, "initial": {"subtract_float64": [{"call": "get_at", "args": [{"arg": "cr_first"}, {"var": "cr_i"}]}, {"var": "cr_x"}]}, "intention": "Distance to the earlier first mean."},
+        {"op": "local", "as": "cr_dy", "type": 128, "initial": {"subtract_float64": [{"call": "get_at", "args": [{"arg": "cr_second"}, {"var": "cr_i"}]}, {"var": "cr_y"}]}, "intention": "Distance to the earlier second mean."},
+        {"op": "assign", "variable": "cr_x", "value": {"add_float64": [{"var": "cr_x"}, {"divide_float64": [{"var": "cr_dx"}, {"int64_to_float64": {"var": "cr_pairs"}}]}]}},
+        {"op": "assign", "variable": "cr_y", "value": {"add_float64": [{"var": "cr_y"}, {"divide_float64": [{"var": "cr_dy"}, {"int64_to_float64": {"var": "cr_pairs"}}]}]}},
+        {"op": "assign", "variable": "cr_xx", "value": {"add_float64": [{"var": "cr_xx"}, {"multiply_float64": [{"var": "cr_dx"}, {"subtract_float64": [{"call": "get_at", "args": [{"arg": "cr_first"}, {"var": "cr_i"}]}, {"var": "cr_x"}]}]}]}},
+        {"op": "assign", "variable": "cr_yy", "value": {"add_float64": [{"var": "cr_yy"}, {"multiply_float64": [{"var": "cr_dy"}, {"subtract_float64": [{"call": "get_at", "args": [{"arg": "cr_second"}, {"var": "cr_i"}]}, {"var": "cr_y"}]}]}]}},
+        {"op": "assign", "variable": "cr_xy", "value": {"add_float64": [{"var": "cr_xy"}, {"multiply_float64": [{"var": "cr_dx"}, {"subtract_float64": [{"call": "get_at", "args": [{"arg": "cr_second"}, {"var": "cr_i"}]}, {"var": "cr_y"}]}]}]}}]},
+      {"op": "assign", "variable": "cr_i", "value": {"add": [{"var": "cr_i"}, {"int": 1}]}}]},
+    {"op": "require", "condition": {"greater": [{"var": "cr_pairs"}, {"int": 1}]}, "exception": 16},
+    {"op": "return", "value": {"divide_float64": [{"var": "cr_xy"}, {"call": "root", "args": [{"multiply_float64": [{"var": "cr_xx"}, {"var": "cr_yy"}]}]}]}}]},
+  {"op": "function", "as": "row_count", "result_type": 1, "arguments": [{"as": "rc_values", "type": 1, "intention": "Matrix stored row after row."}, {"as": "rc_columns", "type": 1, "intention": "Columns of the matrix."}], "intention": "Rows of a matrix, refusing a length that does not fit.", "result_intention": "The rows.", "return_argument_intention": "The rows.", "body": [
+    {"op": "require", "condition": {"greater": [{"arg": "rc_columns"}, {"int": 0}]}, "exception": 16},
+    {"op": "require", "condition": {"equal": [{"remainder": [{"call": "size", "args": [{"arg": "rc_values"}]}, {"arg": "rc_columns"}]}, {"int": 0}]}, "exception": 16},
+    {"op": "return", "value": {"divide": [{"call": "size", "args": [{"arg": "rc_values"}]}, {"arg": "rc_columns"}]}}]},
+  {"op": "function", "as": "transpose", "result_type": 1, "arguments": [{"as": "tr_values", "type": 1, "intention": "Matrix stored row after row."}, {"as": "tr_columns", "type": 1, "intention": "Columns of the matrix."}], "intention": "The matrix with rows and columns exchanged.", "result_intention": "The new matrix.", "return_argument_intention": "The new matrix.", "body": [
+    {"op": "local", "as": "tr_rows", "type": 1, "initial": {"call": "row_count", "args": [{"arg": "tr_values"}, {"arg": "tr_columns"}]}, "intention": "Rows of the matrix."},
+    {"op": "local", "as": "tr_count", "type": 1, "initial": {"call": "size", "args": [{"arg": "tr_values"}]}, "intention": "Elements."},
+    {"op": "local", "as": "tr_made", "type": 1, "initial": {"call": "allocate", "args": [{"var": "tr_count"}]}, "intention": "The result."},
+    {"op": "local", "as": "tr_i", "type": 1, "initial": {"int": 0}, "intention": "Element of the source."},
+    {"op": "while", "condition": {"less": [{"var": "tr_i"}, {"var": "tr_count"}]}, "body": [
+      {"op": "call_inferred", "function": "write", "arguments": [{"value": {"var": "tr_made"}}, {"value": {"add": [{"multiply": [{"remainder": [{"var": "tr_i"}, {"arg": "tr_columns"}]}, {"var": "tr_rows"}]}, {"divide": [{"var": "tr_i"}, {"arg": "tr_columns"}]}]}}, {"value": {"call": "read", "args": [{"arg": "tr_values"}, {"var": "tr_i"}]}}]},
+      {"op": "assign", "variable": "tr_i", "value": {"add": [{"var": "tr_i"}, {"int": 1}]}}]},
+    {"op": "return", "value": {"var": "tr_made"}}]},
+  {"op": "function", "as": "matrix_multiply", "result_type": 1, "arguments": [{"as": "mm_left", "type": 1, "intention": "Left matrix."}, {"as": "mm_right", "type": 1, "intention": "Right matrix."}, {"as": "mm_inner", "type": 1, "intention": "Columns of the left matrix and rows of the right one."}], "intention": "Matrix product.", "result_intention": "The new matrix.", "return_argument_intention": "The new matrix.", "body": [
+    {"op": "local", "as": "mm_rows", "type": 1, "initial": {"call": "row_count", "args": [{"arg": "mm_left"}, {"arg": "mm_inner"}]}, "intention": "Rows of the result."},
+    {"op": "local", "as": "mm_size", "type": 1, "initial": {"call": "size", "args": [{"arg": "mm_right"}]}, "intention": "Elements of the right matrix."},
+    {"op": "require", "condition": {"equal": [{"remainder": [{"var": "mm_size"}, {"arg": "mm_inner"}]}, {"int": 0}]}, "exception": 16},
+    {"op": "local", "as": "mm_columns", "type": 1, "initial": {"divide": [{"var": "mm_size"}, {"arg": "mm_inner"}]}, "intention": "Columns of the result."},
+    {"op": "local", "as": "mm_made", "type": 1, "initial": {"call": "allocate", "args": [{"multiply": [{"var": "mm_rows"}, {"var": "mm_columns"}]}]}, "intention": "The result."},
+    {"op": "local", "as": "mm_i", "type": 1, "initial": {"int": 0}, "intention": "Element of the result."},
+    {"op": "while", "condition": {"less": [{"var": "mm_i"}, {"multiply": [{"var": "mm_rows"}, {"var": "mm_columns"}]}]}, "body": [
+      {"op": "local", "as": "mm_total", "type": 128, "initial": {"float": "0"}, "intention": "Sum of products."},
+      {"op": "local", "as": "mm_k", "type": 1, "initial": {"int": 0}, "intention": "Inner position."},
+      {"op": "while", "condition": {"less": [{"var": "mm_k"}, {"arg": "mm_inner"}]}, "body": [
+        {"op": "assign", "variable": "mm_total", "value": {"add_float64": [{"var": "mm_total"}, {"multiply_float64": [{"call": "get_at", "args": [{"arg": "mm_left"}, {"add": [{"multiply": [{"divide": [{"var": "mm_i"}, {"var": "mm_columns"}]}, {"arg": "mm_inner"}]}, {"var": "mm_k"}]}]}, {"call": "get_at", "args": [{"arg": "mm_right"}, {"add": [{"multiply": [{"var": "mm_k"}, {"var": "mm_columns"}]}, {"remainder": [{"var": "mm_i"}, {"var": "mm_columns"}]}]}]}]}]}},
+        {"op": "assign", "variable": "mm_k", "value": {"add": [{"var": "mm_k"}, {"int": 1}]}}]},
+      {"op": "call_inferred", "function": "write", "arguments": [{"value": {"var": "mm_made"}}, {"value": {"var": "mm_i"}}, {"value": {"call": "to_bits", "args": [{"var": "mm_total"}]}}]},
+      {"op": "assign", "variable": "mm_i", "value": {"add": [{"var": "mm_i"}, {"int": 1}]}}]},
+    {"op": "return", "value": {"var": "mm_made"}}]},
+  {"op": "function", "as": "identity", "result_type": 1, "arguments": [{"as": "id_size", "type": 1, "intention": "Rows and columns."}], "intention": "The identity matrix.", "result_intention": "The new matrix.", "return_argument_intention": "The new matrix.", "body": [
+    {"op": "require", "condition": {"greater_equal": [{"arg": "id_size"}, {"int": 0}]}, "exception": 16},
+    {"op": "local", "as": "id_made", "type": 1, "initial": {"call": "allocate", "args": [{"multiply": [{"arg": "id_size"}, {"arg": "id_size"}]}]}, "intention": "The result, all zeros."},
+    {"op": "local", "as": "id_i", "type": 1, "initial": {"int": 0}, "intention": "Diagonal position."},
+    {"op": "while", "condition": {"less": [{"var": "id_i"}, {"arg": "id_size"}]}, "body": [
+      {"op": "call_inferred", "function": "write", "arguments": [{"value": {"var": "id_made"}}, {"value": {"multiply": [{"var": "id_i"}, {"add": [{"arg": "id_size"}, {"int": 1}]}]}}, {"value": {"call": "to_bits", "args": [{"float": "1"}]}}]},
+      {"op": "assign", "variable": "id_i", "value": {"add": [{"var": "id_i"}, {"int": 1}]}}]},
+    {"op": "return", "value": {"var": "id_made"}}]},
+  {"op": "function", "as": "exchange", "result_type": 1, "arguments": [{"as": "sw_values", "type": 1, "intention": "Array."}, {"as": "sw_first", "type": 1, "intention": "Position."}, {"as": "sw_second", "type": 1, "intention": "Other position."}], "intention": "Exchange two elements.", "result_intention": "0.", "return_argument_intention": "0.", "body": [
+    {"op": "local", "as": "sw_kept", "type": 1, "initial": {"call": "read", "args": [{"arg": "sw_values"}, {"arg": "sw_first"}]}, "intention": "First element."},
+    {"op": "call_inferred", "function": "write", "arguments": [{"value": {"arg": "sw_values"}}, {"value": {"arg": "sw_first"}}, {"value": {"call": "read", "args": [{"arg": "sw_values"}, {"arg": "sw_second"}]}}]},
+    {"op": "call_inferred", "function": "write", "arguments": [{"value": {"arg": "sw_values"}}, {"value": {"arg": "sw_second"}}, {"value": {"var": "sw_kept"}}]},
+    {"op": "return", "value": {"int": 0}}]},
+  {"op": "function", "as": "solve", "result_type": 1, "arguments": [{"as": "so_matrix", "type": 1, "intention": "Square matrix stored row after row."}, {"as": "so_right", "type": 1, "intention": "Right-hand side."}], "intention": "Solve matrix * x = right by elimination with row pivoting.", "result_intention": "The solution x.", "return_argument_intention": "The solution x.", "body": [
+    {"op": "local", "as": "so_n", "type": 1, "initial": {"call": "size", "args": [{"arg": "so_right"}]}, "intention": "Unknowns."},
+    {"op": "require", "condition": {"equal": [{"call": "size", "args": [{"arg": "so_matrix"}]}, {"multiply": [{"var": "so_n"}, {"var": "so_n"}]}]}, "exception": 16},
+    {"op": "local", "as": "so_m", "type": 1, "initial": {"call": "slice", "args": [{"arg": "so_matrix"}, {"int": 0}, {"multiply": [{"var": "so_n"}, {"var": "so_n"}]}]}, "intention": "Working copy of the matrix."},
+    {"op": "local", "as": "so_x", "type": 1, "initial": {"call": "slice", "args": [{"arg": "so_right"}, {"int": 0}, {"var": "so_n"}]}, "intention": "Working right-hand side, then the solution."},
+    {"op": "local", "as": "so_col", "type": 1, "initial": {"int": 0}, "intention": "Column eliminated."},
+    {"op": "while", "condition": {"less": [{"var": "so_col"}, {"var": "so_n"}]}, "body": [
+      {"op": "local", "as": "so_pivot", "type": 1, "initial": {"var": "so_col"}, "intention": "Row with the largest element of the column."},
+      {"op": "local", "as": "so_row", "type": 1, "initial": {"add": [{"var": "so_col"}, {"int": 1}]}, "intention": "Row examined."},
+      {"op": "while", "condition": {"less": [{"var": "so_row"}, {"var": "so_n"}]}, "body": [
+        {"op": "if", "condition": {"greater_float64": [{"absolute_float64": {"call": "get_at", "args": [{"var": "so_m"}, {"add": [{"multiply": [{"var": "so_row"}, {"var": "so_n"}]}, {"var": "so_col"}]}]}}, {"absolute_float64": {"call": "get_at", "args": [{"var": "so_m"}, {"add": [{"multiply": [{"var": "so_pivot"}, {"var": "so_n"}]}, {"var": "so_col"}]}]}}]}, "then": [
+          {"op": "assign", "variable": "so_pivot", "value": {"var": "so_row"}}]},
+        {"op": "assign", "variable": "so_row", "value": {"add": [{"var": "so_row"}, {"int": 1}]}}]},
+      {"op": "local", "as": "so_k", "type": 1, "initial": {"int": 0}, "intention": "Column of a row."},
+      {"op": "while", "condition": {"less": [{"var": "so_k"}, {"var": "so_n"}]}, "body": [
+        {"op": "call_inferred", "function": "exchange", "arguments": [{"value": {"var": "so_m"}}, {"value": {"add": [{"multiply": [{"var": "so_col"}, {"var": "so_n"}]}, {"var": "so_k"}]}}, {"value": {"add": [{"multiply": [{"var": "so_pivot"}, {"var": "so_n"}]}, {"var": "so_k"}]}}]},
+        {"op": "assign", "variable": "so_k", "value": {"add": [{"var": "so_k"}, {"int": 1}]}}]},
+      {"op": "call_inferred", "function": "exchange", "arguments": [{"value": {"var": "so_x"}}, {"value": {"var": "so_col"}}, {"value": {"var": "so_pivot"}}]},
+      {"op": "local", "as": "so_lead", "type": 128, "initial": {"call": "get_at", "args": [{"var": "so_m"}, {"multiply": [{"var": "so_col"}, {"add": [{"var": "so_n"}, {"int": 1}]}]}]}, "intention": "Pivot value."},
+      {"op": "local", "as": "so_other", "type": 1, "initial": {"int": 0}, "intention": "Row cleared."},
+      {"op": "while", "condition": {"less": [{"var": "so_other"}, {"var": "so_n"}]}, "body": [
+        {"op": "if", "condition": {"not_equal": [{"var": "so_other"}, {"var": "so_col"}]}, "then": [
+          {"op": "local", "as": "so_factor", "type": 128, "initial": {"divide_float64": [{"call": "get_at", "args": [{"var": "so_m"}, {"add": [{"multiply": [{"var": "so_other"}, {"var": "so_n"}]}, {"var": "so_col"}]}]}, {"var": "so_lead"}]}, "intention": "Multiple of the pivot row."},
+          {"op": "local", "as": "so_j", "type": 1, "initial": {"var": "so_col"}, "intention": "Column updated."},
+          {"op": "while", "condition": {"less": [{"var": "so_j"}, {"var": "so_n"}]}, "body": [
+            {"op": "call_inferred", "function": "set_at", "arguments": [{"value": {"var": "so_m"}}, {"value": {"add": [{"multiply": [{"var": "so_other"}, {"var": "so_n"}]}, {"var": "so_j"}]}}, {"value": {"subtract_float64": [{"call": "get_at", "args": [{"var": "so_m"}, {"add": [{"multiply": [{"var": "so_other"}, {"var": "so_n"}]}, {"var": "so_j"}]}]}, {"multiply_float64": [{"var": "so_factor"}, {"call": "get_at", "args": [{"var": "so_m"}, {"add": [{"multiply": [{"var": "so_col"}, {"var": "so_n"}]}, {"var": "so_j"}]}]}]}]}}]},
+            {"op": "assign", "variable": "so_j", "value": {"add": [{"var": "so_j"}, {"int": 1}]}}]},
+          {"op": "call_inferred", "function": "set_at", "arguments": [{"value": {"var": "so_x"}}, {"value": {"var": "so_other"}}, {"value": {"subtract_float64": [{"call": "get_at", "args": [{"var": "so_x"}, {"var": "so_other"}]}, {"multiply_float64": [{"var": "so_factor"}, {"call": "get_at", "args": [{"var": "so_x"}, {"var": "so_col"}]}]}]}}]}]},
+        {"op": "assign", "variable": "so_other", "value": {"add": [{"var": "so_other"}, {"int": 1}]}}]},
+      {"op": "assign", "variable": "so_col", "value": {"add": [{"var": "so_col"}, {"int": 1}]}}]},
+    {"op": "local", "as": "so_i", "type": 1, "initial": {"int": 0}, "intention": "Unknown computed."},
+    {"op": "while", "condition": {"less": [{"var": "so_i"}, {"var": "so_n"}]}, "body": [
+      {"op": "call_inferred", "function": "set_at", "arguments": [{"value": {"var": "so_x"}}, {"value": {"var": "so_i"}}, {"value": {"divide_float64": [{"call": "get_at", "args": [{"var": "so_x"}, {"var": "so_i"}]}, {"call": "get_at", "args": [{"var": "so_m"}, {"multiply": [{"var": "so_i"}, {"add": [{"var": "so_n"}, {"int": 1}]}]}]}]}}]},
+      {"op": "assign", "variable": "so_i", "value": {"add": [{"var": "so_i"}, {"int": 1}]}}]},
+    {"op": "call_inferred", "function": "free", "arguments": [{"value": {"var": "so_m"}}]},
+    {"op": "return", "value": {"var": "so_x"}}]},
+  {"op": "function", "as": "column_sums", "result_type": 1, "arguments": [{"as": "cs_values", "type": 1, "intention": "Matrix stored row after row."}, {"as": "cs_columns", "type": 1, "intention": "Columns of the matrix."}], "intention": "Sum of each column, skipping missing elements.", "result_intention": "One sum for each column.", "return_argument_intention": "One sum for each column.", "body": [
+    {"op": "local", "as": "cs_rows", "type": 1, "initial": {"call": "row_count", "args": [{"arg": "cs_values"}, {"arg": "cs_columns"}]}, "intention": "Rows of the matrix."},
+    {"op": "local", "as": "cs_made", "type": 1, "initial": {"call": "allocate", "args": [{"arg": "cs_columns"}]}, "intention": "The sums, starting at zero."},
+    {"op": "local", "as": "cs_i", "type": 1, "initial": {"int": 0}, "intention": "Element."},
+    {"op": "while", "condition": {"less": [{"var": "cs_i"}, {"multiply": [{"var": "cs_rows"}, {"arg": "cs_columns"}]}]}, "body": [
+      {"op": "if", "condition": {"not_equal": [{"call": "read", "args": [{"arg": "cs_values"}, {"var": "cs_i"}]}, {"int": 9221120237041090560}]}, "then": [
+        {"op": "local", "as": "cs_at", "type": 1, "initial": {"remainder": [{"var": "cs_i"}, {"arg": "cs_columns"}]}, "intention": "Its column."},
+        {"op": "call_inferred", "function": "set_at", "arguments": [{"value": {"var": "cs_made"}}, {"value": {"var": "cs_at"}}, {"value": {"add_float64": [{"call": "get_at", "args": [{"var": "cs_made"}, {"var": "cs_at"}]}, {"call": "get_at", "args": [{"arg": "cs_values"}, {"var": "cs_i"}]}]}}]}]},
+      {"op": "assign", "variable": "cs_i", "value": {"add": [{"var": "cs_i"}, {"int": 1}]}}]},
+    {"op": "return", "value": {"var": "cs_made"}}]},
+  {"op": "export", "node": "variance", "external_id": 30},
+  {"op": "export", "node": "median", "external_id": 31},
+  {"op": "export", "node": "quantile", "external_id": 32},
+  {"op": "export", "node": "arg_min", "external_id": 33},
+  {"op": "export", "node": "arg_max", "external_id": 34},
+  {"op": "export", "node": "reversed", "external_id": 35},
+  {"op": "export", "node": "concat_arrays", "external_id": 36},
+  {"op": "export", "node": "differences", "external_id": 37},
+  {"op": "export", "node": "cumulative_product", "external_id": 38},
+  {"op": "export", "node": "unique", "external_id": 39},
+  {"op": "export", "node": "correlation", "external_id": 40},
+  {"op": "export", "node": "transpose", "external_id": 41},
+  {"op": "export", "node": "matrix_multiply", "external_id": 42},
+  {"op": "export", "node": "identity", "external_id": 43},
+  {"op": "export", "node": "solve", "external_id": 44},
+  {"op": "export", "node": "column_sums", "external_id": 45}
  ]
 }

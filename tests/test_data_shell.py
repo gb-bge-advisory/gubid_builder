@@ -17,7 +17,7 @@ from tests.test_http_library import BODY, Handler
 ROOT = Path(__file__).resolve().parents[1]
 CC = shutil.which("cc") or shutil.which("gcc")
 AR = shutil.which("ar")
-LIBRARIES = ("cli", "http", "table", "screen")
+LIBRARIES = ("cli", "http", "table", "screen", "array")
 
 
 @unittest.skipUnless(CC and AR and headers_present("curl/curl.h", ["curl"]), "C toolchain and libcurl required")
@@ -42,6 +42,7 @@ class DataShellTests(unittest.TestCase):
             executable = next(p for p in Path(directory, "build", "test-versions").iterdir()
                               if p.stem.endswith("app") and p.suffix in ("", ".exe"))
             Path(directory, "shops.csv").write_text("shop,city\nNord,Lille\nSud,Nice\n", encoding="utf-8")
+            Path(directory, "nums.csv").write_text("x,y,m,w\n1,8,1,a\n2,6,,b\n3,4,3,c\n4,2,8,d\n", encoding="utf-8")
             Path(directory, "old.csv").write_bytes("prix;ville, dépt\r\n5 €;Orléans, 45\r\n".encode("cp1252"))
             typed = "\n".join((
                 f"load stock http://127.0.0.1:{server.server_port}/data.csv",
@@ -86,6 +87,13 @@ class DataShellTests(unittest.TestCase):
                 "append shops stock",
                 "rename all nope x",
                 "drop all",
+                "describe all qty",
+                "load n nums.csv",
+                "describe n m",
+                "correlate n x y as=r",
+                "show r",
+                "correlate c count sum",
+                "describe all name",
                 "quit",
             )) + "\n"
             result = subprocess.run([str(executable)], input=typed.encode(), cwd=directory, capture_output=True,
@@ -134,8 +142,18 @@ class DataShellTests(unittest.TestCase):
         self.assertEqual(answers[34], "name    qty\néclair  3\néclair  3\n(2 rows)\n")
         self.assertEqual(answers[35], "unknown table, column or operator\n")
         self.assertEqual(answers[36].splitlines()[1].split()[:4], ["Nord", "Lille", "1", "3.0"])
-        self.assertEqual(answers[37:], ["twice: 4 rows\n", "unknown table, column or operator\n",
-                                        "unknown table, column or operator\n", "missing or invalid argument\n", ""])
+        self.assertEqual(answers[37:41], ["twice: 4 rows\n", "unknown table, column or operator\n",
+                                          "unknown table, column or operator\n", "missing or invalid argument\n"])
+        self.assertEqual(answers[41].splitlines()[1].split(), ["2", "0", "3.0", "0.0"] + ["3.0"] * 5)
+        self.assertEqual(answers[42], "n: 4 rows, columns x,y,m,w\n")
+        measures = dict(zip(*(line.split() for line in answers[43].splitlines()[:2])))
+        self.assertEqual([measures[name] for name in ("count", "missing", "mean", "min", "q25", "median", "q75", "max")],
+                         ["3", "1", "4.0", "1.0", "2.0", "3.0", "5.5", "8.0"])
+        self.assertAlmostEqual(float(measures["deviation"]), (26 / 3) ** 0.5)
+        self.assertEqual(answers[44], "r: 1 rows\n")
+        self.assertAlmostEqual(float(answers[45].splitlines()[1]), -1.0)
+        # A column that never changes has no correlation, and a column of words has no measures.
+        self.assertEqual(answers[46:], ["the command failed\n", "missing or invalid argument\n", ""])
 
 
 if __name__ == "__main__":

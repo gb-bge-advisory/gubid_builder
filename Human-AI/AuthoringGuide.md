@@ -923,6 +923,27 @@ float64 elements; positions count from 0.
 | 27 | `column(table, name)` | a column of a table of the table library; cells that are not numbers are missing |
 | 28 | `add_column(table, name, a)` | the table with one more column; missing elements are empty cells |
 | 29 | `present(a)` | 1 where the element is not missing, else 0 |
+| 30–31 | `variance(a)`, `median(a)` | population variance; middle value |
+| 32 | `quantile(a, part)` | the value below which the fraction `part` (0 to 1) lies, interpolated between neighbours |
+| 33–34 | `arg_min(a)`, `arg_max(a)` | position of the first smallest or largest element |
+| 35 | `reversed(a)` | a copy in the opposite order |
+| 36 | `concat_arrays(a, b)` | the elements of `a`, then those of `b` |
+| 37 | `differences(a)` | each element minus the one before (one element fewer) |
+| 38 | `cumulative_product(a)` | running products |
+| 39 | `unique(a)` | the distinct numbers, ascending |
+| 40 | `correlation(a, b)` | Pearson correlation of the positions where both have a number |
+| 41 | `transpose(a, columns)` | the matrix with rows and columns exchanged |
+| 42 | `matrix_multiply(a, b, inner)` | matrix product; `inner` is the columns of `a` and rows of `b` |
+| 43 | `identity(size)` | the identity matrix |
+| 44 | `solve(matrix, right)` | `x` such that `matrix * x = right`, for a square matrix |
+| 45 | `column_sums(a, columns)` | one sum for each column, skipping missing elements |
+
+A matrix is an array holding its rows one after the other: with 2 columns,
+`from_text("1,2,3,4", ",")` is the rows 1 2 and 3 4. A length that does not fit
+the columns raises `bounds` (`16`), a missing element in `matrix_multiply` or
+`solve` raises `numeric_range` (`18`), and a matrix that `solve` cannot solve
+(singular) raises `division_by_zero`, as `correlation` does when a column never
+changes.
 
 An element can be missing, like an empty cell. Element-by-element operations
 keep it missing, `sum`, `mean`, `minimum`, `maximum`, `dot` and `deviation` skip
@@ -1021,15 +1042,17 @@ gubid build expenses-source --name expenses --library build/compiled-data/window
 written in GUBID that uses the libraries above: it loads CSV from the web
 or from files (separator and UTF-8 or Windows-1252 encoding detected; `sep=;`
 forces a separator), explores it from a command line (including `join ... on=COLUMN`
-and `compute`), shows a whole table full screen with `view NAME` and saves
-results with
-`save NAME FILE`. Type `help` for all commands. Build the libraries as
-`cli`, `http`, `table` and `screen`, then in the same folder:
+and `compute`), groups and reshapes tables (`group`, `distinct`, `rename`,
+`drop`, `leftjoin`, `append`, `sort` on several columns), measures columns
+(`describe NAME COLUMN`, `correlate NAME COLUMN COLUMN`), shows a whole table
+full screen with `view NAME` and saves results with `save NAME FILE`. Type
+`help` for all commands. Build the libraries as `cli`, `http`, `table`,
+`screen` and `array`, then in the same folder:
 
 ```text
 gubid store-init shell-source
 gubid graph-apply shell-source applications/data_shell.json
-gubid build shell-source --name shell --library build/compiled-data/cli.library.json --library build/compiled-data/http.library.json --library build/compiled-data/table.library.json --library build/compiled-data/screen.library.json
+gubid build shell-source --name shell --library build/compiled-data/cli.library.json --library build/compiled-data/http.library.json --library build/compiled-data/table.library.json --library build/compiled-data/screen.library.json --library build/compiled-data/array.library.json
 ```
 
 The program is `build/test-versions/shell`:

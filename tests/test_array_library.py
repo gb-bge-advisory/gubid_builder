@@ -17,7 +17,9 @@ EXPORTS = ("array", "length_of", "get_at", "set_at", "release", "range", "from_t
            "add_arrays", "subtract_arrays", "multiply_arrays", "divide_arrays", "add_number",
            "multiply_number", "sum", "mean", "minimum", "maximum", "dot", "deviation",
            "cumulative_sum", "slice", "sorted", "mask", "select", "apply", "column", "add_column",
-           "present")
+           "present", "variance", "median", "quantile", "arg_min", "arg_max", "reversed",
+           "concat_arrays", "differences", "cumulative_product", "unique", "correlation", "transpose",
+           "matrix_multiply", "identity", "solve", "column_sums")
 
 
 def text(value):
@@ -103,6 +105,54 @@ def client():
     return program(statements, [(name, MANIFEST, key) for key, name in enumerate(EXPORTS, 1)], setup)
 
 
+def statistics_client():
+    def numbers(values):
+        return call("from_text", text(values), text(","))
+
+    def shown(array):
+        return call("to_text", array, text(" "))
+
+    def scalar(name, *arguments):
+        return call("shortest", call(name, *arguments))
+
+    data = numbers("4,,1,9,4,2")
+    matrix = numbers("1,2,3,4,5,6")
+    square = numbers("0,2,1,1,1,1,2,0,3")
+    two = {"int": 2}
+    outputs = [
+        scalar("variance", numbers("2,4,6")), scalar("median", data), scalar("median", numbers("3,1,2,10")),
+        scalar("quantile", data, number("0.25")), scalar("quantile", data, number("1")),
+        call("format", call("arg_min", data)), call("format", call("arg_max", data)),
+        shown(call("reversed", data)), shown(call("concat_arrays", numbers("1,2"), numbers("3"))),
+        shown(call("differences", data)), shown(call("differences", numbers(""))),
+        shown(call("cumulative_product", data)), shown(call("unique", data)),
+        scalar("correlation", numbers("1,2,3,,5"), numbers("2,4,6,8,10")),
+        scalar("correlation", numbers("1,2,3"), numbers("3,2,1")),
+        shown(call("transpose", matrix, two)),
+        shown(call("matrix_multiply", matrix, numbers("1,0,0,1,1,1"), {"int": 3})),
+        shown(call("matrix_multiply", square, call("identity", {"int": 3}), {"int": 3})),
+        shown(call("solve", square, call("matrix_multiply", square, numbers("1,2,3"), {"int": 3}))),
+        shown(call("column_sums", numbers("1,2,3,,5,6"), {"int": 3})),
+    ]
+    statements = []
+    for index, value in enumerate(outputs):
+        statements += [say(f"shown{index}", value), say(f"mark{index}", text("\n"))]
+    setup = [{"op": "standard_function", "as": "parse", "library_id": 84, "external_id": 14,
+              "parameters": ["Text."], "result": "Number."}]
+    failing = (scalar("median", numbers("")), scalar("quantile", data, number("2")),
+               shown(call("transpose", matrix, {"int": 4})),
+               shown(call("solve", numbers("1,2,2,4"), numbers("1,2"))),
+               scalar("correlation", numbers("1,1,1"), numbers("1,2,3")))
+    for index, value in enumerate(failing):
+        setup += [{"op": "node", "as": f"try{index}", "kind": 4},
+                  {"op": "node", "as": f"catch{index}", "kind": 4},
+                  {**say(f"bad{index}", value), "block": f"try{index}", "position": 0},
+                  {**say(f"said{index}", text("refused\n")), "block": f"catch{index}", "position": 0}]
+        statements.append({"op": "try_statement", "as": f"guard{index}", "body": f"try{index}",
+                           "catches": [{"type": 6, "block": f"catch{index}"}]})
+    return program(statements, [(name, MANIFEST, key) for key, name in enumerate(EXPORTS, 1)], setup)
+
+
 @unittest.skipUnless(CC and AR, "C toolchain required")
 class ArrayLibraryTests(unittest.TestCase):
     def test_array_operations(self):
@@ -113,6 +163,14 @@ class ArrayLibraryTests(unittest.TestCase):
             workspace.gubid("store-init", "app")
             workspace.apply("app", client())
             output = workspace.run_program("app", [MANIFEST])
+            workspace.gubid("store-init", "statistics")
+            workspace.apply("statistics", statistics_client())
+            statistics = workspace.run_program("statistics", [MANIFEST])
+        self.assertEqual(statistics.split("\n"), [
+            "2.6666666666666665", "4.0", "2.5", "2.0", "9.0", "2", "3",
+            "2.0 4.0 9.0 1.0  4.0", "1.0 2.0 3.0", "  8.0 -5.0 -2.0", "", "4.0  4.0 36.0 144.0 288.0",
+            "1.0 2.0 4.0 9.0", "1.0", "-1.0", "1.0 3.0 5.0 2.0 4.0 6.0", "4.0 5.0 10.0 11.0",
+            "0.0 2.0 1.0 1.0 1.0 1.0 2.0 0.0 3.0", "1.0 2.0 3.0", "1.0 7.0 9.0"] + ["refused"] * 5 + [""])
         self.assertEqual(output.split("\n"), [
             "4.0 -1.5 9.0 0.0 4.0", "1.0 1.5 2.0 2.5 3.0", "0.0 0.0", "",
             "5.0 0.0 11.0 2.5 7.0", "3.0 -3.0 7.0 -2.5 1.0", "4.0 -2.25 18.0 0.0 12.0",

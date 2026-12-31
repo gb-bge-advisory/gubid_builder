@@ -1,10 +1,11 @@
 # Graphics library
 
 The user's goal (2026-12-31): a graphic library as wide and complex as Qt, free
-to use and to distribute. This is a proposal; the choices marked open are asked
-in `autopilot_piloting/questions/`.
+to use and to distribute. The user decided (2026-12-31): our own toolkit, as
+below; one own modern, themeable look, identical on every system; external C
+libraries such as SDL3 are acceptable as long as they are free to use.
 
-## Proposed architecture (open)
+## Architecture
 
 The toolkit is written in GUBID: widgets, layouts, styles, events, models and
 views. Under it sits a small C layer that only opens windows, reads input, and
