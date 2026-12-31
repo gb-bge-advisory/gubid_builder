@@ -71,7 +71,31 @@ ID, a name, or write the expression in place:
 
 ### Statements
 
-A statement is attached with `"block"` and a free `"position"`.
+Write statements inside the thing that contains them. A `function` takes a
+`body` list, and a block field takes a list of statements in the order they run:
+
+```text
+{"op":"function","as":"main","result_type":1,"arguments":[],"intention":"Entry.","body":[
+  {"op":"local","as":"total","type":1,"initial":{"int":0}},
+  {"op":"local","as":"i","type":1,"initial":{"int":0}},
+  {"op":"while","condition":{"less":[{"var":"i"},{"int":10}]},"body":[
+    {"op":"assign","variable":"i","value":{"add":[{"var":"i"},{"int":1}]}},
+    {"op":"if","condition":{"greater":[{"var":"i"},{"int":4}]},"then":[
+      {"op":"assign","variable":"total","value":{"add":[{"var":"total"},{"var":"i"}]}}]}]},
+  {"op":"return","value":{"var":"total"}}]}
+```
+
+- Block fields are `body`, `then`, `else`, `before`, `after`, `finally`, a
+  `match` case's `body` and a `catches` entry's `block`.
+- A nested statement takes no `block` or `position`, and needs `as` only if
+  something refers to it. A nested `return` needs no `ghost` or `definition`.
+- `else` may be left out when `then` is a list. `break_as` and `continue_as`
+  are needed only to break or continue. `cleanup` may leave out `finally`.
+- `body_as` and `return_as` are not needed with a `body` list.
+- Nesting can go to any depth. Names are still unique in the batch.
+
+The long form below stays valid: a statement outside any block is attached with
+`"block"` and a free `"position"`.
 
 | Operation | Fields besides `op` and `as` |
 |---|---|
@@ -91,8 +115,8 @@ its ghost: `{"op":"call","as":"x","function":"stop","arguments":[],"block":...,"
 `require` raises when its condition is 0. To raise inside an expression, use
 `{"op": "throw", "as": "missing", "exception": 10, "result_type": 1}` and use
 `"missing"` as a value, for example as the value of a `return` inside an `if`.
-Every field in the table is required, so an `if` without an alternative still
-names an empty `else` block.
+In the long form every field in the table is required, so an `if` without an
+alternative still names an empty `else` block.
 
 A program made with an older language version is upgraded when a batch uses a
 builder that needs a newer one (`require`, `checked_call`, ...); the result then

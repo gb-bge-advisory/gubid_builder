@@ -301,6 +301,41 @@ class GraphApplyTests(unittest.TestCase):
             {"op": "edge", "source": names["body"], "target": "extra", "kind": 1, "position": -1},
         ]))
 
+    def test_writes_statements_inside_their_block(self):
+        def add_to_total(value):
+            return {"op": "assign", "variable": "total", "value": {"add": [{"var": "total"}, value]}}
+
+        nested = batch([
+            {"op": "ensure_builtins", "ids": [1, 16, 19, 23, 46, 66]},
+            {"op": "function", "as": "main", "result_type": 1, "arguments": [], "intention": "Entry.", "body": [
+                {"op": "local", "as": "total", "type": 1, "initial": {"int": 0}},
+                {"op": "local", "as": "i", "type": 1, "initial": {"int": 0}},
+                {"op": "while", "break_as": "stop", "condition": {"less": [{"var": "i"}, {"int": 10}]}, "body": [
+                    {"op": "assign", "variable": "i", "value": {"add": [{"var": "i"}, {"int": 1}]}},
+                    {"op": "if", "condition": {"greater": [{"var": "i"}, {"int": 4}]}, "then": [
+                        {"op": "call", "function": "stop", "arguments": []}]},
+                    {"op": "cleanup", "body": [add_to_total({"var": "i"})]}]},
+                {"op": "for", "before": [], "after": [add_to_total({"int": 100})],
+                 "condition": {"less": [{"var": "total"}, {"int": 200}]}, "body": []},
+                {"op": "try_statement", "body": [{"op": "require", "condition": {"int": 0}, "exception": 16}],
+                 "catches": [{"type": 16, "block": [add_to_total({"int": 1})]}]},
+                {"op": "return", "value": {"var": "total"}}]},
+            {"op": "entry", "node": "main"},
+        ], profile="executable", semantic=True)
+        self.stores("nested")
+        names = self.same("nested", nested)["aliases"]
+        self.assertFalse([name for name in names if name.startswith("__gubid_inline_")])
+
+        self.stores("wrong")
+        for statement in ({"op": "local", "as": "v", "type": 1, "initial": {"int": 0}, "position": 0}, 7):
+            document = batch([{"op": "function", "as": "f", "result_type": 1, "arguments": [],
+                               "body": [statement]}])
+            python, _ = self.apply("wrong", document, "--preview")
+            _, gubid = self.apply("wrong", document)
+            self.assertNotEqual(python.returncode, 0, document)
+            self.assertEqual(gubid.returncode, python.returncode, gubid.stderr)
+            self.assertEqual(gubid.stderr.decode().strip(), python.stderr.decode().strip().splitlines()[-1])
+
     def test_refuses_like_the_python_tool_and_changes_nothing(self):
         self.stores("refused")
         before = self.tables("refused-gubid")

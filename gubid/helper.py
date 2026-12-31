@@ -341,6 +341,85 @@ def _inline_operands(operation, internal_alias):
     return [*added, result]
 
 
+def _flatten_statements(operation, internal_alias):
+    """Return the operation preceded by the blocks and statements written inside it."""
+    flat = []
+
+    def statements(items, block, returns):
+        for index, item in enumerate(items):
+            if not isinstance(item, dict):
+                raise ValueError("A nested statement must be an object")
+            if "block" in item or "position" in item:
+                raise ValueError("A nested statement takes no 'block' or 'position'")
+            item = {**item, "block": block, "position": index}
+            if "as" not in item:
+                item["as"] = internal_alias(f"s{len(flat)}", "inline")
+            if returns and item.get("op") == "return":
+                item = {"ghost": returns[0], "definition": returns[1], **item}
+            add(item, returns)
+
+    def inline_block(holder, field, returns):
+        items = holder.get(field)
+        if isinstance(items, list):
+            alias = internal_alias(f"s{len(flat)}", "inline")
+            flat.append({"op": "node", "as": alias, "kind": int(K.BLOCK)})
+            statements(items, alias, returns)
+            holder[field] = alias
+
+    def add(current, returns):
+        name = current.get("op") if isinstance(current, dict) else None
+        if not isinstance(name, str):
+            flat.append(current)
+            return
+        if name == "function" and isinstance(current.get("body"), list):
+            head = {key: value for key, value in current.items() if key != "body"}
+            for field in ("body_as", "return_as", "return_argument_as"):
+                head.setdefault(field, internal_alias(f"{field}_{len(flat)}", "inline"))
+            flat.append(head)
+            statements(current["body"], head["body_as"], (head["return_as"], head["return_argument_as"]))
+            return
+        current = dict(current)
+        fields = ()
+        if name == "if":
+            if isinstance(current.get("then"), list):
+                current.setdefault("else", [])
+            fields = ("then", "else")
+        elif name in ("while", "for"):
+            if isinstance(current.get("body"), list):
+                if name == "for":
+                    current.setdefault("before", [])
+                    current.setdefault("after", [])
+                for field in ("break_as", "continue_as"):
+                    current.setdefault(field, internal_alias(f"{field}_{len(flat)}", "inline"))
+            fields = ("before", "after", "body") if name == "for" else ("body",)
+        elif name == "cleanup":
+            if isinstance(current.get("body"), list):
+                current.setdefault("finally", [])
+            fields = ("body", "finally")
+        elif name == "try_statement":
+            inline_block(current, "body", returns)
+            if isinstance(current.get("catches"), list):
+                current["catches"] = [dict(item) if isinstance(item, dict) else item
+                                      for item in current["catches"]]
+                for item in current["catches"]:
+                    if isinstance(item, dict):
+                        inline_block(item, "block", returns)
+            fields = ("finally",)
+        elif name in ("buffer_scope", "file_scope"):
+            fields = ("body",)
+        elif name == "match" and isinstance(current.get("cases"), list):
+            current["cases"] = [dict(item) if isinstance(item, dict) else item for item in current["cases"]]
+            for item in current["cases"]:
+                if isinstance(item, dict):
+                    inline_block(item, "body", returns)
+        for field in fields:
+            inline_block(current, field, returns)
+        flat.append(current)
+
+    add(operation, None)
+    return flat
+
+
 def _validate_batch_document(document, *, max_operations=None, position=None):
     _fields(document, ("format", "version", "operations"), ("profile", "semantic", "allow_unimplemented"))
     if document["format"] != "gubid-graph-batch" or type(document["version"]) is not int or document["version"] != 1:
@@ -378,9 +457,11 @@ def _validate_batch_document(document, *, max_operations=None, position=None):
 
     expanded = []
     position = position or _Position(document)
-    # Inline expressions become ordinary operations, attributed to the operation holding them.
+    # Nested statements and inline expressions become ordinary operations, attributed to the
+    # operation holding them.
     flattened = (item for operation in position.expand(operations, expanded)
-                 for item in _inline_operands(operation, internal_alias))
+                 for statement in _flatten_statements(operation, internal_alias)
+                 for item in _inline_operands(statement, internal_alias))
     for operation in flattened:
         if isinstance(operation, dict) and operation.get("op") in ("standard_function", "library_function"):
             origin = ("manifest",) if operation["op"] == "library_function" else ("library_id",)
