@@ -1,0 +1,206 @@
+"""The graphics library shipped in libraries/graphics.json, on SDL3 without a display.
+
+SDL3 is found through CPATH, LIBRARY_PATH and, to run, LD_LIBRARY_PATH (PATH on Windows).
+"""
+import json
+import os
+from pathlib import Path
+import shutil
+import struct
+import subprocess
+import sys
+import tempfile
+import unittest
+from unittest import mock
+import zlib
+
+from tests.seed import build_gubid
+from tests.test_c_bindings import Workspace, call, line, program, say
+
+
+ROOT = Path(__file__).resolve().parents[1]
+CC = shutil.which("cc") or shutil.which("gcc")
+AR = shutil.which("ar")
+MANIFEST = "out/compiled-data/graphics.library.json"
+EXPORTS = ("open", "close", "next_event", "post_event", "clear", "fill_rect", "draw_rect", "line",
+           "fill_circle", "draw_text", "present", "width", "height", "pixel", "save_png", "load_png",
+           "image_width", "image_height", "draw_image", "free_image", "ticks")
+FIELDS = ("kind", "x", "y", "button", "key")
+RED, GREEN, BLUE, WHITE, YELLOW = 0xFF0000, 0x00FF00, 0x0000FF, 0xFFFFFF, 0xFFFF00
+PROBE = """#include <SDL3/SDL.h>
+#if !SDL_VERSION_ATLEAST(3, 4, 0)
+#error old
+#endif
+int main(void) { return SDL_GetVersion() ? 0 : 1; }
+"""
+
+
+def sdl_works():
+    if not CC:
+        return False
+    with tempfile.TemporaryDirectory() as directory:
+        source, probe = Path(directory, "probe.c"), Path(directory, "probe.exe")
+        source.write_text(PROBE)
+        if subprocess.run([CC, str(source), "-o", str(probe), "-lSDL3"], capture_output=True).returncode:
+            return False
+        try:
+            return subprocess.run([str(probe)], capture_output=True, timeout=30).returncode == 0
+        except (OSError, subprocess.TimeoutExpired):
+            return False
+
+
+def number(value):
+    return {"int": value}
+
+
+def png_pixels(path):
+    """Decode an 8-bit RGB or RGBA PNG into rows of 0xRRGGBB."""
+    data, position, chunks = path.read_bytes(), 8, {}
+    while position < len(data):
+        length, kind = struct.unpack(">I4s", data[position:position + 8])
+        chunks[kind] = chunks.get(kind, b"") + data[position + 8:position + 8 + length]
+        position += 12 + length
+    width, height, depth, color = struct.unpack(">IIBB", chunks[b"IHDR"][:10])
+    assert depth == 8 and color in (2, 6), (depth, color)
+    size = 3 if color == 2 else 4
+    raw, stride, previous, rows = zlib.decompress(chunks[b"IDAT"]), width * size, bytes(width * size), []
+    for row in range(height):
+        start = row * (stride + 1)
+        method, current = raw[start], bytearray(raw[start + 1:start + 1 + stride])
+        for index in range(stride):
+            left = current[index - size] if index >= size else 0
+            up, corner = previous[index], previous[index - size] if index >= size else 0
+            guess = left + up - corner
+            paeth = min((left, up, corner), key=lambda value: abs(guess - value))
+            current[index] = (current[index] + (0, left, up, (left + up) // 2, paeth)[method]) & 255
+        previous = current
+        rows.append([int.from_bytes(current[at:at + 3], "big") for at in range(0, stride, size)])
+    return rows
+
+
+def client():
+    window, image = {"var": "window"}, {"var": "image"}
+    setup, statements = [], []
+
+    def local(name, value, type_=1):
+        statements.append({"op": "local", "as": name, "type": type_, "initial": value, "intention": "Value."})
+        return {"var": name}
+
+    def do(value, type_=1):
+        return local(f"r{len(statements)}", value, type_)
+
+    def show(value):
+        statements.append(line(f"shown{len(statements)}", value))
+        statements.append(say(f"newline{len(statements)}", {"text": "\n"}))
+
+    def field(value, name):
+        alias = f"get{len(setup)}_{name}"
+        setup.append({"op": "aggregate_get", "as": alias, "value": value, "index": f"event.{name}"})
+        return alias
+
+    local("window", call("open", {"text": "Test é"}, number(200), number(100)))
+    do(call("clear", window, number(0)))
+    do(call("fill_rect", window, number(10), number(10), number(20), number(20), number(RED)))
+    do(call("fill_rect", window, number(0), number(0), number(-5), number(5), number(WHITE)))
+    do(call("draw_rect", window, number(40), number(10), number(10), number(10), number(GREEN)))
+    do(call("line", window, number(0), number(50), number(199), number(50), number(BLUE)))
+    do(call("fill_circle", window, number(100), number(80), number(10), number(WHITE)))
+    do(call("draw_text", window, number(120), number(10), {"text": "HI"}, number(YELLOW), number(2)))
+    for x, y in ((0, 0), (10, 10), (29, 29), (30, 30), (40, 10), (45, 15), (100, 50),
+                 (100, 70), (100, 90), (110, 80), (100, 69), (108, 72), (200, 0)):
+        show(call("pixel", window, number(x), number(y)))
+    show(call("width", window))
+    show(call("height", window))
+    do(call("save_png", window, {"text": "shot.png"}))
+    local("image", call("load_png", window, {"text": "shot.png"}))
+    show(call("image_width", image))
+    show(call("image_height", image))
+    do(call("clear", window, number(0)))
+    do(call("draw_image", window, image, number(0), number(0), number(100), number(50)))
+    show(call("pixel", window, number(7), number(7)))
+    do(call("present", window))
+    do(call("free_image", image))
+
+    # Events of creating the window come first.
+    drained = local("drained", call("next_event", window, number(0)), "event")
+    statements.append({"op": "while", "as": "drain", "condition": {"not_equal": [field(drained, "kind"), number(0)]},
+                       "body": [{"op": "assign", "as": "drain_next", "variable": "drained",
+                                 "value": call("next_event", window, number(0))}]})
+    posted = ((2, 0, 0, 0, "Return"), (3, 0, 0, 0, "A"), (4, 0, 0, 0, "é€"), (5, 7, 8, 0, ""),
+              (6, 5, 6, 1, ""), (7, 5, 6, 3, ""), (8, 9, 4, -2, ""), (1, 0, 0, 0, ""))
+    for index, values in enumerate(posted):
+        parts = [{"text": value} if isinstance(value, str) else number(value) for value in values]
+        setup.append({"op": "aggregate_value", "as": f"made{index}", "type": "event", "values": parts})
+        do(call("post_event", window, f"made{index}"))
+    for index in range(len(posted) + 1):
+        got = local(f"got{index}", call("next_event", window, number(0)), "event")
+        for name in FIELDS[:4]:
+            show(field(got, name))
+        statements.append(say(f"key{index}", field(got, "key")))
+        statements.append(say(f"end{index}", {"text": "\n"}))
+    do(call("close", window))
+    statements.append({"op": "assign", "as": "reopen", "variable": "window",
+                       "value": call("open", {"text": "Again"}, number(20), number(20))})
+    show(call("width", window))
+    do(call("close", window))
+    batch = program(statements, [(name, MANIFEST, key) for key, name in enumerate(EXPORTS, 1)], setup)
+    for op in batch["operations"]:
+        # Name the library's record type as `event`.
+        if op.get("as") == "next_event":
+            op["result_type_as"] = "event"
+        elif op.get("as") == "post_event":
+            op["parameter_types_as"] = [None, "event"]
+    return batch, posted
+
+
+def twice():
+    statements = [{"op": "local", "as": f"w{index}", "type": 1, "intention": "Window.",
+                   "initial": call("open", {"text": "w"}, number(10), number(10))} for index in range(2)]
+    return program(statements, [("open", MANIFEST, 1)])
+
+
+@unittest.skipUnless(os.environ.get("GUBID_REQUIRE_SDL") or (CC and AR and sdl_works()),
+                     "C toolchain and SDL 3.4 required")
+class GraphicsLibraryTests(unittest.TestCase):
+    def test_drawing_images_and_events(self):
+        environment = {"CPATH": os.pathsep.join(filter(None, [str(ROOT / "libraries"),
+                                                               os.environ.get("CPATH")])),
+                       "SDL_VIDEO_DRIVER": "dummy", "SDL_RENDER_DRIVER": "software"}
+        with tempfile.TemporaryDirectory() as directory, mock.patch.dict(os.environ, environment):
+            workspace = Workspace(directory, build_gubid(Path(directory, "tool"), cc=CC, ar=AR))
+            workspace.library("graphics", json.loads(
+                (ROOT / "libraries" / "graphics.json").read_text(encoding="utf-8")))
+
+            def run(name, batch):
+                workspace.gubid("store-init", name)
+                workspace.apply(name, batch)
+                workspace.gubid("build", name, "--name", name, "--output", "out", "--library", MANIFEST)
+                executable = next(p for p in Path(directory, "out", "test-versions").iterdir()
+                                  if p.stem.endswith(name) and p.suffix in ("", ".exe"))
+                return subprocess.run([executable], cwd=directory, capture_output=True, timeout=60)
+
+            batch, posted = client()
+            done = run("shown", batch)
+            self.assertEqual(done.returncode, 0, done.stderr)
+            out = done.stdout.decode().splitlines()
+            drawn = [0, RED, RED, 0, GREEN, 0, BLUE, WHITE, WHITE, WHITE, 0, 0, -1]
+            self.assertEqual(out[:13], [str(value) for value in drawn])
+            self.assertEqual(out[13:18], ["200", "100", "200", "100", str(RED)])
+            events = out[18:-1]
+            expected = []
+            for kind, x, y, button, key in (*posted, (0, 0, 0, 0, "")):
+                expected += [str(kind), str(x), str(y), str(button), key]
+            self.assertEqual(events, expected)
+            self.assertEqual(out[-1], "20")
+            rows = png_pixels(Path(directory, "shot.png"))
+            self.assertEqual((len(rows[0]), len(rows), rows[15][15], rows[50][3]), (200, 100, RED, BLUE))
+            letters = {value for row in rows[10:26] for value in row[120:152]}
+            self.assertEqual(letters, {0, YELLOW})
+
+            done = run("twice", twice())
+            self.assertEqual(done.returncode, 1)
+            self.assertIn(b"exception 12", done.stderr)
+
+
+if __name__ == "__main__":
+    unittest.main()

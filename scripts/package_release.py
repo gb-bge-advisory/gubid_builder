@@ -54,7 +54,7 @@ def release_documents():
     }
     for name in ("README.md", "SKILL.md", "hello.json"):
         documents[name] = (ROOT / "release" / name).read_text(encoding="utf-8")
-    for path in sorted((ROOT / "libraries").glob("*.json")):
+    for path in sorted((ROOT / "libraries").glob("*.[jh]*")):
         documents[f"libraries/{path.name}"] = path.read_text(encoding="utf-8")
     # A database export rather than a batch: the compiler uses this library too.
     documents["libraries/json.json"] = (ROOT / "gubid" / "data" / "tools" / "json.json").read_text(encoding="utf-8")

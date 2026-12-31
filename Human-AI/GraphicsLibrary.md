@@ -29,11 +29,11 @@ The Tcl/Tk window library (`libraries/window.json`) stays for simple windows.
 
 | Need | For | State |
 |---|---|---|
-| Function values in library signatures | signals and callbacks | not supported |
-| Events returned by the C layer as values, not C callbacks | input loop | C bindings are enough |
+| Function values in library signatures | signals and callbacks | done |
+| Events returned by the C layer as values, not C callbacks | input loop | done |
 | Records and lists across libraries | widget trees, models | done |
 | Variants across libraries | event types | not supported |
-| Fast `import` and `build` of large programs | a toolkit much larger than the compiler | 54 s and 63 s for the 37 MB compiler |
+| Fast `import` and `build` of large programs | a toolkit much larger than the compiler | first speed-up done: 23 s and 14 s for the compiler program |
 
 ## Stages
 
@@ -47,3 +47,7 @@ The Tcl/Tk window library (`libraries/window.json`) stays for simple windows.
 6. WebAssembly.
 
 Each stage is usable on its own and ends with a fresh-agent trial.
+
+Stage 1 is built: [libraries/graphics.json](../libraries/graphics.json) on
+`libraries/gubid_gfx.h` (SDL3 3.4 or newer), checked without a screen in CI on
+Linux, Windows and macOS. Its fresh-agent trial is pending.

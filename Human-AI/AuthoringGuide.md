@@ -1242,6 +1242,64 @@ gubid graph-apply expenses-source applications/expenses.json
 gubid build expenses-source --name expenses --library build/compiled-data/window.library.json --library build/compiled-data/text.library.json
 ```
 
+## Draw and read input
+
+[libraries/graphics.json](../libraries/graphics.json) is the first stage of the
+GUBID graphics toolkit: one window, drawing, images and
+input events. Build it with `--name graphics`. It calls SDL3 (3.4 or newer)
+through the small header `gubid_gfx.h` beside it, so `CPATH` must name the
+folder of that header, as an absolute path:
+
+- Windows (MSYS2 UCRT64): `pacman -S mingw-w64-ucrt-x86_64-sdl3`; a program
+  needs `SDL3.dll` on `PATH`, for example `C:\msys64\ucrt64\bin`
+- macOS: `brew install sdl3`, and add `$(brew --prefix sdl3)/include` to `CPATH`
+  and `$(brew --prefix sdl3)/lib` to `LIBRARY_PATH`
+- Linux: the SDL3 development package of the system, or SDL3 built from source
+  (Ubuntu 24.04 has no package)
+
+```text
+export CPATH="$PWD/libraries"
+gubid store-init graphics-source
+gubid graph-apply graphics-source libraries/graphics.json
+gubid library-build graphics-source --name graphics
+```
+
+| Operation | Function |
+|---|---|
+| 1 | `open(title, width, height) -> int64` the window; only one at a time |
+| 2 | `close(window)` |
+| 3 | `next_event(window, timeout) -> event` wait up to `timeout` milliseconds (-1: no limit, 0: only what is queued) |
+| 4 | `post_event(window, event)` queue an event as if the user had made it, for tests |
+| 5 | `clear(window, color)` |
+| 6, 7 | `fill_rect`, `draw_rect(window, x, y, width, height, color)` |
+| 8 | `line(window, x1, y1, x2, y2, color)` |
+| 9 | `fill_circle(window, x, y, radius, color)` |
+| 10 | `draw_text(window, x, y, text, color, scale)` the built-in 8x8 font, magnified `scale` times |
+| 11 | `present(window)` show what was drawn |
+| 12, 13 | `width(window)`, `height(window)` |
+| 14 | `pixel(window, x, y) -> int64` the color drawn there, -1 outside |
+| 15 | `save_png(window, path)` |
+| 16 | `load_png(window, path) -> int64` an image |
+| 17, 18 | `image_width`, `image_height(image)` |
+| 19 | `draw_image(window, image, x, y, width, height)` |
+| 20 | `free_image(image)` |
+| 21 | `ticks() -> int64` milliseconds since SDL started |
+
+Colors are `0xRRGGBB` integers. Call `pixel` and `save_png` after drawing and
+before `present`. An event is a record `kind, x, y, button, key` (`key` is
+text), named in the importing program with `"result_type_as": "event"` on
+`next_event` (and `"parameter_types_as": [null, "event"]` on `post_event`);
+its fields are then `event.kind` and so on. The kinds are 0 none (time ran
+out), 1 close request, 2 key down, 3 key up (`key` is a name such as `A`,
+`Return`, `Escape` or `Left`), 4 typed text (`key` holds the text), 5 mouse
+moved, 6 button down, 7 button up (`button` 1 left, 2 middle, 3 right), 8 wheel
+(`button` is the steps, up positive) and 9 resized (`x`, `y` the new size).
+
+A program usually draws everything, calls `present`, then `next_event` with -1
+and redraws. Opening a second window raises an exception. For tests without a
+screen set `SDL_VIDEO_DRIVER=dummy` and `SDL_RENDER_DRIVER=software`, post
+events and check pixels.
+
 ## A complete application: the data shell
 
 [applications/data_shell.json](../applications/data_shell.json) is a program

@@ -15,7 +15,7 @@ compiles it to native code through C.
 | `LibraryReference.md` | The standard library operations |
 | `CBindings.md` | Calling C functions from a GUBID library |
 | `hello.json`, `examples/` | Batches and test cases |
-| `libraries/` | Libraries written in GUBID: text, JSON, command line, HTTP, CSV and JSON tables, dates, typed data frames, binary serialization, numeric arrays, full screen and windows |
+| `libraries/` | Libraries written in GUBID: text, JSON, command line, HTTP, CSV and JSON tables, dates, typed data frames, binary serialization, numeric arrays, full screen, windows and graphics |
 | `applications/` | Programs written in GUBID: the interactive data shell, an expense window and a JSON report |
 | `zoneinfo/` (Windows only) | Time zone files for the dates library (IANA, public domain) |
 | `LICENSE`, `NOTICE` | Apache License 2.0 |
@@ -31,7 +31,8 @@ and `ar`:
   on `PATH`.
 
 Programs that use the HTTP library also need `libcurl`, and programs that open
-windows need Tcl/Tk 8.6 with its development files (see `AUTHORING.md`).
+windows need Tcl/Tk 8.6 with its development files; the graphics library needs
+SDL 3.4 or newer (see `AUTHORING.md`).
 
 ## First program
 

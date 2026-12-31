@@ -31,6 +31,8 @@ jobs:
           - {os: windows-latest, shard: 4/4}
     env:
       PYTHONDONTWRITEBYTECODE: "1"
+      # Fail rather than skip when SDL3 is missing.
+      GUBID_REQUIRE_SDL: "1"
     steps:
       # Tests compare committed sources byte for byte.
       - run: git config --global core.autocrlf false
@@ -43,17 +45,35 @@ jobs:
         if: runner.os == 'Windows'
         with:
           msystem: UCRT64
-          install: mingw-w64-ucrt-x86_64-gcc mingw-w64-ucrt-x86_64-curl mingw-w64-ucrt-x86_64-tk mingw-w64-ucrt-x86_64-tzdata
+          install: mingw-w64-ucrt-x86_64-gcc mingw-w64-ucrt-x86_64-curl mingw-w64-ucrt-x86_64-tk mingw-w64-ucrt-x86_64-tzdata mingw-w64-ucrt-x86_64-sdl3
       - name: Install libcurl, Tcl/Tk and a virtual display
         if: runner.os == 'Linux'
         run: sudo apt-get update -qq && sudo apt-get install -y -qq libcurl4-openssl-dev tcl-dev tk xvfb
-      - name: Install Tcl/Tk
+      # Ubuntu does not package SDL3; the tests only need its dummy video driver.
+      - name: Build SDL3
+        if: runner.os == 'Linux'
+        env:
+          SDL: SDL3-3.4.22
+        run: |
+          curl -sSfLo sdl.tar.gz "https://github.com/libsdl-org/SDL/releases/download/release-${SDL#SDL3-}/$SDL.tar.gz"
+          echo "60311d7eb782ba4db8dcf29c01c25e04071973a464a31dd96016dcdbe3ec9427  sdl.tar.gz" | sha256sum -c
+          tar -xzf sdl.tar.gz -C "$RUNNER_TEMP"
+          cmake -S "$RUNNER_TEMP/$SDL" -B "$RUNNER_TEMP/sdl-build" -DCMAKE_BUILD_TYPE=Release \
+            -DSDL_UNIX_CONSOLE_BUILD=ON -DSDL_X11=OFF -DSDL_WAYLAND=OFF -DSDL_KMSDRM=OFF -DSDL_OPENGL=OFF \
+            -DSDL_OPENGLES=OFF -DSDL_VULKAN=OFF -DSDL_GPU=OFF -DSDL_AUDIO=OFF -DSDL_CAMERA=OFF \
+            -DSDL_JOYSTICK=OFF -DSDL_HAPTIC=OFF -DSDL_SENSOR=OFF
+          cmake --build "$RUNNER_TEMP/sdl-build" --parallel 4
+          sudo cmake --install "$RUNNER_TEMP/sdl-build"
+          sudo ldconfig
+          rm sdl.tar.gz
+      - name: Install Tcl/Tk and SDL3
         if: runner.os == 'macOS'
         run: |
-          brew install -q tcl-tk@8
+          brew install -q tcl-tk@8 sdl3
           prefix="$(brew --prefix tcl-tk@8)"
-          echo "CPATH=$prefix/include/tcl-tk:$prefix/include" >> "$GITHUB_ENV"
-          echo "LIBRARY_PATH=$prefix/lib" >> "$GITHUB_ENV"
+          sdl="$(brew --prefix sdl3)"
+          echo "CPATH=$prefix/include/tcl-tk:$prefix/include:$sdl/include" >> "$GITHUB_ENV"
+          echo "LIBRARY_PATH=$prefix/lib:$sdl/lib" >> "$GITHUB_ENV"
       - name: Add GCC to path
         if: runner.os == 'Windows'
         shell: pwsh

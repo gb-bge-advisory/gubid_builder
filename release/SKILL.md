@@ -19,9 +19,8 @@ why it exists, not what it does.
 4. For text handling (including money with two decimals), JSON, an interactive command
    line, internet downloads, CSV tables, dates and time zones, typed data frames
    for data analysis (as with pandas), binary serialization, numeric arrays,
-   full-screen programs or
-   windows, build the libraries in [libraries](libraries) and import them, as
-   AUTHORING.md explains.
+   full-screen programs, windows or drawing, build the libraries in
+   [libraries](libraries) and import them, as AUTHORING.md explains.
 
 Work in small batches: `gubid graph-apply DIRECTORY batch.json --preview --brief`
 checks without saving, and an error names the failing operation. After saving,
