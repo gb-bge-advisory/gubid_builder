@@ -76,6 +76,34 @@ CHECKED_FILE_OPERATIONS = {
     24: (("positioned_file_handle", "positioned_file_handle", "text", "text", "text"), "int64"),
     25: (("positioned_file_handle", "text", "text", "text"), "optional_positioned_file_handle"),
 }
+TRACE_HELPERS = """#if defined(_MSC_VER)
+#define GUBID_LOCAL __declspec(thread)
+#else
+#define GUBID_LOCAL __thread
+#endif
+static GUBID_LOCAL const char *gubid_trace[8];
+static GUBID_LOCAL int gubid_trace_count;
+static inline int64_t gubid_raised(const char *function, int64_t error) {
+    if (gubid_trace_count < 8) gubid_trace[gubid_trace_count++] = function;
+    return error;
+}
+static inline const char *gubid_exception_name(int64_t error) {
+    static const char *const names[] = {
+        " (any)", "", " (input/output)", " (invalid UTF-8)", " (not found)",
+        " (already exists)", " (other input/output)", " (allocation)",
+        " (invalid path)", "", " (bounds)", " (binary format)", " (numeric range)"};
+    if (error == 49) return " (division by zero)";
+    return error >= 6 && error <= 18 ? names[error - 6] : "";
+}
+static inline void gubid_print_trace(void) {
+    int i;
+    for (i = 0; i < gubid_trace_count; i++)
+        fprintf(stderr, "%s %s", i == 0 ? " in function" : ", called from",
+                gubid_trace[i] + sizeof "gubid_fn_" - 1);
+    fputc('\\n', stderr);
+}
+"""
+
 ARITHMETIC_HELPERS = {
     "subtract": """
 static int gubid_subtract(int64_t a, int64_t b, int64_t *result) {
@@ -1185,7 +1213,7 @@ class _Compiler:
             caught, handler = self.children(clause, (REFERENCE, CONTAINMENT))
             self.exception_type(caught)
             self.lines.extend([f"    if (gubid_is_a(gubid_error, INT64_C({caught}))) {{",
-                               "    gubid_error = 0;"])
+                               "    gubid_error = 0;", "    gubid_trace_count = 0;"])
             self.error_label = final_label
             value, actual_type = self.expression(handler, depth + 1)
             if actual_type != result_type:
@@ -1308,7 +1336,7 @@ class _Compiler:
             caught, block = self.children(clause, (REFERENCE, CONTAINMENT))
             self.exception_type(caught)
             self.lines.extend([f"    if (gubid_is_a(gubid_error, INT64_C({caught}))) {{",
-                               "    gubid_error = 0;", "    {"])
+                               "    gubid_error = 0;", "    gubid_trace_count = 0;", "    {"])
             self.error_label = handler_error
             self.block(block, ghost, ghost_arguments, depth + 1)
             self.lines.extend(["    }", f"    goto {finish};", "    }"])
@@ -1570,7 +1598,7 @@ class _Compiler:
             + f"    int64_t gubid_error = 0; if (0) goto {function_error};\n"
             + "".join(f"    (void)p{index};\n" for index in range(len(definitions)))
             + statements
-            + f"    {function_error}: return gubid_error;\n}}\n"
+            + f"    {function_error}: return gubid_raised(__func__, gubid_error);\n}}\n"
         )
         self.compiling.remove(function_id)
 
@@ -1644,6 +1672,7 @@ static int gubid_add(int64_t a, int64_t b, int64_t *result) {
             + ("#include <stdlib.h>\n" if self.unimplemented else "")
             + "typedef struct { const unsigned char *data; size_t length; } gubid_text;\n"
             + "typedef struct { const unsigned char *data; size_t length; } gubid_bytes;\n"
+            + TRACE_HELPERS
             + "".join(self.typedef(type_id) for type_id in self.aggregate_types)
             + helper + matcher + "\n" + external_prototypes + prototypes + "\n" + functions
         )
@@ -1660,8 +1689,9 @@ static int gubid_add(int64_t a, int64_t b, int64_t *result) {
             + f"    int64_t error = gubid_fn_{self.entry}(&result);\n"
             + "    if (error) {\n"
             + f"        if (error == 1 || error == INT64_C({BUILTINS['overflow_exception']}))\n"
-            + '            fputs("GUBID error: int64 overflow\\n", stderr);\n'
-            + '        else fprintf(stderr, "GUBID error: exception %" PRId64 "\\n", error);\n'
+            + '            fputs("GUBID error: int64 overflow", stderr);\n'
+            + '        else fprintf(stderr, "GUBID error: exception %" PRId64 "%s", error, gubid_exception_name(error));\n'
+            + "        gubid_print_trace();\n"
             + ("        gubid_io_cleanup();\n" if self.uses_io else "")
             + ("        gubid_bytes_cleanup();\n" if self.uses_bytes else "")
             + ("        gubid_binary_file_cleanup();\n" if self.uses_binary_file else "")

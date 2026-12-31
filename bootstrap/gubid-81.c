@@ -4,6 +4,32 @@
 #include <stdio.h>
 typedef struct { const unsigned char *data; size_t length; } gubid_text;
 typedef struct { const unsigned char *data; size_t length; } gubid_bytes;
+#if defined(_MSC_VER)
+#define GUBID_LOCAL __declspec(thread)
+#else
+#define GUBID_LOCAL __thread
+#endif
+static GUBID_LOCAL const char *gubid_trace[8];
+static GUBID_LOCAL int gubid_trace_count;
+static inline int64_t gubid_raised(const char *function, int64_t error) {
+    if (gubid_trace_count < 8) gubid_trace[gubid_trace_count++] = function;
+    return error;
+}
+static inline const char *gubid_exception_name(int64_t error) {
+    static const char *const names[] = {
+        " (any)", "", " (input/output)", " (invalid UTF-8)", " (not found)",
+        " (already exists)", " (other input/output)", " (allocation)",
+        " (invalid path)", "", " (bounds)", " (binary format)", " (numeric range)"};
+    if (error == 49) return " (division by zero)";
+    return error >= 6 && error <= 18 ? names[error - 6] : "";
+}
+static inline void gubid_print_trace(void) {
+    int i;
+    for (i = 0; i < gubid_trace_count; i++)
+        fprintf(stderr, "%s %s", i == 0 ? " in function" : ", called from",
+                gubid_trace[i] + sizeof "gubid_fn_" - 1);
+    fputc('\n', stderr);
+}
 
 static int gubid_add(int64_t a, int64_t b, int64_t *result) {
     if ((b > 0 && a > INT64_MAX - b) || (b < 0 && a < INT64_MIN - b)) return 1;
@@ -100,7 +126,7 @@ static int64_t gubid_fn_1000202(int64_t p0, int64_t p1, int64_t *result) {
     loop_break_12: ;
     *result = local_1000218;
     return 0;
-    function_error_1000202: return gubid_error;
+    function_error_1000202: return gubid_raised(__func__, gubid_error);
 }
 
 static int64_t gubid_fn_1000265(int64_t p0, int64_t p1, int64_t p2, int64_t *result) {
@@ -185,7 +211,7 @@ static int64_t gubid_fn_1000265(int64_t p0, int64_t p1, int64_t p2, int64_t *res
     }
     *result = local_1000283;
     return 0;
-    function_error_1000265: return gubid_error;
+    function_error_1000265: return gubid_raised(__func__, gubid_error);
 }
 
 static int64_t gubid_fn_1000450(int64_t p0, int64_t p1, int64_t p2, int64_t *result) {
@@ -213,7 +239,7 @@ static int64_t gubid_fn_1000450(int64_t p0, int64_t p1, int64_t p2, int64_t *res
     }
     *result = local_1000468;
     return 0;
-    function_error_1000450: return gubid_error;
+    function_error_1000450: return gubid_raised(__func__, gubid_error);
 }
 
 static int64_t gubid_fn_1000511(int64_t p0, int64_t p1, int64_t p2, int64_t p3, int64_t p4, int64_t p5, int64_t p6, int64_t *result) {
@@ -235,7 +261,7 @@ static int64_t gubid_fn_1000511(int64_t p0, int64_t p1, int64_t p2, int64_t p3, 
     (void)(v225);
     *result = local_1000545;
     return 0;
-    function_error_1000511: return gubid_error;
+    function_error_1000511: return gubid_raised(__func__, gubid_error);
 }
 
 static int64_t gubid_fn_1000553(int64_t p0, int64_t *result) {
@@ -251,7 +277,7 @@ static int64_t gubid_fn_1000553(int64_t p0, int64_t *result) {
     }
     *result = local_1000566;
     return 0;
-    function_error_1000553: return gubid_error;
+    function_error_1000553: return gubid_raised(__func__, gubid_error);
 }
 
 static int64_t gubid_fn_1000589(int64_t p0, int64_t p1, int64_t p2, int64_t p3, int64_t p4, int64_t p5, int64_t p6, int64_t p7, int64_t p8, int64_t p9, int64_t p10, int64_t p11, int64_t p12, int64_t *result) {
@@ -385,7 +411,7 @@ static int64_t gubid_fn_1000589(int64_t p0, int64_t p1, int64_t p2, int64_t p3, 
     (void)(v294);
     *result = local_1000889;
     return 0;
-    function_error_1000589: return gubid_error;
+    function_error_1000589: return gubid_raised(__func__, gubid_error);
 }
 
 static int64_t gubid_fn_1000662(int64_t p0, int64_t *result) {
@@ -401,7 +427,7 @@ static int64_t gubid_fn_1000662(int64_t p0, int64_t *result) {
     }
     *result = local_1000675;
     return 0;
-    function_error_1000662: return gubid_error;
+    function_error_1000662: return gubid_raised(__func__, gubid_error);
 }
 
 static int64_t gubid_fn_1000913(int64_t p0, int64_t p1, int64_t p2, int64_t p3, int64_t p4, int64_t p5, int64_t p6, int64_t p7, int64_t *result) {
@@ -449,7 +475,7 @@ static int64_t gubid_fn_1000913(int64_t p0, int64_t p1, int64_t p2, int64_t p3, 
     int64_t v242 = (local_1000954 == INT64_C(0));
     *result = v242;
     return 0;
-    function_error_1000913: return gubid_error;
+    function_error_1000913: return gubid_raised(__func__, gubid_error);
 }
 
 static int64_t gubid_fn_1001022(int64_t p0, int64_t p1, int64_t p2, int64_t p3, int64_t p4, int64_t *result) {
@@ -529,7 +555,7 @@ static int64_t gubid_fn_1001022(int64_t p0, int64_t p1, int64_t p2, int64_t p3, 
     (void)(v29);
     *result = local_1001080;
     return 0;
-    function_error_1001022: return gubid_error;
+    function_error_1001022: return gubid_raised(__func__, gubid_error);
 }
 
 static int64_t gubid_fn_1001048(int64_t p0, int64_t *result) {
@@ -545,7 +571,7 @@ static int64_t gubid_fn_1001048(int64_t p0, int64_t *result) {
     }
     *result = local_1001061;
     return 0;
-    function_error_1001048: return gubid_error;
+    function_error_1001048: return gubid_raised(__func__, gubid_error);
 }
 
 static int64_t gubid_fn_1001212(int64_t p0, int64_t p1, int64_t p2, int64_t *result) {
@@ -561,7 +587,7 @@ static int64_t gubid_fn_1001212(int64_t p0, int64_t p1, int64_t p2, int64_t *res
     (void)(v1);
     *result = INT64_C(0);
     return 0;
-    function_error_1001212: return gubid_error;
+    function_error_1001212: return gubid_raised(__func__, gubid_error);
 }
 
 static int64_t gubid_fn_1001241(int64_t p0, int64_t p1, int64_t p2, int64_t p3, int64_t p4, int64_t p5, int64_t p6, int64_t *result) {
@@ -591,7 +617,7 @@ static int64_t gubid_fn_1001241(int64_t p0, int64_t p1, int64_t p2, int64_t p3, 
     }
     *result = local_1001274;
     return 0;
-    function_error_1001241: return gubid_error;
+    function_error_1001241: return gubid_raised(__func__, gubid_error);
 }
 
 static int64_t gubid_fn_1001308(int64_t p0, int64_t p1, int64_t p2, int64_t p3, int64_t p4, int64_t p5, int64_t p6, int64_t p7, int64_t p8, int64_t p9, int64_t *result) {
@@ -833,7 +859,7 @@ static int64_t gubid_fn_1001308(int64_t p0, int64_t p1, int64_t p2, int64_t p3, 
     (void)(v169);
     *result = INT64_C(0);
     return 0;
-    function_error_1001308: return gubid_error;
+    function_error_1001308: return gubid_raised(__func__, gubid_error);
 }
 
 static int64_t gubid_fn_1001963(int64_t p0, int64_t p1, int64_t p2, int64_t p3, int64_t p4, int64_t p5, int64_t p6, int64_t p7, int64_t p8, int64_t p9, int64_t p10, int64_t p11, int64_t p12, int64_t p13, int64_t p14, int64_t *result) {
@@ -1003,7 +1029,7 @@ static int64_t gubid_fn_1001963(int64_t p0, int64_t p1, int64_t p2, int64_t p3, 
     loop_break_187: ;
     *result = local_1002083;
     return 0;
-    function_error_1001963: return gubid_error;
+    function_error_1001963: return gubid_raised(__func__, gubid_error);
 }
 
 static int64_t gubid_fn_1002343(int64_t p0, int64_t p1, int64_t *result) {
@@ -1028,7 +1054,7 @@ static int64_t gubid_fn_1002343(int64_t p0, int64_t p1, int64_t *result) {
     (void)(v345);
     *result = INT64_C(0);
     return 0;
-    function_error_1002343: return gubid_error;
+    function_error_1002343: return gubid_raised(__func__, gubid_error);
 }
 
 static int64_t gubid_fn_1002397(int64_t p0, int64_t p1, int64_t p2, int64_t p3, int64_t p4, int64_t *result) {
@@ -1206,7 +1232,7 @@ static int64_t gubid_fn_1002397(int64_t p0, int64_t p1, int64_t p2, int64_t p3, 
     loop_break_355: ;
     *result = INT64_C(0);
     return 0;
-    function_error_1002397: return gubid_error;
+    function_error_1002397: return gubid_raised(__func__, gubid_error);
 }
 
 static int64_t gubid_fn_1002768(int64_t p0, int64_t p1, int64_t p2, int64_t p3, int64_t p4, int64_t p5, int64_t *result) {
@@ -1257,7 +1283,7 @@ static int64_t gubid_fn_1002768(int64_t p0, int64_t p1, int64_t p2, int64_t p3, 
     }
     *result = local_1002808;
     return 0;
-    function_error_1002768: return gubid_error;
+    function_error_1002768: return gubid_raised(__func__, gubid_error);
 }
 
 static int64_t gubid_fn_1002886(int64_t p0, int64_t p1, int64_t p2, int64_t p3, int64_t p4, int64_t *result) {
@@ -1312,7 +1338,7 @@ static int64_t gubid_fn_1002886(int64_t p0, int64_t p1, int64_t p2, int64_t p3, 
     loop_break_372: ;
     *result = local_1002923;
     return 0;
-    function_error_1002886: return gubid_error;
+    function_error_1002886: return gubid_raised(__func__, gubid_error);
 }
 
 static int64_t gubid_fn_1003002(int64_t p0, int64_t p1, int64_t p2, int64_t p3, int64_t *result) {
@@ -1379,7 +1405,7 @@ static int64_t gubid_fn_1003002(int64_t p0, int64_t p1, int64_t p2, int64_t p3, 
     loop_break_379: ;
     *result = local_1003025;
     return 0;
-    function_error_1003002: return gubid_error;
+    function_error_1003002: return gubid_raised(__func__, gubid_error);
 }
 
 static int64_t gubid_fn_1003144(int64_t p0, int64_t p1, int64_t p2, int64_t p3, int64_t p4, int64_t p5, int64_t *result) {
@@ -1471,7 +1497,7 @@ static int64_t gubid_fn_1003144(int64_t p0, int64_t p1, int64_t p2, int64_t p3, 
     loop_break_400: ;
     *result = local_1003183;
     return 0;
-    function_error_1003144: return gubid_error;
+    function_error_1003144: return gubid_raised(__func__, gubid_error);
 }
 
 int64_t gubid_lib_81_fn_1(int64_t p0, int64_t p1, int64_t p2, int64_t *result) {

@@ -557,7 +557,17 @@ can only be the last of a piped input.
 
 Without this library the program prints the value its entry returns. A program
 that imports it writes its own output, and the value returned is its exit
-status (0 to 255). An uncaught exception still prints an error and exits 1.
+status (0 to 255). An uncaught exception exits 1 and prints its ID, its name
+and the functions it left, innermost first:
+
+```text
+GUBID error: exception 16 (bounds) in function 1000000, called from 1000053
+```
+
+The numbers are function nodes: the `graph-apply` result maps each `as` name to
+its node, and `function-show DIR 1000000` renders one. At most eight are listed,
+and an exception raised inside a `spawn` task lists the functions from its
+`wait`.
 Text is UTF-8 and streams are written without newline translation.
 
 ## Use a library someone else built

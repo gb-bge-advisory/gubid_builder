@@ -50,6 +50,15 @@ class BehaviourCaseTests(unittest.TestCase):
                 self.assertEqual(done.returncode, 0, done.stdout.decode(errors="replace"))
                 self.assertIn(f"{count} cases, 0 failed".encode(), done.stdout)
 
+    def test_a_missing_database_or_file_is_reported_in_one_line(self):
+        for arguments, message in (
+                (["functions", "absent"],
+                 b"Error: no GUBID database in 'absent' (gubid store-init DIRECTORY creates one)\n"),
+                (["test", "absent.json"], b"Error: cannot read 'absent.json'\n")):
+            with self.subTest(arguments[0]):
+                done = subprocess.run([self.program, *arguments], cwd=self.root, capture_output=True)
+                self.assertEqual((done.returncode, done.stderr.replace(b"\r\n", b"\n")), (1, message))
+
     def test_binding_a_standard_function_keeps_a_newer_language_version(self):
         def apply(operations):
             batch = {"format": "gubid-graph-batch", "version": 1, "profile": "executable", "semantic": True,

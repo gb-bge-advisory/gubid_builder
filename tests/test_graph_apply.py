@@ -109,6 +109,7 @@ class GraphApplyTests(unittest.TestCase):
 
     def test_shows_the_line_and_the_open_bracket_of_a_broken_batch(self):
         (self.root / "batch.json").write_bytes('{"operations": [\n\t{"é": [1}\n'.encode())
+        subprocess.run([self.program, "store-init", "store"], cwd=self.root, check=True, capture_output=True)
         done = subprocess.run([self.program, "graph-apply", "store", "batch.json"], cwd=self.root,
                               capture_output=True)
         self.assertEqual(done.returncode, 2, done.stderr)
