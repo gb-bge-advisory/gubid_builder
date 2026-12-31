@@ -13,7 +13,8 @@ why it exists, not what it does.
 2. Find standard operations in [LibraryReference.md](LibraryReference.md), and
    C calls in [CBindings.md](CBindings.md).
 3. Copy shapes from [hello.json](hello.json) and the test cases in
-   [examples](examples), which `gubid test FILE` runs.
+   [examples](examples), which `gubid test FILE` runs; a case can give the
+   program input, arguments, files and libraries.
 4. For text handling (including money with two decimals), an interactive command
    line, internet downloads, CSV tables, numeric arrays, full-screen programs or
    windows, build the libraries in [libraries](libraries) and import them, as

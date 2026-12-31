@@ -424,6 +424,7 @@ catches them by ID, and `6` catches any.
 | 22 | `(text, int64) -> int64` | Send a text to the standard input of a started program; return 0. | `12` other_io, `16` bounds |
 | 23 | `(int64) -> text` | Read the next line a started program writes, with its newline; empty text at the end of its output. | `9` invalid_utf8, `12` other_io, `13` allocation, `16` bounds |
 | 24 | `(int64) -> int64` | Close the input of a started program, wait for it and return its exit status. | `12` other_io, `16` bounds |
+| 25 | `(bytes, text, text, text) -> int64` | Run a program like operation 15 with its standard input read from a file. | `9` invalid_utf8, `12` other_io, `13` allocation, `16` bounds |
 
 ## Library 85 (`float64.c`)
 

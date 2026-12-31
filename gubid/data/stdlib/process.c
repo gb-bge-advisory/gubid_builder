@@ -478,9 +478,10 @@ static wchar_t *widened(const char *text) {
 }
 
 /* With `out` set, also collect the standard output of the program; with `log` set, write its
-   standard output and standard error to that file. */
+   standard output and standard error to that file, and with `input` also set, read its standard
+   input from that file. */
 static int64_t spawn(char **values, size_t count, size_t length, int64_t *result,
-                     unsigned char **out, size_t *out_length, const char *log) {
+                     unsigned char **out, size_t *out_length, const char *log, const char *input) {
     char *line = malloc(2 * length + 3 * count);
     if (!line) return ALLOCATION;
     char *end = line;
@@ -496,7 +497,7 @@ static int64_t spawn(char **values, size_t count, size_t length, int64_t *result
     PROCESS_INFORMATION process;
     memset(&startup, 0, sizeof(startup));
     startup.cb = sizeof(startup);
-    HANDLE source = NULL, sink = NULL;
+    HANDLE source = NULL, sink = NULL, fed = NULL;
     if (out) {
         SECURITY_ATTRIBUTES inherited = {sizeof(inherited), NULL, TRUE};
         if (!CreatePipe(&source, &sink, &inherited, 0) ||
@@ -522,9 +523,22 @@ static int64_t spawn(char **values, size_t count, size_t length, int64_t *result
         startup.hStdInput = GetStdHandle(STD_INPUT_HANDLE);
         startup.hStdOutput = sink;
         startup.hStdError = sink;
+        if (input) {
+            wchar_t *from = widened(input);
+            fed = from ? CreateFileW(from, GENERIC_READ, FILE_SHARE_READ, &inherited, OPEN_EXISTING,
+                                     FILE_ATTRIBUTE_NORMAL, NULL) : INVALID_HANDLE_VALUE;
+            free(from);
+            if (fed == INVALID_HANDLE_VALUE) {
+                CloseHandle(sink);
+                free(wide);
+                return IO_ERROR;
+            }
+            startup.hStdInput = fed;
+        }
     }
     BOOL started = CreateProcessW(NULL, wide, NULL, NULL, TRUE, 0, NULL, NULL, &startup, &process);
     free(wide);
+    if (fed) CloseHandle(fed);
     if (sink) CloseHandle(sink);
     if (!started) {
         if (source) CloseHandle(source);
@@ -555,7 +569,7 @@ static int64_t spawn(char **values, size_t count, size_t length, int64_t *result
 }
 #else
 static int64_t spawn(char **values, size_t count, size_t length, int64_t *result,
-                     unsigned char **out, size_t *out_length, const char *log) {
+                     unsigned char **out, size_t *out_length, const char *log, const char *input) {
     (void)count;
     (void)length;
 #ifdef __APPLE__
@@ -578,7 +592,8 @@ static int64_t spawn(char **values, size_t count, size_t length, int64_t *result
     } else if (log) {
         if (posix_spawn_file_actions_init(&actions)) return ALLOCATION;
         if (posix_spawn_file_actions_addopen(&actions, 1, log, O_WRONLY | O_CREAT | O_TRUNC, 0644) ||
-            posix_spawn_file_actions_adddup2(&actions, 1, 2)) {
+            posix_spawn_file_actions_adddup2(&actions, 1, 2) ||
+            (input && posix_spawn_file_actions_addopen(&actions, 0, input, O_RDONLY, 0))) {
             posix_spawn_file_actions_destroy(&actions);
             return ALLOCATION;
         }
@@ -675,7 +690,7 @@ int64_t gubid_lib_84_fn_9(gubid_text name, gubid_text *result) {
 
 /* Run a program without a shell. `command` is its name and arguments, each ending with NUL. */
 static int64_t run(gubid_bytes command, int64_t *result, unsigned char **out, size_t *out_length,
-                   const char *log) {
+                   const char *log, const char *input) {
     if (!command.length || !command.data[0] || command.data[command.length - 1]) return BOUNDS;
     if (!valid_utf8(command.data, command.length)) return INVALID_UTF8;
     char *text = malloc(command.length);
@@ -693,7 +708,7 @@ static int64_t run(gubid_bytes command, int64_t *result, unsigned char **out, si
         }
         values[count] = NULL;
         fflush(NULL);
-        status = spawn(values, count, command.length, result, out, out_length, log);
+        status = spawn(values, count, command.length, result, out, out_length, log, input);
         free(values);
     }
     free(text);
@@ -701,7 +716,7 @@ static int64_t run(gubid_bytes command, int64_t *result, unsigned char **out, si
 }
 
 int64_t gubid_lib_84_fn_8(gubid_bytes command, int64_t *result) {
-    return run(command, result, NULL, NULL, NULL);
+    return run(command, result, NULL, NULL, NULL, NULL);
 }
 
 /* Enter `directory`, remembering the working directory in `back`. */
@@ -750,23 +765,36 @@ static char *path_copy(gubid_text path, int64_t *status) {
 }
 
 /* Run a program like operation 8 inside a directory, with its standard output and standard error
-   written to a file. Relative paths are resolved in that directory. */
-int64_t gubid_lib_84_fn_15(gubid_bytes command, gubid_text directory, gubid_text log, int64_t *result) {
+   written to a file and, when `input` is given, its standard input read from one. */
+static int64_t run_in(gubid_bytes command, gubid_text directory, gubid_text log, const gubid_text *input,
+                      int64_t *result) {
     int64_t status;
     char *folder = path_copy(directory, &status);
     if (!folder) return status;
     char *name = path_copy(log, &status);
-    if (name) {
+    char *source = name && input ? path_copy(*input, &status) : NULL;
+    if (name && (source || !input)) {
         place back;
         if (!enter(folder, &back)) status = IO_ERROR;
         else {
-            status = run(command, result, NULL, NULL, name);
+            status = run(command, result, NULL, NULL, name, source);
             if (!leave(back)) status = IO_ERROR;
         }
     }
     free(folder);
     free(name);
+    free(source);
     return status;
+}
+
+/* Relative paths are resolved in the directory. */
+int64_t gubid_lib_84_fn_15(gubid_bytes command, gubid_text directory, gubid_text log, int64_t *result) {
+    return run_in(command, directory, log, NULL, result);
+}
+
+int64_t gubid_lib_84_fn_25(gubid_bytes command, gubid_text directory, gubid_text log, gubid_text input,
+                           int64_t *result) {
+    return run_in(command, directory, log, &input, result);
 }
 
 /* The absolute path of the running program. */
@@ -844,7 +872,7 @@ int64_t gubid_lib_84_fn_11(gubid_bytes command, gubid_text *result) {
     unsigned char *data = NULL;
     size_t length = 0;
     int64_t code = 0;
-    int64_t status = run(command, &code, &data, &length, NULL);
+    int64_t status = run(command, &code, &data, &length, NULL, NULL);
     if (!status && code) status = IO_ERROR;
     if (status) {
         free(data);

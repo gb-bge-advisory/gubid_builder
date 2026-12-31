@@ -23,7 +23,8 @@
     "21": "Start a program without a shell, its name and arguments one per line; return its handle.",
     "22": "Send a text to the standard input of a started program; return 0.",
     "23": "Read the next line a started program writes, with its newline; empty text at the end of its output.",
-    "24": "Close the input of a started program, wait for it and return its exit status."
+    "24": "Close the input of a started program, wait for it and return its exit status.",
+    "25": "Run a program like operation 15 with its standard input read from a file."
   },
   "85": {
     "1": "Return the square root; negative input raises numeric_range.",

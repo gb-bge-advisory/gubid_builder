@@ -106,6 +106,7 @@ The long form below stays valid: a statement outside any block is attached with
 | `call_inferred`, `checked_call` | `function`, `arguments` as `[{"value": ...}]`, `block`, `position` |
 | `if` | `condition`, `then` block, `else` block, `block`, `position` |
 | `while` | `condition`, `body` block, `break_as`, `continue_as`, `block`, `position` |
+| `for` | `before` block, `condition`, `after` block, `body` block, `break_as`, `continue_as`, `block`, `position`; `before` runs once, `after` after each pass |
 | `buffer_scope` | `family` (`numeric`), `allocate`, `free`, `length`, `body` block, `resource_as`, `value_as`, `block`, `position` |
 | `owned` | `type` (list or map type), `body` block, `block`, `position`; optional `initial`, `intention` ([below](#owned-lists-and-maps)) |
 
@@ -355,15 +356,28 @@ To check behaviour, put the batch in a case file and run `gubid test FILE`
 (examples in [tests/cases](../tests/cases)):
 
 ```text
-{"cases": [{"name": "sum", "output": "42\n", "batch": {"format": "gubid-graph-batch", "...": "..."}}]}
+{"libraries": ["build/compiled-data/cli.library.json"],
+ "batch": "program.json",
+ "cases": [
+  {"name": "greets", "input": "Ada\n", "arguments": ["--loud"],
+   "files": {"data/notes.txt": "kept\n"}, "output": "Name? Hello Ada\n"},
+  {"name": "rejects", "batch": {"format": "gubid-graph-batch", "...": "..."}, "refused": "expected"}]}
 ```
 
-A case is a batch with the `output` and exit `status` (default 0) its program
-must give, or `refused`, part of the message with which the batch or its build
-must be refused. Each case gets a new database and directory under
-`build/test-runs` (`--output` changes `build`; `--cc` picks the C compiler).
-`output` is standard output and standard error together, without carriage
-returns. It prints one line per case and returns 1 when a case fails.
+A case gives the `output` and exit `status` (default 0) its program must give,
+or `refused`, part of the message with which the batch or its build must be
+refused. `batch` is the batch itself or the path of its file; a `batch` beside
+`cases` is used by every case that has none. `libraries` beside `cases` are the
+manifests given to `build`. Both paths are relative to where `gubid test` runs.
+
+The program runs in the folder of its case. `input` is its standard input (empty
+by default), `arguments` its command-line arguments, and `files` maps names
+created in that folder to their text. An unknown key is an error.
+
+Each case gets a new database and folder under `build/test-runs` (`--output`
+changes `build`; `--cc` picks the C compiler). `output` is standard output and
+standard error together, without carriage returns. It prints one line per case
+and returns 1 when a case fails.
 
 ## Handle an error
 
@@ -371,12 +385,16 @@ Catch what a statement block raises with `try_statement`. It adds its own
 built-ins; `finally` is an optional block that always runs.
 
 ```text
-{"op": "node", "as": "protected", "kind": 4},
-{"op": "node", "as": "handler", "kind": 4},
-... statements in "protected" and "handler" ...
-{"op": "try_statement", "as": "guard", "body": "protected",
- "catches": [{"type": 11, "block": "handler"}], "block": "body", "position": 1}
+{"op": "try_statement",
+ "body": [{"op": "assign", "variable": "content",
+           "value": {"call": "read", "args": [{"text": "none.txt"}]}}],
+ "catches": [{"type": 10, "block": [
+   {"op": "assign", "variable": "content", "value": {"text": "missing\n"}}]}]}
 ```
+
+In the long form, `body` and each `block` name blocks
+(`{"op": "node", "as": "protected", "kind": 4}`) and the statement takes
+`block` and `position`.
 
 A catch `type` is a built-in exception ID (`6` matches any) or the node of an
 exception type of the program. To know what a call can raise, read `raises:` in

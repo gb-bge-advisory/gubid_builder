@@ -9,6 +9,7 @@ import tempfile
 import unittest
 
 from tests.seed import build_gubid
+from tests.test_c_bindings import call, program, say
 
 ROOT = Path(__file__).resolve().parents[1]
 CASES = ROOT / "tests" / "cases"
@@ -79,6 +80,43 @@ class BehaviourCaseTests(unittest.TestCase):
         for message in (b"expected output '41\n' but got", b"expected status 3 but got 0",
                         b"the batch was not refused", b"refused without 'never said'", b"4 cases, 4 failed"):
             self.assertIn(message, done.stdout)
+
+    def test_shared_batch_libraries_input_arguments_and_files(self):
+        def tool(*arguments):
+            done = subprocess.run([self.program, *arguments, "--cc", CC] if arguments[0] == "library-build"
+                                  else [self.program, *arguments], cwd=self.root, capture_output=True)
+            self.assertEqual(done.returncode, 0, done.stderr.decode(errors="replace"))
+
+        tool("store-init", "cli-source")
+        tool("graph-apply", "cli-source", str(ROOT / "libraries" / "cli.json"))
+        tool("library-build", "cli-source", "--name", "cli")
+
+        manifest = "build/compiled-data/cli.library.json"
+        setup = [{"op": "standard_function", "as": "argument", "library_id": 84, "external_id": 2},
+                 {"op": "standard_function", "as": "read_file", "library_id": 2, "external_id": 1}]
+        batch = program([say("asked", call("ask", {"text": "Name? "})),
+                         say("given", call("argument", {"int": 0})),
+                         say("content", call("read_file", {"text": "data/notes.txt"}))],
+                        [("ask", manifest, 2)], setup)
+        (self.root / "shared.json").write_text(json.dumps(batch), encoding="utf-8")
+        given = {"arguments": ["two words"], "files": {"data/notes.txt": "kept\n"}}
+        cases = [{**given, "name": "all keys", "input": "Ada\n", "output": "Name? Adatwo wordskept\n"},
+                 {**given, "name": "no input", "output": "Name? two wordskept\n"},
+                 {**given, "name": "own batch", "batch": "shared.json", "output": "Name? two wordskept\n"}]
+        (self.root / "cases.json").write_text(
+            json.dumps({"libraries": [manifest], "batch": batch, "cases": cases}), encoding="utf-8")
+        done = self.run_cases("cases.json")
+        self.assertEqual(done.returncode, 0, done.stdout.decode(errors="replace"))
+        self.assertIn(b"3 cases, 0 failed", done.stdout)
+
+    def test_refuses_a_misspelled_key(self):
+        for text, key in (('{"cases": [{"name": "a", "output": "", "batch": {}, "stdin": "x"}]}', b"stdin"),
+                          ('{"batches": {}, "cases": [{"name": "a", "output": "", "batch": {}}]}', b"batches")):
+            with self.subTest(key):
+                (self.root / "cases.json").write_text(text, encoding="utf-8")
+                done = self.run_cases("cases.json")
+                self.assertEqual(done.returncode, 2)
+                self.assertIn(b"unknown key '" + key + b"'", done.stderr)
 
     def test_refuses_an_incomplete_case_file(self):
         (self.root / "cases.json").write_text('{"cases": [{"name": "half", "batch": {}}]}', encoding="utf-8")
