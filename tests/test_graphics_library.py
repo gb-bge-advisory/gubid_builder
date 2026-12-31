@@ -26,7 +26,7 @@ EXPORTS = ("open", "close", "next_event", "post_event", "clear", "fill_rect", "d
            "fill_circle", "draw_text", "present", "width", "height", "pixel", "save_png", "load_png",
            "image_width", "image_height", "draw_image", "free_image", "ticks", "text_width",
            "line_height", "fill_round_rect", "clip", "set_clipboard", "get_clipboard", "wrap_line",
-           "span_width", "span_index", "draw_span")
+           "span_width", "span_index", "draw_span", "shade")
 FIELDS = ("kind", "x", "y", "button", "key")
 RED, GREEN, BLUE, WHITE, YELLOW = 0xFF0000, 0x00FF00, 0x0000FF, 0xFFFFFF, 0xFFFF00
 PROBE = """#include <SDL3/SDL.h>
@@ -167,6 +167,9 @@ def client():
     statements.append({"op": "assign", "as": "reopen", "variable": "window",
                        "value": call("open", {"text": "Again"}, number(20), number(20))})
     show(call("width", window))
+    do(call("clear", window, number(WHITE)))
+    do(call("shade", window, number(0), number(0), number(10), number(10), number(0), number(128)))
+    show(call("pixel", window, number(5), number(5)))
     do(call("set_clipboard", {"text": "copié €"}))
     statements.append(say("pasted", call("get_clipboard")))
     statements.append(say("pasted_end", {"text": "\n"}))
@@ -221,12 +224,14 @@ class GraphicsLibraryTests(unittest.TestCase):
             self.assertEqual(out[22:28], [str(value) for value in (0, WHITE, WHITE, WHITE, 0, RED)])
             self.assertEqual(out[28], out[29])
             self.assertEqual(out[30:35], ["3", "6", "8", "0", "5"])
-            events = out[35:-2]
+            events = out[35:-3]
             expected = []
             for kind, x, y, button, key in (*posted, (0, 0, 0, 0, "")):
                 expected += [str(kind), str(x), str(y), str(button), key]
             self.assertEqual(events, expected)
-            self.assertEqual(out[-2:], ["20", "copié €"])
+            self.assertEqual((out[-3], out[-1]), ("20", "copié €"))
+            # Half-transparent black over white gives middle gray.
+            self.assertIn(int(out[-2]), (0x7F7F7F, 0x808080))
             rows = png_pixels(Path(directory, "shot.png"))
             self.assertEqual((len(rows[0]), len(rows), rows[15][15], rows[50][3]), (200, 100, RED, BLUE))
             letters = {value for row in rows[10:30] for value in row[120:150]}

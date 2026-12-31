@@ -17,13 +17,15 @@ MANIFEST = "out/compiled-data/widgets.library.json"
 EXPORTS = ("new_ui", "close_ui", "column", "row", "grid", "label", "button", "field", "checkbox",
            "listbox", "get_text", "set_text", "get_value", "set_value", "set_items", "set_enabled",
            "set_visible", "set_stretch", "draw", "handle", "run", "quit", "bounds", "set_theme", "win",
-           "get_focus", "set_focus", "save_picture", "radio", "combobox", "textarea")
+           "get_focus", "set_focus", "save_picture", "radio", "combobox", "textarea", "menu", "dialog",
+           "open_dialog", "close_dialog")
 TYPED = {"new_ui": {"result_type_as": "ui"}, "handle": {"parameter_types_as": [None, "event"]},
          "button": {"parameter_types_as": [None, None, None, "action"]},
          "listbox": {"parameter_types_as": [None, None, "words", None]},
          "radio": {"parameter_types_as": [None, None, None, None, "action"]},
          "combobox": {"parameter_types_as": [None, None, "words", None, "action"]},
-         "textarea": {"parameter_types_as": [None, None, None, "action"]}}
+         "textarea": {"parameter_types_as": [None, None, None, "action"]},
+         "menu": {"parameter_types_as": [None, None, None, "words", "action"]}}
 
 
 def var(name):
@@ -458,6 +460,101 @@ def client():
     key("Home")
     cursor()
     program.do(call("close_ui", note))
+
+    # A menu bar and a modal dialog.
+    program.say({"text": "menus"})
+    app = program.local("menus", call("new_ui", {"text": "Menus"}, number(360), number(300)), "ui")
+    shown[0] = "menus"
+
+    def words_of(name, *values):
+        program.main(op="list", **{"as": f"{name}_new"}, do="new", type="words", args=[])
+        made = program.local(name, f"{name}_new", "words")
+        for index, value in enumerate(values):
+            program.main(op="list", **{"as": f"{name}{index}"}, do="push", type="words",
+                         args=[made, {"text": value}])
+        return made
+
+    def menu_callback(name, label):
+        return callback(name, said(name, label, call("format", call("get_value", app, arg(f"{name}_id")))))
+
+    bar = program.local("w_bar", call("row", app, number(0)))
+    file_menu = program.local("w_file", call(
+        "menu", app, bar, {"text": "File"}, words_of("w_files", "New", "Open\tCtrl+O", "-", "Quit\tF4"),
+        menu_callback("on_file", "file ")))
+    edit_menu = program.local("w_edit", call(
+        "menu", app, bar, {"text": "Edit"}, words_of("w_edits", "Copy", "Paste\tCtrl+Shift+V"),
+        menu_callback("on_edit", "edit ")))
+    under = program.local("w_entry", call("field", app, number(0), {"text": ""}, "on_pick_value"))
+    about = program.local("w_about", call("dialog", app, {"text": "About"}))
+    inner = program.local("w_inner", call("field", app, about, {"text": ""}, "on_pick_value"))
+    program.local("w_close", call("button", app, about, {"text": "Close"}, callback(
+        "on_close", does("on_close", call("close_dialog", app)) + said("on_close", "closed", {"text": ""}))))
+    program.do(call("draw", app))
+
+    def focus():
+        program.show(call("get_focus", app))
+
+    def under_menu(menu_id, at):
+        x = add(call("bounds", app, menu_id, number(0)), number(20))
+        top = add(call("bounds", app, menu_id, number(1)), call("bounds", app, menu_id, number(3)))
+        return x, add(top, number(18 + 24 * at))
+
+    def pick_row(menu_id, at):
+        x, y = under_menu(menu_id, at)
+        send(6, x, y, number(1))
+        send(7, x, y, number(1))
+
+    click(under)
+    click(file_menu)
+    program.do(call("save_picture", app, {"text": "menu.png"}))
+    pick_row(file_menu, 0)
+    click(file_menu)
+    pick_row(file_menu, 0)
+    click(file_menu)
+    send(5, middle(edit_menu, 0), middle(edit_menu, 1))
+    pick_row(edit_menu, 1)
+    click(file_menu)
+    pick_row(file_menu, 2)
+    key("Down")
+    key("Down")
+    key("Down")
+    key("Return")
+    key("F10")
+    key("Right")
+    key("Return")
+    key("F10")
+    key("Left")
+    key("End")
+    key("Up")
+    key("Return")
+    key("F10")
+    key("Escape")
+    key("O", ctrl)
+    key("V", ctrl)
+    key("V", ctrl + shift)
+    key("F4")
+    focus()
+    program.do(call("open_dialog", app, about))
+    program.do(call("draw", app))
+    focus()
+    click(under)
+    key("O", ctrl)
+    key("F10")
+    focus()
+    key("Tab")
+    focus()
+    key("Tab")
+    focus()
+    send(4, key="in")
+    program.say(call("get_text", app, inner))
+    program.do(call("save_picture", app, {"text": "dialog.png"}))
+    key("Escape")
+    focus()
+    program.do(call("open_dialog", app, about))
+    program.do(call("draw", app))
+    click(var("w_close"))
+    focus()
+    program.do(call("close_ui", app))
     return program.finish(), list(ids)
 
 
@@ -485,6 +582,17 @@ class WidgetsLibraryTests(unittest.TestCase):
             lines, choices = lines[:lines.index("choices")], lines[lines.index("choices") + 1:]
             choices, editing = choices[:choices.index("editing")], choices[choices.index("editing") + 1:]
             editing, noting = editing[:editing.index("area")], editing[editing.index("area") + 1:]
+            noting, menus = noting[:noting.index("menus")], noting[noting.index("menus") + 1:]
+            # Rows chosen by pointer (again too), the bar followed by the pointer, the keyboard past a
+            # separator and from menu to menu, then shortcuts. The field (4) keeps the keys; in the
+            # dialog only its field (6) and button (7) take them, and closing gives them back.
+            self.assertEqual(menus, [
+                "file 0", "file 0", "edit 1", "file 3", "edit 0", "edit 0", "file 1", "edit 1", "file 3",
+                "4", "6", "6", "7", "6", "in", "4", "closed", "4"])
+            # The dialog dims the window around its panel; the menu shows below its title.
+            shade, panel = png_pixels(Path(directory, "dialog.png")), png_pixels(Path(directory, "menu.png"))
+            self.assertLess(shade[290][5] & 255, 180)
+            self.assertEqual(len(panel), 300)
             # Typing, Enter, moving by lines, deleting and pasting; then thirty short lines moved through
             # by keys, wheel and scroll bar, and a paragraph wrapped into several lines.
             self.assertEqual(noting, [

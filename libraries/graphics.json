@@ -293,6 +293,19 @@
    {"op": "return", "value": "round_done"}
   ]},
 
+  {"op": "function", "as": "shade", "result_type": 1, "intention": "Draw a see-through rectangle, to dim what is under a dialog.", "result_intention": "0.", "arguments": [
+   {"as": "shade_window", "type": 1, "intention": "Window."},
+   {"as": "shade_x", "type": 1, "intention": "Left."},
+   {"as": "shade_y", "type": 1, "intention": "Top."},
+   {"as": "shade_width", "type": 1, "intention": "Width."},
+   {"as": "shade_height", "type": 1, "intention": "Height."},
+   {"as": "shade_color", "type": 1, "intention": "Color 0xRRGGBB."},
+   {"as": "shade_alpha", "type": 1, "intention": "Strength, 0 to 255."}
+  ], "body": [
+   {"op": "c_call", "as": "shade_done", "type": 1, "intention": "Blend.", "args": [{"text": "gubid_gfx.h"}, {"text": "SDL3"}, {"text": "gfx_shade"}, {"text": "status"}, {"text": "handle:gubid_window"}, {"arg": "shade_window"}, {"text": "value"}, {"arg": "shade_x"}, {"text": "value"}, {"arg": "shade_y"}, {"text": "value"}, {"arg": "shade_width"}, {"text": "value"}, {"arg": "shade_height"}, {"text": "value"}, {"arg": "shade_color"}, {"text": "value"}, {"arg": "shade_alpha"}]},
+   {"op": "return", "value": "shade_done"}
+  ]},
+
   {"op": "function", "as": "clip", "result_type": 1, "intention": "Keep drawing inside a rectangle, for scrolling views and widgets.", "result_intention": "0.", "arguments": [
    {"as": "clip_window", "type": 1, "intention": "Window."},
    {"as": "clip_x", "type": 1, "intention": "Left."},
@@ -334,6 +347,7 @@
   {"op": "export", "node": "wrap_line", "external_id": 28},
   {"op": "export", "node": "span_width", "external_id": 29},
   {"op": "export", "node": "span_index", "external_id": 30},
-  {"op": "export", "node": "draw_span", "external_id": 31}
+  {"op": "export", "node": "draw_span", "external_id": 31},
+  {"op": "export", "node": "shade", "external_id": 32}
  ]
 }

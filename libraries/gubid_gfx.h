@@ -501,6 +501,20 @@ static inline int gfx_fill_round_rect(gubid_window *w, int64_t x, int64_t y, int
     return failed;
 }
 
+/* A see-through rectangle; alpha 0 changes nothing, 255 covers. */
+static inline int gfx_shade(gubid_window *w, int64_t x, int64_t y, int64_t width, int64_t height,
+                            int64_t color, int64_t alpha) {
+    SDL_FRect rect = gfx_rect(x, y, width, height);
+    if (rect.w == 0 || rect.h == 0) return 0;
+    alpha = alpha < 0 ? 0 : alpha > 255 ? 255 : alpha;
+    int failed = !SDL_SetRenderDrawBlendMode(w->renderer, SDL_BLENDMODE_BLEND) ||
+                 !SDL_SetRenderDrawColor(w->renderer, (Uint8)(color >> 16), (Uint8)(color >> 8),
+                                         (Uint8)color, (Uint8)alpha) ||
+                 !SDL_RenderFillRect(w->renderer, &rect);
+    SDL_SetRenderDrawBlendMode(w->renderer, SDL_BLENDMODE_NONE);
+    return failed;
+}
+
 static inline int gfx_present(gubid_window *w) { return !SDL_RenderPresent(w->renderer); }
 
 static inline int64_t gfx_width(gubid_window *w) {

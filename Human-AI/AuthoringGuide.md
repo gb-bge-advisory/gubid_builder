@@ -1295,6 +1295,7 @@ gubid library-build graphics-source --name graphics
 | 29 | `span_width(text, from, to, size) -> int64` pixels of the bytes `from` to `to` |
 | 30 | `span_index(text, from, to, size, x) -> int64` the character boundary nearest to `x` pixels after `from`, before a line break |
 | 31 | `draw_span(window, x, y, text, from, to, color, size)` draw those bytes |
+| 32 | `shade(window, x, y, width, height, color, alpha)` lay a color over what is drawn; `alpha` 0 clear to 255 solid |
 
 Positions in 28 to 31 are byte positions, and no copy of the text is made.
 Tabs are four spaces wide; line breaks draw nothing.
@@ -1325,8 +1326,8 @@ events and check pixels.
 
 [libraries/widgets.json](../libraries/widgets.json) is the second stage of the
 toolkit, written in GUBID on the graphics library: labels, buttons, text fields,
-check boxes, radio buttons, list boxes, drop-down lists and text areas, laid out
-in rows, columns and grids, with the mouse,
+check boxes, radio buttons, list boxes, drop-down lists, text areas, menus and
+dialogs, laid out in rows, columns and grids, with the mouse,
 the keyboard (Tab, Shift+Tab, Enter, Space, arrows) and a light and a dark theme.
 Build it after `graphics`, in the same folder:
 
@@ -1367,6 +1368,23 @@ A program names both libraries when it builds:
 | 29 | `radio(ui, parent, text, checked, action)` checking one unchecks the others of the same container; the action runs when the user checks it |
 | 30 | `combobox(ui, parent, items, selected, action)` drop-down list; `selected` is a row or -1; the action runs when the user chooses another row |
 | 31 | `textarea(ui, parent, text, action)` several lines, wrapped and scrollable; the action runs after the user changes the text |
+| 32 | `menu(ui, parent, title, items, action)` a title that opens a list of commands; the action runs when one is chosen, and `get_value` is its row |
+| 33 | `dialog(ui, title) -> int64` a container shown over the window, only while open |
+| 34, 35 | `open_dialog(ui, id)`, `close_dialog(ui)` |
+
+A menu bar is a row of menus. An item `-` is a separator, and `Save\tCtrl+S` (a
+tab before the shortcut) shows the shortcut and also chooses the item when the
+keys are pressed: `Ctrl+` (Command on macOS) with a key, `Ctrl+Shift+` with a
+key, or a function key such as `F5`. A shortcut is taken before the field with
+the focus, so avoid `Ctrl+A`, `C`, `X` and `V`. F10 opens the first menu;
+Left and Right move along the bar, Up and Down through the items, Enter or
+Space chooses, Escape closes. Menus do not take the focus.
+
+Put widgets into a dialog as into any column. While it is open the rest of the
+window is dimmed and takes no input (menus and their shortcuts included), Tab
+stays inside, and Escape closes it. Buttons close it by calling `close_dialog`
+in their action, which gives the focus back. One dialog shows at a time:
+opening another replaces it.
 
 Fields hold one line. Shift with Left, Right, Home or End, Shift+click and
 dragging select; typing replaces the selection. Ctrl (Command on macOS) with A,

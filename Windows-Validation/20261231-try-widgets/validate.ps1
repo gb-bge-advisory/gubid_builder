@@ -142,12 +142,14 @@ try {
         Write-Host "  1. type a note in the field and press Add (and try Enter)"
         Write-Host "  2. click a note, then Remove"
         Write-Host "  3. check Dark; move around with Tab, Shift+Tab, Space and the arrow keys"
+        Write-Host "  4. use the File and Help menus (also F10 and the arrows, Ctrl+N, F1), close About with Escape"
         $process.WaitForExit()
         Note "Program exit code: $($process.ExitCode)"
         $text = Get-Content $errors -Raw
         if ($text) { Note "Program errors: $text" }
         foreach ($question in "Did the window open with readable text (y/n)", "Did Add and Remove work (y/n)",
                               "Did the Dark box and the keyboard work (y/n)",
+                              "Did the menus, their shortcuts and the About box work (y/n)",
                               "Anything that looked wrong, blurry, too small or ugly (empty if nothing)") {
             $report.Add("$question : $(Read-Host $question)")
         }
