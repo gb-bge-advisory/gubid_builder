@@ -842,6 +842,25 @@ command-line library displays it as it is.
 | 11 | `to_csv(table)` | the table as comma-separated CSV, quoted where needed |
 | 12 | `compute(table, name, left, operator, right)` | the table with one more column, `left operator right` |
 | 13 | `join_on(left, right, column)` | the rows of both tables that share a value of `column` |
+| 14 | `sort_by(table, columns)` | the rows ordered by `"a,-b"`; `-` sorts that column descending |
+| 15 | `distinct(table, columns)` | the first row of each distinct value of the columns, or of whole rows when empty |
+| 16 | `group_by(table, columns, aggregates)` | one row per group, with the grouping columns and one column per aggregate |
+| 17 | `left_join(left, right, column)` | like `join_on`, but every left row is kept |
+| 18 | `rename(table, column, name)` | the table with a column renamed |
+| 19 | `drop(table, columns)` | the table without the columns listed |
+| 20 | `slice_rows(table, start, count)` | `count` rows from row `start` |
+| 21 | `stack_tables(first, second)` | the rows of both tables, cells matched by column name |
+
+`aggregates` lists `count` and `count:column`, `sum:column`, `mean:column`,
+`min:column` or `max:column`, separated by commas; the result columns are named
+`count`, `sum_column` and so on. `count` alone counts rows; the others count
+only cells that are numbers. An empty `columns` makes one group of all rows.
+
+`left_join` leaves the right cells empty when a left row has no match.
+`stack_tables` keeps the columns of `first`; a column that `second` lacks is
+left empty, and a column of `second` that `first` lacks raises `not_found`.
+`rename` raises `already_exists` when the new name is used by another column.
+`sort_by` puts numbers before texts, so a descending column starts with texts.
 
 `compute` takes a column name or a number for `left` and `right`, and `+`, `-`,
 `*` or `/`. The new cell is float64 text, or empty when either side is not a

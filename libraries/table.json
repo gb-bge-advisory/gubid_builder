@@ -933,8 +933,7 @@
   {"op": "list", "as": "l931", "do": "release", "type": "words", "args": [{"var": "v834"}], "block": "compute_body", "position": 25},
   {"op": "list", "as": "l932", "do": "release", "type": "words", "args": [{"var": "v827"}], "block": "compute_body", "position": 26},
   {"op": "return", "as": "r933", "ghost": "compute_ghost", "definition": "compute_definition", "value": {"var": "v929"}, "block": "compute_body", "position": 27},
-  {"op": "function", "as": "join_on", "body_as": "join_on_body", "return_as": "join_on_ghost", "return_argument_as": "join_on_definition", "result_type": 5, "arguments": [{"as": "join_on_left", "type": 5, "intention": "A table."}, {"as": "join_on_right", "type": 5, "intention": "Another table."}, {"as": "join_on_column", "type": 5, "intention": "Column present in both."}], "intention": "Pair the rows that have the same text in a column; rows with an empty key match nothing.", "result_intention": "The new table.", "return_argument_intention": "The new table."},
-  {"op": "export", "node": "join_on", "external_id": 13},
+  {"op": "function", "as": "paired", "body_as": "join_on_body", "return_as": "join_on_ghost", "return_argument_as": "join_on_definition", "result_type": 5, "arguments": [{"as": "join_on_left", "type": 5, "intention": "A table."}, {"as": "join_on_right", "type": 5, "intention": "Another table."}, {"as": "join_on_column", "type": 5, "intention": "Column present in both."}, {"as": "join_on_keep", "type": 1, "intention": "1 to keep left rows without a match."}], "intention": "Pair the rows that have the same text in a column; rows with an empty key match nothing.", "result_intention": "The new table.", "return_argument_intention": "The new table."},
   {"op": "local", "as": "v934", "type": "words", "initial": {"call": "lines_of", "args": [{"arg": "join_on_left"}]}, "intention": "Rows of the table, names first.", "block": "join_on_body", "position": 0},
   {"op": "local", "as": "v935", "type": "words", "initial": {"call": "lines_of", "args": [{"arg": "join_on_right"}]}, "intention": "Rows of the table, names first.", "block": "join_on_body", "position": 1},
   {"op": "local", "as": "v936", "type": 1, "initial": {"call": "column_of", "args": [{"var": "v934"}, {"arg": "join_on_column"}]}, "intention": "Key column on the left.", "block": "join_on_body", "position": 2},
@@ -1013,8 +1012,12 @@
   {"op": "if", "as": "i1019", "condition": {"and": [{"greater": [{"call": "length", "args": [{"call": "as_bytes", "args": [{"var": "v1014"}]}]}, {"int": 0}]}, "m1016"]}, "then": "b1017", "else": "b1018", "block": "b1008", "position": 3},
   {"op": "map", "as": "m1020", "do": "get", "type": "positions", "args": [{"var": "v974"}, {"var": "v1014"}]},
   {"op": "assign", "as": "s1021", "variable": "v1015", "value": "m1020", "block": "b1017", "position": 0},
+  {"op": "node", "as": "keep_alone", "kind": 4},
+  {"op": "node", "as": "keep_none", "kind": 4},
+  {"op": "if", "as": "i_alone", "condition": {"and": [{"arg": "join_on_keep"}, {"equal": [{"var": "v1015"}, {"int": 0}]}]}, "then": "keep_alone", "else": "keep_none", "block": "b1008", "position": 4},
+  {"op": "list", "as": "l_alone", "do": "push", "type": "words", "args": [{"var": "v970"}, {"call": "alone_row", "args": [{"var": "v1013"}, {"var": "v943"}, {"var": "v945"}]}], "block": "keep_alone", "position": 0},
   {"op": "node", "as": "b1022", "kind": 4},
-  {"op": "while", "as": "w1025", "condition": {"greater": [{"var": "v1015"}, {"int": 0}]}, "body": "b1022", "break_as": "stop1023", "continue_as": "next1024", "block": "b1008", "position": 4},
+  {"op": "while", "as": "w1025", "condition": {"greater": [{"var": "v1015"}, {"int": 0}]}, "body": "b1022", "break_as": "stop1023", "continue_as": "next1024", "block": "b1008", "position": 5},
   {"op": "list", "as": "l1026", "do": "get", "type": "words", "args": [{"var": "v935"}, {"var": "v1015"}]},
   {"op": "local", "as": "v1027", "type": "words", "initial": {"call": "cells_of", "args": ["l1026"]}, "intention": "Right cells.", "block": "b1022", "position": 0},
   {"op": "list", "as": "l1028", "do": "new", "type": "words", "args": []},
@@ -1038,8 +1041,8 @@
   {"op": "list", "as": "l1050", "do": "release", "type": "words", "args": [{"var": "v1027"}], "block": "b1022", "position": 8},
   {"op": "list", "as": "l1051", "do": "get", "type": "numbers", "args": [{"var": "v976"}, {"var": "v1015"}]},
   {"op": "assign", "as": "s1052", "variable": "v1015", "value": "l1051", "block": "b1022", "position": 9},
-  {"op": "list", "as": "l1053", "do": "release", "type": "words", "args": [{"var": "v1013"}], "block": "b1008", "position": 5},
-  {"op": "assign", "as": "s1054", "variable": "v1007", "value": {"add": [{"var": "v1007"}, {"int": 1}]}, "block": "b1008", "position": 6},
+  {"op": "list", "as": "l1053", "do": "release", "type": "words", "args": [{"var": "v1013"}], "block": "b1008", "position": 6},
+  {"op": "assign", "as": "s1054", "variable": "v1007", "value": {"add": [{"var": "v1007"}, {"int": 1}]}, "block": "b1008", "position": 7},
   {"op": "map", "as": "m1055", "do": "release", "type": "positions", "args": [{"var": "v974"}], "block": "join_on_body", "position": 20},
   {"op": "local", "as": "v1056", "type": 5, "initial": {"call": "joined", "args": [{"var": "v970"}]}, "intention": "Result.", "block": "join_on_body", "position": 21},
   {"op": "list", "as": "l1057", "do": "release", "type": "words", "args": [{"var": "v970"}], "block": "join_on_body", "position": 22},
@@ -1048,5 +1051,344 @@
   {"op": "list", "as": "l1060", "do": "release", "type": "words", "args": [{"var": "v939"}], "block": "join_on_body", "position": 25},
   {"op": "list", "as": "l1061", "do": "release", "type": "words", "args": [{"var": "v935"}], "block": "join_on_body", "position": 26},
   {"op": "list", "as": "l1062", "do": "release", "type": "words", "args": [{"var": "v934"}], "block": "join_on_body", "position": 27},
-  {"op": "return", "as": "r1063", "ghost": "join_on_ghost", "definition": "join_on_definition", "value": {"var": "v1056"}, "block": "join_on_body", "position": 28}
+  {"op": "return", "as": "r1063", "ghost": "join_on_ghost", "definition": "join_on_definition", "value": {"var": "v1056"}, "block": "join_on_body", "position": 28},
+
+  {"op": "function", "as": "alone_row", "result_type": 5, "arguments": [{"as": "alone_cells", "type": "words", "intention": "A left row."}, {"as": "alone_left", "type": 1, "intention": "Number of left columns."}, {"as": "alone_right", "type": 1, "intention": "Number of right columns."}], "intention": "Make the result row of a left row without a match.", "result_intention": "The row, with empty cells for the right columns but the key.", "body": [
+    {"op": "local", "as": "alone", "type": "words", "initial": {"list": "words", "do": "new", "args": []}, "intention": "Cells of the row."},
+    {"op": "local", "as": "alone_at", "type": 1, "initial": {"int": 0}, "intention": "Position."},
+    {"op": "while", "condition": {"less": [{"var": "alone_at"}, {"arg": "alone_left"}]}, "body": [
+      {"op": "list", "do": "push", "type": "words", "args": [{"var": "alone"}, {"call": "cell_at", "args": [{"arg": "alone_cells"}, {"var": "alone_at"}]}]},
+      {"op": "assign", "variable": "alone_at", "value": {"add": [{"var": "alone_at"}, {"int": 1}]}}]},
+    {"op": "assign", "variable": "alone_at", "value": {"int": 1}},
+    {"op": "while", "condition": {"less": [{"var": "alone_at"}, {"arg": "alone_right"}]}, "body": [
+      {"op": "list", "do": "push", "type": "words", "args": [{"var": "alone"}, {"text": ""}]},
+      {"op": "assign", "variable": "alone_at", "value": {"add": [{"var": "alone_at"}, {"int": 1}]}}]},
+    {"op": "local", "as": "alone_made", "type": 5, "initial": {"list": "words", "do": "join", "args": [{"var": "alone"}, {"text": "\t"}]}, "intention": "The row."},
+    {"op": "list", "do": "release", "type": "words", "args": [{"var": "alone"}]},
+    {"op": "return", "value": {"var": "alone_made"}}]},
+
+  {"op": "function", "as": "join_on", "result_type": 5, "arguments": [{"as": "inner_left", "type": 5, "intention": "A table."}, {"as": "inner_right", "type": 5, "intention": "Another table."}, {"as": "inner_column", "type": 5, "intention": "Column present in both."}], "intention": "Pair the rows that have the same text in a column; rows with an empty key match nothing.", "result_intention": "The new table.", "body": [
+    {"op": "return", "value": {"call": "paired", "args": [{"arg": "inner_left"}, {"arg": "inner_right"}, {"arg": "inner_column"}, {"int": 0}]}}]},
+  {"op": "export", "node": "join_on", "external_id": 13},
+
+  {"op": "function", "as": "glue", "result_type": 5, "arguments": [{"as": "glue_first", "type": 5, "intention": "A text."}, {"as": "glue_second", "type": 5, "intention": "Another text."}], "intention": "Put two texts together.", "result_intention": "The joined text.", "body": [
+    {"op": "return", "value": {"call": "as_text", "args": [{"call": "concat", "args": [{"call": "as_bytes", "args": [{"arg": "glue_first"}]}, {"call": "as_bytes", "args": [{"arg": "glue_second"}]}]}]}}]},
+  {"op": "function", "as": "same", "result_type": 1, "arguments": [{"as": "same_first", "type": 5, "intention": "A text."}, {"as": "same_second", "type": 5, "intention": "Another text."}], "intention": "Tell whether two texts are equal.", "result_intention": "1 or 0.", "body": [
+    {"op": "return", "value": {"call": "equals", "args": [{"call": "as_bytes", "args": [{"arg": "same_first"}]}, {"call": "as_bytes", "args": [{"arg": "same_second"}]}]}}]},
+  {"op": "function", "as": "header_of", "result_type": "words", "arguments": [{"as": "header_lines", "type": "words", "intention": "Rows of a table."}], "intention": "Read the column names of a table.", "result_intention": "A new list of the names.", "body": [
+    {"op": "if", "condition": {"equal": [{"list": "words", "do": "length", "args": [{"arg": "header_lines"}]}, {"int": 0}]}, "then": [
+      {"op": "return", "value": {"list": "words", "do": "new", "args": []}}], "else": []},
+    {"op": "return", "value": {"call": "cells_of", "args": [{"list": "words", "do": "get", "args": [{"arg": "header_lines"}, {"int": 0}]}]}}]},
+  {"op": "function", "as": "columns_named", "result_type": "numbers", "arguments": [{"as": "named_lines", "type": "words", "intention": "Rows of a table, names first."}, {"as": "named_list", "type": 5, "intention": "Column names separated by commas, or empty for every column."}], "intention": "Find several columns by name; an unknown name raises not_found.", "result_intention": "A new list of column numbers.", "body": [
+    {"op": "local", "as": "named_found", "type": "numbers", "initial": {"list": "numbers", "do": "new", "args": []}, "intention": "Column numbers."},
+    {"op": "local", "as": "named_at", "type": 1, "initial": {"int": 0}, "intention": "Position."},
+    {"op": "if", "condition": {"call": "same", "args": [{"arg": "named_list"}, {"text": ""}]}, "then": [
+      {"op": "local", "as": "named_all", "type": "words", "initial": {"call": "header_of", "args": [{"arg": "named_lines"}]}, "intention": "Every name."},
+      {"op": "while", "condition": {"less": [{"var": "named_at"}, {"list": "words", "do": "length", "args": [{"var": "named_all"}]}]}, "body": [
+        {"op": "list", "do": "push", "type": "numbers", "args": [{"var": "named_found"}, {"var": "named_at"}]},
+        {"op": "assign", "variable": "named_at", "value": {"add": [{"var": "named_at"}, {"int": 1}]}}]},
+      {"op": "list", "do": "release", "type": "words", "args": [{"var": "named_all"}]}], "else": [
+      {"op": "local", "as": "named_asked", "type": "words", "initial": {"list": "words", "do": "split", "args": [{"arg": "named_list"}, {"text": ","}]}, "intention": "Names asked for."},
+      {"op": "while", "condition": {"less": [{"var": "named_at"}, {"list": "words", "do": "length", "args": [{"var": "named_asked"}]}]}, "body": [
+        {"op": "list", "do": "push", "type": "numbers", "args": [{"var": "named_found"}, {"call": "column_of", "args": [{"arg": "named_lines"}, {"list": "words", "do": "get", "args": [{"var": "named_asked"}, {"var": "named_at"}]}]}]},
+        {"op": "assign", "variable": "named_at", "value": {"add": [{"var": "named_at"}, {"int": 1}]}}]},
+      {"op": "list", "do": "release", "type": "words", "args": [{"var": "named_asked"}]}]},
+    {"op": "return", "value": {"var": "named_found"}}]},
+  {"op": "function", "as": "cells_at", "result_type": "words", "arguments": [{"as": "at_cells", "type": "words", "intention": "Cells of a row."}, {"as": "at_columns", "type": "numbers", "intention": "Columns wanted."}], "intention": "Keep some cells of a row.", "result_intention": "A new list of the cells.", "body": [
+    {"op": "local", "as": "at_kept", "type": "words", "initial": {"list": "words", "do": "new", "args": []}, "intention": "Cells kept."},
+    {"op": "local", "as": "at_position", "type": 1, "initial": {"int": 0}, "intention": "Position."},
+    {"op": "while", "condition": {"less": [{"var": "at_position"}, {"list": "numbers", "do": "length", "args": [{"arg": "at_columns"}]}]}, "body": [
+      {"op": "list", "do": "push", "type": "words", "args": [{"var": "at_kept"}, {"call": "cell_at", "args": [{"arg": "at_cells"}, {"list": "numbers", "do": "get", "args": [{"arg": "at_columns"}, {"var": "at_position"}]}]}]},
+      {"op": "assign", "variable": "at_position", "value": {"add": [{"var": "at_position"}, {"int": 1}]}}]},
+    {"op": "return", "value": {"var": "at_kept"}}]},
+  {"op": "function", "as": "line_at", "result_type": 5, "arguments": [{"as": "line_cells", "type": "words", "intention": "Cells of a row."}, {"as": "line_columns", "type": "numbers", "intention": "Columns wanted."}], "intention": "Make a row from some cells of another.", "result_intention": "The row.", "body": [
+    {"op": "local", "as": "line_kept", "type": "words", "initial": {"call": "cells_at", "args": [{"arg": "line_cells"}, {"arg": "line_columns"}]}, "intention": "Cells kept."},
+    {"op": "local", "as": "line_made", "type": 5, "initial": {"list": "words", "do": "join", "args": [{"var": "line_kept"}, {"text": "\t"}]}, "intention": "The row."},
+    {"op": "list", "do": "release", "type": "words", "args": [{"var": "line_kept"}]},
+    {"op": "return", "value": {"var": "line_made"}}]},
+
+  {"op": "function", "as": "sort_by", "result_type": 5, "arguments": [{"as": "by_table", "type": 5, "intention": "A table."}, {"as": "by_names", "type": 5, "intention": "Column names separated by commas; a leading - sorts that column descending."}], "intention": "Sort the rows on several columns; equal rows keep their order.", "result_intention": "The new table.", "body": [
+    {"op": "local", "as": "by_lines", "type": "words", "initial": {"call": "lines_of", "args": [{"arg": "by_table"}]}, "intention": "Rows of the table, names first."},
+    {"op": "local", "as": "by_asked", "type": "words", "initial": {"list": "words", "do": "split", "args": [{"arg": "by_names"}, {"text": ","}]}, "intention": "Columns asked for."},
+    {"op": "local", "as": "by_columns", "type": "numbers", "initial": {"list": "numbers", "do": "new", "args": []}, "intention": "Columns sorted on."},
+    {"op": "local", "as": "by_down", "type": "numbers", "initial": {"list": "numbers", "do": "new", "args": []}, "intention": "1 where descending."},
+    {"op": "local", "as": "by_at", "type": 1, "initial": {"int": 0}, "intention": "Position."},
+    {"op": "while", "condition": {"less": [{"var": "by_at"}, {"list": "words", "do": "length", "args": [{"var": "by_asked"}]}]}, "body": [
+      {"op": "local", "as": "by_name", "type": 15, "initial": {"call": "as_bytes", "args": [{"list": "words", "do": "get", "args": [{"var": "by_asked"}, {"var": "by_at"}]}]}, "intention": "One column."},
+      {"op": "local", "as": "by_reverse", "type": 1, "initial": {"int": 0}, "intention": "Whether descending."},
+      {"op": "if", "condition": {"greater": [{"call": "length", "args": [{"var": "by_name"}]}, {"int": 0}]}, "then": [
+        {"op": "if", "condition": {"equal": [{"call": "byte_at", "args": [{"var": "by_name"}, {"int": 0}]}, {"int": 45}]}, "then": [
+          {"op": "assign", "variable": "by_reverse", "value": {"int": 1}},
+          {"op": "assign", "variable": "by_name", "value": {"call": "slice", "args": [{"var": "by_name"}, {"int": 1}, {"subtract": [{"call": "length", "args": [{"var": "by_name"}]}, {"int": 1}]}]}}], "else": []}], "else": []},
+      {"op": "list", "do": "push", "type": "numbers", "args": [{"var": "by_columns"}, {"call": "column_of", "args": [{"var": "by_lines"}, {"call": "as_text", "args": [{"var": "by_name"}]}]}]},
+      {"op": "list", "do": "push", "type": "numbers", "args": [{"var": "by_down"}, {"var": "by_reverse"}]},
+      {"op": "assign", "variable": "by_at", "value": {"add": [{"var": "by_at"}, {"int": 1}]}}]},
+    {"op": "local", "as": "by_header", "type": 5, "initial": {"list": "words", "do": "get", "args": [{"var": "by_lines"}, {"int": 0}]}, "intention": "Column names."},
+    {"op": "list", "do": "remove", "type": "words", "args": [{"var": "by_lines"}, {"int": 0}]},
+    {"op": "list", "do": "sort", "type": "words", "args": [{"var": "by_lines"}, "comes_first_value"]},
+    {"op": "local", "as": "by_result", "type": 5, "initial": {"call": "glue", "args": [{"call": "glue", "args": [{"var": "by_header"}, {"text": "\n"}]}, {"call": "joined", "args": [{"var": "by_lines"}]}]}, "intention": "Result."},
+    {"op": "list", "do": "release", "type": "numbers", "args": [{"var": "by_down"}]},
+    {"op": "list", "do": "release", "type": "numbers", "args": [{"var": "by_columns"}]},
+    {"op": "list", "do": "release", "type": "words", "args": [{"var": "by_asked"}]},
+    {"op": "list", "do": "release", "type": "words", "args": [{"var": "by_lines"}]},
+    {"op": "return", "value": {"var": "by_result"}}]},
+  {"op": "export", "node": "sort_by", "external_id": 14},
+  {"op": "function", "as": "comes_first", "result_type": 1, "arguments": [{"as": "first_row", "type": 5, "intention": "A row."}, {"as": "second_row", "type": 5, "intention": "Another row."}], "intention": "Tell whether a row comes first on the sorted columns.", "result_intention": "1 or 0.", "body": [
+    {"op": "local", "as": "first_cells", "type": "words", "initial": {"call": "cells_of", "args": [{"arg": "first_row"}]}, "intention": "Cells of the first row."},
+    {"op": "local", "as": "second_cells", "type": "words", "initial": {"call": "cells_of", "args": [{"arg": "second_row"}]}, "intention": "Cells of the second row."},
+    {"op": "local", "as": "first_order", "type": 1, "initial": {"int": 0}, "intention": "Order on the first differing column."},
+    {"op": "local", "as": "first_at", "type": 1, "initial": {"int": 0}, "intention": "Position."},
+    {"op": "while", "condition": {"and": [{"equal": [{"var": "first_order"}, {"int": 0}]}, {"less": [{"var": "first_at"}, {"list": "numbers", "do": "length", "args": [{"var": "by_columns"}]}]}]}, "body": [
+      {"op": "local", "as": "first_column", "type": 1, "initial": {"list": "numbers", "do": "get", "args": [{"var": "by_columns"}, {"var": "first_at"}]}, "intention": "Column compared."},
+      {"op": "assign", "variable": "first_order", "value": {"call": "order", "args": [{"call": "cell_at", "args": [{"var": "first_cells"}, {"var": "first_column"}]}, {"call": "cell_at", "args": [{"var": "second_cells"}, {"var": "first_column"}]}]}},
+      {"op": "if", "condition": {"list": "numbers", "do": "get", "args": [{"var": "by_down"}, {"var": "first_at"}]}, "then": [
+        {"op": "assign", "variable": "first_order", "value": {"subtract": [{"int": 0}, {"var": "first_order"}]}}], "else": []},
+      {"op": "assign", "variable": "first_at", "value": {"add": [{"var": "first_at"}, {"int": 1}]}}]},
+    {"op": "list", "do": "release", "type": "words", "args": [{"var": "first_cells"}]},
+    {"op": "list", "do": "release", "type": "words", "args": [{"var": "second_cells"}]},
+    {"op": "return", "value": {"less": [{"var": "first_order"}, {"int": 0}]}}]},
+  {"op": "function_value", "as": "comes_first_value", "function": "comes_first", "type": "row_order"},
+
+  {"op": "function", "as": "distinct", "result_type": 5, "arguments": [{"as": "distinct_table", "type": 5, "intention": "A table."}, {"as": "distinct_names", "type": 5, "intention": "Columns compared, separated by commas, or empty for all."}], "intention": "Keep the first row of each distinct value.", "result_intention": "The new table.", "body": [
+    {"op": "local", "as": "distinct_lines", "type": "words", "initial": {"call": "lines_of", "args": [{"arg": "distinct_table"}]}, "intention": "Rows of the table, names first."},
+    {"op": "local", "as": "distinct_columns", "type": "numbers", "initial": {"call": "columns_named", "args": [{"var": "distinct_lines"}, {"arg": "distinct_names"}]}, "intention": "Columns compared."},
+    {"op": "local", "as": "distinct_seen", "type": "positions", "initial": {"map": "positions", "do": "new", "args": []}, "intention": "Keys met."},
+    {"op": "local", "as": "distinct_kept", "type": "words", "initial": {"list": "words", "do": "new", "args": []}, "intention": "Rows kept."},
+    {"op": "local", "as": "distinct_at", "type": 1, "initial": {"int": 0}, "intention": "Position."},
+    {"op": "while", "condition": {"less": [{"var": "distinct_at"}, {"list": "words", "do": "length", "args": [{"var": "distinct_lines"}]}]}, "body": [
+      {"op": "local", "as": "distinct_line", "type": 5, "initial": {"list": "words", "do": "get", "args": [{"var": "distinct_lines"}, {"var": "distinct_at"}]}, "intention": "One row."},
+      {"op": "local", "as": "distinct_cells", "type": "words", "initial": {"call": "cells_of", "args": [{"var": "distinct_line"}]}, "intention": "Its cells."},
+      {"op": "local", "as": "distinct_key", "type": 5, "initial": {"call": "line_at", "args": [{"var": "distinct_cells"}, {"var": "distinct_columns"}]}, "intention": "What is compared."},
+      {"op": "local", "as": "distinct_new", "type": 1, "initial": {"int": 1}, "intention": "Whether the row is kept."},
+      {"op": "if", "condition": {"greater": [{"var": "distinct_at"}, {"int": 0}]}, "then": [
+        {"op": "assign", "variable": "distinct_new", "value": {"equal": [{"map": "positions", "do": "contains", "args": [{"var": "distinct_seen"}, {"var": "distinct_key"}]}, {"int": 0}]}},
+        {"op": "map", "do": "set", "type": "positions", "args": [{"var": "distinct_seen"}, {"var": "distinct_key"}, {"int": 0}]}], "else": []},
+      {"op": "if", "condition": {"var": "distinct_new"}, "then": [
+        {"op": "list", "do": "push", "type": "words", "args": [{"var": "distinct_kept"}, {"var": "distinct_line"}]}], "else": []},
+      {"op": "list", "do": "release", "type": "words", "args": [{"var": "distinct_cells"}]},
+      {"op": "assign", "variable": "distinct_at", "value": {"add": [{"var": "distinct_at"}, {"int": 1}]}}]},
+    {"op": "local", "as": "distinct_result", "type": 5, "initial": {"call": "joined", "args": [{"var": "distinct_kept"}]}, "intention": "Result."},
+    {"op": "list", "do": "release", "type": "words", "args": [{"var": "distinct_kept"}]},
+    {"op": "map", "do": "release", "type": "positions", "args": [{"var": "distinct_seen"}]},
+    {"op": "list", "do": "release", "type": "numbers", "args": [{"var": "distinct_columns"}]},
+    {"op": "list", "do": "release", "type": "words", "args": [{"var": "distinct_lines"}]},
+    {"op": "return", "value": {"var": "distinct_result"}}]},
+  {"op": "export", "node": "distinct", "external_id": 15},
+
+  {"op": "list_type", "as": "grid", "element": "words", "intention": "Cells of rows."},
+  {"op": "function", "as": "group_by", "result_type": 5, "arguments": [{"as": "group_table", "type": 5, "intention": "A table."}, {"as": "group_names", "type": 5, "intention": "Grouping columns separated by commas, or empty for the whole table."}, {"as": "group_wanted", "type": 5, "intention": "Aggregates separated by commas: count, count:COLUMN, sum:COLUMN, mean:COLUMN, min:COLUMN, max:COLUMN."}], "intention": "Summarize rows per value of some columns, with several aggregates.", "result_intention": "One row per group, in order of appearance.", "body": [
+    {"op": "local", "as": "group_lines", "type": "words", "initial": {"call": "lines_of", "args": [{"arg": "group_table"}]}, "intention": "Rows of the table, names first."},
+    {"op": "local", "as": "group_columns", "type": "numbers", "initial": {"list": "numbers", "do": "new", "args": []}, "intention": "Grouping columns."},
+    {"op": "if", "condition": {"equal": [{"call": "same", "args": [{"arg": "group_names"}, {"text": ""}]}, {"int": 0}]}, "then": [
+      {"op": "assign", "variable": "group_columns", "value": {"call": "columns_named", "args": [{"var": "group_lines"}, {"arg": "group_names"}]}}], "else": []},
+    {"op": "local", "as": "group_seen", "type": "positions", "initial": {"map": "positions", "do": "new", "args": []}, "intention": "Group number by key."},
+    {"op": "local", "as": "group_rows", "type": "grid", "initial": {"list": "grid", "do": "new", "args": []}, "intention": "Cells of the data rows."},
+    {"op": "local", "as": "group_of", "type": "numbers", "initial": {"list": "numbers", "do": "new", "args": []}, "intention": "Group of each data row."},
+    {"op": "local", "as": "group_made", "type": "grid", "initial": {"list": "grid", "do": "new", "args": []}, "intention": "Cells of each result row."},
+    {"op": "local", "as": "group_at", "type": 1, "initial": {"int": 1}, "intention": "Position."},
+    {"op": "while", "condition": {"less": [{"var": "group_at"}, {"list": "words", "do": "length", "args": [{"var": "group_lines"}]}]}, "body": [
+      {"op": "local", "as": "group_cells", "type": "words", "initial": {"call": "cells_of", "args": [{"list": "words", "do": "get", "args": [{"var": "group_lines"}, {"var": "group_at"}]}]}, "intention": "Cells."},
+      {"op": "local", "as": "group_key", "type": 5, "initial": {"call": "line_at", "args": [{"var": "group_cells"}, {"var": "group_columns"}]}, "intention": "Key of the row."},
+      {"op": "if", "condition": {"equal": [{"map": "positions", "do": "contains", "args": [{"var": "group_seen"}, {"var": "group_key"}]}, {"int": 0}]}, "then": [
+        {"op": "map", "do": "set", "type": "positions", "args": [{"var": "group_seen"}, {"var": "group_key"}, {"list": "grid", "do": "length", "args": [{"var": "group_made"}]}]},
+        {"op": "list", "do": "push", "type": "grid", "args": [{"var": "group_made"}, {"call": "cells_at", "args": [{"var": "group_cells"}, {"var": "group_columns"}]}]}], "else": []},
+      {"op": "list", "do": "push", "type": "numbers", "args": [{"var": "group_of"}, {"map": "positions", "do": "get", "args": [{"var": "group_seen"}, {"var": "group_key"}]}]},
+      {"op": "list", "do": "push", "type": "grid", "args": [{"var": "group_rows"}, {"var": "group_cells"}]},
+      {"op": "assign", "variable": "group_at", "value": {"add": [{"var": "group_at"}, {"int": 1}]}}]},
+    {"op": "if", "condition": {"and": [{"equal": [{"list": "numbers", "do": "length", "args": [{"var": "group_columns"}]}, {"int": 0}]}, {"equal": [{"list": "grid", "do": "length", "args": [{"var": "group_made"}]}, {"int": 0}]}]}, "then": [
+      {"op": "list", "do": "push", "type": "grid", "args": [{"var": "group_made"}, {"list": "words", "do": "new", "args": []}]}], "else": []},
+    {"op": "local", "as": "group_header", "type": "words", "initial": {"call": "header_of", "args": [{"var": "group_lines"}]}, "intention": "Column names."},
+    {"op": "local", "as": "group_titles", "type": "words", "initial": {"call": "cells_at", "args": [{"var": "group_header"}, {"var": "group_columns"}]}, "intention": "Result names."},
+    {"op": "local", "as": "group_specs", "type": "words", "initial": {"list": "words", "do": "split", "args": [{"arg": "group_wanted"}, {"text": ","}]}, "intention": "Aggregates asked for."},
+    {"op": "local", "as": "group_spec_at", "type": 1, "initial": {"int": 0}, "intention": "Position."},
+    {"op": "while", "condition": {"less": [{"var": "group_spec_at"}, {"list": "words", "do": "length", "args": [{"var": "group_specs"}]}]}, "body": [
+      {"op": "local", "as": "group_parts", "type": "words", "initial": {"list": "words", "do": "split", "args": [{"list": "words", "do": "get", "args": [{"var": "group_specs"}, {"var": "group_spec_at"}]}, {"text": ":"}]}, "intention": "Kind and column."},
+      {"op": "local", "as": "group_kind", "type": 5, "initial": {"list": "words", "do": "get", "args": [{"var": "group_parts"}, {"int": 0}]}, "intention": "Aggregate name."},
+      {"op": "local", "as": "group_which", "type": 1, "initial": {"int": -1}, "intention": "Aggregate number."},
+      {"op": "if", "condition": {"call": "same", "args": [{"var": "group_kind"}, {"text": "count"}]}, "then": [{"op": "assign", "variable": "group_which", "value": {"int": 0}}], "else": []},
+      {"op": "if", "condition": {"call": "same", "args": [{"var": "group_kind"}, {"text": "sum"}]}, "then": [{"op": "assign", "variable": "group_which", "value": {"int": 1}}], "else": []},
+      {"op": "if", "condition": {"call": "same", "args": [{"var": "group_kind"}, {"text": "mean"}]}, "then": [{"op": "assign", "variable": "group_which", "value": {"int": 2}}], "else": []},
+      {"op": "if", "condition": {"call": "same", "args": [{"var": "group_kind"}, {"text": "min"}]}, "then": [{"op": "assign", "variable": "group_which", "value": {"int": 3}}], "else": []},
+      {"op": "if", "condition": {"call": "same", "args": [{"var": "group_kind"}, {"text": "max"}]}, "then": [{"op": "assign", "variable": "group_which", "value": {"int": 4}}], "else": []},
+      {"op": "require", "condition": {"greater_equal": [{"var": "group_which"}, {"int": 0}]}, "exception": 10},
+      {"op": "local", "as": "group_column", "type": 1, "initial": {"int": -1}, "intention": "Column aggregated, or -1."},
+      {"op": "local", "as": "group_title", "type": 5, "initial": {"var": "group_kind"}, "intention": "Result name."},
+      {"op": "if", "condition": {"greater": [{"list": "words", "do": "length", "args": [{"var": "group_parts"}]}, {"int": 1}]}, "then": [
+        {"op": "local", "as": "group_of_name", "type": 5, "initial": {"list": "words", "do": "get", "args": [{"var": "group_parts"}, {"int": 1}]}, "intention": "Column name."},
+        {"op": "assign", "variable": "group_column", "value": {"call": "column_of", "args": [{"var": "group_lines"}, {"var": "group_of_name"}]}},
+        {"op": "assign", "variable": "group_title", "value": {"call": "glue", "args": [{"call": "glue", "args": [{"var": "group_kind"}, {"text": "_"}]}, {"var": "group_of_name"}]}}], "else": []},
+      {"op": "require", "condition": {"or": [{"equal": [{"var": "group_which"}, {"int": 0}]}, {"greater_equal": [{"var": "group_column"}, {"int": 0}]}]}, "exception": 10},
+      {"op": "list", "do": "push", "type": "words", "args": [{"var": "group_titles"}, {"var": "group_title"}]},
+      {"op": "local", "as": "group_counts", "type": "numbers", "initial": {"list": "numbers", "do": "new", "args": []}, "intention": "Values per group."},
+      {"op": "local", "as": "group_sums", "type": "floats", "initial": {"list": "floats", "do": "new", "args": []}, "intention": "Sum per group."},
+      {"op": "local", "as": "group_best", "type": "floats", "initial": {"list": "floats", "do": "new", "args": []}, "intention": "Smallest or largest per group."},
+      {"op": "local", "as": "group_each", "type": 1, "initial": {"int": 0}, "intention": "Position."},
+      {"op": "while", "condition": {"less": [{"var": "group_each"}, {"list": "grid", "do": "length", "args": [{"var": "group_made"}]}]}, "body": [
+        {"op": "list", "do": "push", "type": "numbers", "args": [{"var": "group_counts"}, {"int": 0}]},
+        {"op": "list", "do": "push", "type": "floats", "args": [{"var": "group_sums"}, {"float": "0"}]},
+        {"op": "list", "do": "push", "type": "floats", "args": [{"var": "group_best"}, {"float": "0"}]},
+        {"op": "assign", "variable": "group_each", "value": {"add": [{"var": "group_each"}, {"int": 1}]}}]},
+      {"op": "assign", "variable": "group_each", "value": {"int": 0}},
+      {"op": "while", "condition": {"less": [{"var": "group_each"}, {"list": "grid", "do": "length", "args": [{"var": "group_rows"}]}]}, "body": [
+        {"op": "local", "as": "group_in", "type": 1, "initial": {"list": "numbers", "do": "get", "args": [{"var": "group_of"}, {"var": "group_each"}]}, "intention": "Group of the row."},
+        {"op": "local", "as": "group_count", "type": 1, "initial": {"list": "numbers", "do": "get", "args": [{"var": "group_counts"}, {"var": "group_in"}]}, "intention": "Values before this row."},
+        {"op": "if", "condition": {"less": [{"var": "group_column"}, {"int": 0}]}, "then": [
+          {"op": "list", "do": "set", "type": "numbers", "args": [{"var": "group_counts"}, {"var": "group_in"}, {"add": [{"var": "group_count"}, {"int": 1}]}]}], "else": [
+          {"op": "local", "as": "group_cell", "type": 5, "initial": {"call": "cell_at", "args": [{"list": "grid", "do": "get", "args": [{"var": "group_rows"}, {"var": "group_each"}]}, {"var": "group_column"}]}, "intention": "Cell aggregated."},
+          {"op": "if", "condition": {"call": "is_number", "args": [{"var": "group_cell"}]}, "then": [
+            {"op": "local", "as": "group_number", "type": 128, "initial": {"call": "parse_float", "args": [{"var": "group_cell"}]}, "intention": "Its number."},
+            {"op": "list", "do": "set", "type": "floats", "args": [{"var": "group_sums"}, {"var": "group_in"}, {"add_float64": [{"list": "floats", "do": "get", "args": [{"var": "group_sums"}, {"var": "group_in"}]}, {"var": "group_number"}]}]},
+            {"op": "local", "as": "group_better", "type": 1, "initial": {"equal": [{"var": "group_count"}, {"int": 0}]}, "intention": "Whether it replaces the best."},
+            {"op": "if", "condition": {"and": [{"equal": [{"var": "group_which"}, {"int": 3}]}, {"less_float64": [{"var": "group_number"}, {"list": "floats", "do": "get", "args": [{"var": "group_best"}, {"var": "group_in"}]}]}]}, "then": [{"op": "assign", "variable": "group_better", "value": {"int": 1}}], "else": []},
+            {"op": "if", "condition": {"and": [{"equal": [{"var": "group_which"}, {"int": 4}]}, {"greater_float64": [{"var": "group_number"}, {"list": "floats", "do": "get", "args": [{"var": "group_best"}, {"var": "group_in"}]}]}]}, "then": [{"op": "assign", "variable": "group_better", "value": {"int": 1}}], "else": []},
+            {"op": "if", "condition": {"var": "group_better"}, "then": [{"op": "list", "do": "set", "type": "floats", "args": [{"var": "group_best"}, {"var": "group_in"}, {"var": "group_number"}]}], "else": []},
+            {"op": "list", "do": "set", "type": "numbers", "args": [{"var": "group_counts"}, {"var": "group_in"}, {"add": [{"var": "group_count"}, {"int": 1}]}]}], "else": []}]},
+        {"op": "assign", "variable": "group_each", "value": {"add": [{"var": "group_each"}, {"int": 1}]}}]},
+      {"op": "assign", "variable": "group_each", "value": {"int": 0}},
+      {"op": "while", "condition": {"less": [{"var": "group_each"}, {"list": "grid", "do": "length", "args": [{"var": "group_made"}]}]}, "body": [
+        {"op": "local", "as": "group_total", "type": 1, "initial": {"list": "numbers", "do": "get", "args": [{"var": "group_counts"}, {"var": "group_each"}]}, "intention": "Values of the group."},
+        {"op": "local", "as": "group_shown", "type": 5, "initial": {"text": ""}, "intention": "Aggregate as text."},
+        {"op": "if", "condition": {"equal": [{"var": "group_which"}, {"int": 0}]}, "then": [
+          {"op": "assign", "variable": "group_shown", "value": {"call": "format", "args": [{"var": "group_total"}]}}], "else": []},
+        {"op": "if", "condition": {"equal": [{"var": "group_which"}, {"int": 1}]}, "then": [
+          {"op": "assign", "variable": "group_shown", "value": {"call": "shortest", "args": [{"list": "floats", "do": "get", "args": [{"var": "group_sums"}, {"var": "group_each"}]}]}}], "else": []},
+        {"op": "if", "condition": {"and": [{"equal": [{"var": "group_which"}, {"int": 2}]}, {"greater": [{"var": "group_total"}, {"int": 0}]}]}, "then": [
+          {"op": "assign", "variable": "group_shown", "value": {"call": "shortest", "args": [{"divide_float64": [{"list": "floats", "do": "get", "args": [{"var": "group_sums"}, {"var": "group_each"}]}, {"int64_to_float64": {"var": "group_total"}}]}]}}], "else": []},
+        {"op": "if", "condition": {"and": [{"greater": [{"var": "group_which"}, {"int": 2}]}, {"greater": [{"var": "group_total"}, {"int": 0}]}]}, "then": [
+          {"op": "assign", "variable": "group_shown", "value": {"call": "shortest", "args": [{"list": "floats", "do": "get", "args": [{"var": "group_best"}, {"var": "group_each"}]}]}}], "else": []},
+        {"op": "list", "do": "push", "type": "words", "args": [{"list": "grid", "do": "get", "args": [{"var": "group_made"}, {"var": "group_each"}]}, {"var": "group_shown"}]},
+        {"op": "assign", "variable": "group_each", "value": {"add": [{"var": "group_each"}, {"int": 1}]}}]},
+      {"op": "list", "do": "release", "type": "floats", "args": [{"var": "group_best"}]},
+      {"op": "list", "do": "release", "type": "floats", "args": [{"var": "group_sums"}]},
+      {"op": "list", "do": "release", "type": "numbers", "args": [{"var": "group_counts"}]},
+      {"op": "list", "do": "release", "type": "words", "args": [{"var": "group_parts"}]},
+      {"op": "assign", "variable": "group_spec_at", "value": {"add": [{"var": "group_spec_at"}, {"int": 1}]}}]},
+    {"op": "local", "as": "group_output", "type": "words", "initial": {"list": "words", "do": "new", "args": []}, "intention": "Rows of the result."},
+    {"op": "list", "do": "push", "type": "words", "args": [{"var": "group_output"}, {"list": "words", "do": "join", "args": [{"var": "group_titles"}, {"text": "\t"}]}]},
+    {"op": "assign", "variable": "group_at", "value": {"int": 0}},
+    {"op": "while", "condition": {"less": [{"var": "group_at"}, {"list": "grid", "do": "length", "args": [{"var": "group_made"}]}]}, "body": [
+      {"op": "local", "as": "group_line", "type": "words", "initial": {"list": "grid", "do": "get", "args": [{"var": "group_made"}, {"var": "group_at"}]}, "intention": "One result row."},
+      {"op": "list", "do": "push", "type": "words", "args": [{"var": "group_output"}, {"list": "words", "do": "join", "args": [{"var": "group_line"}, {"text": "\t"}]}]},
+      {"op": "list", "do": "release", "type": "words", "args": [{"var": "group_line"}]},
+      {"op": "assign", "variable": "group_at", "value": {"add": [{"var": "group_at"}, {"int": 1}]}}]},
+    {"op": "assign", "variable": "group_at", "value": {"int": 0}},
+    {"op": "while", "condition": {"less": [{"var": "group_at"}, {"list": "grid", "do": "length", "args": [{"var": "group_rows"}]}]}, "body": [
+      {"op": "list", "do": "release", "type": "words", "args": [{"list": "grid", "do": "get", "args": [{"var": "group_rows"}, {"var": "group_at"}]}]},
+      {"op": "assign", "variable": "group_at", "value": {"add": [{"var": "group_at"}, {"int": 1}]}}]},
+    {"op": "local", "as": "group_result", "type": 5, "initial": {"call": "joined", "args": [{"var": "group_output"}]}, "intention": "Result."},
+    {"op": "list", "do": "release", "type": "words", "args": [{"var": "group_output"}]},
+    {"op": "list", "do": "release", "type": "words", "args": [{"var": "group_specs"}]},
+    {"op": "list", "do": "release", "type": "words", "args": [{"var": "group_titles"}]},
+    {"op": "list", "do": "release", "type": "words", "args": [{"var": "group_header"}]},
+    {"op": "list", "do": "release", "type": "grid", "args": [{"var": "group_made"}]},
+    {"op": "list", "do": "release", "type": "numbers", "args": [{"var": "group_of"}]},
+    {"op": "list", "do": "release", "type": "grid", "args": [{"var": "group_rows"}]},
+    {"op": "map", "do": "release", "type": "positions", "args": [{"var": "group_seen"}]},
+    {"op": "list", "do": "release", "type": "numbers", "args": [{"var": "group_columns"}]},
+    {"op": "list", "do": "release", "type": "words", "args": [{"var": "group_lines"}]},
+    {"op": "return", "value": {"var": "group_result"}}]},
+  {"op": "export", "node": "group_by", "external_id": 16},
+
+  {"op": "function", "as": "left_join", "result_type": 5, "arguments": [{"as": "outer_left", "type": 5, "intention": "A table."}, {"as": "outer_right", "type": 5, "intention": "Another table."}, {"as": "outer_column", "type": 5, "intention": "Column present in both."}], "intention": "Like join_on, but keep every left row, with empty cells where nothing matches.", "result_intention": "The new table.", "body": [
+    {"op": "return", "value": {"call": "paired", "args": [{"arg": "outer_left"}, {"arg": "outer_right"}, {"arg": "outer_column"}, {"int": 1}]}}]},
+  {"op": "export", "node": "left_join", "external_id": 17},
+
+  {"op": "function", "as": "rename", "result_type": 5, "arguments": [{"as": "rename_table", "type": 5, "intention": "A table."}, {"as": "rename_old", "type": 5, "intention": "Column name."}, {"as": "rename_new", "type": 5, "intention": "New name, without tab or newline."}], "intention": "Rename a column.", "result_intention": "The new table.", "body": [
+    {"op": "require", "condition": {"equal": [{"add": [{"call": "contains", "args": [{"arg": "rename_new"}, {"text": "\t"}]}, {"call": "contains", "args": [{"arg": "rename_new"}, {"text": "\n"}]}]}, {"int": 0}]}, "exception": 16},
+    {"op": "local", "as": "rename_lines", "type": "words", "initial": {"call": "lines_of", "args": [{"arg": "rename_table"}]}, "intention": "Rows of the table, names first."},
+    {"op": "local", "as": "rename_at", "type": 1, "initial": {"call": "column_of", "args": [{"var": "rename_lines"}, {"arg": "rename_old"}]}, "intention": "Column renamed."},
+    {"op": "local", "as": "rename_names", "type": "words", "initial": {"call": "header_of", "args": [{"var": "rename_lines"}]}, "intention": "Column names."},
+    {"op": "local", "as": "rename_other", "type": 1, "initial": {"call": "find_name", "args": [{"var": "rename_names"}, {"arg": "rename_new"}]}, "intention": "Column already called so, or -1."},
+    {"op": "require", "condition": {"or": [{"less": [{"var": "rename_other"}, {"int": 0}]}, {"equal": [{"var": "rename_other"}, {"var": "rename_at"}]}]}, "exception": 11},
+    {"op": "list", "do": "set", "type": "words", "args": [{"var": "rename_names"}, {"var": "rename_at"}, {"arg": "rename_new"}]},
+    {"op": "list", "do": "set", "type": "words", "args": [{"var": "rename_lines"}, {"int": 0}, {"list": "words", "do": "join", "args": [{"var": "rename_names"}, {"text": "\t"}]}]},
+    {"op": "local", "as": "rename_result", "type": 5, "initial": {"call": "joined", "args": [{"var": "rename_lines"}]}, "intention": "Result."},
+    {"op": "list", "do": "release", "type": "words", "args": [{"var": "rename_names"}]},
+    {"op": "list", "do": "release", "type": "words", "args": [{"var": "rename_lines"}]},
+    {"op": "return", "value": {"var": "rename_result"}}]},
+  {"op": "export", "node": "rename", "external_id": 18},
+
+  {"op": "function", "as": "drop", "result_type": 5, "arguments": [{"as": "drop_table", "type": 5, "intention": "A table."}, {"as": "drop_names", "type": 5, "intention": "Column names separated by commas."}], "intention": "Remove some columns.", "result_intention": "The new table.", "body": [
+    {"op": "local", "as": "drop_lines", "type": "words", "initial": {"call": "lines_of", "args": [{"arg": "drop_table"}]}, "intention": "Rows of the table, names first."},
+    {"op": "local", "as": "drop_gone", "type": "numbers", "initial": {"call": "columns_named", "args": [{"var": "drop_lines"}, {"arg": "drop_names"}]}, "intention": "Columns removed."},
+    {"op": "local", "as": "drop_header", "type": "words", "initial": {"call": "header_of", "args": [{"var": "drop_lines"}]}, "intention": "Column names."},
+    {"op": "local", "as": "drop_kept", "type": "numbers", "initial": {"list": "numbers", "do": "new", "args": []}, "intention": "Columns kept."},
+    {"op": "local", "as": "drop_at", "type": 1, "initial": {"int": 0}, "intention": "Position."},
+    {"op": "while", "condition": {"less": [{"var": "drop_at"}, {"list": "words", "do": "length", "args": [{"var": "drop_header"}]}]}, "body": [
+      {"op": "local", "as": "drop_found", "type": 1, "initial": {"int": 0}, "intention": "Whether removed."},
+      {"op": "local", "as": "drop_in", "type": 1, "initial": {"int": 0}, "intention": "Position."},
+      {"op": "while", "condition": {"less": [{"var": "drop_in"}, {"list": "numbers", "do": "length", "args": [{"var": "drop_gone"}]}]}, "body": [
+        {"op": "if", "condition": {"equal": [{"list": "numbers", "do": "get", "args": [{"var": "drop_gone"}, {"var": "drop_in"}]}, {"var": "drop_at"}]}, "then": [
+          {"op": "assign", "variable": "drop_found", "value": {"int": 1}}], "else": []},
+        {"op": "assign", "variable": "drop_in", "value": {"add": [{"var": "drop_in"}, {"int": 1}]}}]},
+      {"op": "if", "condition": {"equal": [{"var": "drop_found"}, {"int": 0}]}, "then": [
+        {"op": "list", "do": "push", "type": "numbers", "args": [{"var": "drop_kept"}, {"var": "drop_at"}]}], "else": []},
+      {"op": "assign", "variable": "drop_at", "value": {"add": [{"var": "drop_at"}, {"int": 1}]}}]},
+    {"op": "local", "as": "drop_row", "type": 1, "initial": {"int": 0}, "intention": "Position."},
+    {"op": "while", "condition": {"less": [{"var": "drop_row"}, {"list": "words", "do": "length", "args": [{"var": "drop_lines"}]}]}, "body": [
+      {"op": "local", "as": "drop_cells", "type": "words", "initial": {"call": "cells_of", "args": [{"list": "words", "do": "get", "args": [{"var": "drop_lines"}, {"var": "drop_row"}]}]}, "intention": "Cells."},
+      {"op": "list", "do": "set", "type": "words", "args": [{"var": "drop_lines"}, {"var": "drop_row"}, {"call": "line_at", "args": [{"var": "drop_cells"}, {"var": "drop_kept"}]}]},
+      {"op": "list", "do": "release", "type": "words", "args": [{"var": "drop_cells"}]},
+      {"op": "assign", "variable": "drop_row", "value": {"add": [{"var": "drop_row"}, {"int": 1}]}}]},
+    {"op": "local", "as": "drop_result", "type": 5, "initial": {"call": "joined", "args": [{"var": "drop_lines"}]}, "intention": "Result."},
+    {"op": "list", "do": "release", "type": "numbers", "args": [{"var": "drop_kept"}]},
+    {"op": "list", "do": "release", "type": "words", "args": [{"var": "drop_header"}]},
+    {"op": "list", "do": "release", "type": "numbers", "args": [{"var": "drop_gone"}]},
+    {"op": "list", "do": "release", "type": "words", "args": [{"var": "drop_lines"}]},
+    {"op": "return", "value": {"var": "drop_result"}}]},
+  {"op": "export", "node": "drop", "external_id": 19},
+
+  {"op": "function", "as": "slice_rows", "result_type": 5, "arguments": [{"as": "part_table", "type": 5, "intention": "A table."}, {"as": "part_start", "type": 1, "intention": "First data row, from 0."}, {"as": "part_count", "type": 1, "intention": "Most rows kept."}], "intention": "Keep a run of rows.", "result_intention": "The new table.", "body": [
+    {"op": "require", "condition": {"and": [{"greater_equal": [{"arg": "part_start"}, {"int": 0}]}, {"greater_equal": [{"arg": "part_count"}, {"int": 0}]}]}, "exception": 16},
+    {"op": "local", "as": "part_lines", "type": "words", "initial": {"call": "lines_of", "args": [{"arg": "part_table"}]}, "intention": "Rows of the table, names first."},
+    {"op": "local", "as": "part_kept", "type": "words", "initial": {"list": "words", "do": "new", "args": []}, "intention": "Rows kept."},
+    {"op": "local", "as": "part_at", "type": 1, "initial": {"int": 0}, "intention": "Position."},
+    {"op": "while", "condition": {"less": [{"var": "part_at"}, {"list": "words", "do": "length", "args": [{"var": "part_lines"}]}]}, "body": [
+      {"op": "if", "condition": {"or": [{"equal": [{"var": "part_at"}, {"int": 0}]}, {"and": [{"greater": [{"var": "part_at"}, {"arg": "part_start"}]}, {"less_equal": [{"subtract": [{"var": "part_at"}, {"arg": "part_start"}]}, {"arg": "part_count"}]}]}]}, "then": [
+        {"op": "list", "do": "push", "type": "words", "args": [{"var": "part_kept"}, {"list": "words", "do": "get", "args": [{"var": "part_lines"}, {"var": "part_at"}]}]}], "else": []},
+      {"op": "assign", "variable": "part_at", "value": {"add": [{"var": "part_at"}, {"int": 1}]}}]},
+    {"op": "local", "as": "part_result", "type": 5, "initial": {"call": "joined", "args": [{"var": "part_kept"}]}, "intention": "Result."},
+    {"op": "list", "do": "release", "type": "words", "args": [{"var": "part_kept"}]},
+    {"op": "list", "do": "release", "type": "words", "args": [{"var": "part_lines"}]},
+    {"op": "return", "value": {"var": "part_result"}}]},
+  {"op": "export", "node": "slice_rows", "external_id": 20},
+
+  {"op": "function", "as": "stack_tables", "result_type": 5, "arguments": [{"as": "stack_first", "type": 5, "intention": "A table."}, {"as": "stack_second", "type": 5, "intention": "Rows to add; its columns are matched by name."}], "intention": "Append the rows of another table; a column of it that the first lacks raises not_found.", "result_intention": "The new table.", "body": [
+    {"op": "local", "as": "stack_lines", "type": "words", "initial": {"call": "lines_of", "args": [{"arg": "stack_first"}]}, "intention": "Rows of the result."},
+    {"op": "local", "as": "stack_more", "type": "words", "initial": {"call": "lines_of", "args": [{"arg": "stack_second"}]}, "intention": "Rows added."},
+    {"op": "local", "as": "stack_names", "type": "words", "initial": {"call": "header_of", "args": [{"var": "stack_lines"}]}, "intention": "Column names."},
+    {"op": "local", "as": "stack_added", "type": "words", "initial": {"call": "header_of", "args": [{"var": "stack_more"}]}, "intention": "Added names."},
+    {"op": "local", "as": "stack_from", "type": "numbers", "initial": {"list": "numbers", "do": "new", "args": []}, "intention": "Added column for each column, or -1."},
+    {"op": "local", "as": "stack_at", "type": 1, "initial": {"int": 0}, "intention": "Position."},
+    {"op": "while", "condition": {"less": [{"var": "stack_at"}, {"list": "words", "do": "length", "args": [{"var": "stack_added"}]}]}, "body": [
+      {"op": "require", "condition": {"greater_equal": [{"call": "find_name", "args": [{"var": "stack_names"}, {"list": "words", "do": "get", "args": [{"var": "stack_added"}, {"var": "stack_at"}]}]}, {"int": 0}]}, "exception": 10},
+      {"op": "assign", "variable": "stack_at", "value": {"add": [{"var": "stack_at"}, {"int": 1}]}}]},
+    {"op": "assign", "variable": "stack_at", "value": {"int": 0}},
+    {"op": "while", "condition": {"less": [{"var": "stack_at"}, {"list": "words", "do": "length", "args": [{"var": "stack_names"}]}]}, "body": [
+      {"op": "list", "do": "push", "type": "numbers", "args": [{"var": "stack_from"}, {"call": "find_name", "args": [{"var": "stack_added"}, {"list": "words", "do": "get", "args": [{"var": "stack_names"}, {"var": "stack_at"}]}]}]},
+      {"op": "assign", "variable": "stack_at", "value": {"add": [{"var": "stack_at"}, {"int": 1}]}}]},
+    {"op": "assign", "variable": "stack_at", "value": {"int": 1}},
+    {"op": "while", "condition": {"less": [{"var": "stack_at"}, {"list": "words", "do": "length", "args": [{"var": "stack_more"}]}]}, "body": [
+      {"op": "local", "as": "stack_cells", "type": "words", "initial": {"call": "cells_of", "args": [{"list": "words", "do": "get", "args": [{"var": "stack_more"}, {"var": "stack_at"}]}]}, "intention": "Cells."},
+      {"op": "local", "as": "stack_row", "type": "words", "initial": {"list": "words", "do": "new", "args": []}, "intention": "New row."},
+      {"op": "local", "as": "stack_in", "type": 1, "initial": {"int": 0}, "intention": "Position."},
+      {"op": "while", "condition": {"less": [{"var": "stack_in"}, {"list": "numbers", "do": "length", "args": [{"var": "stack_from"}]}]}, "body": [
+        {"op": "local", "as": "stack_source", "type": 1, "initial": {"list": "numbers", "do": "get", "args": [{"var": "stack_from"}, {"var": "stack_in"}]}, "intention": "Source column."},
+        {"op": "local", "as": "stack_cell", "type": 5, "initial": {"text": ""}, "intention": "The cell."},
+        {"op": "if", "condition": {"greater_equal": [{"var": "stack_source"}, {"int": 0}]}, "then": [
+          {"op": "assign", "variable": "stack_cell", "value": {"call": "cell_at", "args": [{"var": "stack_cells"}, {"var": "stack_source"}]}}], "else": []},
+        {"op": "list", "do": "push", "type": "words", "args": [{"var": "stack_row"}, {"var": "stack_cell"}]},
+        {"op": "assign", "variable": "stack_in", "value": {"add": [{"var": "stack_in"}, {"int": 1}]}}]},
+      {"op": "list", "do": "push", "type": "words", "args": [{"var": "stack_lines"}, {"list": "words", "do": "join", "args": [{"var": "stack_row"}, {"text": "\t"}]}]},
+      {"op": "list", "do": "release", "type": "words", "args": [{"var": "stack_row"}]},
+      {"op": "list", "do": "release", "type": "words", "args": [{"var": "stack_cells"}]},
+      {"op": "assign", "variable": "stack_at", "value": {"add": [{"var": "stack_at"}, {"int": 1}]}}]},
+    {"op": "local", "as": "stack_result", "type": 5, "initial": {"call": "joined", "args": [{"var": "stack_lines"}]}, "intention": "Result."},
+    {"op": "list", "do": "release", "type": "numbers", "args": [{"var": "stack_from"}]},
+    {"op": "list", "do": "release", "type": "words", "args": [{"var": "stack_added"}]},
+    {"op": "list", "do": "release", "type": "words", "args": [{"var": "stack_names"}]},
+    {"op": "list", "do": "release", "type": "words", "args": [{"var": "stack_more"}]},
+    {"op": "list", "do": "release", "type": "words", "args": [{"var": "stack_lines"}]},
+    {"op": "return", "value": {"var": "stack_result"}}]},
+  {"op": "export", "node": "stack_tables", "external_id": 21}
  ]}

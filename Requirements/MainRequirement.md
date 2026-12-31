@@ -19,6 +19,12 @@ The langage will come with an helper to read and enhance the code.
 4. Always target ability to run on all computers and OS (Windows, Linux, macOS, ...). We will also target WebAssembly but this can be at a second stage.
 5. Once the work is advanced enought to have the coding helper, always maintain it.
 
+# Libraries
+
+Added by the user on 2026-12-31: at some point GUBID must have a graphic library
+as wide and complex as Qt, free to use and to distribute. Its plan is
+[GraphicsLibrary.md](../Human-AI/GraphicsLibrary.md).
+
 # First idea
 
 I want the code to be a dataabase. It is not files but few tables. We will call them the "code tables" or CT

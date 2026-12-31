@@ -73,6 +73,19 @@ class DataShellTests(unittest.TestCase):
                 "load old old.csv",
                 "show old",
                 "show all -n 1",
+                "sort all city,-shop as=ordered",
+                "group all city count,sum:qty as=g",
+                "group all - count",
+                "distinct all name",
+                "distinct all as=same",
+                "rename all qty units",
+                "drop all shop,city",
+                "leftjoin shops stock on=shop",
+                "leftjoin shops c on=city",
+                "append shops shops as=twice",
+                "append shops stock",
+                "rename all nope x",
+                "drop all",
                 "quit",
             )) + "\n"
             result = subprocess.run([str(executable)], input=typed.encode(), cwd=directory, capture_output=True,
@@ -114,6 +127,15 @@ class DataShellTests(unittest.TestCase):
         self.assertEqual(answers[25], "old: 1 rows, columns prix,ville, dépt\n")
         self.assertEqual(answers[26].splitlines()[1].split(), ["5", "€", "Orléans,", "45"])
         self.assertEqual(answers[27], answers[7])
+        self.assertEqual(answers[28:31], ["ordered: 2 rows\n", "g: 2 rows\n", "count\n2\n(1 rows)\n"])
+        self.assertEqual(answers[31].splitlines()[1:], ["éclair  3    Nord  Lille", "(1 rows)"])
+        self.assertEqual(answers[32], "same: 2 rows\n")
+        self.assertEqual(answers[33].splitlines()[0].split(), ["name", "units", "shop", "city"])
+        self.assertEqual(answers[34], "name    qty\néclair  3\néclair  3\n(2 rows)\n")
+        self.assertEqual(answers[35], "unknown table, column or operator\n")
+        self.assertEqual(answers[36].splitlines()[1].split()[:4], ["Nord", "Lille", "1", "3.0"])
+        self.assertEqual(answers[37:], ["twice: 4 rows\n", "unknown table, column or operator\n",
+                                        "unknown table, column or operator\n", "missing or invalid argument\n", ""])
 
 
 if __name__ == "__main__":

@@ -1,0 +1,48 @@
+# Graphics library
+
+The user's goal (2026-12-31): a graphic library as wide and complex as Qt, free
+to use and to distribute. This is a proposal; the choices marked open are asked
+in `autopilot_piloting/questions/`.
+
+## Proposed architecture (open)
+
+The toolkit is written in GUBID: widgets, layouts, styles, events, models and
+views. Under it sits a small C layer that only opens windows, reads input, and
+draws shapes, images and text:
+
+- [SDL3](https://libsdl.org) (zlib licence) for windows, input and 2D
+  drawing. It runs on Linux, Windows, macOS and WebAssembly, which covers
+  mandatory requirement 4.
+- A permissively licensed font rasterizer (stb_truetype, public domain, or
+  FreeType, FTL licence) for text.
+
+Why not bind Qt or GTK: both are LGPL, which adds duties to every program that
+ships them, their APIs are C++ or GObject (much glue through our C bindings,
+which have no callbacks), and widgets would not be GUBID code that an AI can
+read and change with the GUBID tools. Writing the toolkit is far more work; it
+is also the best test of GUBID on a large program.
+
+The Tcl/Tk window library (`libraries/window.json`) stays for simple windows.
+
+## Language and toolkit prerequisites
+
+| Need | For | State |
+|---|---|---|
+| Function values in library signatures | signals and callbacks | not supported |
+| Events returned by the C layer as values, not C callbacks | input loop | C bindings are enough |
+| Records and lists across libraries | widget trees, models | done |
+| Variants across libraries | event types | not supported |
+| Fast `import` and `build` of large programs | a toolkit much larger than the compiler | 54 s and 63 s for the 37 MB compiler |
+
+## Stages
+
+1. A window, a drawing canvas (rectangles, lines, images, text) and the event
+   loop, on the three desktop systems and in CI with a virtual display.
+2. Core widgets (label, button, text field, check box, list) with box and grid
+   layouts, focus and keyboard use.
+3. Application structure: menus, toolbars, dialogs, styles.
+4. Model/view tables and trees, scrolling, rich text, clipboard, drag and drop.
+5. Charts, 2D graphics scene, animations; printing and accessibility.
+6. WebAssembly.
+
+Each stage is usable on its own and ends with a fresh-agent trial.

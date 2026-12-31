@@ -14,7 +14,8 @@ CC = shutil.which("cc") or shutil.which("gcc")
 AR = shutil.which("ar")
 MANIFEST = "out/compiled-data/table.library.json"
 EXPORTS = ("from_csv", "rows", "columns", "cell", "select", "filter", "sort", "head", "cross_join",
-           "summarize", "to_csv", "compute", "join_on")
+           "summarize", "to_csv", "compute", "join_on", "sort_by", "distinct", "group_by", "left_join",
+           "rename", "drop", "slice_rows", "stack_tables")
 CSV = ('\ufeffname;city;qty\r\n'
        '"Durand; Léa";Paris;10\r\n'
        '\r\n'
@@ -89,6 +90,62 @@ def client():
     return program(statements, [(name, MANIFEST, number) for number, name in enumerate(EXPORTS, 1)], setup)
 
 
+def reshaping():
+    table = call("from_csv", text("city,who,qty\nParis,b,2\nLyon,a,5\nParis,a,x\nNice,c,1\nParis,b,9\n"), text(","))
+    areas = call("from_csv", text("city,area\nParis,105\nLyon,48\nParis,106\n"), text(","))
+    number = lambda value: {"int": value}
+    shown = [
+        call("sort_by", table, text("city,-qty")), call("sort_by", table, text("-who,qty")),
+        call("distinct", table, text("")), call("distinct", table, text("city")),
+        call("group_by", table, text("city"), text("count,count:qty,sum:qty,mean:qty,min:qty,max:qty")),
+        call("group_by", table, text("city,who"), text("count")),
+        call("group_by", table, text(""), text("count,max:qty")),
+        call("group_by", call("from_csv", text("a\n"), text(",")), text(""), text("count,mean:a")),
+        call("left_join", table, areas, text("city")),
+        call("rename", table, text("who"), text("name")),
+        call("drop", table, text("city,qty")),
+        call("slice_rows", table, number(1), number(2)), call("slice_rows", table, number(4), number(9)),
+        call("stack_tables", table, call("from_csv", text("qty,city\n7,Metz\n"), text(","))),
+    ]
+    statements = []
+    for index, value in enumerate(shown):
+        statements += [say(f"shown{index}", value), say(f"mark{index}", text("--\n"))]
+    setup = []
+    failing = (call("group_by", table, text("city"), text("median:qty")),
+               call("group_by", table, text("city"), text("sum")),
+               call("rename", table, text("who"), text("qty")),
+               call("slice_rows", table, number(-1), number(1)),
+               call("stack_tables", table, areas), call("sort_by", table, text("-nope")))
+    for index, value in enumerate(failing):
+        setup += [{"op": "node", "as": f"try{index}", "kind": 4},
+                  {"op": "node", "as": f"catch{index}", "kind": 4},
+                  {**say(f"bad{index}", value), "block": f"try{index}", "position": 0},
+                  {**say(f"said{index}", text("refused\n")), "block": f"catch{index}", "position": 0}]
+        statements.append({"op": "try_statement", "as": f"guard{index}", "body": f"try{index}",
+                           "catches": [{"type": 6, "block": f"catch{index}"}]})
+    return program(statements, [(name, MANIFEST, number) for number, name in enumerate(EXPORTS, 1)], setup)
+
+
+RESHAPED = [
+    "city\twho\tqty\nLyon\ta\t5\nNice\tc\t1\nParis\ta\tx\nParis\tb\t9\nParis\tb\t2\n",
+    "city\twho\tqty\nNice\tc\t1\nParis\tb\t2\nParis\tb\t9\nLyon\ta\t5\nParis\ta\tx\n",
+    "city\twho\tqty\nParis\tb\t2\nLyon\ta\t5\nParis\ta\tx\nNice\tc\t1\nParis\tb\t9\n",
+    "city\twho\tqty\nParis\tb\t2\nLyon\ta\t5\nNice\tc\t1\n",
+    "city\tcount\tcount_qty\tsum_qty\tmean_qty\tmin_qty\tmax_qty\n"
+    "Paris\t3\t2\t11.0\t5.5\t2.0\t9.0\nLyon\t1\t1\t5.0\t5.0\t5.0\t5.0\nNice\t1\t1\t1.0\t1.0\t1.0\t1.0\n",
+    "city\twho\tcount\nParis\tb\t2\nLyon\ta\t1\nParis\ta\t1\nNice\tc\t1\n",
+    "count\tmax_qty\n5\t9.0\n",
+    "count\tmean_a\n0\t\n",
+    "city\twho\tqty\tarea\nParis\tb\t2\t105\nParis\tb\t2\t106\nLyon\ta\t5\t48\nParis\ta\tx\t105\n"
+    "Paris\ta\tx\t106\nNice\tc\t1\t\nParis\tb\t9\t105\nParis\tb\t9\t106\n",
+    "city\tname\tqty\nParis\tb\t2\nLyon\ta\t5\nParis\ta\tx\nNice\tc\t1\nParis\tb\t9\n",
+    "who\nb\na\na\nc\nb\n",
+    "city\twho\tqty\nLyon\ta\t5\nParis\ta\tx\n",
+    "city\twho\tqty\nParis\tb\t9\n",
+    "city\twho\tqty\nParis\tb\t2\nLyon\ta\t5\nParis\ta\tx\nNice\tc\t1\nParis\tb\t9\nMetz\t\t7\n",
+]
+
+
 def rows(*numbers):
     lines = TABLE.splitlines(keepends=True)
     return lines[0] + "".join(lines[number] for number in numbers)
@@ -104,6 +161,14 @@ class TableLibraryTests(unittest.TestCase):
             workspace.gubid("store-init", "app")
             workspace.apply("app", client())
             output = workspace.run_program("app", [MANIFEST])
+            workspace.gubid("store-init", "reshaping")
+            workspace.apply("reshaping", reshaping())
+            reshaped = workspace.run_program("reshaping", [MANIFEST]).split("--\n")
+        self.assertEqual(len(reshaped), len(RESHAPED) + 1)
+        for index, (got, wanted) in enumerate(zip(reshaped, RESHAPED)):
+            with self.subTest(reshaped=index):
+                self.assertEqual(got, wanted)
+        self.assertEqual(reshaped[-1], "refused\n" * 6)
         expected = [
             TABLE,
             rows(5, 2, 1, 3, 4),

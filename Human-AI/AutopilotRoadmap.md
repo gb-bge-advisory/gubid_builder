@@ -69,6 +69,21 @@ The first release compiles and edits GUBID without Python
    with one record per line (done). After these, a core text library
    (`libraries/text.json`, done). Do not ask about a release until the user raises it.
 
+## Current order (2026-12-31)
+
+The items above are done. Next, one verified step at a time, each challenged by
+[fresh agents](FreshAgentTrials.md):
+
+1. Broader libraries for the target program: the table library (grouping,
+   multi-column and descending sort, distinct, column operations, left join,
+   JSON), the array library (matrices and more statistics) and the data shell
+   commands that use them; list slices. Done: the table operations (ids 14-21)
+   and their data shell commands. Next: the array library, JSON tables, list
+   slices.
+2. Function values across library boundaries, needed for callbacks.
+3. Faster `import` and `build` of large programs.
+4. The [graphics library](GraphicsLibrary.md), stage by stage.
+
 The phases below are the earlier, longer-term order.
 
 ## 0. Stabilize the current work
