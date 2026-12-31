@@ -966,9 +966,37 @@ name which kind a value is: the compiler does not.
 
 Parsing accepts a space or `T` before the time, optional seconds and up to six
 decimals. Years run from 1 to 9999. Text or parts that are no date raise
-`numeric_range` (18). Named time zones and summer time are not known.
-To read a timestamp in the calendar of an offset, add `offset * 60000000` and
-use it as a datetime.
+`numeric_range` (18). To read a timestamp in the calendar of an offset, add
+`offset * 60000000` and use it as a datetime.
+
+### Time zones
+
+Named zones such as `Europe/Paris`, with summer time and history. A zone is a
+`bytes` value: load it once and pass it around.
+
+| Operation | Function |
+|---|---|
+| 18 | `load_zone(name) -> zone` |
+| 19 | `zone_offset(zone, timestamp) -> int64`: seconds ahead of UTC |
+| 20 | `to_local(zone, timestamp) -> datetime` |
+| 21 | `from_local(zone, datetime) -> timestamp` |
+| 22 | `zone_abbreviation(zone, timestamp) -> text`, such as `CEST` |
+| 23 | `format_in_zone(zone, timestamp) -> text`: `2024-07-01T12:00:00+02:00` |
+
+`from_local` gives the first instant for a time the clocks show twice, and uses
+the offset before the change for a time they skip. `format_in_zone` writes the
+offset in whole minutes (only old local mean times have seconds); the text
+still means the same instant.
+
+`load_zone` reads compiled zone files. When the variable `TZDIR` is set it reads
+only that folder. Otherwise it looks for `zoneinfo/` beside the program, then
+two folders above it (the release folder, for a program in
+`build/test-versions`), then in `/usr/share/zoneinfo` and the other system
+folders, then in MSYS2 (`C:\msys64\ucrt64\share\zoneinfo`). Linux and macOS
+have these files. The Windows release of GUBID ships them in `zoneinfo/`; to give
+a Windows program to someone else, put that folder beside it. An unknown name
+raises `not_found` (10), a name with `..`, `:`, `\` or a leading `/` raises
+`invalid_path` (14), and a file that is no zone raises `binary_format` (17).
 
 ## Save values as bytes
 

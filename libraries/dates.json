@@ -271,6 +271,310 @@
       {"op": "return", "value": {"int": 3}}]},
     {"op": "return", "value": {"int": 0}}]},
 
+  {"op": "standard_function", "as": "read_file", "library_id": 4, "external_id": 1, "parameters": ["Path."], "result": "Result."},
+  {"op": "standard_function", "as": "u32", "library_id": 3, "external_id": 15, "parameters": ["Bytes.", "Position."], "result": "Result."},
+  {"op": "standard_function", "as": "s32", "library_id": 3, "external_id": 26, "parameters": ["Bytes.", "Position."], "result": "Result."},
+  {"op": "standard_function", "as": "s64", "library_id": 3, "external_id": 17, "parameters": ["Bytes.", "Position."], "result": "Result."},
+  {"op": "standard_function", "as": "environment", "library_id": 84, "external_id": 9, "parameters": ["Name."], "result": "Result."},
+  {"op": "standard_function", "as": "program_path", "library_id": 84, "external_id": 16, "parameters": [], "result": "Result."},
+
+  {"op": "function", "as": "read_zone", "result_type": 15, "arguments": [{"as": "rz_folder", "type": 5, "intention": "A folder."}, {"as": "rz_name", "type": 5, "intention": "A zone name."}], "intention": "Read a zone file if the folder has it.", "result_intention": "The file, or nothing.", "body": [
+    {"op": "local", "as": "rz_data", "type": 15, "initial": {"call": "as_bytes", "args": [{"text": ""}]}, "intention": "File."},
+    {"op": "local", "as": "rz_path", "type": 5, "initial": {"call": "glue", "args": [{"call": "glue", "args": [{"arg": "rz_folder"}, {"text": "/"}]}, {"arg": "rz_name"}]}, "intention": "Path."},
+    {"op": "try_statement", "body": [
+      {"op": "assign", "variable": "rz_data", "value": {"call": "read_file", "args": [{"var": "rz_path"}]}}],
+      "catches": [{"type": 10, "block": []}, {"type": 12, "block": []}, {"type": 14, "block": []}]},
+    {"op": "return", "value": {"var": "rz_data"}}]},
+
+  {"op": "function", "as": "program_folder", "result_type": 5, "arguments": [], "intention": "Find the folder of the running program.", "result_intention": "The folder.", "body": [
+    {"op": "local", "as": "pf_path", "type": 15, "initial": {"call": "as_bytes", "args": [{"call": "program_path", "args": []}]}, "intention": "Program file."},
+    {"op": "local", "as": "pf_at", "type": 1, "initial": {"subtract": [{"call": "length", "args": [{"var": "pf_path"}]}, {"int": 1}]}, "intention": "Position."},
+    {"op": "while", "condition": {"greater": [{"var": "pf_at"}, {"int": 0}]}, "body": [
+      {"op": "local", "as": "pf_byte", "type": 1, "initial": {"call": "byte", "args": [{"var": "pf_path"}, {"var": "pf_at"}]}, "intention": "Byte."},
+      {"op": "if", "condition": {"or": [{"equal": [{"var": "pf_byte"}, {"int": 47}]}, {"equal": [{"var": "pf_byte"}, {"int": 92}]}]}, "then": [
+        {"op": "return", "value": {"call": "as_text", "args": [{"call": "part", "args": [{"var": "pf_path"}, {"int": 0}, {"var": "pf_at"}]}]}}]},
+      {"op": "assign", "variable": "pf_at", "value": {"subtract": [{"var": "pf_at"}, {"int": 1}]}}]},
+    {"op": "return", "value": {"text": "."}}]},
+
+  {"op": "function", "as": "load_zone", "result_type": 15, "arguments": [{"as": "lz_name", "type": 5, "intention": "Such as Europe/Paris."}], "intention": "Read a named time zone: from TZDIR when set, else zoneinfo near the program, else the system.", "result_intention": "The zone data.", "body": [
+    {"op": "local", "as": "lz_at", "type": 1, "initial": {"int": 0}, "intention": "Position."},
+    {"op": "require", "condition": {"greater": [{"call": "size", "args": [{"arg": "lz_name"}]}, {"int": 0}]}, "exception": 14},
+    {"op": "require", "condition": {"not_equal": [{"call": "letter", "args": [{"arg": "lz_name"}, {"int": 0}]}, {"int": 47}]}, "exception": 14},
+    {"op": "while", "condition": {"less": [{"var": "lz_at"}, {"call": "size", "args": [{"arg": "lz_name"}]}]}, "body": [
+      {"op": "local", "as": "lz_byte", "type": 1, "initial": {"call": "letter", "args": [{"arg": "lz_name"}, {"var": "lz_at"}]}, "intention": "Byte."},
+      {"op": "require", "condition": {"and": [{"and": [{"not_equal": [{"var": "lz_byte"}, {"int": 0}]}, {"not_equal": [{"var": "lz_byte"}, {"int": 58}]}]}, {"and": [{"not_equal": [{"var": "lz_byte"}, {"int": 92}]}, {"or": [{"not_equal": [{"var": "lz_byte"}, {"int": 46}]}, {"not_equal": [{"call": "letter", "args": [{"arg": "lz_name"}, {"add": [{"var": "lz_at"}, {"int": 1}]}]}, {"int": 46}]}]}]}]}, "exception": 14},
+      {"op": "assign", "variable": "lz_at", "value": {"add": [{"var": "lz_at"}, {"int": 1}]}}]},
+    {"op": "local", "as": "lz_folder", "type": 5, "initial": {"call": "environment", "args": [{"text": "TZDIR"}]}, "intention": "Chosen folder."},
+    {"op": "local", "as": "lz_data", "type": 15, "initial": {"call": "as_bytes", "args": [{"text": ""}]}, "intention": "Zone file."},
+    {"op": "if", "condition": {"greater": [{"call": "size", "args": [{"var": "lz_folder"}]}, {"int": 0}]}, "then": [
+      {"op": "assign", "variable": "lz_data", "value": {"call": "read_zone", "args": [{"var": "lz_folder"}, {"arg": "lz_name"}]}}],
+     "else": [
+      {"op": "local", "as": "lz_program", "type": 5, "initial": {"call": "program_folder", "args": []}, "intention": "Program folder."},
+      {"op": "assign", "variable": "lz_data", "value": {"call": "read_zone", "args": [{"call": "glue", "args": [{"var": "lz_program"}, {"text": "/zoneinfo"}]}, {"arg": "lz_name"}]}},
+      {"op": "if", "condition": {"equal": [{"call": "length", "args": [{"var": "lz_data"}]}, {"int": 0}]}, "then": [
+        {"op": "assign", "variable": "lz_data", "value": {"call": "read_zone", "args": [{"call": "glue", "args": [{"var": "lz_program"}, {"text": "/../../zoneinfo"}]}, {"arg": "lz_name"}]}}]},
+      {"op": "if", "condition": {"equal": [{"call": "length", "args": [{"var": "lz_data"}]}, {"int": 0}]}, "then": [
+        {"op": "assign", "variable": "lz_data", "value": {"call": "read_zone", "args": [{"text": "/usr/share/zoneinfo"}, {"arg": "lz_name"}]}}]},
+      {"op": "if", "condition": {"equal": [{"call": "length", "args": [{"var": "lz_data"}]}, {"int": 0}]}, "then": [
+        {"op": "assign", "variable": "lz_data", "value": {"call": "read_zone", "args": [{"text": "/usr/lib/zoneinfo"}, {"arg": "lz_name"}]}}]},
+      {"op": "if", "condition": {"equal": [{"call": "length", "args": [{"var": "lz_data"}]}, {"int": 0}]}, "then": [
+        {"op": "assign", "variable": "lz_data", "value": {"call": "read_zone", "args": [{"text": "/usr/share/lib/zoneinfo"}, {"arg": "lz_name"}]}}]},
+      {"op": "if", "condition": {"equal": [{"call": "length", "args": [{"var": "lz_data"}]}, {"int": 0}]}, "then": [
+        {"op": "assign", "variable": "lz_data", "value": {"call": "read_zone", "args": [{"text": "C:/msys64/ucrt64/share/zoneinfo"}, {"arg": "lz_name"}]}}]}]},
+    {"op": "require", "condition": {"greater": [{"call": "length", "args": [{"var": "lz_data"}]}, {"int": 0}]}, "exception": 10},
+    {"op": "require", "condition": {"and": [{"greater": [{"call": "length", "args": [{"var": "lz_data"}]}, {"int": 44}]}, {"equal": [{"call": "u32", "args": [{"var": "lz_data"}, {"int": 0}]}, {"int": 1415211366}]}]}, "exception": 17},
+    {"op": "require", "condition": {"greater_equal": [{"call": "byte", "args": [{"var": "lz_data"}, {"int": 4}]}, {"int": 50}]}, "exception": 17},
+    {"op": "return", "value": {"var": "lz_data"}}]},
+
+  {"op": "function", "as": "count", "result_type": 1, "arguments": [{"as": "co_zone", "type": 15, "intention": "Zone."}, {"as": "co_header", "type": 1, "intention": "Header position."}, {"as": "co_which", "type": 1, "intention": "0 ut, 1 std, 2 leap, 3 time, 4 type, 5 char."}], "intention": "Read a count of a header.", "result_intention": "The count.", "body": [
+    {"op": "return", "value": {"call": "u32", "args": [{"arg": "co_zone"}, {"add": [{"arg": "co_header"}, {"add": [{"int": 20}, {"multiply": [{"arg": "co_which"}, {"int": 4}]}]}]}]}}]},
+
+  {"op": "function", "as": "second_header", "result_type": 1, "arguments": [{"as": "sh_zone", "type": 15, "intention": "Zone."}], "intention": "Skip the 32-bit data.", "result_intention": "Position of the 64-bit header.", "body": [
+    {"op": "local", "as": "sh_times", "type": 1, "initial": {"multiply": [{"call": "count", "args": [{"arg": "sh_zone"}, {"int": 0}, {"int": 3}]}, {"int": 5}]}, "intention": "Times."},
+    {"op": "local", "as": "sh_types", "type": 1, "initial": {"add": [{"multiply": [{"call": "count", "args": [{"arg": "sh_zone"}, {"int": 0}, {"int": 4}]}, {"int": 6}]}, {"call": "count", "args": [{"arg": "sh_zone"}, {"int": 0}, {"int": 5}]}]}, "intention": "Types and names."},
+    {"op": "local", "as": "sh_rest", "type": 1, "initial": {"add": [{"multiply": [{"call": "count", "args": [{"arg": "sh_zone"}, {"int": 0}, {"int": 2}]}, {"int": 8}]}, {"add": [{"call": "count", "args": [{"arg": "sh_zone"}, {"int": 0}, {"int": 1}]}, {"call": "count", "args": [{"arg": "sh_zone"}, {"int": 0}, {"int": 0}]}]}]}, "intention": "Leap seconds and flags."},
+    {"op": "return", "value": {"add": [{"add": [{"int": 44}, {"var": "sh_times"}]}, {"add": [{"var": "sh_types"}, {"var": "sh_rest"}]}]}}]},
+
+  {"op": "function", "as": "time_count", "result_type": 1, "arguments": [{"as": "tc_zone", "type": 15, "intention": "Zone."}], "intention": "Count the transitions.", "result_intention": "Count.", "body": [
+    {"op": "return", "value": {"call": "count", "args": [{"arg": "tc_zone"}, {"call": "second_header", "args": [{"arg": "tc_zone"}]}, {"int": 3}]}}]},
+
+  {"op": "function", "as": "transition", "result_type": 1, "arguments": [{"as": "tr_zone", "type": 15, "intention": "Zone."}, {"as": "tr_at", "type": 1, "intention": "Index."}], "intention": "Read a transition.", "result_intention": "Seconds since 1970.", "body": [
+    {"op": "return", "value": {"call": "s64", "args": [{"arg": "tr_zone"}, {"add": [{"add": [{"call": "second_header", "args": [{"arg": "tr_zone"}]}, {"int": 44}]}, {"multiply": [{"arg": "tr_at"}, {"int": 8}]}]}]}}]},
+
+  {"op": "function", "as": "transition_type", "result_type": 1, "arguments": [{"as": "tt_zone", "type": 15, "intention": "Zone."}, {"as": "tt_at", "type": 1, "intention": "Index."}], "intention": "Read the type a transition starts.", "result_intention": "Type index.", "body": [
+    {"op": "return", "value": {"call": "byte", "args": [{"arg": "tt_zone"}, {"add": [{"add": [{"add": [{"call": "second_header", "args": [{"arg": "tt_zone"}]}, {"int": 44}]}, {"multiply": [{"call": "time_count", "args": [{"arg": "tt_zone"}]}, {"int": 8}]}]}, {"arg": "tt_at"}]}]}}]},
+
+  {"op": "function", "as": "types_start", "result_type": 1, "arguments": [{"as": "ts_zone", "type": 15, "intention": "Zone."}], "intention": "Find the type records.", "result_intention": "Position.", "body": [
+    {"op": "return", "value": {"add": [{"add": [{"call": "second_header", "args": [{"arg": "ts_zone"}]}, {"int": 44}]}, {"multiply": [{"call": "time_count", "args": [{"arg": "ts_zone"}]}, {"int": 9}]}]}}]},
+
+  {"op": "function", "as": "footer_start", "result_type": 1, "arguments": [{"as": "fo_zone", "type": 15, "intention": "Zone."}], "intention": "Find the rule after the data.", "result_intention": "Position of the first byte of the rule.", "body": [
+    {"op": "local", "as": "fo_header", "type": 1, "initial": {"call": "second_header", "args": [{"arg": "fo_zone"}]}, "intention": "Header."},
+    {"op": "local", "as": "fo_names", "type": 1, "initial": {"add": [{"call": "types_start", "args": [{"arg": "fo_zone"}]}, {"add": [{"multiply": [{"call": "count", "args": [{"arg": "fo_zone"}, {"var": "fo_header"}, {"int": 4}]}, {"int": 6}]}, {"call": "count", "args": [{"arg": "fo_zone"}, {"var": "fo_header"}, {"int": 5}]}]}]}, "intention": "End of names."},
+    {"op": "local", "as": "fo_rest", "type": 1, "initial": {"add": [{"multiply": [{"call": "count", "args": [{"arg": "fo_zone"}, {"var": "fo_header"}, {"int": 2}]}, {"int": 12}]}, {"add": [{"call": "count", "args": [{"arg": "fo_zone"}, {"var": "fo_header"}, {"int": 1}]}, {"call": "count", "args": [{"arg": "fo_zone"}, {"var": "fo_header"}, {"int": 0}]}]}]}, "intention": "Leap seconds and flags."},
+    {"op": "return", "value": {"add": [{"add": [{"var": "fo_names"}, {"var": "fo_rest"}]}, {"int": 1}]}}]},
+
+  {"op": "function", "as": "at", "result_type": 1, "arguments": [{"as": "at_zone", "type": 15, "intention": "Zone."}, {"as": "at_pos", "type": 1, "intention": "Position."}], "intention": "Read a byte.", "result_intention": "The byte, or -1 past the end.", "body": [
+    {"op": "if", "condition": {"less": [{"arg": "at_pos"}, {"call": "length", "args": [{"arg": "at_zone"}]}]}, "then": [
+      {"op": "return", "value": {"call": "byte", "args": [{"arg": "at_zone"}, {"arg": "at_pos"}]}}]},
+    {"op": "return", "value": {"int": -1}}]},
+
+  {"op": "function", "as": "is_digit", "result_type": 1, "arguments": [{"as": "id_byte", "type": 1, "intention": "Byte."}], "intention": "Tell a digit.", "result_intention": "1 or 0.", "body": [
+    {"op": "if", "condition": {"and": [{"greater_equal": [{"arg": "id_byte"}, {"int": 48}]}, {"less_equal": [{"arg": "id_byte"}, {"int": 57}]}]}, "then": [
+      {"op": "return", "value": {"int": 1}}]},
+    {"op": "return", "value": {"int": 0}}]},
+
+  {"op": "function", "as": "digits_end", "result_type": 1, "arguments": [{"as": "de_zone", "type": 15, "intention": "Zone."}, {"as": "de_pos", "type": 1, "intention": "Position."}], "intention": "Skip digits.", "result_intention": "Position after them.", "body": [
+    {"op": "local", "as": "de_at", "type": 1, "initial": {"arg": "de_pos"}, "intention": "Position."},
+    {"op": "while", "condition": {"equal": [{"call": "is_digit", "args": [{"call": "at", "args": [{"arg": "de_zone"}, {"var": "de_at"}]}]}, {"int": 1}]}, "body": [
+      {"op": "assign", "variable": "de_at", "value": {"add": [{"var": "de_at"}, {"int": 1}]}}]},
+    {"op": "return", "value": {"var": "de_at"}}]},
+
+  {"op": "function", "as": "number_at", "result_type": 1, "arguments": [{"as": "na_zone", "type": 15, "intention": "Zone."}, {"as": "na_pos", "type": 1, "intention": "Position."}], "intention": "Read digits.", "result_intention": "The number.", "body": [
+    {"op": "local", "as": "na_at", "type": 1, "initial": {"arg": "na_pos"}, "intention": "Position."},
+    {"op": "local", "as": "na_value", "type": 1, "initial": {"int": 0}, "intention": "Value."},
+    {"op": "while", "condition": {"equal": [{"call": "is_digit", "args": [{"call": "at", "args": [{"arg": "na_zone"}, {"var": "na_at"}]}]}, {"int": 1}]}, "body": [
+      {"op": "assign", "variable": "na_value", "value": {"add": [{"multiply": [{"var": "na_value"}, {"int": 10}]}, {"subtract": [{"call": "at", "args": [{"arg": "na_zone"}, {"var": "na_at"}]}, {"int": 48}]}]}},
+      {"op": "assign", "variable": "na_at", "value": {"add": [{"var": "na_at"}, {"int": 1}]}}]},
+    {"op": "return", "value": {"var": "na_value"}}]},
+
+  {"op": "function", "as": "clock_end", "result_type": 1, "arguments": [{"as": "ce_zone", "type": 15, "intention": "Zone."}, {"as": "ce_pos", "type": 1, "intention": "Position."}], "intention": "Skip a signed hh:mm:ss.", "result_intention": "Position after it.", "body": [
+    {"op": "local", "as": "ce_at", "type": 1, "initial": {"arg": "ce_pos"}, "intention": "Position."},
+    {"op": "if", "condition": {"or": [{"equal": [{"call": "at", "args": [{"arg": "ce_zone"}, {"var": "ce_at"}]}, {"int": 43}]}, {"equal": [{"call": "at", "args": [{"arg": "ce_zone"}, {"var": "ce_at"}]}, {"int": 45}]}]}, "then": [
+      {"op": "assign", "variable": "ce_at", "value": {"add": [{"var": "ce_at"}, {"int": 1}]}}]},
+    {"op": "assign", "variable": "ce_at", "value": {"call": "digits_end", "args": [{"arg": "ce_zone"}, {"var": "ce_at"}]}},
+    {"op": "while", "condition": {"equal": [{"call": "at", "args": [{"arg": "ce_zone"}, {"var": "ce_at"}]}, {"int": 58}]}, "body": [
+      {"op": "assign", "variable": "ce_at", "value": {"call": "digits_end", "args": [{"arg": "ce_zone"}, {"add": [{"var": "ce_at"}, {"int": 1}]}]}}]},
+    {"op": "return", "value": {"var": "ce_at"}}]},
+
+  {"op": "function", "as": "clock_value", "result_type": 1, "arguments": [{"as": "cv_zone", "type": 15, "intention": "Zone."}, {"as": "cv_pos", "type": 1, "intention": "Position."}], "intention": "Read a signed hh:mm:ss.", "result_intention": "Seconds.", "body": [
+    {"op": "local", "as": "cv_at", "type": 1, "initial": {"arg": "cv_pos"}, "intention": "Position."},
+    {"op": "local", "as": "cv_sign", "type": 1, "initial": {"int": 1}, "intention": "Sign."},
+    {"op": "if", "condition": {"equal": [{"call": "at", "args": [{"arg": "cv_zone"}, {"var": "cv_at"}]}, {"int": 45}]}, "then": [
+      {"op": "assign", "variable": "cv_sign", "value": {"int": -1}}]},
+    {"op": "if", "condition": {"equal": [{"call": "is_digit", "args": [{"call": "at", "args": [{"arg": "cv_zone"}, {"var": "cv_at"}]}]}, {"int": 0}]}, "then": [
+      {"op": "assign", "variable": "cv_at", "value": {"add": [{"var": "cv_at"}, {"int": 1}]}}]},
+    {"op": "local", "as": "cv_value", "type": 1, "initial": {"multiply": [{"call": "number_at", "args": [{"arg": "cv_zone"}, {"var": "cv_at"}]}, {"int": 3600}]}, "intention": "Seconds."},
+    {"op": "local", "as": "cv_unit", "type": 1, "initial": {"int": 60}, "intention": "Size of the next part."},
+    {"op": "assign", "variable": "cv_at", "value": {"call": "digits_end", "args": [{"arg": "cv_zone"}, {"var": "cv_at"}]}},
+    {"op": "while", "condition": {"equal": [{"call": "at", "args": [{"arg": "cv_zone"}, {"var": "cv_at"}]}, {"int": 58}]}, "body": [
+      {"op": "assign", "variable": "cv_value", "value": {"add": [{"var": "cv_value"}, {"multiply": [{"call": "number_at", "args": [{"arg": "cv_zone"}, {"add": [{"var": "cv_at"}, {"int": 1}]}]}, {"var": "cv_unit"}]}]}},
+      {"op": "assign", "variable": "cv_unit", "value": {"int": 1}},
+      {"op": "assign", "variable": "cv_at", "value": {"call": "digits_end", "args": [{"arg": "cv_zone"}, {"add": [{"var": "cv_at"}, {"int": 1}]}]}}]},
+    {"op": "return", "value": {"multiply": [{"var": "cv_sign"}, {"var": "cv_value"}]}}]},
+
+  {"op": "function", "as": "name_end", "result_type": 1, "arguments": [{"as": "ne_zone", "type": 15, "intention": "Zone."}, {"as": "ne_pos", "type": 1, "intention": "Position."}], "intention": "Skip an abbreviation of a rule.", "result_intention": "Position after it.", "body": [
+    {"op": "local", "as": "ne_at", "type": 1, "initial": {"arg": "ne_pos"}, "intention": "Position."},
+    {"op": "if", "condition": {"equal": [{"call": "at", "args": [{"arg": "ne_zone"}, {"var": "ne_at"}]}, {"int": 60}]}, "then": [
+      {"op": "while", "condition": {"not_equal": [{"call": "at", "args": [{"arg": "ne_zone"}, {"var": "ne_at"}]}, {"int": 62}]}, "body": [
+        {"op": "assign", "variable": "ne_at", "value": {"add": [{"var": "ne_at"}, {"int": 1}]}}]},
+      {"op": "return", "value": {"add": [{"var": "ne_at"}, {"int": 1}]}}]},
+    {"op": "while", "condition": {"greater_equal": [{"bit_or": [{"call": "at", "args": [{"arg": "ne_zone"}, {"var": "ne_at"}]}, {"int": 32}]}, {"int": 97}]}, "body": [
+      {"op": "assign", "variable": "ne_at", "value": {"add": [{"var": "ne_at"}, {"int": 1}]}}]},
+    {"op": "return", "value": {"var": "ne_at"}}]},
+
+  {"op": "function", "as": "standard_offset", "result_type": 1, "arguments": [{"as": "so_zone", "type": 15, "intention": "Zone."}], "intention": "Read the winter offset of the rule.", "result_intention": "Seconds east of UTC.", "body": [
+    {"op": "return", "value": {"negate": {"call": "clock_value", "args": [{"arg": "so_zone"}, {"call": "name_end", "args": [{"arg": "so_zone"}, {"call": "footer_start", "args": [{"arg": "so_zone"}]}]}]}}}]},
+
+  {"op": "function", "as": "summer_name", "result_type": 1, "arguments": [{"as": "sn_zone", "type": 15, "intention": "Zone."}], "intention": "Find the summer part of the rule.", "result_intention": "Position of its name.", "body": [
+    {"op": "return", "value": {"call": "clock_end", "args": [{"arg": "sn_zone"}, {"call": "name_end", "args": [{"arg": "sn_zone"}, {"call": "footer_start", "args": [{"arg": "sn_zone"}]}]}]}}]},
+
+  {"op": "function", "as": "summer_offset", "result_type": 1, "arguments": [{"as": "uo_zone", "type": 15, "intention": "Zone."}], "intention": "Read the summer offset of the rule.", "result_intention": "Seconds east of UTC.", "body": [
+    {"op": "local", "as": "uo_at", "type": 1, "initial": {"call": "name_end", "args": [{"arg": "uo_zone"}, {"call": "summer_name", "args": [{"arg": "uo_zone"}]}]}, "intention": "Position."},
+    {"op": "if", "condition": {"equal": [{"call": "at", "args": [{"arg": "uo_zone"}, {"var": "uo_at"}]}, {"int": 44}]}, "then": [
+      {"op": "return", "value": {"add": [{"call": "standard_offset", "args": [{"arg": "uo_zone"}]}, {"int": 3600}]}}]},
+    {"op": "return", "value": {"negate": {"call": "clock_value", "args": [{"arg": "uo_zone"}, {"var": "uo_at"}]}}}]},
+
+  {"op": "function", "as": "date_part_end", "result_type": 1, "arguments": [{"as": "pe_zone", "type": 15, "intention": "Zone."}, {"as": "pe_pos", "type": 1, "intention": "Start of a rule date."}], "intention": "Skip the date of a change.", "result_intention": "Position after it.", "body": [
+    {"op": "local", "as": "pe_at", "type": 1, "initial": {"arg": "pe_pos"}, "intention": "Position."},
+    {"op": "if", "condition": {"equal": [{"call": "is_digit", "args": [{"call": "at", "args": [{"arg": "pe_zone"}, {"var": "pe_at"}]}]}, {"int": 0}]}, "then": [
+      {"op": "assign", "variable": "pe_at", "value": {"add": [{"var": "pe_at"}, {"int": 1}]}}]},
+    {"op": "assign", "variable": "pe_at", "value": {"call": "digits_end", "args": [{"arg": "pe_zone"}, {"var": "pe_at"}]}},
+    {"op": "while", "condition": {"equal": [{"call": "at", "args": [{"arg": "pe_zone"}, {"var": "pe_at"}]}, {"int": 46}]}, "body": [
+      {"op": "assign", "variable": "pe_at", "value": {"call": "digits_end", "args": [{"arg": "pe_zone"}, {"add": [{"var": "pe_at"}, {"int": 1}]}]}}]},
+    {"op": "return", "value": {"var": "pe_at"}}]},
+
+  {"op": "function", "as": "change_end", "result_type": 1, "arguments": [{"as": "he_zone", "type": 15, "intention": "Zone."}, {"as": "he_pos", "type": 1, "intention": "Start of a change."}], "intention": "Skip a change.", "result_intention": "Position after it.", "body": [
+    {"op": "local", "as": "he_at", "type": 1, "initial": {"call": "date_part_end", "args": [{"arg": "he_zone"}, {"arg": "he_pos"}]}, "intention": "Position."},
+    {"op": "if", "condition": {"equal": [{"call": "at", "args": [{"arg": "he_zone"}, {"var": "he_at"}]}, {"int": 47}]}, "then": [
+      {"op": "return", "value": {"call": "clock_end", "args": [{"arg": "he_zone"}, {"add": [{"var": "he_at"}, {"int": 1}]}]}}]},
+    {"op": "return", "value": {"var": "he_at"}}]},
+
+  {"op": "function", "as": "change_instant", "result_type": 1, "arguments": [{"as": "ci_zone", "type": 15, "intention": "Zone."}, {"as": "ci_pos", "type": 1, "intention": "Start of a change."}, {"as": "ci_year", "type": 1, "intention": "Year."}], "intention": "Apply a Mm.w.d, Jn or n change to a year.", "result_intention": "Local seconds since 1970.", "body": [
+    {"op": "local", "as": "ci_leap", "type": 1, "initial": {"int": 0}, "intention": "1 in a leap year."},
+    {"op": "if", "condition": {"and": [{"equal": [{"remainder": [{"arg": "ci_year"}, {"int": 4}]}, {"int": 0}]}, {"or": [{"not_equal": [{"remainder": [{"arg": "ci_year"}, {"int": 100}]}, {"int": 0}]}, {"equal": [{"remainder": [{"arg": "ci_year"}, {"int": 400}]}, {"int": 0}]}]}]}, "then": [
+      {"op": "assign", "variable": "ci_leap", "value": {"int": 1}}]},
+    {"op": "local", "as": "ci_day", "type": 1, "initial": {"call": "date_of_parts", "args": [{"arg": "ci_year"}, {"int": 1}, {"int": 1}]}, "intention": "Date."},
+    {"op": "local", "as": "ci_first", "type": 1, "initial": {"call": "at", "args": [{"arg": "ci_zone"}, {"arg": "ci_pos"}]}, "intention": "Kind of date."},
+    {"op": "if", "condition": {"equal": [{"var": "ci_first"}, {"int": 77}]}, "then": [
+      {"op": "local", "as": "ci_month", "type": 1, "initial": {"call": "number_at", "args": [{"arg": "ci_zone"}, {"add": [{"arg": "ci_pos"}, {"int": 1}]}]}, "intention": "Month."},
+      {"op": "local", "as": "ci_dot", "type": 1, "initial": {"call": "digits_end", "args": [{"arg": "ci_zone"}, {"add": [{"arg": "ci_pos"}, {"int": 1}]}]}, "intention": "First dot."},
+      {"op": "local", "as": "ci_week", "type": 1, "initial": {"call": "number_at", "args": [{"arg": "ci_zone"}, {"add": [{"var": "ci_dot"}, {"int": 1}]}]}, "intention": "Week, 5 is the last."},
+      {"op": "local", "as": "ci_weekday", "type": 1, "initial": {"call": "number_at", "args": [{"arg": "ci_zone"}, {"add": [{"call": "digits_end", "args": [{"arg": "ci_zone"}, {"add": [{"var": "ci_dot"}, {"int": 1}]}]}, {"int": 1}]}]}, "intention": "0 is Sunday."},
+      {"op": "local", "as": "ci_length", "type": 1, "initial": {"int": 31}, "intention": "Days of the month."},
+      {"op": "if", "condition": {"or": [{"or": [{"equal": [{"var": "ci_month"}, {"int": 4}]}, {"equal": [{"var": "ci_month"}, {"int": 6}]}]}, {"or": [{"equal": [{"var": "ci_month"}, {"int": 9}]}, {"equal": [{"var": "ci_month"}, {"int": 11}]}]}]}, "then": [
+        {"op": "assign", "variable": "ci_length", "value": {"int": 30}}]},
+      {"op": "if", "condition": {"equal": [{"var": "ci_month"}, {"int": 2}]}, "then": [
+        {"op": "assign", "variable": "ci_length", "value": {"add": [{"int": 28}, {"var": "ci_leap"}]}}]},
+      {"op": "assign", "variable": "ci_day", "value": {"call": "date_of_parts", "args": [{"arg": "ci_year"}, {"var": "ci_month"}, {"int": 1}]}},
+      {"op": "local", "as": "ci_shift", "type": 1, "initial": {"add": [{"remainder": [{"add": [{"subtract": [{"var": "ci_weekday"}, {"remainder": [{"call": "weekday_of", "args": [{"var": "ci_day"}]}, {"int": 7}]}]}, {"int": 7}]}, {"int": 7}]}, {"multiply": [{"subtract": [{"var": "ci_week"}, {"int": 1}]}, {"int": 7}]}]}, "intention": "Days after the first."},
+      {"op": "while", "condition": {"greater_equal": [{"var": "ci_shift"}, {"var": "ci_length"}]}, "body": [
+        {"op": "assign", "variable": "ci_shift", "value": {"subtract": [{"var": "ci_shift"}, {"int": 7}]}}]},
+      {"op": "assign", "variable": "ci_day", "value": {"add": [{"var": "ci_day"}, {"var": "ci_shift"}]}}],
+     "else": [
+      {"op": "if", "condition": {"equal": [{"var": "ci_first"}, {"int": 74}]}, "then": [
+        {"op": "local", "as": "ci_julian", "type": 1, "initial": {"call": "number_at", "args": [{"arg": "ci_zone"}, {"add": [{"arg": "ci_pos"}, {"int": 1}]}]}, "intention": "Day 1 to 365, never 29 February."},
+        {"op": "assign", "variable": "ci_day", "value": {"add": [{"var": "ci_day"}, {"subtract": [{"var": "ci_julian"}, {"int": 1}]}]}},
+        {"op": "if", "condition": {"greater_equal": [{"var": "ci_julian"}, {"int": 60}]}, "then": [
+          {"op": "assign", "variable": "ci_day", "value": {"add": [{"var": "ci_day"}, {"var": "ci_leap"}]}}]}],
+       "else": [
+        {"op": "assign", "variable": "ci_day", "value": {"add": [{"var": "ci_day"}, {"call": "number_at", "args": [{"arg": "ci_zone"}, {"arg": "ci_pos"}]}]}}]}]},
+    {"op": "local", "as": "ci_slash", "type": 1, "initial": {"call": "date_part_end", "args": [{"arg": "ci_zone"}, {"arg": "ci_pos"}]}, "intention": "Where a time may follow."},
+    {"op": "local", "as": "ci_clock", "type": 1, "initial": {"int": 7200}, "intention": "Time of the change."},
+    {"op": "if", "condition": {"equal": [{"call": "at", "args": [{"arg": "ci_zone"}, {"var": "ci_slash"}]}, {"int": 47}]}, "then": [
+      {"op": "assign", "variable": "ci_clock", "value": {"call": "clock_value", "args": [{"arg": "ci_zone"}, {"add": [{"var": "ci_slash"}, {"int": 1}]}]}}]},
+    {"op": "return", "value": {"add": [{"multiply": [{"var": "ci_day"}, {"int": 86400}]}, {"var": "ci_clock"}]}}]},
+
+  {"op": "function", "as": "in_summer", "result_type": 1, "arguments": [{"as": "is_zone", "type": 15, "intention": "Zone."}, {"as": "is_time", "type": 1, "intention": "Seconds since 1970."}], "intention": "Tell whether the rule gives summer time.", "result_intention": "1 or 0.", "body": [
+    {"op": "local", "as": "is_name", "type": 1, "initial": {"call": "summer_name", "args": [{"arg": "is_zone"}]}, "intention": "Summer part."},
+    {"op": "local", "as": "is_first", "type": 1, "initial": {"call": "at", "args": [{"arg": "is_zone"}, {"var": "is_name"}]}, "intention": "Its first byte."},
+    {"op": "if", "condition": {"or": [{"equal": [{"var": "is_first"}, {"int": 10}]}, {"equal": [{"var": "is_first"}, {"int": -1}]}]}, "then": [
+      {"op": "return", "value": {"int": 0}}]},
+    {"op": "local", "as": "is_from", "type": 1, "initial": {"call": "name_end", "args": [{"arg": "is_zone"}, {"var": "is_name"}]}, "intention": "First change."},
+    {"op": "if", "condition": {"not_equal": [{"call": "at", "args": [{"arg": "is_zone"}, {"var": "is_from"}]}, {"int": 44}]}, "then": [
+      {"op": "assign", "variable": "is_from", "value": {"call": "clock_end", "args": [{"arg": "is_zone"}, {"var": "is_from"}]}}]},
+    {"op": "assign", "variable": "is_from", "value": {"add": [{"var": "is_from"}, {"int": 1}]}},
+    {"op": "local", "as": "is_to", "type": 1, "initial": {"add": [{"call": "change_end", "args": [{"arg": "is_zone"}, {"var": "is_from"}]}, {"int": 1}]}, "intention": "Second change."},
+    {"op": "local", "as": "is_year", "type": 1, "initial": {"call": "year_of", "args": [{"call": "date_of", "args": [{"multiply": [{"arg": "is_time"}, {"int": 1000000}]}]}]}, "intention": "Year."},
+    {"op": "local", "as": "is_start", "type": 1, "initial": {"subtract": [{"call": "change_instant", "args": [{"arg": "is_zone"}, {"var": "is_from"}, {"var": "is_year"}]}, {"call": "standard_offset", "args": [{"arg": "is_zone"}]}]}, "intention": "Summer begins."},
+    {"op": "local", "as": "is_end", "type": 1, "initial": {"subtract": [{"call": "change_instant", "args": [{"arg": "is_zone"}, {"var": "is_to"}, {"var": "is_year"}]}, {"call": "summer_offset", "args": [{"arg": "is_zone"}]}]}, "intention": "Summer ends."},
+    {"op": "if", "condition": {"less": [{"var": "is_start"}, {"var": "is_end"}]}, "then": [
+      {"op": "if", "condition": {"and": [{"greater_equal": [{"arg": "is_time"}, {"var": "is_start"}]}, {"less": [{"arg": "is_time"}, {"var": "is_end"}]}]}, "then": [
+        {"op": "return", "value": {"int": 1}}]}],
+     "else": [
+      {"op": "if", "condition": {"or": [{"greater_equal": [{"arg": "is_time"}, {"var": "is_start"}]}, {"less": [{"arg": "is_time"}, {"var": "is_end"}]}]}, "then": [
+        {"op": "return", "value": {"int": 1}}]}]},
+    {"op": "return", "value": {"int": 0}}]},
+
+  {"op": "function", "as": "type_at", "result_type": 1, "arguments": [{"as": "ta_zone", "type": 15, "intention": "Zone."}, {"as": "ta_time", "type": 1, "intention": "Seconds since 1970."}], "intention": "Find the type in force.", "result_intention": "Type index, or -1 when the rule applies.", "body": [
+    {"op": "local", "as": "ta_count", "type": 1, "initial": {"call": "time_count", "args": [{"arg": "ta_zone"}]}, "intention": "Transitions."},
+    {"op": "local", "as": "ta_rule", "type": 1, "initial": {"call": "at", "args": [{"arg": "ta_zone"}, {"call": "footer_start", "args": [{"arg": "ta_zone"}]}]}, "intention": "First byte of the rule."},
+    {"op": "local", "as": "ta_low", "type": 1, "initial": {"int": 0}, "intention": "First candidate."},
+    {"op": "if", "condition": {"equal": [{"var": "ta_count"}, {"int": 0}]}, "then": [
+      {"op": "if", "condition": {"and": [{"not_equal": [{"var": "ta_rule"}, {"int": 10}]}, {"not_equal": [{"var": "ta_rule"}, {"int": -1}]}]}, "then": [
+        {"op": "return", "value": {"int": -1}}]},
+      {"op": "return", "value": {"int": 0}}]},
+    {"op": "if", "condition": {"less": [{"arg": "ta_time"}, {"call": "transition", "args": [{"arg": "ta_zone"}, {"int": 0}]}]}, "then": [
+      {"op": "return", "value": {"int": 0}}]},
+    {"op": "local", "as": "ta_high", "type": 1, "initial": {"subtract": [{"var": "ta_count"}, {"int": 1}]}, "intention": "Last candidate."},
+    {"op": "if", "condition": {"and": [{"greater_equal": [{"arg": "ta_time"}, {"call": "transition", "args": [{"arg": "ta_zone"}, {"var": "ta_high"}]}]}, {"and": [{"not_equal": [{"var": "ta_rule"}, {"int": 10}]}, {"not_equal": [{"var": "ta_rule"}, {"int": -1}]}]}]}, "then": [
+      {"op": "return", "value": {"int": -1}}]},
+    {"op": "while", "condition": {"less": [{"var": "ta_low"}, {"var": "ta_high"}]}, "body": [
+      {"op": "local", "as": "ta_middle", "type": 1, "initial": {"divide": [{"add": [{"add": [{"var": "ta_low"}, {"var": "ta_high"}]}, {"int": 1}]}, {"int": 2}]}, "intention": "Middle."},
+      {"op": "if", "condition": {"less_equal": [{"call": "transition", "args": [{"arg": "ta_zone"}, {"var": "ta_middle"}]}, {"arg": "ta_time"}]}, "then": [
+        {"op": "assign", "variable": "ta_low", "value": {"var": "ta_middle"}}],
+       "else": [
+        {"op": "assign", "variable": "ta_high", "value": {"subtract": [{"var": "ta_middle"}, {"int": 1}]}}]}]},
+    {"op": "return", "value": {"call": "transition_type", "args": [{"arg": "ta_zone"}, {"var": "ta_low"}]}}]},
+
+  {"op": "function", "as": "offset_at", "result_type": 1, "arguments": [{"as": "oa_zone", "type": 15, "intention": "Zone."}, {"as": "oa_time", "type": 1, "intention": "Seconds since 1970."}], "intention": "Find the offset in force.", "result_intention": "Seconds east of UTC.", "body": [
+    {"op": "local", "as": "oa_type", "type": 1, "initial": {"call": "type_at", "args": [{"arg": "oa_zone"}, {"arg": "oa_time"}]}, "intention": "Type."},
+    {"op": "if", "condition": {"greater_equal": [{"var": "oa_type"}, {"int": 0}]}, "then": [
+      {"op": "return", "value": {"call": "s32", "args": [{"arg": "oa_zone"}, {"add": [{"call": "types_start", "args": [{"arg": "oa_zone"}]}, {"multiply": [{"var": "oa_type"}, {"int": 6}]}]}]}}]},
+    {"op": "if", "condition": {"equal": [{"call": "in_summer", "args": [{"arg": "oa_zone"}, {"arg": "oa_time"}]}, {"int": 1}]}, "then": [
+      {"op": "return", "value": {"call": "summer_offset", "args": [{"arg": "oa_zone"}]}}]},
+    {"op": "return", "value": {"call": "standard_offset", "args": [{"arg": "oa_zone"}]}}]},
+
+  {"op": "function", "as": "whole_seconds", "result_type": 1, "arguments": [{"as": "ws_time", "type": 1, "intention": "Microseconds."}], "intention": "Turn microseconds into seconds, rounded down.", "result_intention": "Seconds.", "body": [
+    {"op": "local", "as": "ws_seconds", "type": 1, "initial": {"divide": [{"arg": "ws_time"}, {"int": 1000000}]}, "intention": "Toward zero."},
+    {"op": "if", "condition": {"less": [{"remainder": [{"arg": "ws_time"}, {"int": 1000000}]}, {"int": 0}]}, "then": [
+      {"op": "assign", "variable": "ws_seconds", "value": {"subtract": [{"var": "ws_seconds"}, {"int": 1}]}}]},
+    {"op": "return", "value": {"var": "ws_seconds"}}]},
+
+  {"op": "function", "as": "zone_offset", "result_type": 1, "arguments": [{"as": "zo_zone", "type": 15, "intention": "A zone from load_zone."}, {"as": "zo_time", "type": 1, "intention": "A timestamp."}], "intention": "Tell how far the zone is ahead of UTC at an instant.", "result_intention": "Seconds.", "body": [
+    {"op": "return", "value": {"call": "offset_at", "args": [{"arg": "zo_zone"}, {"call": "whole_seconds", "args": [{"arg": "zo_time"}]}]}}]},
+
+  {"op": "function", "as": "to_local", "result_type": 1, "arguments": [{"as": "tl_zone", "type": 15, "intention": "A zone from load_zone."}, {"as": "tl_time", "type": 1, "intention": "A timestamp."}], "intention": "See an instant on the clocks of a zone.", "result_intention": "A datetime.", "body": [
+    {"op": "return", "value": {"add": [{"arg": "tl_time"}, {"multiply": [{"call": "zone_offset", "args": [{"arg": "tl_zone"}, {"arg": "tl_time"}]}, {"int": 1000000}]}]}}]},
+
+  {"op": "function", "as": "from_local", "result_type": 1, "arguments": [{"as": "fl_zone", "type": 15, "intention": "A zone from load_zone."}, {"as": "fl_time", "type": 1, "intention": "A datetime read on the clocks of the zone."}], "intention": "Find the instant of a local time; a repeated time gives the first, a skipped time uses the offset before the change.", "result_intention": "A timestamp.", "body": [
+    {"op": "local", "as": "fl_seconds", "type": 1, "initial": {"call": "whole_seconds", "args": [{"arg": "fl_time"}]}, "intention": "Seconds."},
+    {"op": "local", "as": "fl_before", "type": 1, "initial": {"call": "offset_at", "args": [{"arg": "fl_zone"}, {"subtract": [{"var": "fl_seconds"}, {"int": 86400}]}]}, "intention": "Offset a day earlier."},
+    {"op": "local", "as": "fl_after", "type": 1, "initial": {"call": "offset_at", "args": [{"arg": "fl_zone"}, {"add": [{"var": "fl_seconds"}, {"int": 86400}]}]}, "intention": "Offset a day later."},
+    {"op": "if", "condition": {"and": [{"not_equal": [{"call": "offset_at", "args": [{"arg": "fl_zone"}, {"subtract": [{"var": "fl_seconds"}, {"var": "fl_before"}]}]}, {"var": "fl_before"}]}, {"equal": [{"call": "offset_at", "args": [{"arg": "fl_zone"}, {"subtract": [{"var": "fl_seconds"}, {"var": "fl_after"}]}]}, {"var": "fl_after"}]}]}, "then": [
+      {"op": "assign", "variable": "fl_before", "value": {"var": "fl_after"}}]},
+    {"op": "return", "value": {"subtract": [{"arg": "fl_time"}, {"multiply": [{"var": "fl_before"}, {"int": 1000000}]}]}}]},
+
+  {"op": "function", "as": "zone_abbreviation", "result_type": 5, "arguments": [{"as": "za_zone", "type": 15, "intention": "A zone from load_zone."}, {"as": "za_time", "type": 1, "intention": "A timestamp."}], "intention": "Give the short name in force, such as CET or CEST.", "result_intention": "The abbreviation.", "body": [
+    {"op": "local", "as": "za_seconds", "type": 1, "initial": {"call": "whole_seconds", "args": [{"arg": "za_time"}]}, "intention": "Seconds."},
+    {"op": "local", "as": "za_type", "type": 1, "initial": {"call": "type_at", "args": [{"arg": "za_zone"}, {"var": "za_seconds"}]}, "intention": "Type."},
+    {"op": "local", "as": "za_start", "type": 1, "initial": {"int": 0}, "intention": "First byte of the name."},
+    {"op": "local", "as": "za_stop", "type": 1, "initial": {"int": 0}, "intention": "Byte that ends it."},
+    {"op": "if", "condition": {"greater_equal": [{"var": "za_type"}, {"int": 0}]}, "then": [
+      {"op": "local", "as": "za_header", "type": 1, "initial": {"call": "second_header", "args": [{"arg": "za_zone"}]}, "intention": "Header."},
+      {"op": "local", "as": "za_types", "type": 1, "initial": {"call": "types_start", "args": [{"arg": "za_zone"}]}, "intention": "Types."},
+      {"op": "assign", "variable": "za_start", "value": {"add": [{"add": [{"var": "za_types"}, {"multiply": [{"call": "count", "args": [{"arg": "za_zone"}, {"var": "za_header"}, {"int": 4}]}, {"int": 6}]}]}, {"call": "byte", "args": [{"arg": "za_zone"}, {"add": [{"add": [{"var": "za_types"}, {"multiply": [{"var": "za_type"}, {"int": 6}]}]}, {"int": 5}]}]}]}},
+      {"op": "assign", "variable": "za_stop", "value": {"var": "za_start"}},
+      {"op": "while", "condition": {"not_equal": [{"call": "at", "args": [{"arg": "za_zone"}, {"var": "za_stop"}]}, {"int": 0}]}, "body": [
+        {"op": "assign", "variable": "za_stop", "value": {"add": [{"var": "za_stop"}, {"int": 1}]}}]}],
+     "else": [
+      {"op": "assign", "variable": "za_start", "value": {"call": "footer_start", "args": [{"arg": "za_zone"}]}},
+      {"op": "if", "condition": {"equal": [{"call": "in_summer", "args": [{"arg": "za_zone"}, {"var": "za_seconds"}]}, {"int": 1}]}, "then": [
+        {"op": "assign", "variable": "za_start", "value": {"call": "summer_name", "args": [{"arg": "za_zone"}]}}]},
+      {"op": "assign", "variable": "za_stop", "value": {"call": "name_end", "args": [{"arg": "za_zone"}, {"var": "za_start"}]}},
+      {"op": "if", "condition": {"equal": [{"call": "at", "args": [{"arg": "za_zone"}, {"var": "za_start"}]}, {"int": 60}]}, "then": [
+        {"op": "assign", "variable": "za_start", "value": {"add": [{"var": "za_start"}, {"int": 1}]}},
+        {"op": "assign", "variable": "za_stop", "value": {"subtract": [{"var": "za_stop"}, {"int": 1}]}}]}]},
+    {"op": "return", "value": {"call": "as_text", "args": [{"call": "part", "args": [{"arg": "za_zone"}, {"var": "za_start"}, {"subtract": [{"var": "za_stop"}, {"var": "za_start"}]}]}]}}]},
+
+  {"op": "function", "as": "format_in_zone", "result_type": 5, "arguments": [{"as": "fz_zone", "type": 15, "intention": "A zone from load_zone."}, {"as": "fz_time", "type": 1, "intention": "A timestamp."}], "intention": "Write an instant as the clocks of a zone show it, with the offset in whole minutes.", "result_intention": "The text.", "body": [
+    {"op": "return", "value": {"call": "format_timestamp", "args": [{"arg": "fz_time"}, {"divide": [{"call": "zone_offset", "args": [{"arg": "fz_zone"}, {"arg": "fz_time"}]}, {"int": 60}]}]}}]},
+
+  {"op": "export", "node": "load_zone", "external_id": 18},
+  {"op": "export", "node": "zone_offset", "external_id": 19},
+  {"op": "export", "node": "to_local", "external_id": 20},
+  {"op": "export", "node": "from_local", "external_id": 21},
+  {"op": "export", "node": "zone_abbreviation", "external_id": 22},
+  {"op": "export", "node": "format_in_zone", "external_id": 23},
   {"op": "export", "node": "date_of_parts", "external_id": 1},
   {"op": "export", "node": "year_of", "external_id": 2},
   {"op": "export", "node": "month_of", "external_id": 3},

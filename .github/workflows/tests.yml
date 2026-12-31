@@ -43,7 +43,7 @@ jobs:
         if: runner.os == 'Windows'
         with:
           msystem: UCRT64
-          install: mingw-w64-ucrt-x86_64-gcc mingw-w64-ucrt-x86_64-curl mingw-w64-ucrt-x86_64-tk
+          install: mingw-w64-ucrt-x86_64-gcc mingw-w64-ucrt-x86_64-curl mingw-w64-ucrt-x86_64-tk mingw-w64-ucrt-x86_64-tzdata
       - name: Install libcurl, Tcl/Tk and a virtual display
         if: runner.os == 'Linux'
         run: sudo apt-get update -qq && sudo apt-get install -y -qq libcurl4-openssl-dev tcl-dev tk xvfb

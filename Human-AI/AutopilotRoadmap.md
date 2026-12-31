@@ -79,8 +79,8 @@ The items above are done. Next, one verified step at a time, each challenged by
    JSON), the array library (matrices and more statistics) and the data shell
    commands that use them; list slices. Done: the table operations (ids 14-21)
    and their data shell commands, the array statistics and matrices (ids 30-45)
-   with `describe` and `correlate`, and JSON tables. List slices wait for the
-   next compiler change (item 4): a loop does them today.
+   with `describe` and `correlate`, and JSON tables. List slices are left until a
+   library needs them: a loop does them today.
 2. Done: dates for data analysis, the `dates` library (date, datetime and
    timestamp as `int64`, parsing, formatting, calendar arithmetic). Add core
    types only if that proves unclear or unsafe.
@@ -90,9 +90,9 @@ The items above are done. Next, one verified step at a time, each challenged by
    6 times more text), though the result ran about 4 times faster.
 4. Done: function values across library boundaries (callbacks, returned
    closures, and function values in records, lists and maps).
-5. Named time zones with summer time in the `dates` library (the user's choice),
-   reading the standard zone files (TZif) written in GUBID. The release ships
-   the compiled zone files for Windows (user's choice).
+5. Done: named time zones with summer time in the `dates` library (operations
+   18-23), reading the standard zone files (TZif and their footer rules) in
+   GUBID. The Windows release ships the compiled zone files (user's choice).
 6. A data analysis library (like pandas) on the table and array libraries:
    typed columns (text, integer, number, date, datetime, timestamp, missing
    values), select, filter, sort, group, aggregate, join, reading and saving

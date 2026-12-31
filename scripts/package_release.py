@@ -83,6 +83,23 @@ def compile_gubid(destination, cc):
     subprocess.run(command, cwd=ROOT, check=True)
 
 
+def add_time_zones(folder, cc):
+    """Copy compiled zone files (IANA data, public domain); Windows has none of its own."""
+    compiler = shutil.which(cc)
+    sources = [os.environ.get("TZDIR"), compiler and Path(compiler).resolve().parents[1] / "share" / "zoneinfo"]
+    source = next((Path(s) for s in sources if s and Path(s, "Europe", "Paris").is_file()), None)
+    if source is None:
+        print("Warning: no time zone files; install mingw-w64-ucrt-x86_64-tzdata to ship them", file=sys.stderr)
+        return
+    for path in source.rglob("*"):
+        if path.is_file():
+            data = path.read_bytes()
+            if data.startswith(b"TZif"):
+                destination = folder / "zoneinfo" / path.relative_to(source)
+                destination.parent.mkdir(parents=True, exist_ok=True)
+                destination.write_bytes(data)
+
+
 def package(output, *, cc=None):
     """Build the archive and its checksum file; return the archive."""
     cc = cc or os.environ.get("GUBID_CC") or ("gcc" if WINDOWS else "cc")
@@ -99,6 +116,8 @@ def package(output, *, cc=None):
         for relative, text in release_documents().items():
             (folder / relative).write_text(text, encoding="utf-8", newline="\n")
         compile_gubid(folder / EXECUTABLE, cc)
+        if WINDOWS:
+            add_time_zones(folder, cc)
         broken = broken_links(folder)
         if broken:
             raise SystemExit(f"Links leading outside the archive: {', '.join(broken)}")
@@ -125,6 +144,8 @@ def verify(archive):
     """Use the unpacked archive alone, as its README says."""
     with tempfile.TemporaryDirectory() as temp:
         folder = unpack(archive, temp)
+        if WINDOWS and os.environ.get("CI") and not (folder / "zoneinfo" / "Europe" / "Paris").is_file():
+            raise SystemExit("the archive has no time zone files")
 
         def run(*command, stdin=None):
             return subprocess.run([str(item) for item in command], cwd=folder, check=True, input=stdin,
