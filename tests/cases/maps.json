@@ -148,12 +148,5 @@
   {"op": "map", "as": "made", "do": "new", "type": "table", "args": []},
   {"op": "local", "as": "m", "block": "body", "position": 0, "intention": "Held.", "type": "table", "initial": "made"},
   {"op": "return", "as": "give", "ghost": "g", "block": "body", "position": 1, "definition": "r", "value": {"int": 0}},
-  {"op": "entry", "node": "main"}]}},
-{"name": "map across a library boundary", "refused": "cannot cross library boundaries", "batch": {"format": "gubid-graph-batch", "version": 1, "profile": "library", "semantic": true, "operations": [
-  {"op": "ensure_builtins", "ids": [1]},
-  {"op": "map_type", "as": "table", "key": 1, "value": 1},
-  {"op": "function", "as": "f", "body_as": "body", "return_as": "g", "return_argument_as": "r", "result_type": 1, "intention": "Count.", "result_intention": "Value.", "return_argument_intention": "Value.", "arguments": [{"as": "a", "type": "table", "intention": "Map."}]},
-  {"op": "return", "as": "give", "ghost": "g", "block": "body", "position": 0, "definition": "r", "value": {"int": 0}},
-  {"op": "library_id", "value": 7100},
-  {"op": "export", "node": "f", "external_id": 1}]}}
+  {"op": "entry", "node": "main"}]}}
 ]}

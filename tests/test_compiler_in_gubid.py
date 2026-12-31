@@ -880,13 +880,89 @@ class CompilerInGubidTests(unittest.TestCase):
                 {"op": "entry", "node": "main"}])
             built = gubid("build", "app", "--name", "app", "--library", manifest)
             executable = built.rsplit("Test executable: ", 1)[1].strip()
-            done = subprocess.run([executable], cwd=directory, capture_output=True, text=True)
+            done = subprocess.run([Path(directory, executable)], cwd=directory, capture_output=True, text=True)
             self.assertEqual(done.stdout.strip(), "37", done.stderr)
             self.assertIn("needs one name or null for each parameter",
                           author("short", "executable", [{**units, "parameter_types_as": []}], status=2))
-            self.assertIn("Only a record type of a library can be named",
+            self.assertIn("Only a record, list or map type of a library can be named",
                           author("plain", "executable", [{**units, "external_id": 2, "parameter_types_as": [None],
                                                          "result_type_as": "count"}], status=2))
+
+    def test_passes_lists_and_maps_across_libraries(self):
+        # One module releases what another allocated, also across a shared boundary.
+        with tempfile.TemporaryDirectory() as directory:
+            program = build_gubid(Path(directory, "tool"), cc=CC, ar=AR)
+            for link in ("static", "shared"):
+                with self.subTest(link=link):
+                    work = Path(directory, link)
+                    work.mkdir()
+                    self.assertEqual(self.run_list_library(program, work, link), "42")
+
+    def run_list_library(self, program, work, link):
+        def gubid(*arguments):
+            done = subprocess.run([program, *arguments], cwd=work, capture_output=True, text=True)
+            self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+            return done.stdout
+
+        def author(name, profile, operations):
+            gubid("store-init", name)
+            Path(work, f"{name}.json").write_text(json.dumps(
+                {"format": "gubid-graph-batch", "version": 1, "profile": profile, "semantic": True,
+                 "operations": [{"op": "ensure_builtins", "ids": [INT, TEXT]}, *operations]}),
+                encoding="utf-8")
+            gubid("graph-apply", name, f"{name}.json", "--brief")
+
+        def function(name, result, arguments, body):
+            return {"op": "function", "as": name, "result_type": result, "intention": name,
+                    "arguments": [{"as": a, "type": t, "intention": a} for a, t in arguments], "body": body}
+
+        def lists(alias, do, kind, *args):
+            return {"op": "list", "as": alias, "do": do, "type": kind, "args": list(args)}
+
+        def maps(alias, do, *args):
+            return {"op": "map", "as": alias, "do": do, "type": "table", "args": list(args)}
+
+        def local(name, kind, initial):
+            return {"op": "local", "as": name, "type": kind, "initial": initial}
+
+        author("shop", "library", [
+            {"op": "library_id", "value": 7004},
+            {"op": "list_type", "as": "words", "element": TEXT},
+            {"op": "map_type", "as": "table", "key": TEXT, "value": INT},
+            function("make", "words", [("first", TEXT)], [
+                lists("new", "new", "words"), local("made", "words", "new"),
+                lists("one", "push", "words", {"var": "made"}, {"arg": "first"}),
+                lists("two", "push", "words", {"var": "made"}, {"text": "nut"}),
+                {"op": "return", "value": {"var": "made"}}]),
+            function("positions", "table", [("given", "words")], [
+                maps("empty", "new"), local("found", "table", "empty"),
+                lists("word", "get", "words", {"arg": "given"}, {"int": 1}),
+                maps("put", "set", {"var": "found"}, "word", {"int": 40}),
+                # The library releases the list its consumer passed.
+                lists("done", "release", "words", {"arg": "given"}),
+                {"op": "return", "value": {"var": "found"}}]),
+            {"op": "export", "node": "make", "external_id": 1},
+            {"op": "export", "node": "positions", "external_id": 2}])
+        gubid("library-build", "shop", "--name", "shop", "--link", link)
+        manifest = "build/compiled-data/shop.library.json"
+        author("app", "executable", [
+            {"op": "library_function", "as": "make", "manifest": manifest, "external_id": 1,
+             "result_type_as": "words"},
+            {"op": "library_function", "as": "positions", "manifest": manifest, "external_id": 2,
+             "result_type_as": "table"},
+            function("main", INT, [], [
+                local("made", "words", {"call": "make", "args": [{"text": "bolt"}]}),
+                lists("length", "length", "words", {"var": "made"}), local("count", INT, "length"),
+                local("found", "table", {"call": "positions", "args": [{"var": "made"}]}),
+                maps("where", "get", {"var": "found"}, {"text": "nut"}), local("at", INT, "where"),
+                # The consumer releases the map the library built.
+                maps("done", "release", {"var": "found"}),
+                {"op": "return", "value": {"add": [{"var": "count"}, {"var": "at"}]}}]),
+            {"op": "entry", "node": "main"}])
+        built = gubid("build", "app", "--name", "app", "--library", manifest)
+        executable = built.rsplit("Test executable: ", 1)[1].strip()
+        done = subprocess.run([Path(work, executable)], cwd=work, capture_output=True, text=True)
+        return done.stdout.strip()
 
     def test_catches_the_exception_types_of_libraries_by_name(self):
         # Only the compiler written in GUBID publishes a library's own exception types.

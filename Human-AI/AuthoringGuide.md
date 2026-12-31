@@ -301,8 +301,10 @@ Indexes start at 0. An index outside the list, or any use of a released list,
 raises `bounds` (`16`). Assigning or passing a list shares it; `copy` is shallow,
 so lists inside are still shared. Release each list you create when done with
 it. Elements may be numbers, booleans, text, bytes, records, variants,
-function values, lists or maps, never file or buffer handles. Lists cannot cross
-library boundaries. They need language version 28. Examples: [tests/cases/lists.json](../tests/cases/lists.json),
+function values, lists or maps, never file or buffer handles. Lists cross library
+boundaries in the compiler written in GUBID (see
+[libraries](#libraries)); the Python reference compiler refuses that. They need
+language version 28. Examples: [tests/cases/lists.json](../tests/cases/lists.json),
 [tests/cases/list_functions.json](../tests/cases/list_functions.json) and
 [tests/cases/text_lists.json](../tests/cases/text_lists.json).
 
@@ -629,8 +631,25 @@ a record type, each field is `box.FIELD` (usable as the `index` of
 `aggregate_get`), and the type of a record field is `box.FIELD:type`. A library
 with record exports that was built by an earlier `gubid` must be built again.
 
-Limits: only int64, text, bytes, float64 and record signatures can be imported
-(not handles, lists or maps).
+Lists and maps also cross library boundaries, with any elements a list or map may
+hold except variants and function values.
+`result_type_as` and `parameter_types_as` name their types the same way: the
+name is the list or map type. When a list's element is a record, list or map,
+`NAME:element` is its type (for a map's value, `NAME:value`), and
+`NAME:element.FIELD` is a field of a record element. Nothing
+is copied: the library receives the same list or map as the caller, and its
+changes are seen on both sides. Either side may release it, once. By convention a
+returned list or map belongs to the caller and an argument stays the caller's;
+a function that behaves otherwise must say so in its intention. A library with
+list or map signatures has its own ABI name, so an older compiler refuses it.
+
+```text
+{"op":"library_function","as":"make","manifest":"build/compiled-data/shop.library.json",
+ "external_id":1,"result_type_as":"words"}
+```
+
+Limits: variants and function values cannot cross, alone or in a list or map.
+Only the compiler written in GUBID (`gubid`) passes lists and maps.
 
 ## Write an interactive command line
 

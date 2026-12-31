@@ -1,14 +1,15 @@
 # Structured data across libraries: design
 
-Status: **step 1 done** (records in `gubid graph-apply`). Steps 2 and 3 are
-proposed and wait for the user's answer in
-`autopilot_piloting/questions/structured-data-design.md`.
+Status: **steps 1 and 2 done** in the compiler written in GUBID (records, then
+lists and maps in signatures). The user chose A in
+`autopilot_piloting/history/`. Step 3 (variants) waits for a library that needs
+one. The table below describes the state before this work.
 
 A library that keeps a stock list cannot hand it to its caller. The program
 passes it as text and the library parses it again, which costs code, speed and
 a second set of errors.
 
-## What crosses a boundary today
+## What crossed a boundary before this work
 
 | Type | Python reference | Compiler written in GUBID (`gubid`) |
 |------|------------------|-------------------------------------|
