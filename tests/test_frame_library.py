@@ -295,6 +295,11 @@ def scenario(rows, other):
     empty = call("read_csv", text(""), text(""), text("."), text("ymd"))
     client.say(call("int_text", call("rows", call("from_bytes", call("to_bytes", empty)))))
     expected.append("0")
+    # A column with no value reads as text, and still sums to 0.
+    header = call("read_csv", text("q\n"), text(","), text("."), text("ymd"))
+    frame(call("group_by", header, words(""), words("count,sum:q")), ["count", "sum_q"], [])
+    blank = call("read_csv", text("a,q\nx,\nx,\n"), text(","), text("."), text("ymd"))
+    frame(call("group_by", blank, words("a"), words("count,sum:q")), ["a", "count", "sum_q"], [["x", 2, 0]])
     positions = client.local({"list": "positions", "do": "new", "args": []}, "positions")
     for row in (1, 3):
         client.body.append({"op": "list", "do": "push", "type": "positions", "args": [positions, {"int": row}]})

@@ -174,17 +174,26 @@ static int replace_path(const path_char *from, const path_char *to) {
     if (rename(from, to) == 0) return 0;
     return io_error();
 }
+/* A new file gets the usual permissions and a replacement keeps those of the old file. */
 static int open_temporary(const path_char *path, path_char **name) {
     size_t len = strlen(path);
-    if (len > SIZE_MAX - 15) { errno = ENOMEM; return -1; }
-    path_char *tmp = malloc(len + 15);
+    if (len > SIZE_MAX - 80) { errno = ENOMEM; return -1; }
+    path_char *tmp = malloc(len + 80);
     if (!tmp) { errno = ENOMEM; return -1; }
-    memcpy(tmp, path, len);
-    memcpy(tmp + len, ".gubid-XXXXXX", 14);
-    int fd = mkstemp(tmp);
-    if (fd < 0) { free(tmp); return -1; }
-    *name = tmp;
-    return fd;
+    struct stat status;
+    int old = stat(path, &status) == 0;
+    for (unsigned int i = 0; i < 1000; i++) {
+        snprintf(tmp, len + 80, "%s.gubid-%lu-%u", path, (unsigned long)getpid(), i);
+        int fd = open(tmp, O_WRONLY | O_CREAT | O_EXCL, old ? 0600 : 0666);
+        if (fd >= 0) {
+            if (old) (void)fchmod(fd, status.st_mode & 0777);
+            *name = tmp;
+            return fd;
+        }
+        if (errno != EEXIST) break;
+    }
+    free(tmp);
+    return -1;
 }
 #endif
 

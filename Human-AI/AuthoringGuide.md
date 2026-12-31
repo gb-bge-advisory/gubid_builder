@@ -1022,7 +1022,8 @@ name.
 Column kinds are 1 text, 2 integer, 3 number (`float64`), 4 date, 5 datetime and
 6 timestamp. `read_csv` gives each column the narrowest kind that fits all its
 cells; empty cells are missing. Numbers with a needless leading zero (`007`) and
-integers of more than 18 characters stay text. Rows are
+integers of more than 18 characters stay text, as does a column with no value at
+all (a header-only file, for example). Rows are
 numbered from 0.
 
 | Operation | Function |
@@ -1053,10 +1054,9 @@ numbered from 0.
 | 25 | `move_columns(frame, other)`: moves the columns of `other` to the end of `frame` and releases `other`; no cell is copied |
 
 Every operation except 23 and 25 returns a new frame and leaves the given ones
-unchanged, so
-release each one. `filter` drops missing cells unless it asks for them. The
-`sum` of no values is 0; the `mean`, `min`, `max` or `first` of no values is
-missing. An unknown column or operator raises `not_found` (10), a kind that does
+unchanged, so release each one. `filter` drops missing cells unless it asks for
+them. The `sum` of no values is 0; the `mean`, `min`, `max` or `first` of no
+values is missing. An unknown column or operator raises `not_found` (10), a kind that does
 not fit and an unclosed quote raise `bounds` (16), and a name already used
 raises `already_exists` (11). To compute a column, read the values with
 `get_int` or `get_number`, fill a list and add it with `with_ints` or

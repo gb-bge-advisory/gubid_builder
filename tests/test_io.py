@@ -1,4 +1,5 @@
 from contextlib import closing
+import os
 from pathlib import Path
 import shutil
 import sqlite3
@@ -111,11 +112,20 @@ class FileIOTests(unittest.TestCase):
         source, target = self.root / "source.txt", self.root / "target.txt"
         source.write_bytes("one\nø\0🌍".encode("utf-8"))
         target.write_bytes(b"old")
+        target.chmod(0o640)
         program = self.executable("replace", output_path=str(target), input_path=str(source),
                                   replace=True)
         result = self.run_program(program)
         self.assertEqual((result.returncode, result.stdout), (0, "0\n"))
         self.assertEqual(target.read_bytes(), source.read_bytes())
+        if os.name == "posix":
+            # A replacement keeps the old permissions; a new file gets the usual ones.
+            self.assertEqual(target.stat().st_mode & 0o777, 0o640)
+            usual = source.stat().st_mode & 0o777
+            target.unlink()
+            self.assertEqual(self.run_program(program).stdout, "0\n")
+            self.assertEqual(target.stat().st_mode & 0o777, usual)
+            target.chmod(0o640)
         source.write_bytes(b"\xff")
         result = self.run_program(program)
         self.assertEqual((result.returncode, result.stdout), (0, "-1\n"))

@@ -638,14 +638,14 @@
   {"op": "local", "as": "gg_given", "type": 1, "initial": {"greater": [{"var": "gg_code"}, {"int": 1}]}, "intention": "Whether a column is read."},
   {"op": "if", "condition": {"var": "gg_given"}, "then": [{"op": "assign", "variable": "gg_column", "value": {"call": "find_column", "args": [{"arg": "gg_f"}, {"var": "gg_of"}]}}]},
   {"op": "local", "as": "gg_kind", "type": 1, "initial": {"call": "kind_in", "args": [{"var": "gg_column"}]}, "intention": "Its kind."},
-  {"op": "if", "condition": {"or": [{"equal": [{"var": "gg_code"}, {"int": 3}]}, {"equal": [{"var": "gg_code"}, {"int": 4}]}]}, "then": [
-    {"op": "require", "condition": {"or": [{"equal": [{"var": "gg_kind"}, {"int": 2}]}, {"equal": [{"var": "gg_kind"}, {"int": 3}]}]}, "exception": 16}]},
   {"op": "assign", "variable": "gg_at", "value": {"int": 0}},
   {"op": "while", "condition": {"less": [{"var": "gg_at"}, {"list": "numbers", "do": "length", "args": [{"arg": "gg_group"}]}]}, "body": [
     {"op": "local", "as": "gg_in", "type": 1, "initial": {"list": "numbers", "do": "get", "args": [{"arg": "gg_group"}, {"var": "gg_at"}]}, "intention": "Group."},
     {"op": "local", "as": "gg_use", "type": 1, "initial": {"int": 1}, "intention": "Whether the row counts."},
     {"op": "if", "condition": {"var": "gg_given"}, "then": [{"op": "assign", "variable": "gg_use", "value": {"not": {"call": "gap", "args": [{"var": "gg_column"}, {"var": "gg_at"}]}}}]},
     {"op": "if", "condition": {"var": "gg_use"}, "then": [
+      {"op": "if", "condition": {"or": [{"equal": [{"var": "gg_code"}, {"int": 3}]}, {"equal": [{"var": "gg_code"}, {"int": 4}]}]}, "then": [
+        {"op": "require", "condition": {"or": [{"equal": [{"var": "gg_kind"}, {"int": 2}]}, {"equal": [{"var": "gg_kind"}, {"int": 3}]}]}, "exception": 16}]},
       {"op": "list", "do": "set", "type": "numbers", "args": [{"var": "gg_counts"}, {"var": "gg_in"}, {"add": [{"list": "numbers", "do": "get", "args": [{"var": "gg_counts"}, {"var": "gg_in"}]}, {"int": 1}]}]},
       {"op": "if", "condition": {"and": [{"equal": [{"var": "gg_code"}, {"int": 3}]}, {"equal": [{"var": "gg_kind"}, {"int": 2}]}]}, "then": [
         {"op": "list", "do": "set", "type": "numbers", "args": [{"var": "gg_sums"}, {"var": "gg_in"}, {"add": [{"list": "numbers", "do": "get", "args": [{"var": "gg_sums"}, {"var": "gg_in"}]}, {"list": "numbers", "do": "get", "args": [{"call": "ints_in", "args": [{"var": "gg_column"}]}, {"var": "gg_at"}]}]}]}]},

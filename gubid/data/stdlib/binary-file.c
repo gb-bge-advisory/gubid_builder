@@ -118,7 +118,6 @@ static int open_create(const path_char *path) {
 static FILE *open_fd(int fd) { return _fdopen(fd, "wb"); }
 static void close_fd(int fd) { _close(fd); }
 static int sync_file(FILE *file) { return _commit(_fileno(file)); }
-static void keep_permissions(int fd, const path_char *path) { (void)fd; (void)path; }
 static void remove_path(const path_char *path) { _wremove(path); }
 static int replace_path(const path_char *from, const path_char *to) {
     return MoveFileExW(from, to, MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH) ? 0 : IO_ERROR;
@@ -161,26 +160,30 @@ static int open_create(const path_char *path) {
 static FILE *open_fd(int fd) { return fdopen(fd, "wb"); }
 static void close_fd(int fd) { close(fd); }
 static int sync_file(FILE *file) { return fsync(fileno(file)); }
-/* mkstemp creates owner-only files; a replacement keeps the permissions of the old file. */
-static void keep_permissions(int fd, const path_char *path) {
-    struct stat status;
-    if (stat(path, &status) == 0) (void)fchmod(fd, status.st_mode & 0777);
-}
 static void remove_path(const path_char *path) { unlink(path); }
 static int replace_path(const path_char *from, const path_char *to) {
     return rename(from, to) == 0 ? 0 : io_error();
 }
+/* A new file gets the usual permissions and a replacement keeps those of the old file. */
 static int open_temporary(const path_char *path, path_char **name) {
     size_t len = strlen(path);
-    if (len > SIZE_MAX - 15) { errno = ENOMEM; return -1; }
-    path_char *tmp = malloc(len + 15);
+    if (len > SIZE_MAX - 80) { errno = ENOMEM; return -1; }
+    path_char *tmp = malloc(len + 80);
     if (!tmp) { errno = ENOMEM; return -1; }
-    memcpy(tmp, path, len);
-    memcpy(tmp + len, ".gubid-XXXXXX", 14);
-    int fd = mkstemp(tmp);
-    if (fd < 0) { free(tmp); return -1; }
-    *name = tmp;
-    return fd;
+    struct stat status;
+    int old = stat(path, &status) == 0;
+    for (unsigned int i = 0; i < 1000; i++) {
+        snprintf(tmp, len + 80, "%s.gubid-%lu-%u", path, (unsigned long)getpid(), i);
+        int fd = open(tmp, O_WRONLY | O_CREAT | O_EXCL, old ? 0600 : 0666);
+        if (fd >= 0) {
+            if (old) (void)fchmod(fd, status.st_mode & 0777);
+            *name = tmp;
+            return fd;
+        }
+        if (errno != EEXIST) break;
+    }
+    free(tmp);
+    return -1;
 }
 static int seek_file(FILE *file, int64_t offset, int origin) {
     off_t value = (off_t)offset;
@@ -236,7 +239,6 @@ static int64_t write_bytes(gubid_text path_text, gubid_bytes bytes, int replace,
     if (error) return error;
     int fd = replace ? open_temporary(path, &temporary) : open_create(path);
     if (fd < 0) { error = io_error(); free(path); return error; }
-    if (replace) keep_permissions(fd, path);
     FILE *file = open_fd(fd);
     if (!file) {
         error = io_error();
