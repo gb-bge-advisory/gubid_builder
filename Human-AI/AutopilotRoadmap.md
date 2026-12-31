@@ -63,7 +63,7 @@ The first release compiles and edits GUBID without Python
    (the user's target program) are done. Next, in this order
    ([Questions.md](Questions.md) 38): threads ([done](ThreadsDesign.md)), a
    numerical array library and typed table columns (done), a user interface
-   (full-screen command line done, window library next), HTTP POST, headers and status
+   (full-screen command line and Tcl/Tk window library, done), HTTP POST, headers and status
    code (done), CSV separator detection and Latin-1 (done), Unix-style options
    (`--name value`, `-n 5`, keeping `name=value`; done), and a compact `gubid.json`
    with one record per line (done). Do not ask about a release until the user raises it.

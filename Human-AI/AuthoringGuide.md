@@ -705,6 +705,38 @@ characters in what they show, so text from a file or the network is safe there;
 viewer. A test drives a program by piping the keys into it; a script has no
 terminal, so `open` returns 0 and a program can print its result instead.
 
+## Open windows
+
+[libraries/window.json](../libraries/window.json) is written in GUBID; build it
+with `--name window`. It starts the installed Tcl/Tk (`tclsh`, or the program
+named by `GUBID_TCLSH`) and exchanges lines with it, so only the computer that
+runs the program needs Tcl/Tk, not the one that builds it. Install it with `apt
+install tk`, or `pacman -S mingw-w64-ucrt-x86_64-tk` in MSYS2.
+
+| Operation | Function |
+|---|---|
+| 1 | `open(title) -> int64` open a window and return it |
+| 2 | `label(window, name, text)` a line of text |
+| 3 | `button(window, name, text)` |
+| 4 | `entry(window, name, text)` one-line input field |
+| 5 | `list(window, name, lines)` scrolling list, one item per line |
+| 6 | `row(window)` put the next widgets below |
+| 7 | `get(window, name) -> text` text of a widget, or the chosen item of a list |
+| 8 | `set(window, name, text)` replace it (all items of a list) |
+| 9 | `wait(window) -> text` name of the next event |
+| 10 | `select(window, name, position)` choose a list item as a user would |
+| 11 | `press(window, name)` give a widget's event as a user would |
+| 12 | `close(window) -> int64` exit status of `tclsh`, 0 when all went well |
+
+Widgets are placed left to right and are known by their names. A program adds
+them, then repeats `wait`: it returns the name of a pressed button, of an input
+field where Enter was pressed or of a list whose choice changed, and `close`
+when the user closes the window (call `close` then). Nothing happens between
+two `wait` calls, so do long work in pieces or show a message first. Text is
+passed as data, never run as Tcl. A missing `tclsh` raises `other_io`; a missing
+Tk or a wrong widget name prints the reason and raises. Operations 10 and 11 let
+a test drive the program; on Linux without a screen run it under `xvfb-run`.
+
 ## A complete application: the data shell
 
 [applications/data_shell.json](../applications/data_shell.json) is a program
