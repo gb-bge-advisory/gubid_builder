@@ -393,6 +393,17 @@ The program runs in the folder of its case. `input` is its standard input (empty
 by default), `arguments` its command-line arguments, and `files` maps names
 created in that folder to their text. An unknown key is an error.
 
+To check what a program keeps, `expect_files` maps names to the text each file
+must hold afterwards (carriage returns ignored), and `then` lists later runs of
+the same built program in the same folder. A later run has its own `input`,
+`arguments`, `output` (required), `status` and `expect_files`:
+
+```text
+{"name": "remembers", "arguments": ["add", "milk"], "output": "added\n",
+ "expect_files": {"list.txt": "milk\n"},
+ "then": [{"arguments": ["show"], "output": "milk\n"}]}
+```
+
 Each case gets a new database and folder under `build/test-runs` (`--output`
 changes `build`; `--cc` picks the C compiler). `output` is standard output and
 standard error together, without carriage returns. It prints one line per case

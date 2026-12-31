@@ -831,6 +831,8 @@ static int64_t gubid_fn_1184350(gubid_bytes p0, gubid_bytes p1, gubid_text *resu
 static int64_t gubid_fn_1184383(int64_t p0, int64_t p1, int64_t p2, int64_t *result);
 static int64_t gubid_fn_1184688(int64_t p0, int64_t p1, int64_t p2, int64_t *result);
 static int64_t gubid_fn_1186262(gubid_bytes p0, gubid_bytes p1, gubid_bytes *result);
+static int64_t gubid_fn_1187215(int64_t p0, int64_t p1, int64_t *result);
+static int64_t gubid_fn_1187934(int64_t p0, int64_t p1, gubid_bytes p2, gubid_bytes p3, gubid_bytes p4, gubid_text p5, int64_t *result);
 
 static int64_t gubid_fn_1000627(gubid_bytes p0, gubid_bytes p1, int64_t *result) {
     int64_t gubid_error = 0; if (0) goto function_error_1000627;
@@ -64168,11 +64170,11 @@ static int64_t gubid_fn_1142507(int64_t *result) {
 static int64_t gubid_fn_1142910(gubid_bytes p0, int64_t *result) {
     int64_t gubid_error = 0; if (0) goto function_error_1142910;
     (void)p0;
-    gubid_text v22356;
-    if ((gubid_error = gubid_lib_3_fn_11(p0, &v22356))) goto function_error_1142910;
-    int64_t v22357;
-    if ((gubid_error = gubid_lib_84_fn_3(v22356, &v22357))) goto function_error_1142910;
-    (void)(v22357);
+    gubid_text v22395;
+    if ((gubid_error = gubid_lib_3_fn_11(p0, &v22395))) goto function_error_1142910;
+    int64_t v22396;
+    if ((gubid_error = gubid_lib_84_fn_3(v22395, &v22396))) goto function_error_1142910;
+    (void)(v22396);
     *result = INT64_C(0);
     return 0;
     function_error_1142910: return gubid_error;
@@ -64186,34 +64188,34 @@ static int64_t gubid_fn_1142933(gubid_bytes p0, gubid_text p1, gubid_text p2, in
     int64_t local_1142948 = (-INT64_C(1));
     (void)local_1142948;
     {
-    int64_t statement_previous_error_22353 = 0; int statement_flow_22353 = 0;
-    if (0) goto statement_catch_22353;
-    if (0) goto statement_catch_error_22353;
-    if (0) goto statement_finish_22353;
-    if (0) goto statement_finally_error_22353;
+    int64_t statement_previous_error_22392 = 0; int statement_flow_22392 = 0;
+    if (0) goto statement_catch_22392;
+    if (0) goto statement_catch_error_22392;
+    if (0) goto statement_finish_22392;
+    if (0) goto statement_finally_error_22392;
     {
-    int64_t v22354;
-    if ((gubid_error = gubid_lib_84_fn_15(p0, p1, p2, &v22354))) goto statement_catch_22353;
-    local_1142948 = v22354;
+    int64_t v22393;
+    if ((gubid_error = gubid_lib_84_fn_15(p0, p1, p2, &v22393))) goto statement_catch_22392;
+    local_1142948 = v22393;
     (void)local_1142948;
     }
-    goto statement_finish_22353;
-    statement_catch_22353: ;
+    goto statement_finish_22392;
+    statement_catch_22392: ;
     if (gubid_is_a(gubid_error, INT64_C(12))) {
     gubid_error = 0;
     {
     }
-    goto statement_finish_22353;
+    goto statement_finish_22392;
     }
-    statement_catch_error_22353: ;
-    statement_previous_error_22353 = gubid_error; gubid_error = 0;
-    statement_finish_22353: ;
+    statement_catch_error_22392: ;
+    statement_previous_error_22392 = gubid_error; gubid_error = 0;
+    statement_finish_22392: ;
     {
     }
-    statement_finally_error_22353: ;
+    statement_finally_error_22392: ;
     if (gubid_error) goto function_error_1142933;
-    if (statement_previous_error_22353) { gubid_error = statement_previous_error_22353; goto function_error_1142933; }
-    (void)statement_flow_22353;
+    if (statement_previous_error_22392) { gubid_error = statement_previous_error_22392; goto function_error_1142933; }
+    (void)statement_flow_22392;
     }
     *result = local_1142948;
     return 0;
@@ -64223,38 +64225,38 @@ static int64_t gubid_fn_1142933(gubid_bytes p0, gubid_text p1, gubid_text p2, in
 static int64_t gubid_fn_1142973(gubid_text p0, gubid_bytes *result) {
     int64_t gubid_error = 0; if (0) goto function_error_1142973;
     (void)p0;
-    gubid_bytes v22253;
-    if ((gubid_error = gubid_lib_3_fn_10(p0, &v22253))) goto function_error_1142973;
-    gubid_bytes local_1142989 = v22253;
+    gubid_bytes v22296;
+    if ((gubid_error = gubid_lib_3_fn_10(p0, &v22296))) goto function_error_1142973;
+    gubid_bytes local_1142989 = v22296;
     (void)local_1142989;
-    int64_t v22254;
-    if ((gubid_error = gubid_lib_3_fn_3(local_1142989, &v22254))) goto function_error_1142973;
-    int64_t local_1142995 = v22254;
+    int64_t v22297;
+    if ((gubid_error = gubid_lib_3_fn_3(local_1142989, &v22297))) goto function_error_1142973;
+    int64_t local_1142995 = v22297;
     (void)local_1142995;
     int64_t local_1142998 = INT64_C(0);
     (void)local_1142998;
-    int64_t v22255 = (INT64_C(0) < local_1142995);
-    if (v22255 != 0) {
-    int64_t v22256;
-    if ((gubid_error = gubid_lib_3_fn_4(local_1142989, INT64_C(0), &v22256))) goto function_error_1142973;
-    int64_t v22257 = (v22256 == INT64_C(47));
-    int64_t v22258 = (v22257 != 0);
-    if (!v22258) {
-    int64_t v22259;
-    if ((gubid_error = gubid_lib_3_fn_4(local_1142989, INT64_C(0), &v22259))) goto function_error_1142973;
-    int64_t v22260 = (v22259 == INT64_C(92));
-    v22258 = (v22260 != 0);
+    int64_t v22298 = (INT64_C(0) < local_1142995);
+    if (v22298 != 0) {
+    int64_t v22299;
+    if ((gubid_error = gubid_lib_3_fn_4(local_1142989, INT64_C(0), &v22299))) goto function_error_1142973;
+    int64_t v22300 = (v22299 == INT64_C(47));
+    int64_t v22301 = (v22300 != 0);
+    if (!v22301) {
+    int64_t v22302;
+    if ((gubid_error = gubid_lib_3_fn_4(local_1142989, INT64_C(0), &v22302))) goto function_error_1142973;
+    int64_t v22303 = (v22302 == INT64_C(92));
+    v22301 = (v22303 != 0);
     }
-    local_1142998 = v22258;
+    local_1142998 = v22301;
     (void)local_1142998;
     } else {
     }
-    int64_t v22261 = (INT64_C(1) < local_1142995);
-    if (v22261 != 0) {
-    int64_t v22262;
-    if ((gubid_error = gubid_lib_3_fn_4(local_1142989, INT64_C(1), &v22262))) goto function_error_1142973;
-    int64_t v22263 = (v22262 == INT64_C(58));
-    if (v22263 != 0) {
+    int64_t v22304 = (INT64_C(1) < local_1142995);
+    if (v22304 != 0) {
+    int64_t v22305;
+    if ((gubid_error = gubid_lib_3_fn_4(local_1142989, INT64_C(1), &v22305))) goto function_error_1142973;
+    int64_t v22306 = (v22305 == INT64_C(58));
+    if (v22306 != 0) {
     local_1142998 = INT64_C(1);
     (void)local_1142998;
     } else {
@@ -64266,17 +64268,17 @@ static int64_t gubid_fn_1142973(gubid_text p0, gubid_bytes *result) {
     return 0;
     } else {
     }
-    gubid_text v22264;
-    if ((gubid_error = gubid_lib_84_fn_12(&v22264))) goto function_error_1142973;
-    gubid_bytes v22265;
-    if ((gubid_error = gubid_lib_3_fn_10(v22264, &v22265))) goto function_error_1142973;
-    gubid_bytes v22266;
-    if ((gubid_error = gubid_lib_3_fn_10(((gubid_text){(const unsigned char *)"\057", 1}), &v22266))) goto function_error_1142973;
-    gubid_bytes v22267;
-    if ((gubid_error = gubid_lib_3_fn_6(v22265, v22266, &v22267))) goto function_error_1142973;
-    gubid_bytes v22268;
-    if ((gubid_error = gubid_lib_3_fn_6(v22267, local_1142989, &v22268))) goto function_error_1142973;
-    *result = v22268;
+    gubid_text v22307;
+    if ((gubid_error = gubid_lib_84_fn_12(&v22307))) goto function_error_1142973;
+    gubid_bytes v22308;
+    if ((gubid_error = gubid_lib_3_fn_10(v22307, &v22308))) goto function_error_1142973;
+    gubid_bytes v22309;
+    if ((gubid_error = gubid_lib_3_fn_10(((gubid_text){(const unsigned char *)"\057", 1}), &v22309))) goto function_error_1142973;
+    gubid_bytes v22310;
+    if ((gubid_error = gubid_lib_3_fn_6(v22308, v22309, &v22310))) goto function_error_1142973;
+    gubid_bytes v22311;
+    if ((gubid_error = gubid_lib_3_fn_6(v22310, local_1142989, &v22311))) goto function_error_1142973;
+    *result = v22311;
     return 0;
     function_error_1142973: return gubid_error;
 }
@@ -64284,59 +64286,59 @@ static int64_t gubid_fn_1142973(gubid_text p0, gubid_bytes *result) {
 static int64_t gubid_fn_1143106(gubid_text p0, gubid_bytes *result) {
     int64_t gubid_error = 0; if (0) goto function_error_1143106;
     (void)p0;
-    gubid_bytes v22370;
-    if ((gubid_error = gubid_lib_4_fn_1(p0, &v22370))) goto function_error_1143106;
-    gubid_bytes local_1143122 = v22370;
+    gubid_bytes v22409;
+    if ((gubid_error = gubid_lib_4_fn_1(p0, &v22409))) goto function_error_1143106;
+    gubid_bytes local_1143122 = v22409;
     (void)local_1143122;
-    int64_t v22371;
-    if ((gubid_error = gubid_fn_1007039(&v22371))) goto function_error_1143106;
-    int64_t local_1143126 = v22371;
+    int64_t v22410;
+    if ((gubid_error = gubid_fn_1007039(&v22410))) goto function_error_1143106;
+    int64_t local_1143126 = v22410;
     (void)local_1143126;
     int64_t local_1143129 = INT64_C(0);
     (void)local_1143129;
     int64_t local_1143132 = INT64_C(0);
     (void)local_1143132;
-    if (0) goto loop_continue_22372;
-    if (0) goto loop_break_22372;
+    if (0) goto loop_continue_22411;
+    if (0) goto loop_break_22411;
     for (;;) {
-    loop_continue_22372: ;
-    int64_t v22373;
-    if ((gubid_error = gubid_lib_3_fn_3(local_1143122, &v22373))) goto function_error_1143106;
-    int64_t v22374 = (local_1143132 < v22373);
-    if (v22374 == 0) break;
-    int64_t v22375;
-    if ((gubid_error = gubid_lib_3_fn_4(local_1143122, local_1143132, &v22375))) goto function_error_1143106;
-    int64_t v22376 = (v22375 == INT64_C(13));
-    if (v22376 != 0) {
-    int64_t v22377;
-    if ((gubid_error = gubid_subtract(local_1143132, local_1143129, &v22377))) goto function_error_1143106;
-    gubid_bytes v22378;
-    if ((gubid_error = gubid_lib_3_fn_5(local_1143122, local_1143129, v22377, &v22378))) goto function_error_1143106;
-    int64_t v22379;
-    if ((gubid_error = gubid_fn_1006894(local_1143126, v22378, &v22379))) goto function_error_1143106;
-    (void)(v22379);
-    int64_t v22380;
-    if ((gubid_error = gubid_add(local_1143132, INT64_C(1), &v22380))) goto function_error_1143106;
-    local_1143129 = v22380;
+    loop_continue_22411: ;
+    int64_t v22412;
+    if ((gubid_error = gubid_lib_3_fn_3(local_1143122, &v22412))) goto function_error_1143106;
+    int64_t v22413 = (local_1143132 < v22412);
+    if (v22413 == 0) break;
+    int64_t v22414;
+    if ((gubid_error = gubid_lib_3_fn_4(local_1143122, local_1143132, &v22414))) goto function_error_1143106;
+    int64_t v22415 = (v22414 == INT64_C(13));
+    if (v22415 != 0) {
+    int64_t v22416;
+    if ((gubid_error = gubid_subtract(local_1143132, local_1143129, &v22416))) goto function_error_1143106;
+    gubid_bytes v22417;
+    if ((gubid_error = gubid_lib_3_fn_5(local_1143122, local_1143129, v22416, &v22417))) goto function_error_1143106;
+    int64_t v22418;
+    if ((gubid_error = gubid_fn_1006894(local_1143126, v22417, &v22418))) goto function_error_1143106;
+    (void)(v22418);
+    int64_t v22419;
+    if ((gubid_error = gubid_add(local_1143132, INT64_C(1), &v22419))) goto function_error_1143106;
+    local_1143129 = v22419;
     (void)local_1143129;
     } else {
     }
-    int64_t v22381;
-    if ((gubid_error = gubid_add(local_1143132, INT64_C(1), &v22381))) goto function_error_1143106;
-    local_1143132 = v22381;
+    int64_t v22420;
+    if ((gubid_error = gubid_add(local_1143132, INT64_C(1), &v22420))) goto function_error_1143106;
+    local_1143132 = v22420;
     (void)local_1143132;
     }
-    loop_break_22372: ;
-    int64_t v22382;
-    if ((gubid_error = gubid_subtract(local_1143132, local_1143129, &v22382))) goto function_error_1143106;
-    gubid_bytes v22383;
-    if ((gubid_error = gubid_lib_3_fn_5(local_1143122, local_1143129, v22382, &v22383))) goto function_error_1143106;
-    int64_t v22384;
-    if ((gubid_error = gubid_fn_1006894(local_1143126, v22383, &v22384))) goto function_error_1143106;
-    (void)(v22384);
-    gubid_bytes v22385;
-    if ((gubid_error = gubid_fn_1118385(local_1143126, &v22385))) goto function_error_1143106;
-    *result = v22385;
+    loop_break_22411: ;
+    int64_t v22421;
+    if ((gubid_error = gubid_subtract(local_1143132, local_1143129, &v22421))) goto function_error_1143106;
+    gubid_bytes v22422;
+    if ((gubid_error = gubid_lib_3_fn_5(local_1143122, local_1143129, v22421, &v22422))) goto function_error_1143106;
+    int64_t v22423;
+    if ((gubid_error = gubid_fn_1006894(local_1143126, v22422, &v22423))) goto function_error_1143106;
+    (void)(v22423);
+    gubid_bytes v22424;
+    if ((gubid_error = gubid_fn_1118385(local_1143126, &v22424))) goto function_error_1143106;
+    *result = v22424;
     return 0;
     function_error_1143106: return gubid_error;
 }
@@ -64346,29 +64348,29 @@ static int64_t gubid_fn_1143233(gubid_bytes p0, gubid_bytes p1, gubid_bytes p2, 
     (void)p0;
     (void)p1;
     (void)p2;
-    gubid_bytes v22358;
-    if ((gubid_error = gubid_lib_3_fn_10(((gubid_text){(const unsigned char *)"\106\101\111\114\040", 5}), &v22358))) goto function_error_1143233;
-    gubid_bytes v22359;
-    if ((gubid_error = gubid_lib_3_fn_6(v22358, p0, &v22359))) goto function_error_1143233;
-    gubid_bytes v22360;
-    if ((gubid_error = gubid_lib_3_fn_10(((gubid_text){(const unsigned char *)"\072\040", 2}), &v22360))) goto function_error_1143233;
-    gubid_bytes v22361;
-    if ((gubid_error = gubid_lib_3_fn_6(v22359, v22360, &v22361))) goto function_error_1143233;
-    gubid_bytes v22362;
-    if ((gubid_error = gubid_lib_3_fn_6(v22361, p1, &v22362))) goto function_error_1143233;
-    gubid_bytes v22363;
-    if ((gubid_error = gubid_lib_3_fn_10(((gubid_text){(const unsigned char *)"\012", 1}), &v22363))) goto function_error_1143233;
-    gubid_bytes v22364;
-    if ((gubid_error = gubid_lib_3_fn_6(v22362, v22363, &v22364))) goto function_error_1143233;
-    gubid_bytes v22365;
-    if ((gubid_error = gubid_lib_3_fn_6(v22364, p2, &v22365))) goto function_error_1143233;
-    gubid_bytes v22366;
-    if ((gubid_error = gubid_lib_3_fn_10(((gubid_text){(const unsigned char *)"\012", 1}), &v22366))) goto function_error_1143233;
-    gubid_bytes v22367;
-    if ((gubid_error = gubid_lib_3_fn_6(v22365, v22366, &v22367))) goto function_error_1143233;
-    int64_t v22368;
-    if ((gubid_error = gubid_fn_1142910(v22367, &v22368))) goto function_error_1143233;
-    (void)(v22368);
+    gubid_bytes v22397;
+    if ((gubid_error = gubid_lib_3_fn_10(((gubid_text){(const unsigned char *)"\106\101\111\114\040", 5}), &v22397))) goto function_error_1143233;
+    gubid_bytes v22398;
+    if ((gubid_error = gubid_lib_3_fn_6(v22397, p0, &v22398))) goto function_error_1143233;
+    gubid_bytes v22399;
+    if ((gubid_error = gubid_lib_3_fn_10(((gubid_text){(const unsigned char *)"\072\040", 2}), &v22399))) goto function_error_1143233;
+    gubid_bytes v22400;
+    if ((gubid_error = gubid_lib_3_fn_6(v22398, v22399, &v22400))) goto function_error_1143233;
+    gubid_bytes v22401;
+    if ((gubid_error = gubid_lib_3_fn_6(v22400, p1, &v22401))) goto function_error_1143233;
+    gubid_bytes v22402;
+    if ((gubid_error = gubid_lib_3_fn_10(((gubid_text){(const unsigned char *)"\012", 1}), &v22402))) goto function_error_1143233;
+    gubid_bytes v22403;
+    if ((gubid_error = gubid_lib_3_fn_6(v22401, v22402, &v22403))) goto function_error_1143233;
+    gubid_bytes v22404;
+    if ((gubid_error = gubid_lib_3_fn_6(v22403, p2, &v22404))) goto function_error_1143233;
+    gubid_bytes v22405;
+    if ((gubid_error = gubid_lib_3_fn_10(((gubid_text){(const unsigned char *)"\012", 1}), &v22405))) goto function_error_1143233;
+    gubid_bytes v22406;
+    if ((gubid_error = gubid_lib_3_fn_6(v22404, v22405, &v22406))) goto function_error_1143233;
+    int64_t v22407;
+    if ((gubid_error = gubid_fn_1142910(v22406, &v22407))) goto function_error_1143233;
+    (void)(v22407);
     *result = INT64_C(0);
     return 0;
     function_error_1143233: return gubid_error;
@@ -64379,28 +64381,28 @@ static int64_t gubid_fn_1143297(int64_t p0, int64_t p1, gubid_text p2, gubid_byt
     (void)p0;
     (void)p1;
     (void)p2;
-    gubid_bytes v22190;
-    if ((gubid_error = gubid_lib_3_fn_10(p2, &v22190))) goto function_error_1143297;
-    int64_t v22191;
-    if ((gubid_error = gubid_fn_1051612(p0, p1, v22190, &v22191))) goto function_error_1143297;
-    int64_t local_1143322 = v22191;
+    gubid_bytes v22207;
+    if ((gubid_error = gubid_lib_3_fn_10(p2, &v22207))) goto function_error_1143297;
+    int64_t v22208;
+    if ((gubid_error = gubid_fn_1051612(p0, p1, v22207, &v22208))) goto function_error_1143297;
+    int64_t local_1143322 = v22208;
     (void)local_1143322;
     if (local_1143322 != 0) {
-    int64_t v22192;
-    if ((gubid_error = gubid_fn_1051366(p0, local_1143322, &v22192))) goto function_error_1143297;
-    int64_t v22193 = (v22192 == INT64_C(4));
-    if (v22193 != 0) {
-    gubid_bytes v22194;
-    if ((gubid_error = gubid_fn_1051743(p0, local_1143322, &v22194))) goto function_error_1143297;
-    *result = v22194;
+    int64_t v22209;
+    if ((gubid_error = gubid_fn_1051366(p0, local_1143322, &v22209))) goto function_error_1143297;
+    int64_t v22210 = (v22209 == INT64_C(4));
+    if (v22210 != 0) {
+    gubid_bytes v22211;
+    if ((gubid_error = gubid_fn_1051743(p0, local_1143322, &v22211))) goto function_error_1143297;
+    *result = v22211;
     return 0;
     } else {
     }
     } else {
     }
-    gubid_bytes v22195;
-    if ((gubid_error = gubid_lib_3_fn_10(((gubid_text){(const unsigned char *)"", 0}), &v22195))) goto function_error_1143297;
-    *result = v22195;
+    gubid_bytes v22212;
+    if ((gubid_error = gubid_lib_3_fn_10(((gubid_text){(const unsigned char *)"", 0}), &v22212))) goto function_error_1143297;
+    *result = v22212;
     return 0;
     function_error_1143297: return gubid_error;
 }
@@ -64420,136 +64422,73 @@ static int64_t gubid_fn_1143366(int64_t p0, int64_t p1, int64_t *result) {
     }
     int64_t v22148;
     if ((gubid_error = gubid_fn_1051058(p0, &v22148))) goto function_error_1143366;
-    int64_t local_1184833 = v22148;
-    (void)local_1184833;
+    int64_t local_1187397 = v22148;
+    (void)local_1187397;
     gubid_bytes v22149;
     if ((gubid_error = gubid_lib_3_fn_10(((gubid_text){(const unsigned char *)"\143\141\163\145\163", 5}), &v22149))) goto function_error_1143366;
     int64_t v22150;
-    if ((gubid_error = gubid_fn_1051612(p0, local_1184833, v22149, &v22150))) goto function_error_1143366;
+    if ((gubid_error = gubid_fn_1051612(p0, local_1187397, v22149, &v22150))) goto function_error_1143366;
     int64_t v22151;
     if ((gubid_error = gubid_fn_1051396(p0, v22150, &v22151))) goto function_error_1143366;
     int64_t v22152 = (v22151 == p1);
     if (v22152 != 0) {
-    int64_t v22186;
-    if ((gubid_error = gubid_fn_1184383(p0, local_1184833, INT64_C(1), &v22186))) goto function_error_1143366;
-    int64_t v22187 = (v22186 == 0);
-    if (v22187 != 0) {
-    *result = INT64_C(0);
-    return 0;
-    } else {
-    }
-    } else {
-    }
-    int64_t v22188;
-    if ((gubid_error = gubid_fn_1184383(p0, p1, INT64_C(0), &v22188))) goto function_error_1143366;
-    int64_t v22189 = (v22188 == 0);
-    if (v22189 != 0) {
-    *result = INT64_C(0);
-    return 0;
-    } else {
-    }
-    gubid_bytes v22196;
-    if ((gubid_error = gubid_fn_1143297(p0, p1, ((gubid_text){(const unsigned char *)"\156\141\155\145", 4}), &v22196))) goto function_error_1143366;
-    int64_t v22197;
-    if ((gubid_error = gubid_lib_3_fn_3(v22196, &v22197))) goto function_error_1143366;
-    int64_t v22198 = (v22197 == 0);
-    if (v22198 != 0) {
-    *result = INT64_C(0);
-    return 0;
-    } else {
-    }
-    gubid_bytes v22199;
-    if ((gubid_error = gubid_lib_3_fn_10(((gubid_text){(const unsigned char *)"\142\141\164\143\150", 5}), &v22199))) goto function_error_1143366;
-    int64_t v22200;
-    if ((gubid_error = gubid_fn_1051612(p0, p1, v22199, &v22200))) goto function_error_1143366;
-    int64_t local_1184943 = v22200;
-    (void)local_1184943;
-    int64_t v22201 = (local_1184943 == 0);
-    if (v22201 != 0) {
-    gubid_bytes v22202;
-    if ((gubid_error = gubid_lib_3_fn_10(((gubid_text){(const unsigned char *)"\142\141\164\143\150", 5}), &v22202))) goto function_error_1143366;
     int64_t v22203;
-    if ((gubid_error = gubid_fn_1051612(p0, local_1184833, v22202, &v22203))) goto function_error_1143366;
-    local_1184943 = v22203;
-    (void)local_1184943;
-    } else {
-    }
-    int64_t v22204 = (local_1184943 == 0);
+    if ((gubid_error = gubid_fn_1184383(p0, local_1187397, INT64_C(1), &v22203))) goto function_error_1143366;
+    int64_t v22204 = (v22203 == 0);
     if (v22204 != 0) {
     *result = INT64_C(0);
     return 0;
     } else {
     }
+    } else {
+    }
     int64_t v22205;
-    if ((gubid_error = gubid_fn_1051366(p0, local_1184943, &v22205))) goto function_error_1143366;
-    int64_t v22206 = (v22205 == INT64_C(6));
-    int64_t v22207 = (v22206 == 0);
-    if (v22207 != 0) {
-    int64_t v22208;
-    if ((gubid_error = gubid_fn_1051366(p0, local_1184943, &v22208))) goto function_error_1143366;
-    int64_t v22209 = (v22208 == INT64_C(4));
-    int64_t v22210 = (v22209 == 0);
-    if (v22210 != 0) {
+    if ((gubid_error = gubid_fn_1184383(p0, p1, INT64_C(0), &v22205))) goto function_error_1143366;
+    int64_t v22206 = (v22205 == 0);
+    if (v22206 != 0) {
     *result = INT64_C(0);
     return 0;
     } else {
     }
-    } else {
-    }
-    gubid_bytes v22211;
-    if ((gubid_error = gubid_lib_3_fn_10(((gubid_text){(const unsigned char *)"\157\165\164\160\165\164", 6}), &v22211))) goto function_error_1143366;
-    int64_t v22212;
-    if ((gubid_error = gubid_fn_1051612(p0, p1, v22211, &v22212))) goto function_error_1143366;
-    int64_t local_1185040 = v22212;
-    (void)local_1185040;
     gubid_bytes v22213;
-    if ((gubid_error = gubid_lib_3_fn_10(((gubid_text){(const unsigned char *)"\163\164\141\164\165\163", 6}), &v22213))) goto function_error_1143366;
+    if ((gubid_error = gubid_fn_1143297(p0, p1, ((gubid_text){(const unsigned char *)"\156\141\155\145", 4}), &v22213))) goto function_error_1143366;
     int64_t v22214;
-    if ((gubid_error = gubid_fn_1051612(p0, p1, v22213, &v22214))) goto function_error_1143366;
-    int64_t local_1185053 = v22214;
-    (void)local_1185053;
-    if (local_1185053 != 0) {
-    int64_t v22215;
-    if ((gubid_error = gubid_fn_1051832(p0, local_1185053, &v22215))) goto function_error_1143366;
-    int64_t v22216 = (v22215 == 0);
-    if (v22216 != 0) {
+    if ((gubid_error = gubid_lib_3_fn_3(v22213, &v22214))) goto function_error_1143366;
+    int64_t v22215 = (v22214 == 0);
+    if (v22215 != 0) {
     *result = INT64_C(0);
     return 0;
     } else {
     }
-    } else {
-    }
-    if (local_1185040 != 0) {
+    gubid_bytes v22216;
+    if ((gubid_error = gubid_lib_3_fn_10(((gubid_text){(const unsigned char *)"\142\141\164\143\150", 5}), &v22216))) goto function_error_1143366;
     int64_t v22217;
-    if ((gubid_error = gubid_fn_1051366(p0, local_1185040, &v22217))) goto function_error_1143366;
-    int64_t v22218 = (v22217 == INT64_C(4));
-    int64_t v22219 = (v22218 == 0);
-    if (v22219 != 0) {
+    if ((gubid_error = gubid_fn_1051612(p0, p1, v22216, &v22217))) goto function_error_1143366;
+    int64_t local_1187507 = v22217;
+    (void)local_1187507;
+    int64_t v22218 = (local_1187507 == 0);
+    if (v22218 != 0) {
+    gubid_bytes v22219;
+    if ((gubid_error = gubid_lib_3_fn_10(((gubid_text){(const unsigned char *)"\142\141\164\143\150", 5}), &v22219))) goto function_error_1143366;
+    int64_t v22220;
+    if ((gubid_error = gubid_fn_1051612(p0, local_1187397, v22219, &v22220))) goto function_error_1143366;
+    local_1187507 = v22220;
+    (void)local_1187507;
+    } else {
+    }
+    int64_t v22221 = (local_1187507 == 0);
+    if (v22221 != 0) {
     *result = INT64_C(0);
     return 0;
     } else {
     }
-    } else {
-    gubid_bytes v22220;
-    if ((gubid_error = gubid_fn_1143297(p0, p1, ((gubid_text){(const unsigned char *)"\162\145\146\165\163\145\144", 7}), &v22220))) goto function_error_1143366;
-    int64_t v22221;
-    if ((gubid_error = gubid_lib_3_fn_3(v22220, &v22221))) goto function_error_1143366;
-    int64_t v22222 = (v22221 == 0);
-    if (v22222 != 0) {
-    *result = INT64_C(0);
-    return 0;
-    } else {
-    }
-    }
-    gubid_bytes v22223;
-    if ((gubid_error = gubid_lib_3_fn_10(((gubid_text){(const unsigned char *)"\151\156\160\165\164", 5}), &v22223))) goto function_error_1143366;
-    int64_t v22224;
-    if ((gubid_error = gubid_fn_1051612(p0, p1, v22223, &v22224))) goto function_error_1143366;
-    int64_t local_1185152 = v22224;
-    (void)local_1185152;
-    if (local_1185152 != 0) {
+    int64_t v22222;
+    if ((gubid_error = gubid_fn_1051366(p0, local_1187507, &v22222))) goto function_error_1143366;
+    int64_t v22223 = (v22222 == INT64_C(6));
+    int64_t v22224 = (v22223 == 0);
+    if (v22224 != 0) {
     int64_t v22225;
-    if ((gubid_error = gubid_fn_1051366(p0, local_1185152, &v22225))) goto function_error_1143366;
+    if ((gubid_error = gubid_fn_1051366(p0, local_1187507, &v22225))) goto function_error_1143366;
     int64_t v22226 = (v22225 == INT64_C(4));
     int64_t v22227 = (v22226 == 0);
     if (v22227 != 0) {
@@ -64559,37 +64498,140 @@ static int64_t gubid_fn_1143366(int64_t p0, int64_t p1, int64_t *result) {
     }
     } else {
     }
-    gubid_bytes v22238;
-    if ((gubid_error = gubid_lib_3_fn_10(((gubid_text){(const unsigned char *)"\141\162\147\165\155\145\156\164\163", 9}), &v22238))) goto function_error_1143366;
-    int64_t v22239;
-    if ((gubid_error = gubid_fn_1051612(p0, p1, v22238, &v22239))) goto function_error_1143366;
-    int64_t v22240;
-    if ((gubid_error = gubid_fn_1184688(p0, v22239, INT64_C(5), &v22240))) goto function_error_1143366;
-    int64_t v22241 = (v22240 == 0);
-    if (v22241 != 0) {
+    gubid_bytes v22228;
+    if ((gubid_error = gubid_lib_3_fn_10(((gubid_text){(const unsigned char *)"\157\165\164\160\165\164", 6}), &v22228))) goto function_error_1143366;
+    int64_t v22229;
+    if ((gubid_error = gubid_fn_1051612(p0, p1, v22228, &v22229))) goto function_error_1143366;
+    int64_t local_1187604 = v22229;
+    (void)local_1187604;
+    if (local_1187604 != 0) {
+    int64_t v22230;
+    if ((gubid_error = gubid_fn_1051366(p0, local_1187604, &v22230))) goto function_error_1143366;
+    int64_t v22231 = (v22230 == INT64_C(4));
+    int64_t v22232 = (v22231 == 0);
+    if (v22232 != 0) {
     *result = INT64_C(0);
     return 0;
     } else {
     }
-    gubid_bytes v22242;
-    if ((gubid_error = gubid_lib_3_fn_10(((gubid_text){(const unsigned char *)"\146\151\154\145\163", 5}), &v22242))) goto function_error_1143366;
-    int64_t v22243;
-    if ((gubid_error = gubid_fn_1051612(p0, p1, v22242, &v22243))) goto function_error_1143366;
-    int64_t v22244;
-    if ((gubid_error = gubid_fn_1184688(p0, v22243, INT64_C(6), &v22244))) goto function_error_1143366;
-    int64_t v22245 = (v22244 == 0);
-    if (v22245 != 0) {
+    } else {
+    gubid_bytes v22233;
+    if ((gubid_error = gubid_fn_1143297(p0, p1, ((gubid_text){(const unsigned char *)"\162\145\146\165\163\145\144", 7}), &v22233))) goto function_error_1143366;
+    int64_t v22234;
+    if ((gubid_error = gubid_lib_3_fn_3(v22233, &v22234))) goto function_error_1143366;
+    int64_t v22235 = (v22234 == 0);
+    if (v22235 != 0) {
     *result = INT64_C(0);
     return 0;
     } else {
     }
-    gubid_bytes v22246;
-    if ((gubid_error = gubid_lib_3_fn_10(((gubid_text){(const unsigned char *)"\154\151\142\162\141\162\151\145\163", 9}), &v22246))) goto function_error_1143366;
-    int64_t v22247;
-    if ((gubid_error = gubid_fn_1051612(p0, local_1184833, v22246, &v22247))) goto function_error_1143366;
-    int64_t v22248;
-    if ((gubid_error = gubid_fn_1184688(p0, v22247, INT64_C(5), &v22248))) goto function_error_1143366;
-    *result = v22248;
+    }
+    int64_t v22262;
+    if ((gubid_error = gubid_fn_1187215(p0, p1, &v22262))) goto function_error_1143366;
+    int64_t v22263 = (v22262 == 0);
+    if (v22263 != 0) {
+    *result = INT64_C(0);
+    return 0;
+    } else {
+    }
+    gubid_bytes v22264;
+    if ((gubid_error = gubid_lib_3_fn_10(((gubid_text){(const unsigned char *)"\164\150\145\156", 4}), &v22264))) goto function_error_1143366;
+    int64_t v22265;
+    if ((gubid_error = gubid_fn_1051612(p0, p1, v22264, &v22265))) goto function_error_1143366;
+    int64_t local_1187695 = v22265;
+    (void)local_1187695;
+    if (local_1187695 != 0) {
+    int64_t v22266;
+    if ((gubid_error = gubid_fn_1051366(p0, local_1187695, &v22266))) goto function_error_1143366;
+    int64_t v22267 = (v22266 == INT64_C(5));
+    int64_t v22268 = (v22267 == 0);
+    if (v22268 != 0) {
+    *result = INT64_C(0);
+    return 0;
+    } else {
+    }
+    int64_t v22269;
+    if ((gubid_error = gubid_fn_1051396(p0, local_1187695, &v22269))) goto function_error_1143366;
+    int64_t local_1187736 = v22269;
+    (void)local_1187736;
+    if (0) goto loop_continue_22270;
+    if (0) goto loop_break_22270;
+    for (;;) {
+    loop_continue_22270: ;
+    if (local_1187736 == 0) break;
+    int64_t v22271;
+    if ((gubid_error = gubid_fn_1051366(p0, local_1187736, &v22271))) goto function_error_1143366;
+    int64_t v22272 = (v22271 == INT64_C(6));
+    int64_t v22273 = (v22272 == 0);
+    if (v22273 != 0) {
+    *result = INT64_C(0);
+    return 0;
+    } else {
+    }
+    int64_t v22274;
+    if ((gubid_error = gubid_fn_1184383(p0, local_1187736, INT64_C(2), &v22274))) goto function_error_1143366;
+    int64_t v22275 = (v22274 == 0);
+    if (v22275 != 0) {
+    *result = INT64_C(0);
+    return 0;
+    } else {
+    }
+    gubid_bytes v22276;
+    if ((gubid_error = gubid_lib_3_fn_10(((gubid_text){(const unsigned char *)"\157\165\164\160\165\164", 6}), &v22276))) goto function_error_1143366;
+    int64_t v22277;
+    if ((gubid_error = gubid_fn_1051612(p0, local_1187736, v22276, &v22277))) goto function_error_1143366;
+    int64_t local_1187812 = v22277;
+    (void)local_1187812;
+    int64_t v22278 = (local_1187812 == 0);
+    if (v22278 != 0) {
+    *result = INT64_C(0);
+    return 0;
+    } else {
+    }
+    int64_t v22279;
+    if ((gubid_error = gubid_fn_1051366(p0, local_1187812, &v22279))) goto function_error_1143366;
+    int64_t v22280 = (v22279 == INT64_C(4));
+    int64_t v22281 = (v22280 == 0);
+    if (v22281 != 0) {
+    *result = INT64_C(0);
+    return 0;
+    } else {
+    }
+    int64_t v22282;
+    if ((gubid_error = gubid_fn_1187215(p0, local_1187736, &v22282))) goto function_error_1143366;
+    int64_t v22283 = (v22282 == 0);
+    if (v22283 != 0) {
+    *result = INT64_C(0);
+    return 0;
+    } else {
+    }
+    int64_t v22284;
+    if ((gubid_error = gubid_fn_1051426(p0, local_1187736, &v22284))) goto function_error_1143366;
+    local_1187736 = v22284;
+    (void)local_1187736;
+    }
+    loop_break_22270: ;
+    } else {
+    }
+    gubid_bytes v22285;
+    if ((gubid_error = gubid_lib_3_fn_10(((gubid_text){(const unsigned char *)"\146\151\154\145\163", 5}), &v22285))) goto function_error_1143366;
+    int64_t v22286;
+    if ((gubid_error = gubid_fn_1051612(p0, p1, v22285, &v22286))) goto function_error_1143366;
+    int64_t v22287;
+    if ((gubid_error = gubid_fn_1184688(p0, v22286, INT64_C(6), &v22287))) goto function_error_1143366;
+    int64_t v22288 = (v22287 == 0);
+    if (v22288 != 0) {
+    *result = INT64_C(0);
+    return 0;
+    } else {
+    }
+    gubid_bytes v22289;
+    if ((gubid_error = gubid_lib_3_fn_10(((gubid_text){(const unsigned char *)"\154\151\142\162\141\162\151\145\163", 9}), &v22289))) goto function_error_1143366;
+    int64_t v22290;
+    if ((gubid_error = gubid_fn_1051612(p0, local_1187397, v22289, &v22290))) goto function_error_1143366;
+    int64_t v22291;
+    if ((gubid_error = gubid_fn_1184688(p0, v22290, INT64_C(5), &v22291))) goto function_error_1143366;
+    *result = v22291;
     return 0;
     function_error_1143366: return gubid_error;
 }
@@ -64600,314 +64642,305 @@ static int64_t gubid_fn_1143546(int64_t p0, int64_t p1, gubid_bytes p2, gubid_te
     (void)p1;
     (void)p2;
     (void)p3;
-    gubid_bytes v22279;
-    if ((gubid_error = gubid_fn_1143297(p0, p1, ((gubid_text){(const unsigned char *)"\156\141\155\145", 4}), &v22279))) goto function_error_1143546;
-    gubid_bytes local_1185280 = v22279;
-    (void)local_1185280;
-    gubid_bytes v22280;
-    if ((gubid_error = gubid_fn_1143297(p0, p1, ((gubid_text){(const unsigned char *)"\162\145\146\165\163\145\144", 7}), &v22280))) goto function_error_1143546;
-    gubid_bytes local_1185290 = v22280;
-    (void)local_1185290;
-    gubid_bytes v22285;
-    if ((gubid_error = gubid_lib_3_fn_10(((gubid_text){(const unsigned char *)"\154\157\147\056\164\170\164", 7}), &v22285))) goto function_error_1143546;
-    gubid_text v22286;
-    if ((gubid_error = gubid_fn_1184350(p2, v22285, &v22286))) goto function_error_1143546;
-    gubid_text local_1185301 = v22286;
-    (void)local_1185301;
-    gubid_bytes v22287;
-    if ((gubid_error = gubid_lib_3_fn_10(((gubid_text){(const unsigned char *)"\163\164\157\162\145", 5}), &v22287))) goto function_error_1143546;
-    gubid_text v22288;
-    if ((gubid_error = gubid_fn_1184350(p2, v22287, &v22288))) goto function_error_1143546;
-    gubid_text local_1185312 = v22288;
-    (void)local_1185312;
-    gubid_text v22289;
-    if ((gubid_error = gubid_lib_84_fn_16(&v22289))) goto function_error_1143546;
-    gubid_text local_1185316 = v22289;
-    (void)local_1185316;
-    gubid_bytes v22290;
-    if ((gubid_error = gubid_lib_3_fn_10(((gubid_text){(const unsigned char *)"\057\142\141\164\143\150\056\152\163\157\156", 11}), &v22290))) goto function_error_1143546;
-    gubid_bytes v22291;
-    if ((gubid_error = gubid_lib_3_fn_6(p2, v22290, &v22291))) goto function_error_1143546;
-    int64_t v22292;
-    if ((gubid_error = gubid_fn_1044054(v22291, &v22292))) goto function_error_1143546;
-    (void)(v22292);
-    int64_t v22293;
-    if ((gubid_error = gubid_fn_1051058(p0, &v22293))) goto function_error_1143546;
-    int64_t local_1185334 = v22293;
-    (void)local_1185334;
-    gubid_bytes v22294;
-    if ((gubid_error = gubid_lib_3_fn_10(((gubid_text){(const unsigned char *)"\142\141\164\143\150", 5}), &v22294))) goto function_error_1143546;
-    int64_t v22295;
-    if ((gubid_error = gubid_fn_1051612(p0, p1, v22294, &v22295))) goto function_error_1143546;
-    int64_t local_1185347 = v22295;
-    (void)local_1185347;
-    int64_t v22296 = (local_1185347 == 0);
-    if (v22296 != 0) {
-    gubid_bytes v22297;
-    if ((gubid_error = gubid_lib_3_fn_10(((gubid_text){(const unsigned char *)"\142\141\164\143\150", 5}), &v22297))) goto function_error_1143546;
-    int64_t v22298;
-    if ((gubid_error = gubid_fn_1051612(p0, local_1185334, v22297, &v22298))) goto function_error_1143546;
-    local_1185347 = v22298;
-    (void)local_1185347;
-    } else {
-    }
-    gubid_bytes v22299;
-    if ((gubid_error = gubid_lib_3_fn_10(((gubid_text){(const unsigned char *)"\142\141\164\143\150\056\152\163\157\156", 10}), &v22299))) goto function_error_1143546;
-    gubid_text v22300;
-    if ((gubid_error = gubid_fn_1184350(p2, v22299, &v22300))) goto function_error_1143546;
-    gubid_text local_1185381 = v22300;
-    (void)local_1185381;
-    int64_t v22301;
-    if ((gubid_error = gubid_fn_1051366(p0, local_1185347, &v22301))) goto function_error_1143546;
-    int64_t v22302 = (v22301 == INT64_C(4));
-    if (v22302 != 0) {
-    gubid_bytes v22303;
-    if ((gubid_error = gubid_fn_1051743(p0, local_1185347, &v22303))) goto function_error_1143546;
-    gubid_text v22304;
-    if ((gubid_error = gubid_lib_3_fn_11(v22303, &v22304))) goto function_error_1143546;
-    local_1185381 = v22304;
-    (void)local_1185381;
-    } else {
-    gubid_bytes v22305;
-    if ((gubid_error = gubid_fn_1053918(p0, local_1185347, (-INT64_C(1)), &v22305))) goto function_error_1143546;
-    int64_t v22306;
-    if ((gubid_error = gubid_lib_4_fn_3(local_1185381, v22305, &v22306))) goto function_error_1143546;
-    (void)(v22306);
-    }
-    gubid_bytes v22307;
-    if ((gubid_error = gubid_lib_3_fn_10(((gubid_text){(const unsigned char *)"\146\151\154\145\163", 5}), &v22307))) goto function_error_1143546;
-    int64_t v22308;
-    if ((gubid_error = gubid_fn_1051612(p0, p1, v22307, &v22308))) goto function_error_1143546;
-    int64_t local_1185435 = v22308;
-    (void)local_1185435;
-    if (local_1185435 != 0) {
-    int64_t v22309;
-    if ((gubid_error = gubid_fn_1051396(p0, local_1185435, &v22309))) goto function_error_1143546;
-    int64_t local_1185451 = v22309;
-    (void)local_1185451;
-    if (0) goto loop_continue_22310;
-    if (0) goto loop_break_22310;
-    for (;;) {
-    loop_continue_22310: ;
-    if (local_1185451 == 0) break;
-    gubid_bytes v22311;
-    if ((gubid_error = gubid_fn_1051667(p0, local_1185451, &v22311))) goto function_error_1143546;
-    gubid_text v22312;
-    if ((gubid_error = gubid_fn_1184350(p2, v22311, &v22312))) goto function_error_1143546;
-    gubid_text local_1185480 = v22312;
-    (void)local_1185480;
-    gubid_bytes v22313;
-    if ((gubid_error = gubid_lib_3_fn_10(local_1185480, &v22313))) goto function_error_1143546;
-    int64_t v22314;
-    if ((gubid_error = gubid_fn_1044054(v22313, &v22314))) goto function_error_1143546;
-    (void)(v22314);
-    gubid_bytes v22315;
-    if ((gubid_error = gubid_fn_1051743(p0, local_1185451, &v22315))) goto function_error_1143546;
-    int64_t v22316;
-    if ((gubid_error = gubid_lib_4_fn_3(local_1185480, v22315, &v22316))) goto function_error_1143546;
-    (void)(v22316);
-    int64_t v22317;
-    if ((gubid_error = gubid_fn_1051426(p0, local_1185451, &v22317))) goto function_error_1143546;
-    local_1185451 = v22317;
-    (void)local_1185451;
-    }
-    loop_break_22310: ;
-    } else {
-    }
-    gubid_bytes v22318;
-    if ((gubid_error = gubid_lib_3_fn_10(((gubid_text){(const unsigned char *)"\163\164\144\151\156\056\164\170\164", 9}), &v22318))) goto function_error_1143546;
-    gubid_text v22319;
-    if ((gubid_error = gubid_fn_1184350(p2, v22318, &v22319))) goto function_error_1143546;
-    gubid_bytes v22320;
-    if ((gubid_error = gubid_fn_1143297(p0, p1, ((gubid_text){(const unsigned char *)"\151\156\160\165\164", 5}), &v22320))) goto function_error_1143546;
-    int64_t v22321;
-    if ((gubid_error = gubid_lib_4_fn_3(v22319, v22320, &v22321))) goto function_error_1143546;
-    (void)(v22321);
     gubid_bytes v22322;
-    if ((gubid_error = gubid_lib_3_fn_10(((gubid_text){(const unsigned char *)"", 0}), &v22322))) goto function_error_1143546;
-    gubid_bytes local_1185532 = v22322;
-    (void)local_1185532;
+    if ((gubid_error = gubid_fn_1143297(p0, p1, ((gubid_text){(const unsigned char *)"\156\141\155\145", 4}), &v22322))) goto function_error_1143546;
+    gubid_bytes local_1188446 = v22322;
+    (void)local_1188446;
     gubid_bytes v22323;
-    if ((gubid_error = gubid_fn_1044149(local_1185532, local_1185316, &v22323))) goto function_error_1143546;
-    local_1185532 = v22323;
-    (void)local_1185532;
-    gubid_bytes v22324;
-    if ((gubid_error = gubid_fn_1044149(local_1185532, ((gubid_text){(const unsigned char *)"\163\164\157\162\145\055\151\156\151\164", 10}), &v22324))) goto function_error_1143546;
-    local_1185532 = v22324;
-    (void)local_1185532;
-    gubid_bytes v22325;
-    if ((gubid_error = gubid_fn_1044149(local_1185532, local_1185312, &v22325))) goto function_error_1143546;
-    local_1185532 = v22325;
-    (void)local_1185532;
-    gubid_bytes v22326;
-    if ((gubid_error = gubid_lib_3_fn_10(((gubid_text){(const unsigned char *)"", 0}), &v22326))) goto function_error_1143546;
-    gubid_bytes local_1185559 = v22326;
-    (void)local_1185559;
-    gubid_bytes v22327;
-    if ((gubid_error = gubid_fn_1044149(local_1185559, local_1185316, &v22327))) goto function_error_1143546;
-    local_1185559 = v22327;
-    (void)local_1185559;
+    if ((gubid_error = gubid_fn_1143297(p0, p1, ((gubid_text){(const unsigned char *)"\162\145\146\165\163\145\144", 7}), &v22323))) goto function_error_1143546;
+    gubid_bytes local_1188456 = v22323;
+    (void)local_1188456;
     gubid_bytes v22328;
-    if ((gubid_error = gubid_fn_1044149(local_1185559, ((gubid_text){(const unsigned char *)"\147\162\141\160\150\055\141\160\160\154\171", 11}), &v22328))) goto function_error_1143546;
-    local_1185559 = v22328;
-    (void)local_1185559;
-    gubid_bytes v22329;
-    if ((gubid_error = gubid_fn_1044149(local_1185559, local_1185312, &v22329))) goto function_error_1143546;
-    local_1185559 = v22329;
-    (void)local_1185559;
+    if ((gubid_error = gubid_lib_3_fn_10(((gubid_text){(const unsigned char *)"\154\157\147\056\164\170\164", 7}), &v22328))) goto function_error_1143546;
+    gubid_text v22329;
+    if ((gubid_error = gubid_fn_1184350(p2, v22328, &v22329))) goto function_error_1143546;
+    gubid_text local_1188467 = v22329;
+    (void)local_1188467;
     gubid_bytes v22330;
-    if ((gubid_error = gubid_fn_1044149(local_1185559, local_1185381, &v22330))) goto function_error_1143546;
-    local_1185559 = v22330;
-    (void)local_1185559;
-    gubid_bytes v22331;
-    if ((gubid_error = gubid_lib_3_fn_10(((gubid_text){(const unsigned char *)"", 0}), &v22331))) goto function_error_1143546;
-    gubid_bytes local_1185593 = v22331;
-    (void)local_1185593;
-    gubid_bytes v22332;
-    if ((gubid_error = gubid_fn_1044149(local_1185593, local_1185316, &v22332))) goto function_error_1143546;
-    local_1185593 = v22332;
-    (void)local_1185593;
+    if ((gubid_error = gubid_lib_3_fn_10(((gubid_text){(const unsigned char *)"\163\164\157\162\145", 5}), &v22330))) goto function_error_1143546;
+    gubid_text v22331;
+    if ((gubid_error = gubid_fn_1184350(p2, v22330, &v22331))) goto function_error_1143546;
+    gubid_text local_1188478 = v22331;
+    (void)local_1188478;
+    gubid_text v22332;
+    if ((gubid_error = gubid_lib_84_fn_16(&v22332))) goto function_error_1143546;
+    gubid_text local_1188482 = v22332;
+    (void)local_1188482;
     gubid_bytes v22333;
-    if ((gubid_error = gubid_fn_1044149(local_1185593, ((gubid_text){(const unsigned char *)"\142\165\151\154\144", 5}), &v22333))) goto function_error_1143546;
-    local_1185593 = v22333;
-    (void)local_1185593;
+    if ((gubid_error = gubid_lib_3_fn_10(((gubid_text){(const unsigned char *)"\057\142\141\164\143\150\056\152\163\157\156", 11}), &v22333))) goto function_error_1143546;
     gubid_bytes v22334;
-    if ((gubid_error = gubid_fn_1044149(local_1185593, local_1185312, &v22334))) goto function_error_1143546;
-    local_1185593 = v22334;
-    (void)local_1185593;
-    gubid_bytes v22335;
-    if ((gubid_error = gubid_fn_1044149(local_1185593, ((gubid_text){(const unsigned char *)"\055\055\156\141\155\145", 6}), &v22335))) goto function_error_1143546;
-    local_1185593 = v22335;
-    (void)local_1185593;
-    gubid_bytes v22336;
-    if ((gubid_error = gubid_fn_1044149(local_1185593, ((gubid_text){(const unsigned char *)"\143\141\163\145", 4}), &v22336))) goto function_error_1143546;
-    local_1185593 = v22336;
-    (void)local_1185593;
+    if ((gubid_error = gubid_lib_3_fn_6(p2, v22333, &v22334))) goto function_error_1143546;
+    int64_t v22335;
+    if ((gubid_error = gubid_fn_1044054(v22334, &v22335))) goto function_error_1143546;
+    (void)(v22335);
+    int64_t v22336;
+    if ((gubid_error = gubid_fn_1051058(p0, &v22336))) goto function_error_1143546;
+    int64_t local_1188500 = v22336;
+    (void)local_1188500;
     gubid_bytes v22337;
-    if ((gubid_error = gubid_fn_1044149(local_1185593, ((gubid_text){(const unsigned char *)"\055\055\157\165\164\160\165\164", 8}), &v22337))) goto function_error_1143546;
-    local_1185593 = v22337;
-    (void)local_1185593;
-    gubid_text v22338;
-    if ((gubid_error = gubid_lib_3_fn_11(p2, &v22338))) goto function_error_1143546;
-    gubid_bytes v22339;
-    if ((gubid_error = gubid_fn_1044149(local_1185593, v22338, &v22339))) goto function_error_1143546;
-    local_1185593 = v22339;
-    (void)local_1185593;
+    if ((gubid_error = gubid_lib_3_fn_10(((gubid_text){(const unsigned char *)"\142\141\164\143\150", 5}), &v22337))) goto function_error_1143546;
+    int64_t v22338;
+    if ((gubid_error = gubid_fn_1051612(p0, p1, v22337, &v22338))) goto function_error_1143546;
+    int64_t local_1188513 = v22338;
+    (void)local_1188513;
+    int64_t v22339 = (local_1188513 == 0);
+    if (v22339 != 0) {
     gubid_bytes v22340;
-    if ((gubid_error = gubid_lib_3_fn_10(p3, &v22340))) goto function_error_1143546;
+    if ((gubid_error = gubid_lib_3_fn_10(((gubid_text){(const unsigned char *)"\142\141\164\143\150", 5}), &v22340))) goto function_error_1143546;
     int64_t v22341;
-    if ((gubid_error = gubid_lib_3_fn_3(v22340, &v22341))) goto function_error_1143546;
-    if (v22341 != 0) {
+    if ((gubid_error = gubid_fn_1051612(p0, local_1188500, v22340, &v22341))) goto function_error_1143546;
+    local_1188513 = v22341;
+    (void)local_1188513;
+    } else {
+    }
     gubid_bytes v22342;
-    if ((gubid_error = gubid_fn_1044149(local_1185593, ((gubid_text){(const unsigned char *)"\055\055\143\143", 4}), &v22342))) goto function_error_1143546;
-    local_1185593 = v22342;
-    (void)local_1185593;
-    gubid_bytes v22343;
-    if ((gubid_error = gubid_fn_1044149(local_1185593, p3, &v22343))) goto function_error_1143546;
-    local_1185593 = v22343;
-    (void)local_1185593;
+    if ((gubid_error = gubid_lib_3_fn_10(((gubid_text){(const unsigned char *)"\142\141\164\143\150\056\152\163\157\156", 10}), &v22342))) goto function_error_1143546;
+    gubid_text v22343;
+    if ((gubid_error = gubid_fn_1184350(p2, v22342, &v22343))) goto function_error_1143546;
+    gubid_text local_1188547 = v22343;
+    (void)local_1188547;
+    int64_t v22344;
+    if ((gubid_error = gubid_fn_1051366(p0, local_1188513, &v22344))) goto function_error_1143546;
+    int64_t v22345 = (v22344 == INT64_C(4));
+    if (v22345 != 0) {
+    gubid_bytes v22346;
+    if ((gubid_error = gubid_fn_1051743(p0, local_1188513, &v22346))) goto function_error_1143546;
+    gubid_text v22347;
+    if ((gubid_error = gubid_lib_3_fn_11(v22346, &v22347))) goto function_error_1143546;
+    local_1188547 = v22347;
+    (void)local_1188547;
     } else {
-    }
-    gubid_bytes v22344;
-    if ((gubid_error = gubid_lib_3_fn_10(((gubid_text){(const unsigned char *)"\154\151\142\162\141\162\151\145\163", 9}), &v22344))) goto function_error_1143546;
-    int64_t v22345;
-    if ((gubid_error = gubid_fn_1051612(p0, local_1185334, v22344, &v22345))) goto function_error_1143546;
-    int64_t local_1185686 = v22345;
-    (void)local_1185686;
-    if (local_1185686 != 0) {
-    int64_t v22346;
-    if ((gubid_error = gubid_fn_1051396(p0, local_1185686, &v22346))) goto function_error_1143546;
-    int64_t local_1185702 = v22346;
-    (void)local_1185702;
-    if (0) goto loop_continue_22347;
-    if (0) goto loop_break_22347;
-    for (;;) {
-    loop_continue_22347: ;
-    if (local_1185702 == 0) break;
     gubid_bytes v22348;
-    if ((gubid_error = gubid_fn_1044149(local_1185593, ((gubid_text){(const unsigned char *)"\055\055\154\151\142\162\141\162\171", 9}), &v22348))) goto function_error_1143546;
-    local_1185593 = v22348;
-    (void)local_1185593;
-    gubid_bytes v22349;
-    if ((gubid_error = gubid_fn_1051743(p0, local_1185702, &v22349))) goto function_error_1143546;
-    gubid_text v22350;
-    if ((gubid_error = gubid_lib_3_fn_11(v22349, &v22350))) goto function_error_1143546;
-    gubid_bytes v22351;
-    if ((gubid_error = gubid_fn_1044149(local_1185593, v22350, &v22351))) goto function_error_1143546;
-    local_1185593 = v22351;
-    (void)local_1185593;
+    if ((gubid_error = gubid_fn_1053918(p0, local_1188513, (-INT64_C(1)), &v22348))) goto function_error_1143546;
+    int64_t v22349;
+    if ((gubid_error = gubid_lib_4_fn_3(local_1188547, v22348, &v22349))) goto function_error_1143546;
+    (void)(v22349);
+    }
+    gubid_bytes v22350;
+    if ((gubid_error = gubid_lib_3_fn_10(((gubid_text){(const unsigned char *)"\146\151\154\145\163", 5}), &v22350))) goto function_error_1143546;
+    int64_t v22351;
+    if ((gubid_error = gubid_fn_1051612(p0, p1, v22350, &v22351))) goto function_error_1143546;
+    int64_t local_1188601 = v22351;
+    (void)local_1188601;
+    if (local_1188601 != 0) {
     int64_t v22352;
-    if ((gubid_error = gubid_fn_1051426(p0, local_1185702, &v22352))) goto function_error_1143546;
-    local_1185702 = v22352;
-    (void)local_1185702;
+    if ((gubid_error = gubid_fn_1051396(p0, local_1188601, &v22352))) goto function_error_1143546;
+    int64_t local_1188617 = v22352;
+    (void)local_1188617;
+    if (0) goto loop_continue_22353;
+    if (0) goto loop_break_22353;
+    for (;;) {
+    loop_continue_22353: ;
+    if (local_1188617 == 0) break;
+    gubid_bytes v22354;
+    if ((gubid_error = gubid_fn_1051667(p0, local_1188617, &v22354))) goto function_error_1143546;
+    gubid_text v22355;
+    if ((gubid_error = gubid_fn_1184350(p2, v22354, &v22355))) goto function_error_1143546;
+    gubid_text local_1188646 = v22355;
+    (void)local_1188646;
+    gubid_bytes v22356;
+    if ((gubid_error = gubid_lib_3_fn_10(local_1188646, &v22356))) goto function_error_1143546;
+    int64_t v22357;
+    if ((gubid_error = gubid_fn_1044054(v22356, &v22357))) goto function_error_1143546;
+    (void)(v22357);
+    gubid_bytes v22358;
+    if ((gubid_error = gubid_fn_1051743(p0, local_1188617, &v22358))) goto function_error_1143546;
+    int64_t v22359;
+    if ((gubid_error = gubid_lib_4_fn_3(local_1188646, v22358, &v22359))) goto function_error_1143546;
+    (void)(v22359);
+    int64_t v22360;
+    if ((gubid_error = gubid_fn_1051426(p0, local_1188617, &v22360))) goto function_error_1143546;
+    local_1188617 = v22360;
+    (void)local_1188617;
     }
-    loop_break_22347: ;
+    loop_break_22353: ;
     } else {
     }
-    int64_t v22355;
-    if ((gubid_error = gubid_fn_1142933(local_1185532, ((gubid_text){(const unsigned char *)"\056", 1}), local_1185301, &v22355))) goto function_error_1143546;
-    int64_t local_1185757 = v22355;
-    (void)local_1185757;
-    if (local_1185757 != 0) {
+    gubid_bytes v22361;
+    if ((gubid_error = gubid_lib_3_fn_10(((gubid_text){(const unsigned char *)"", 0}), &v22361))) goto function_error_1143546;
+    gubid_bytes local_1188677 = v22361;
+    (void)local_1188677;
+    gubid_bytes v22362;
+    if ((gubid_error = gubid_fn_1044149(local_1188677, local_1188482, &v22362))) goto function_error_1143546;
+    local_1188677 = v22362;
+    (void)local_1188677;
+    gubid_bytes v22363;
+    if ((gubid_error = gubid_fn_1044149(local_1188677, ((gubid_text){(const unsigned char *)"\163\164\157\162\145\055\151\156\151\164", 10}), &v22363))) goto function_error_1143546;
+    local_1188677 = v22363;
+    (void)local_1188677;
+    gubid_bytes v22364;
+    if ((gubid_error = gubid_fn_1044149(local_1188677, local_1188478, &v22364))) goto function_error_1143546;
+    local_1188677 = v22364;
+    (void)local_1188677;
+    gubid_bytes v22365;
+    if ((gubid_error = gubid_lib_3_fn_10(((gubid_text){(const unsigned char *)"", 0}), &v22365))) goto function_error_1143546;
+    gubid_bytes local_1188704 = v22365;
+    (void)local_1188704;
+    gubid_bytes v22366;
+    if ((gubid_error = gubid_fn_1044149(local_1188704, local_1188482, &v22366))) goto function_error_1143546;
+    local_1188704 = v22366;
+    (void)local_1188704;
+    gubid_bytes v22367;
+    if ((gubid_error = gubid_fn_1044149(local_1188704, ((gubid_text){(const unsigned char *)"\147\162\141\160\150\055\141\160\160\154\171", 11}), &v22367))) goto function_error_1143546;
+    local_1188704 = v22367;
+    (void)local_1188704;
+    gubid_bytes v22368;
+    if ((gubid_error = gubid_fn_1044149(local_1188704, local_1188478, &v22368))) goto function_error_1143546;
+    local_1188704 = v22368;
+    (void)local_1188704;
     gubid_bytes v22369;
-    if ((gubid_error = gubid_lib_3_fn_10(((gubid_text){(const unsigned char *)"\163\164\157\162\145\055\151\156\151\164\040\146\141\151\154\145\144", 17}), &v22369))) goto function_error_1143546;
-    gubid_bytes v22386;
-    if ((gubid_error = gubid_fn_1143106(local_1185301, &v22386))) goto function_error_1143546;
-    int64_t v22387;
-    if ((gubid_error = gubid_fn_1143233(local_1185280, v22369, v22386, &v22387))) goto function_error_1143546;
-    (void)(v22387);
-    *result = INT64_C(0);
-    return 0;
+    if ((gubid_error = gubid_fn_1044149(local_1188704, local_1188547, &v22369))) goto function_error_1143546;
+    local_1188704 = v22369;
+    (void)local_1188704;
+    gubid_bytes v22370;
+    if ((gubid_error = gubid_lib_3_fn_10(((gubid_text){(const unsigned char *)"", 0}), &v22370))) goto function_error_1143546;
+    gubid_bytes local_1188738 = v22370;
+    (void)local_1188738;
+    gubid_bytes v22371;
+    if ((gubid_error = gubid_fn_1044149(local_1188738, local_1188482, &v22371))) goto function_error_1143546;
+    local_1188738 = v22371;
+    (void)local_1188738;
+    gubid_bytes v22372;
+    if ((gubid_error = gubid_fn_1044149(local_1188738, ((gubid_text){(const unsigned char *)"\142\165\151\154\144", 5}), &v22372))) goto function_error_1143546;
+    local_1188738 = v22372;
+    (void)local_1188738;
+    gubid_bytes v22373;
+    if ((gubid_error = gubid_fn_1044149(local_1188738, local_1188478, &v22373))) goto function_error_1143546;
+    local_1188738 = v22373;
+    (void)local_1188738;
+    gubid_bytes v22374;
+    if ((gubid_error = gubid_fn_1044149(local_1188738, ((gubid_text){(const unsigned char *)"\055\055\156\141\155\145", 6}), &v22374))) goto function_error_1143546;
+    local_1188738 = v22374;
+    (void)local_1188738;
+    gubid_bytes v22375;
+    if ((gubid_error = gubid_fn_1044149(local_1188738, ((gubid_text){(const unsigned char *)"\143\141\163\145", 4}), &v22375))) goto function_error_1143546;
+    local_1188738 = v22375;
+    (void)local_1188738;
+    gubid_bytes v22376;
+    if ((gubid_error = gubid_fn_1044149(local_1188738, ((gubid_text){(const unsigned char *)"\055\055\157\165\164\160\165\164", 8}), &v22376))) goto function_error_1143546;
+    local_1188738 = v22376;
+    (void)local_1188738;
+    gubid_text v22377;
+    if ((gubid_error = gubid_lib_3_fn_11(p2, &v22377))) goto function_error_1143546;
+    gubid_bytes v22378;
+    if ((gubid_error = gubid_fn_1044149(local_1188738, v22377, &v22378))) goto function_error_1143546;
+    local_1188738 = v22378;
+    (void)local_1188738;
+    gubid_bytes v22379;
+    if ((gubid_error = gubid_lib_3_fn_10(p3, &v22379))) goto function_error_1143546;
+    int64_t v22380;
+    if ((gubid_error = gubid_lib_3_fn_3(v22379, &v22380))) goto function_error_1143546;
+    if (v22380 != 0) {
+    gubid_bytes v22381;
+    if ((gubid_error = gubid_fn_1044149(local_1188738, ((gubid_text){(const unsigned char *)"\055\055\143\143", 4}), &v22381))) goto function_error_1143546;
+    local_1188738 = v22381;
+    (void)local_1188738;
+    gubid_bytes v22382;
+    if ((gubid_error = gubid_fn_1044149(local_1188738, p3, &v22382))) goto function_error_1143546;
+    local_1188738 = v22382;
+    (void)local_1188738;
     } else {
     }
-    int64_t v22388;
-    if ((gubid_error = gubid_fn_1142933(local_1185559, ((gubid_text){(const unsigned char *)"\056", 1}), local_1185301, &v22388))) goto function_error_1143546;
-    local_1185757 = v22388;
-    (void)local_1185757;
-    int64_t v22389 = (local_1185757 == 0);
-    if (v22389 != 0) {
-    int64_t v22390;
-    if ((gubid_error = gubid_fn_1142933(local_1185593, ((gubid_text){(const unsigned char *)"\056", 1}), local_1185301, &v22390))) goto function_error_1143546;
-    local_1185757 = v22390;
-    (void)local_1185757;
-    } else {
-    }
+    gubid_bytes v22383;
+    if ((gubid_error = gubid_lib_3_fn_10(((gubid_text){(const unsigned char *)"\154\151\142\162\141\162\151\145\163", 9}), &v22383))) goto function_error_1143546;
+    int64_t v22384;
+    if ((gubid_error = gubid_fn_1051612(p0, local_1188500, v22383, &v22384))) goto function_error_1143546;
+    int64_t local_1188831 = v22384;
+    (void)local_1188831;
+    if (local_1188831 != 0) {
+    int64_t v22385;
+    if ((gubid_error = gubid_fn_1051396(p0, local_1188831, &v22385))) goto function_error_1143546;
+    int64_t local_1188847 = v22385;
+    (void)local_1188847;
+    if (0) goto loop_continue_22386;
+    if (0) goto loop_break_22386;
+    for (;;) {
+    loop_continue_22386: ;
+    if (local_1188847 == 0) break;
+    gubid_bytes v22387;
+    if ((gubid_error = gubid_fn_1044149(local_1188738, ((gubid_text){(const unsigned char *)"\055\055\154\151\142\162\141\162\171", 9}), &v22387))) goto function_error_1143546;
+    local_1188738 = v22387;
+    (void)local_1188738;
+    gubid_bytes v22388;
+    if ((gubid_error = gubid_fn_1051743(p0, local_1188847, &v22388))) goto function_error_1143546;
+    gubid_text v22389;
+    if ((gubid_error = gubid_lib_3_fn_11(v22388, &v22389))) goto function_error_1143546;
+    gubid_bytes v22390;
+    if ((gubid_error = gubid_fn_1044149(local_1188738, v22389, &v22390))) goto function_error_1143546;
+    local_1188738 = v22390;
+    (void)local_1188738;
     int64_t v22391;
-    if ((gubid_error = gubid_lib_3_fn_3(local_1185290, &v22391))) goto function_error_1143546;
-    if (v22391 != 0) {
-    int64_t v22392 = (local_1185757 == 0);
-    if (v22392 != 0) {
-    gubid_bytes v22393;
-    if ((gubid_error = gubid_lib_3_fn_10(((gubid_text){(const unsigned char *)"\164\150\145\040\142\141\164\143\150\040\167\141\163\040\156\157\164\040\162\145\146\165\163\145\144", 25}), &v22393))) goto function_error_1143546;
-    gubid_bytes v22394;
-    if ((gubid_error = gubid_lib_3_fn_10(((gubid_text){(const unsigned char *)"", 0}), &v22394))) goto function_error_1143546;
-    int64_t v22395;
-    if ((gubid_error = gubid_fn_1143233(local_1185280, v22393, v22394, &v22395))) goto function_error_1143546;
-    (void)(v22395);
+    if ((gubid_error = gubid_fn_1051426(p0, local_1188847, &v22391))) goto function_error_1143546;
+    local_1188847 = v22391;
+    (void)local_1188847;
+    }
+    loop_break_22386: ;
+    } else {
+    }
+    int64_t v22394;
+    if ((gubid_error = gubid_fn_1142933(local_1188677, ((gubid_text){(const unsigned char *)"\056", 1}), local_1188467, &v22394))) goto function_error_1143546;
+    int64_t local_1188902 = v22394;
+    (void)local_1188902;
+    if (local_1188902 != 0) {
+    gubid_bytes v22408;
+    if ((gubid_error = gubid_lib_3_fn_10(((gubid_text){(const unsigned char *)"\163\164\157\162\145\055\151\156\151\164\040\146\141\151\154\145\144", 17}), &v22408))) goto function_error_1143546;
+    gubid_bytes v22425;
+    if ((gubid_error = gubid_fn_1143106(local_1188467, &v22425))) goto function_error_1143546;
+    int64_t v22426;
+    if ((gubid_error = gubid_fn_1143233(local_1188446, v22408, v22425, &v22426))) goto function_error_1143546;
+    (void)(v22426);
     *result = INT64_C(0);
     return 0;
     } else {
-    gubid_bytes v22396;
-    if ((gubid_error = gubid_fn_1143106(local_1185301, &v22396))) goto function_error_1143546;
-    gubid_bytes local_1185858 = v22396;
-    (void)local_1185858;
-    gubid_text v22397;
-    if ((gubid_error = gubid_lib_3_fn_11(local_1185290, &v22397))) goto function_error_1143546;
-    int64_t v22398;
-    if ((gubid_error = gubid_fn_1044358(local_1185858, v22397, &v22398))) goto function_error_1143546;
-    int64_t v22399 = (v22398 == 0);
-    if (v22399 != 0) {
-    gubid_bytes v22400;
-    if ((gubid_error = gubid_lib_3_fn_10(((gubid_text){(const unsigned char *)"\162\145\146\165\163\145\144\040\167\151\164\150\157\165\164\040\047", 17}), &v22400))) goto function_error_1143546;
-    gubid_bytes v22401;
-    if ((gubid_error = gubid_lib_3_fn_6(v22400, local_1185290, &v22401))) goto function_error_1143546;
-    gubid_bytes v22402;
-    if ((gubid_error = gubid_lib_3_fn_10(((gubid_text){(const unsigned char *)"\047", 1}), &v22402))) goto function_error_1143546;
-    gubid_bytes v22403;
-    if ((gubid_error = gubid_lib_3_fn_6(v22401, v22402, &v22403))) goto function_error_1143546;
-    int64_t v22404;
-    if ((gubid_error = gubid_fn_1143233(local_1185280, v22403, local_1185858, &v22404))) goto function_error_1143546;
-    (void)(v22404);
+    }
+    int64_t v22427;
+    if ((gubid_error = gubid_fn_1142933(local_1188704, ((gubid_text){(const unsigned char *)"\056", 1}), local_1188467, &v22427))) goto function_error_1143546;
+    local_1188902 = v22427;
+    (void)local_1188902;
+    int64_t v22428 = (local_1188902 == 0);
+    if (v22428 != 0) {
+    int64_t v22429;
+    if ((gubid_error = gubid_fn_1142933(local_1188738, ((gubid_text){(const unsigned char *)"\056", 1}), local_1188467, &v22429))) goto function_error_1143546;
+    local_1188902 = v22429;
+    (void)local_1188902;
+    } else {
+    }
+    int64_t v22430;
+    if ((gubid_error = gubid_lib_3_fn_3(local_1188456, &v22430))) goto function_error_1143546;
+    if (v22430 != 0) {
+    int64_t v22431 = (local_1188902 == 0);
+    if (v22431 != 0) {
+    gubid_bytes v22432;
+    if ((gubid_error = gubid_lib_3_fn_10(((gubid_text){(const unsigned char *)"\164\150\145\040\142\141\164\143\150\040\167\141\163\040\156\157\164\040\162\145\146\165\163\145\144", 25}), &v22432))) goto function_error_1143546;
+    gubid_bytes v22433;
+    if ((gubid_error = gubid_lib_3_fn_10(((gubid_text){(const unsigned char *)"", 0}), &v22433))) goto function_error_1143546;
+    int64_t v22434;
+    if ((gubid_error = gubid_fn_1143233(local_1188446, v22432, v22433, &v22434))) goto function_error_1143546;
+    (void)(v22434);
+    *result = INT64_C(0);
+    return 0;
+    } else {
+    gubid_bytes v22435;
+    if ((gubid_error = gubid_fn_1143106(local_1188467, &v22435))) goto function_error_1143546;
+    gubid_bytes local_1189003 = v22435;
+    (void)local_1189003;
+    gubid_text v22436;
+    if ((gubid_error = gubid_lib_3_fn_11(local_1188456, &v22436))) goto function_error_1143546;
+    int64_t v22437;
+    if ((gubid_error = gubid_fn_1044358(local_1189003, v22436, &v22437))) goto function_error_1143546;
+    int64_t v22438 = (v22437 == 0);
+    if (v22438 != 0) {
+    gubid_bytes v22439;
+    if ((gubid_error = gubid_lib_3_fn_10(((gubid_text){(const unsigned char *)"\162\145\146\165\163\145\144\040\167\151\164\150\157\165\164\040\047", 17}), &v22439))) goto function_error_1143546;
+    gubid_bytes v22440;
+    if ((gubid_error = gubid_lib_3_fn_6(v22439, local_1188456, &v22440))) goto function_error_1143546;
+    gubid_bytes v22441;
+    if ((gubid_error = gubid_lib_3_fn_10(((gubid_text){(const unsigned char *)"\047", 1}), &v22441))) goto function_error_1143546;
+    gubid_bytes v22442;
+    if ((gubid_error = gubid_lib_3_fn_6(v22440, v22441, &v22442))) goto function_error_1143546;
+    int64_t v22443;
+    if ((gubid_error = gubid_fn_1143233(local_1188446, v22442, local_1189003, &v22443))) goto function_error_1143546;
+    (void)(v22443);
     *result = INT64_C(0);
     return 0;
     } else {
@@ -64917,193 +64950,91 @@ static int64_t gubid_fn_1143546(int64_t p0, int64_t p1, gubid_bytes p2, gubid_te
     }
     } else {
     }
-    if (local_1185757 != 0) {
-    gubid_bytes v22405;
-    if ((gubid_error = gubid_lib_3_fn_10(((gubid_text){(const unsigned char *)"\164\150\145\040\142\141\164\143\150\040", 10}), &v22405))) goto function_error_1143546;
-    gubid_bytes v22406;
-    if ((gubid_error = gubid_lib_3_fn_10(local_1185381, &v22406))) goto function_error_1143546;
-    gubid_bytes v22407;
-    if ((gubid_error = gubid_lib_3_fn_6(v22405, v22406, &v22407))) goto function_error_1143546;
-    gubid_bytes v22408;
-    if ((gubid_error = gubid_lib_3_fn_10(((gubid_text){(const unsigned char *)"\040\157\162\040\151\164\163\040\142\165\151\154\144\040\167\141\163\040\162\145\146\165\163\145\144", 25}), &v22408))) goto function_error_1143546;
-    gubid_bytes v22409;
-    if ((gubid_error = gubid_lib_3_fn_6(v22407, v22408, &v22409))) goto function_error_1143546;
-    gubid_bytes v22410;
-    if ((gubid_error = gubid_fn_1143106(local_1185301, &v22410))) goto function_error_1143546;
-    int64_t v22411;
-    if ((gubid_error = gubid_fn_1143233(local_1185280, v22409, v22410, &v22411))) goto function_error_1143546;
-    (void)(v22411);
-    *result = INT64_C(0);
-    return 0;
-    } else {
-    }
-    gubid_bytes v22412;
-    if ((gubid_error = gubid_lib_3_fn_10(((gubid_text){(const unsigned char *)"\057\164\145\163\164\055\166\145\162\163\151\157\156\163\057\143\141\163\145", 19}), &v22412))) goto function_error_1143546;
-    gubid_bytes v22413;
-    if ((gubid_error = gubid_lib_3_fn_6(p2, v22412, &v22413))) goto function_error_1143546;
-    gubid_bytes local_1185962 = v22413;
-    (void)local_1185962;
-    gubid_text v22414;
-    if ((gubid_error = gubid_lib_84_fn_9(((gubid_text){(const unsigned char *)"\117\123", 2}), &v22414))) goto function_error_1143546;
-    gubid_bytes v22415;
-    if ((gubid_error = gubid_lib_3_fn_10(v22414, &v22415))) goto function_error_1143546;
-    gubid_bytes v22416;
-    if ((gubid_error = gubid_lib_3_fn_10(((gubid_text){(const unsigned char *)"\127\151\156\144\157\167\163\137\116\124", 10}), &v22416))) goto function_error_1143546;
-    int64_t v22417;
-    if ((gubid_error = gubid_lib_3_fn_8(v22415, v22416, &v22417))) goto function_error_1143546;
-    if (v22417 != 0) {
-    gubid_bytes v22418;
-    if ((gubid_error = gubid_lib_3_fn_10(((gubid_text){(const unsigned char *)"\056\145\170\145", 4}), &v22418))) goto function_error_1143546;
-    gubid_bytes v22419;
-    if ((gubid_error = gubid_lib_3_fn_6(local_1185962, v22418, &v22419))) goto function_error_1143546;
-    local_1185962 = v22419;
-    (void)local_1185962;
-    } else {
-    }
-    gubid_bytes v22420;
-    if ((gubid_error = gubid_lib_3_fn_10(((gubid_text){(const unsigned char *)"", 0}), &v22420))) goto function_error_1143546;
-    gubid_bytes local_1186000 = v22420;
-    (void)local_1186000;
-    gubid_text v22421;
-    if ((gubid_error = gubid_lib_3_fn_11(local_1185962, &v22421))) goto function_error_1143546;
-    gubid_bytes v22422;
-    if ((gubid_error = gubid_fn_1044149(local_1186000, v22421, &v22422))) goto function_error_1143546;
-    local_1186000 = v22422;
-    (void)local_1186000;
-    gubid_bytes v22423;
-    if ((gubid_error = gubid_lib_3_fn_10(((gubid_text){(const unsigned char *)"\141\162\147\165\155\145\156\164\163", 9}), &v22423))) goto function_error_1143546;
-    int64_t v22424;
-    if ((gubid_error = gubid_fn_1051612(p0, p1, v22423, &v22424))) goto function_error_1143546;
-    int64_t local_1186023 = v22424;
-    (void)local_1186023;
-    if (local_1186023 != 0) {
-    int64_t v22425;
-    if ((gubid_error = gubid_fn_1051396(p0, local_1186023, &v22425))) goto function_error_1143546;
-    int64_t local_1186039 = v22425;
-    (void)local_1186039;
-    if (0) goto loop_continue_22426;
-    if (0) goto loop_break_22426;
-    for (;;) {
-    loop_continue_22426: ;
-    if (local_1186039 == 0) break;
-    gubid_bytes v22427;
-    if ((gubid_error = gubid_fn_1051743(p0, local_1186039, &v22427))) goto function_error_1143546;
-    gubid_text v22428;
-    if ((gubid_error = gubid_lib_3_fn_11(v22427, &v22428))) goto function_error_1143546;
-    gubid_bytes v22429;
-    if ((gubid_error = gubid_fn_1044149(local_1186000, v22428, &v22429))) goto function_error_1143546;
-    local_1186000 = v22429;
-    (void)local_1186000;
-    int64_t v22430;
-    if ((gubid_error = gubid_fn_1051426(p0, local_1186039, &v22430))) goto function_error_1143546;
-    local_1186039 = v22430;
-    (void)local_1186039;
-    }
-    loop_break_22426: ;
-    } else {
-    }
-    int64_t local_1186080 = (-INT64_C(1));
-    (void)local_1186080;
-    {
-    int64_t statement_previous_error_22431 = 0; int statement_flow_22431 = 0;
-    if (0) goto statement_catch_22431;
-    if (0) goto statement_catch_error_22431;
-    if (0) goto statement_finish_22431;
-    if (0) goto statement_finally_error_22431;
-    {
-    gubid_text v22432;
-    if ((gubid_error = gubid_lib_3_fn_11(p2, &v22432))) goto statement_catch_22431;
-    int64_t v22433;
-    if ((gubid_error = gubid_lib_84_fn_25(local_1186000, v22432, local_1185301, ((gubid_text){(const unsigned char *)"\163\164\144\151\156\056\164\170\164", 9}), &v22433))) goto statement_catch_22431;
-    local_1186080 = v22433;
-    (void)local_1186080;
-    }
-    goto statement_finish_22431;
-    statement_catch_22431: ;
-    if (gubid_is_a(gubid_error, INT64_C(6))) {
-    gubid_error = 0;
-    {
-    }
-    goto statement_finish_22431;
-    }
-    statement_catch_error_22431: ;
-    statement_previous_error_22431 = gubid_error; gubid_error = 0;
-    statement_finish_22431: ;
-    {
-    }
-    statement_finally_error_22431: ;
-    if (gubid_error) goto function_error_1143546;
-    if (statement_previous_error_22431) { gubid_error = statement_previous_error_22431; goto function_error_1143546; }
-    (void)statement_flow_22431;
-    }
-    int64_t local_1186107 = INT64_C(0);
-    (void)local_1186107;
-    gubid_bytes v22434;
-    if ((gubid_error = gubid_lib_3_fn_10(((gubid_text){(const unsigned char *)"\163\164\141\164\165\163", 6}), &v22434))) goto function_error_1143546;
-    int64_t v22435;
-    if ((gubid_error = gubid_fn_1051612(p0, p1, v22434, &v22435))) goto function_error_1143546;
-    int64_t local_1186120 = v22435;
-    (void)local_1186120;
-    if (local_1186120 != 0) {
-    int64_t v22436;
-    if ((gubid_error = gubid_fn_1052163(p0, local_1186120, &v22436))) goto function_error_1143546;
-    local_1186107 = v22436;
-    (void)local_1186107;
-    } else {
-    }
-    gubid_bytes v22437;
-    if ((gubid_error = gubid_fn_1143106(local_1185301, &v22437))) goto function_error_1143546;
-    gubid_bytes local_1186141 = v22437;
-    (void)local_1186141;
-    gubid_bytes v22438;
-    if ((gubid_error = gubid_fn_1143297(p0, p1, ((gubid_text){(const unsigned char *)"\157\165\164\160\165\164", 6}), &v22438))) goto function_error_1143546;
-    gubid_bytes local_1186151 = v22438;
-    (void)local_1186151;
-    int64_t v22439;
-    if ((gubid_error = gubid_lib_3_fn_8(local_1186141, local_1186151, &v22439))) goto function_error_1143546;
-    int64_t v22440 = (v22439 == 0);
-    if (v22440 != 0) {
-    gubid_bytes v22441;
-    if ((gubid_error = gubid_lib_3_fn_10(((gubid_text){(const unsigned char *)"\145\170\160\145\143\164\145\144\040\157\165\164\160\165\164\040\047", 17}), &v22441))) goto function_error_1143546;
-    gubid_bytes v22442;
-    if ((gubid_error = gubid_lib_3_fn_6(v22441, local_1186151, &v22442))) goto function_error_1143546;
-    gubid_bytes v22443;
-    if ((gubid_error = gubid_lib_3_fn_10(((gubid_text){(const unsigned char *)"\047\040\142\165\164\040\147\157\164", 9}), &v22443))) goto function_error_1143546;
+    if (local_1188902 != 0) {
     gubid_bytes v22444;
-    if ((gubid_error = gubid_lib_3_fn_6(v22442, v22443, &v22444))) goto function_error_1143546;
-    int64_t v22445;
-    if ((gubid_error = gubid_fn_1143233(local_1185280, v22444, local_1186141, &v22445))) goto function_error_1143546;
-    (void)(v22445);
+    if ((gubid_error = gubid_lib_3_fn_10(((gubid_text){(const unsigned char *)"\164\150\145\040\142\141\164\143\150\040", 10}), &v22444))) goto function_error_1143546;
+    gubid_bytes v22445;
+    if ((gubid_error = gubid_lib_3_fn_10(local_1188547, &v22445))) goto function_error_1143546;
+    gubid_bytes v22446;
+    if ((gubid_error = gubid_lib_3_fn_6(v22444, v22445, &v22446))) goto function_error_1143546;
+    gubid_bytes v22447;
+    if ((gubid_error = gubid_lib_3_fn_10(((gubid_text){(const unsigned char *)"\040\157\162\040\151\164\163\040\142\165\151\154\144\040\167\141\163\040\162\145\146\165\163\145\144", 25}), &v22447))) goto function_error_1143546;
+    gubid_bytes v22448;
+    if ((gubid_error = gubid_lib_3_fn_6(v22446, v22447, &v22448))) goto function_error_1143546;
+    gubid_bytes v22449;
+    if ((gubid_error = gubid_fn_1143106(local_1188467, &v22449))) goto function_error_1143546;
+    int64_t v22450;
+    if ((gubid_error = gubid_fn_1143233(local_1188446, v22448, v22449, &v22450))) goto function_error_1143546;
+    (void)(v22450);
     *result = INT64_C(0);
     return 0;
     } else {
     }
-    int64_t v22446 = (local_1186080 == local_1186107);
-    int64_t v22447 = (v22446 == 0);
-    if (v22447 != 0) {
-    gubid_bytes v22448;
-    if ((gubid_error = gubid_lib_3_fn_10(((gubid_text){(const unsigned char *)"\145\170\160\145\143\164\145\144\040\163\164\141\164\165\163\040", 16}), &v22448))) goto function_error_1143546;
-    gubid_text v22449;
-    if ((gubid_error = gubid_lib_84_fn_6(local_1186107, &v22449))) goto function_error_1143546;
-    gubid_bytes v22450;
-    if ((gubid_error = gubid_lib_3_fn_10(v22449, &v22450))) goto function_error_1143546;
     gubid_bytes v22451;
-    if ((gubid_error = gubid_lib_3_fn_6(v22448, v22450, &v22451))) goto function_error_1143546;
+    if ((gubid_error = gubid_lib_3_fn_10(((gubid_text){(const unsigned char *)"\057\164\145\163\164\055\166\145\162\163\151\157\156\163\057\143\141\163\145", 19}), &v22451))) goto function_error_1143546;
     gubid_bytes v22452;
-    if ((gubid_error = gubid_lib_3_fn_10(((gubid_text){(const unsigned char *)"\040\142\165\164\040\147\157\164\040", 9}), &v22452))) goto function_error_1143546;
-    gubid_bytes v22453;
-    if ((gubid_error = gubid_lib_3_fn_6(v22451, v22452, &v22453))) goto function_error_1143546;
-    gubid_text v22454;
-    if ((gubid_error = gubid_lib_84_fn_6(local_1186080, &v22454))) goto function_error_1143546;
+    if ((gubid_error = gubid_lib_3_fn_6(p2, v22451, &v22452))) goto function_error_1143546;
+    gubid_bytes local_1189107 = v22452;
+    (void)local_1189107;
+    gubid_text v22453;
+    if ((gubid_error = gubid_lib_84_fn_9(((gubid_text){(const unsigned char *)"\117\123", 2}), &v22453))) goto function_error_1143546;
+    gubid_bytes v22454;
+    if ((gubid_error = gubid_lib_3_fn_10(v22453, &v22454))) goto function_error_1143546;
     gubid_bytes v22455;
-    if ((gubid_error = gubid_lib_3_fn_10(v22454, &v22455))) goto function_error_1143546;
-    gubid_bytes v22456;
-    if ((gubid_error = gubid_lib_3_fn_6(v22453, v22455, &v22456))) goto function_error_1143546;
-    int64_t v22457;
-    if ((gubid_error = gubid_fn_1143233(local_1185280, v22456, local_1186141, &v22457))) goto function_error_1143546;
-    (void)(v22457);
+    if ((gubid_error = gubid_lib_3_fn_10(((gubid_text){(const unsigned char *)"\127\151\156\144\157\167\163\137\116\124", 10}), &v22455))) goto function_error_1143546;
+    int64_t v22456;
+    if ((gubid_error = gubid_lib_3_fn_8(v22454, v22455, &v22456))) goto function_error_1143546;
+    if (v22456 != 0) {
+    gubid_bytes v22457;
+    if ((gubid_error = gubid_lib_3_fn_10(((gubid_text){(const unsigned char *)"\056\145\170\145", 4}), &v22457))) goto function_error_1143546;
+    gubid_bytes v22458;
+    if ((gubid_error = gubid_lib_3_fn_6(local_1189107, v22457, &v22458))) goto function_error_1143546;
+    local_1189107 = v22458;
+    (void)local_1189107;
+    } else {
+    }
+    int64_t v22530;
+    if ((gubid_error = gubid_fn_1187934(p0, p1, local_1188446, local_1189107, p2, local_1188467, &v22530))) goto function_error_1143546;
+    int64_t v22531 = (v22530 == 0);
+    if (v22531 != 0) {
     *result = INT64_C(0);
     return 0;
+    } else {
+    }
+    gubid_bytes v22532;
+    if ((gubid_error = gubid_lib_3_fn_10(((gubid_text){(const unsigned char *)"\164\150\145\156", 4}), &v22532))) goto function_error_1143546;
+    int64_t v22533;
+    if ((gubid_error = gubid_fn_1051612(p0, p1, v22532, &v22533))) goto function_error_1143546;
+    int64_t local_1189180 = v22533;
+    (void)local_1189180;
+    if (local_1189180 != 0) {
+    int64_t v22534;
+    if ((gubid_error = gubid_fn_1051396(p0, local_1189180, &v22534))) goto function_error_1143546;
+    int64_t local_1189196 = v22534;
+    (void)local_1189196;
+    if (0) goto loop_continue_22535;
+    if (0) goto loop_break_22535;
+    for (;;) {
+    loop_continue_22535: ;
+    if (local_1189196 == 0) break;
+    gubid_bytes v22536;
+    if ((gubid_error = gubid_lib_3_fn_10(((gubid_text){(const unsigned char *)"\040\050\141\040\154\141\164\145\162\040\162\165\156\051", 14}), &v22536))) goto function_error_1143546;
+    gubid_bytes v22537;
+    if ((gubid_error = gubid_lib_3_fn_6(local_1188446, v22536, &v22537))) goto function_error_1143546;
+    int64_t v22538;
+    if ((gubid_error = gubid_fn_1187934(p0, local_1189196, v22537, local_1189107, p2, local_1188467, &v22538))) goto function_error_1143546;
+    int64_t v22539 = (v22538 == 0);
+    if (v22539 != 0) {
+    *result = INT64_C(0);
+    return 0;
+    } else {
+    }
+    int64_t v22540;
+    if ((gubid_error = gubid_fn_1051426(p0, local_1189196, &v22540))) goto function_error_1143546;
+    local_1189196 = v22540;
+    (void)local_1189196;
+    }
+    loop_break_22535: ;
     } else {
     }
     *result = INT64_C(1);
@@ -65285,15 +65216,15 @@ static int64_t gubid_fn_1144227(int64_t *result) {
     if (local_1144563 == 0) break;
     int64_t v22144 = (local_1144517 != 0);
     if (v22144) {
-    int64_t v22249;
-    if ((gubid_error = gubid_fn_1143366(local_1144412, local_1144563, &v22249))) goto function_error_1144227;
-    v22144 = (v22249 != 0);
+    int64_t v22292;
+    if ((gubid_error = gubid_fn_1143366(local_1144412, local_1144563, &v22292))) goto function_error_1144227;
+    v22144 = (v22292 != 0);
     }
     local_1144517 = v22144;
     (void)local_1144517;
-    int64_t v22250;
-    if ((gubid_error = gubid_fn_1051426(local_1144412, local_1144563, &v22250))) goto function_error_1144227;
-    local_1144563 = v22250;
+    int64_t v22293;
+    if ((gubid_error = gubid_fn_1051426(local_1144412, local_1144563, &v22293))) goto function_error_1144227;
+    local_1144563 = v22293;
     (void)local_1144563;
     }
     loop_break_22143: ;
@@ -65301,115 +65232,115 @@ static int64_t gubid_fn_1144227(int64_t *result) {
     }
     } else {
     }
-    int64_t v22251 = (local_1144517 == 0);
-    if (v22251 != 0) {
-    int64_t v22252;
-    if ((gubid_error = gubid_lib_84_fn_4(((gubid_text){(const unsigned char *)"\105\162\162\157\162\072\040\145\170\160\145\143\164\145\144\040\173\042\143\141\163\145\163\042\072\040\133\056\056\056\135\175\054\040\145\141\143\150\040\167\151\164\150\040\042\156\141\155\145\042\054\040\042\142\141\164\143\150\042\040\141\156\144\040\042\157\165\164\160\165\164\042\040\157\162\040\042\162\145\146\165\163\145\144\042\012", 86}), &v22252))) goto function_error_1144227;
-    (void)(v22252);
+    int64_t v22294 = (local_1144517 == 0);
+    if (v22294 != 0) {
+    int64_t v22295;
+    if ((gubid_error = gubid_lib_84_fn_4(((gubid_text){(const unsigned char *)"\105\162\162\157\162\072\040\145\170\160\145\143\164\145\144\040\173\042\143\141\163\145\163\042\072\040\133\056\056\056\135\175\054\040\145\141\143\150\040\167\151\164\150\040\042\156\141\155\145\042\054\040\042\142\141\164\143\150\042\040\141\156\144\040\042\157\165\164\160\165\164\042\040\157\162\040\042\162\145\146\165\163\145\144\042\012", 86}), &v22295))) goto function_error_1144227;
+    (void)(v22295);
     *result = INT64_C(2);
     return 0;
     } else {
     }
-    gubid_bytes v22269;
-    if ((gubid_error = gubid_fn_1142973(local_1144243, &v22269))) goto function_error_1144227;
-    gubid_bytes v22270;
-    if ((gubid_error = gubid_lib_3_fn_10(((gubid_text){(const unsigned char *)"\057\164\145\163\164\055\162\165\156\163\057", 11}), &v22270))) goto function_error_1144227;
-    gubid_bytes v22271;
-    if ((gubid_error = gubid_lib_3_fn_6(v22269, v22270, &v22271))) goto function_error_1144227;
-    int64_t v22272;
-    if ((gubid_error = gubid_lib_84_fn_10(&v22272))) goto function_error_1144227;
-    gubid_text v22273;
-    if ((gubid_error = gubid_lib_84_fn_6(v22272, &v22273))) goto function_error_1144227;
-    gubid_bytes v22274;
-    if ((gubid_error = gubid_lib_3_fn_10(v22273, &v22274))) goto function_error_1144227;
-    gubid_bytes v22275;
-    if ((gubid_error = gubid_lib_3_fn_6(v22271, v22274, &v22275))) goto function_error_1144227;
-    gubid_bytes local_1144643 = v22275;
+    gubid_bytes v22312;
+    if ((gubid_error = gubid_fn_1142973(local_1144243, &v22312))) goto function_error_1144227;
+    gubid_bytes v22313;
+    if ((gubid_error = gubid_lib_3_fn_10(((gubid_text){(const unsigned char *)"\057\164\145\163\164\055\162\165\156\163\057", 11}), &v22313))) goto function_error_1144227;
+    gubid_bytes v22314;
+    if ((gubid_error = gubid_lib_3_fn_6(v22312, v22313, &v22314))) goto function_error_1144227;
+    int64_t v22315;
+    if ((gubid_error = gubid_lib_84_fn_10(&v22315))) goto function_error_1144227;
+    gubid_text v22316;
+    if ((gubid_error = gubid_lib_84_fn_6(v22315, &v22316))) goto function_error_1144227;
+    gubid_bytes v22317;
+    if ((gubid_error = gubid_lib_3_fn_10(v22316, &v22317))) goto function_error_1144227;
+    gubid_bytes v22318;
+    if ((gubid_error = gubid_lib_3_fn_6(v22314, v22317, &v22318))) goto function_error_1144227;
+    gubid_bytes local_1144643 = v22318;
     (void)local_1144643;
     int64_t local_1144646 = INT64_C(0);
     (void)local_1144646;
     int64_t local_1144649 = INT64_C(0);
     (void)local_1144649;
-    int64_t v22276;
-    if ((gubid_error = gubid_fn_1051396(local_1144412, local_1144478, &v22276))) goto function_error_1144227;
-    int64_t local_1144657 = v22276;
+    int64_t v22319;
+    if ((gubid_error = gubid_fn_1051396(local_1144412, local_1144478, &v22319))) goto function_error_1144227;
+    int64_t local_1144657 = v22319;
     (void)local_1144657;
-    if (0) goto loop_continue_22277;
-    if (0) goto loop_break_22277;
+    if (0) goto loop_continue_22320;
+    if (0) goto loop_break_22320;
     for (;;) {
-    loop_continue_22277: ;
+    loop_continue_22320: ;
     if (local_1144657 == 0) break;
-    int64_t v22278;
-    if ((gubid_error = gubid_add(local_1144646, INT64_C(1), &v22278))) goto function_error_1144227;
-    local_1144646 = v22278;
+    int64_t v22321;
+    if ((gubid_error = gubid_add(local_1144646, INT64_C(1), &v22321))) goto function_error_1144227;
+    local_1144646 = v22321;
     (void)local_1144646;
-    gubid_bytes v22458;
-    if ((gubid_error = gubid_lib_3_fn_10(((gubid_text){(const unsigned char *)"\057", 1}), &v22458))) goto function_error_1144227;
-    gubid_bytes v22459;
-    if ((gubid_error = gubid_lib_3_fn_6(local_1144643, v22458, &v22459))) goto function_error_1144227;
-    gubid_text v22460;
-    if ((gubid_error = gubid_lib_84_fn_6(local_1144646, &v22460))) goto function_error_1144227;
-    gubid_bytes v22461;
-    if ((gubid_error = gubid_lib_3_fn_10(v22460, &v22461))) goto function_error_1144227;
-    gubid_bytes v22462;
-    if ((gubid_error = gubid_lib_3_fn_6(v22459, v22461, &v22462))) goto function_error_1144227;
-    int64_t v22463;
-    if ((gubid_error = gubid_fn_1143546(local_1144412, local_1144657, v22462, local_1144246, &v22463))) goto function_error_1144227;
-    int64_t local_1144711 = v22463;
+    gubid_bytes v22541;
+    if ((gubid_error = gubid_lib_3_fn_10(((gubid_text){(const unsigned char *)"\057", 1}), &v22541))) goto function_error_1144227;
+    gubid_bytes v22542;
+    if ((gubid_error = gubid_lib_3_fn_6(local_1144643, v22541, &v22542))) goto function_error_1144227;
+    gubid_text v22543;
+    if ((gubid_error = gubid_lib_84_fn_6(local_1144646, &v22543))) goto function_error_1144227;
+    gubid_bytes v22544;
+    if ((gubid_error = gubid_lib_3_fn_10(v22543, &v22544))) goto function_error_1144227;
+    gubid_bytes v22545;
+    if ((gubid_error = gubid_lib_3_fn_6(v22542, v22544, &v22545))) goto function_error_1144227;
+    int64_t v22546;
+    if ((gubid_error = gubid_fn_1143546(local_1144412, local_1144657, v22545, local_1144246, &v22546))) goto function_error_1144227;
+    int64_t local_1144711 = v22546;
     (void)local_1144711;
     if (local_1144711 != 0) {
-    gubid_bytes v22464;
-    if ((gubid_error = gubid_lib_3_fn_10(((gubid_text){(const unsigned char *)"\157\153\040", 3}), &v22464))) goto function_error_1144227;
-    gubid_bytes v22465;
-    if ((gubid_error = gubid_fn_1143297(local_1144412, local_1144657, ((gubid_text){(const unsigned char *)"\156\141\155\145", 4}), &v22465))) goto function_error_1144227;
-    gubid_bytes v22466;
-    if ((gubid_error = gubid_lib_3_fn_6(v22464, v22465, &v22466))) goto function_error_1144227;
-    gubid_bytes v22467;
-    if ((gubid_error = gubid_lib_3_fn_10(((gubid_text){(const unsigned char *)"\012", 1}), &v22467))) goto function_error_1144227;
-    gubid_bytes v22468;
-    if ((gubid_error = gubid_lib_3_fn_6(v22466, v22467, &v22468))) goto function_error_1144227;
-    int64_t v22469;
-    if ((gubid_error = gubid_fn_1142910(v22468, &v22469))) goto function_error_1144227;
-    (void)(v22469);
+    gubid_bytes v22547;
+    if ((gubid_error = gubid_lib_3_fn_10(((gubid_text){(const unsigned char *)"\157\153\040", 3}), &v22547))) goto function_error_1144227;
+    gubid_bytes v22548;
+    if ((gubid_error = gubid_fn_1143297(local_1144412, local_1144657, ((gubid_text){(const unsigned char *)"\156\141\155\145", 4}), &v22548))) goto function_error_1144227;
+    gubid_bytes v22549;
+    if ((gubid_error = gubid_lib_3_fn_6(v22547, v22548, &v22549))) goto function_error_1144227;
+    gubid_bytes v22550;
+    if ((gubid_error = gubid_lib_3_fn_10(((gubid_text){(const unsigned char *)"\012", 1}), &v22550))) goto function_error_1144227;
+    gubid_bytes v22551;
+    if ((gubid_error = gubid_lib_3_fn_6(v22549, v22550, &v22551))) goto function_error_1144227;
+    int64_t v22552;
+    if ((gubid_error = gubid_fn_1142910(v22551, &v22552))) goto function_error_1144227;
+    (void)(v22552);
     } else {
-    int64_t v22470;
-    if ((gubid_error = gubid_add(local_1144649, INT64_C(1), &v22470))) goto function_error_1144227;
-    local_1144649 = v22470;
+    int64_t v22553;
+    if ((gubid_error = gubid_add(local_1144649, INT64_C(1), &v22553))) goto function_error_1144227;
+    local_1144649 = v22553;
     (void)local_1144649;
     }
-    int64_t v22471;
-    if ((gubid_error = gubid_fn_1051426(local_1144412, local_1144657, &v22471))) goto function_error_1144227;
-    local_1144657 = v22471;
+    int64_t v22554;
+    if ((gubid_error = gubid_fn_1051426(local_1144412, local_1144657, &v22554))) goto function_error_1144227;
+    local_1144657 = v22554;
     (void)local_1144657;
     }
-    loop_break_22277: ;
-    gubid_text v22472;
-    if ((gubid_error = gubid_lib_84_fn_6(local_1144646, &v22472))) goto function_error_1144227;
-    gubid_bytes v22473;
-    if ((gubid_error = gubid_lib_3_fn_10(v22472, &v22473))) goto function_error_1144227;
-    gubid_bytes v22474;
-    if ((gubid_error = gubid_lib_3_fn_10(((gubid_text){(const unsigned char *)"\040\143\141\163\145\163\054\040", 8}), &v22474))) goto function_error_1144227;
-    gubid_bytes v22475;
-    if ((gubid_error = gubid_lib_3_fn_6(v22473, v22474, &v22475))) goto function_error_1144227;
-    gubid_text v22476;
-    if ((gubid_error = gubid_lib_84_fn_6(local_1144649, &v22476))) goto function_error_1144227;
-    gubid_bytes v22477;
-    if ((gubid_error = gubid_lib_3_fn_10(v22476, &v22477))) goto function_error_1144227;
-    gubid_bytes v22478;
-    if ((gubid_error = gubid_lib_3_fn_6(v22475, v22477, &v22478))) goto function_error_1144227;
-    gubid_bytes v22479;
-    if ((gubid_error = gubid_lib_3_fn_10(((gubid_text){(const unsigned char *)"\040\146\141\151\154\145\144\073\040\146\151\154\145\163\040\151\156\040", 18}), &v22479))) goto function_error_1144227;
-    gubid_bytes v22480;
-    if ((gubid_error = gubid_lib_3_fn_6(v22478, v22479, &v22480))) goto function_error_1144227;
-    gubid_bytes v22481;
-    if ((gubid_error = gubid_lib_3_fn_6(v22480, local_1144643, &v22481))) goto function_error_1144227;
-    gubid_bytes v22482;
-    if ((gubid_error = gubid_lib_3_fn_10(((gubid_text){(const unsigned char *)"\012", 1}), &v22482))) goto function_error_1144227;
-    gubid_bytes v22483;
-    if ((gubid_error = gubid_lib_3_fn_6(v22481, v22482, &v22483))) goto function_error_1144227;
-    int64_t v22484;
-    if ((gubid_error = gubid_fn_1142910(v22483, &v22484))) goto function_error_1144227;
-    (void)(v22484);
+    loop_break_22320: ;
+    gubid_text v22555;
+    if ((gubid_error = gubid_lib_84_fn_6(local_1144646, &v22555))) goto function_error_1144227;
+    gubid_bytes v22556;
+    if ((gubid_error = gubid_lib_3_fn_10(v22555, &v22556))) goto function_error_1144227;
+    gubid_bytes v22557;
+    if ((gubid_error = gubid_lib_3_fn_10(((gubid_text){(const unsigned char *)"\040\143\141\163\145\163\054\040", 8}), &v22557))) goto function_error_1144227;
+    gubid_bytes v22558;
+    if ((gubid_error = gubid_lib_3_fn_6(v22556, v22557, &v22558))) goto function_error_1144227;
+    gubid_text v22559;
+    if ((gubid_error = gubid_lib_84_fn_6(local_1144649, &v22559))) goto function_error_1144227;
+    gubid_bytes v22560;
+    if ((gubid_error = gubid_lib_3_fn_10(v22559, &v22560))) goto function_error_1144227;
+    gubid_bytes v22561;
+    if ((gubid_error = gubid_lib_3_fn_6(v22558, v22560, &v22561))) goto function_error_1144227;
+    gubid_bytes v22562;
+    if ((gubid_error = gubid_lib_3_fn_10(((gubid_text){(const unsigned char *)"\040\146\141\151\154\145\144\073\040\146\151\154\145\163\040\151\156\040", 18}), &v22562))) goto function_error_1144227;
+    gubid_bytes v22563;
+    if ((gubid_error = gubid_lib_3_fn_6(v22561, v22562, &v22563))) goto function_error_1144227;
+    gubid_bytes v22564;
+    if ((gubid_error = gubid_lib_3_fn_6(v22563, local_1144643, &v22564))) goto function_error_1144227;
+    gubid_bytes v22565;
+    if ((gubid_error = gubid_lib_3_fn_10(((gubid_text){(const unsigned char *)"\012", 1}), &v22565))) goto function_error_1144227;
+    gubid_bytes v22566;
+    if ((gubid_error = gubid_lib_3_fn_6(v22564, v22565, &v22566))) goto function_error_1144227;
+    int64_t v22567;
+    if ((gubid_error = gubid_fn_1142910(v22566, &v22567))) goto function_error_1144227;
+    (void)(v22567);
     int64_t local_1144813 = INT64_C(0);
     (void)local_1144813;
     if (local_1144649 != 0) {
@@ -65611,9 +65542,9 @@ static int64_t gubid_fn_1144829(int64_t *result) {
     int64_t v22093;
     if ((gubid_error = gubid_lib_3_fn_8(local_1144862, v22092, &v22093))) goto function_error_1144829;
     if (v22093 != 0) {
-    int64_t v22485;
-    if ((gubid_error = gubid_fn_1144227(&v22485))) goto function_error_1144829;
-    local_1144841 = v22485;
+    int64_t v22568;
+    if ((gubid_error = gubid_fn_1144227(&v22568))) goto function_error_1144829;
+    local_1144841 = v22568;
     (void)local_1144841;
     local_1144844 = INT64_C(1);
     (void)local_1144844;
@@ -65621,11 +65552,11 @@ static int64_t gubid_fn_1144829(int64_t *result) {
     }
     } else {
     }
-    int64_t v22486 = (local_1144844 == 0);
-    if (v22486 != 0) {
-    int64_t v22487;
-    if ((gubid_error = gubid_lib_84_fn_4(((gubid_text){(const unsigned char *)"\165\163\141\147\145\072\040\147\165\142\151\144\040\163\164\157\162\145\055\151\156\151\164\040\104\111\122\105\103\124\117\122\131\012\040\040\040\040\040\040\040\147\165\142\151\144\040\143\150\145\143\153\040\104\111\122\105\103\124\117\122\131\012\040\040\040\040\040\040\040\147\165\142\151\144\040\143\157\155\160\151\154\145\040\104\111\122\105\103\124\117\122\131\040\117\125\124\120\125\124\056\143\040\133\110\105\101\104\105\122\056\150\135\012\040\040\040\040\040\040\040\147\165\142\151\144\040\142\165\151\154\144\040\104\111\122\105\103\124\117\122\131\040\055\055\156\141\155\145\040\116\101\115\105\040\133\055\055\154\151\142\162\141\162\171\040\115\101\116\111\106\105\123\124\135\040\133\055\055\157\165\164\160\165\164\040\122\117\117\124\135\040\133\055\055\143\143\040\103\103\135\012\040\040\040\040\040\040\040\147\165\142\151\144\040\154\151\142\162\141\162\171\055\142\165\151\154\144\040\104\111\122\105\103\124\117\122\131\040\055\055\156\141\155\145\040\116\101\115\105\040\133\055\055\154\151\156\153\040\163\164\141\164\151\143\174\163\150\141\162\145\144\135\040\133\055\055\154\151\142\162\141\162\171\040\115\101\116\111\106\105\123\124\135\012\040\040\040\040\040\040\040\040\040\040\040\040\040\040\040\040\040\040\040\040\040\040\040\040\040\040\040\040\133\055\055\157\165\164\160\165\164\040\122\117\117\124\135\040\133\055\055\143\143\040\103\103\135\040\133\055\055\141\162\040\101\122\135\012\040\040\040\040\040\040\040\147\165\142\151\144\040\151\156\163\160\145\143\164\040\104\111\122\105\103\124\117\122\131\040\133\116\117\104\105\135\012\040\040\040\040\040\040\040\147\165\142\151\144\040\146\165\156\143\164\151\157\156\163\040\104\111\122\105\103\124\117\122\131\012\040\040\040\040\040\040\040\147\165\142\151\144\040\146\165\156\143\164\151\157\156\055\163\150\157\167\040\104\111\122\105\103\124\117\122\131\040\133\116\117\104\105\056\056\056\135\040\133\055\055\145\170\160\157\162\164\040\116\135\056\056\056\040\133\055\055\151\144\163\135\012\040\040\040\040\040\040\040\147\165\142\151\144\040\145\170\160\157\162\164\040\104\111\122\105\103\124\117\122\131\040\117\125\124\120\125\124\056\152\163\157\156\012\040\040\040\040\040\040\040\147\165\142\151\144\040\151\155\160\157\162\164\040\104\111\122\105\103\124\117\122\131\040\111\116\120\125\124\056\152\163\157\156\012\040\040\040\040\040\040\040\147\165\142\151\144\040\145\144\151\164\040\104\111\122\105\103\124\117\122\131\040\103\117\115\115\101\116\104\040\056\056\056\012\040\040\040\040\040\040\040\147\165\142\151\144\040\147\162\141\160\150\055\141\160\160\154\171\040\104\111\122\105\103\124\117\122\131\040\102\101\124\103\110\056\152\163\157\156\174\055\040\133\055\055\160\162\145\166\151\145\167\135\040\133\055\055\142\162\151\145\146\135\040\133\055\055\155\141\170\055\157\160\145\162\141\164\151\157\156\163\040\116\135\012\040\040\040\040\040\040\040\147\165\142\151\144\040\164\145\163\164\040\103\101\123\105\123\056\152\163\157\156\040\133\055\055\157\165\164\160\165\164\040\122\117\117\124\135\040\133\055\055\143\143\040\103\103\135\012\040\040\040\040\040\040\040\147\165\142\151\144\040\154\151\142\162\141\162\171\055\151\156\146\157\040\115\101\116\111\106\105\123\124\012", 805}), &v22487))) goto function_error_1144829;
-    (void)(v22487);
+    int64_t v22569 = (local_1144844 == 0);
+    if (v22569 != 0) {
+    int64_t v22570;
+    if ((gubid_error = gubid_lib_84_fn_4(((gubid_text){(const unsigned char *)"\165\163\141\147\145\072\040\147\165\142\151\144\040\163\164\157\162\145\055\151\156\151\164\040\104\111\122\105\103\124\117\122\131\012\040\040\040\040\040\040\040\147\165\142\151\144\040\143\150\145\143\153\040\104\111\122\105\103\124\117\122\131\012\040\040\040\040\040\040\040\147\165\142\151\144\040\143\157\155\160\151\154\145\040\104\111\122\105\103\124\117\122\131\040\117\125\124\120\125\124\056\143\040\133\110\105\101\104\105\122\056\150\135\012\040\040\040\040\040\040\040\147\165\142\151\144\040\142\165\151\154\144\040\104\111\122\105\103\124\117\122\131\040\055\055\156\141\155\145\040\116\101\115\105\040\133\055\055\154\151\142\162\141\162\171\040\115\101\116\111\106\105\123\124\135\040\133\055\055\157\165\164\160\165\164\040\122\117\117\124\135\040\133\055\055\143\143\040\103\103\135\012\040\040\040\040\040\040\040\147\165\142\151\144\040\154\151\142\162\141\162\171\055\142\165\151\154\144\040\104\111\122\105\103\124\117\122\131\040\055\055\156\141\155\145\040\116\101\115\105\040\133\055\055\154\151\156\153\040\163\164\141\164\151\143\174\163\150\141\162\145\144\135\040\133\055\055\154\151\142\162\141\162\171\040\115\101\116\111\106\105\123\124\135\012\040\040\040\040\040\040\040\040\040\040\040\040\040\040\040\040\040\040\040\040\040\040\040\040\040\040\040\040\133\055\055\157\165\164\160\165\164\040\122\117\117\124\135\040\133\055\055\143\143\040\103\103\135\040\133\055\055\141\162\040\101\122\135\012\040\040\040\040\040\040\040\147\165\142\151\144\040\151\156\163\160\145\143\164\040\104\111\122\105\103\124\117\122\131\040\133\116\117\104\105\135\012\040\040\040\040\040\040\040\147\165\142\151\144\040\146\165\156\143\164\151\157\156\163\040\104\111\122\105\103\124\117\122\131\012\040\040\040\040\040\040\040\147\165\142\151\144\040\146\165\156\143\164\151\157\156\055\163\150\157\167\040\104\111\122\105\103\124\117\122\131\040\133\116\117\104\105\056\056\056\135\040\133\055\055\145\170\160\157\162\164\040\116\135\056\056\056\040\133\055\055\151\144\163\135\012\040\040\040\040\040\040\040\147\165\142\151\144\040\145\170\160\157\162\164\040\104\111\122\105\103\124\117\122\131\040\117\125\124\120\125\124\056\152\163\157\156\012\040\040\040\040\040\040\040\147\165\142\151\144\040\151\155\160\157\162\164\040\104\111\122\105\103\124\117\122\131\040\111\116\120\125\124\056\152\163\157\156\012\040\040\040\040\040\040\040\147\165\142\151\144\040\145\144\151\164\040\104\111\122\105\103\124\117\122\131\040\103\117\115\115\101\116\104\040\056\056\056\012\040\040\040\040\040\040\040\147\165\142\151\144\040\147\162\141\160\150\055\141\160\160\154\171\040\104\111\122\105\103\124\117\122\131\040\102\101\124\103\110\056\152\163\157\156\174\055\040\133\055\055\160\162\145\166\151\145\167\135\040\133\055\055\142\162\151\145\146\135\040\133\055\055\155\141\170\055\157\160\145\162\141\164\151\157\156\163\040\116\135\012\040\040\040\040\040\040\040\147\165\142\151\144\040\164\145\163\164\040\103\101\123\105\123\056\152\163\157\156\040\133\055\055\157\165\164\160\165\164\040\122\117\117\124\135\040\133\055\055\143\143\040\103\103\135\012\040\040\040\040\040\040\040\147\165\142\151\144\040\154\151\142\162\141\162\171\055\151\156\146\157\040\115\101\116\111\106\105\123\124\012", 805}), &v22570))) goto function_error_1144829;
+    (void)(v22570);
     } else {
     }
     *result = local_1144841;
@@ -78550,15 +78481,15 @@ static int64_t gubid_fn_1184350(gubid_bytes p0, gubid_bytes p1, gubid_text *resu
     int64_t gubid_error = 0; if (0) goto function_error_1184350;
     (void)p0;
     (void)p1;
-    gubid_bytes v22281;
-    if ((gubid_error = gubid_lib_3_fn_10(((gubid_text){(const unsigned char *)"\057", 1}), &v22281))) goto function_error_1184350;
-    gubid_bytes v22282;
-    if ((gubid_error = gubid_lib_3_fn_6(p0, v22281, &v22282))) goto function_error_1184350;
-    gubid_bytes v22283;
-    if ((gubid_error = gubid_lib_3_fn_6(v22282, p1, &v22283))) goto function_error_1184350;
-    gubid_text v22284;
-    if ((gubid_error = gubid_lib_3_fn_11(v22283, &v22284))) goto function_error_1184350;
-    *result = v22284;
+    gubid_bytes v22324;
+    if ((gubid_error = gubid_lib_3_fn_10(((gubid_text){(const unsigned char *)"\057", 1}), &v22324))) goto function_error_1184350;
+    gubid_bytes v22325;
+    if ((gubid_error = gubid_lib_3_fn_6(p0, v22324, &v22325))) goto function_error_1184350;
+    gubid_bytes v22326;
+    if ((gubid_error = gubid_lib_3_fn_6(v22325, p1, &v22326))) goto function_error_1184350;
+    gubid_text v22327;
+    if ((gubid_error = gubid_lib_3_fn_11(v22326, &v22327))) goto function_error_1184350;
+    *result = v22327;
     return 0;
     function_error_1184350: return gubid_error;
 }
@@ -78568,151 +78499,223 @@ static int64_t gubid_fn_1184383(int64_t p0, int64_t p1, int64_t p2, int64_t *res
     (void)p0;
     (void)p1;
     (void)p2;
-    int64_t local_1184398 = INT64_C(1);
-    (void)local_1184398;
+    int64_t local_1186768 = INT64_C(1);
+    (void)local_1186768;
     int64_t v22153;
     if ((gubid_error = gubid_fn_1051396(p0, p1, &v22153))) goto function_error_1184383;
-    int64_t local_1184406 = v22153;
-    (void)local_1184406;
+    int64_t local_1186776 = v22153;
+    (void)local_1186776;
     if (0) goto loop_continue_22154;
     if (0) goto loop_break_22154;
     for (;;) {
     loop_continue_22154: ;
-    if (local_1184406 == 0) break;
+    if (local_1186776 == 0) break;
     gubid_bytes v22155;
-    if ((gubid_error = gubid_fn_1051667(p0, local_1184406, &v22155))) goto function_error_1184383;
-    gubid_bytes local_1184430 = v22155;
-    (void)local_1184430;
-    int64_t local_1184433 = INT64_C(0);
-    (void)local_1184433;
-    if (p2 != 0) {
-    gubid_bytes v22156;
-    if ((gubid_error = gubid_lib_3_fn_10(((gubid_text){(const unsigned char *)"\143\141\163\145\163", 5}), &v22156))) goto function_error_1184383;
-    int64_t v22157;
-    if ((gubid_error = gubid_lib_3_fn_8(local_1184430, v22156, &v22157))) goto function_error_1184383;
-    if (v22157 != 0) {
-    local_1184433 = INT64_C(1);
-    (void)local_1184433;
+    if ((gubid_error = gubid_fn_1051667(p0, local_1186776, &v22155))) goto function_error_1184383;
+    gubid_bytes local_1186800 = v22155;
+    (void)local_1186800;
+    int64_t local_1186803 = INT64_C(0);
+    (void)local_1186803;
+    int64_t v22156 = (p2 == INT64_C(1));
+    if (v22156 != 0) {
+    gubid_bytes v22157;
+    if ((gubid_error = gubid_lib_3_fn_10(((gubid_text){(const unsigned char *)"\143\141\163\145\163", 5}), &v22157))) goto function_error_1184383;
+    int64_t v22158;
+    if ((gubid_error = gubid_lib_3_fn_8(local_1186800, v22157, &v22158))) goto function_error_1184383;
+    if (v22158 != 0) {
+    local_1186803 = INT64_C(1);
+    (void)local_1186803;
     } else {
     }
-    gubid_bytes v22158;
-    if ((gubid_error = gubid_lib_3_fn_10(((gubid_text){(const unsigned char *)"\142\141\164\143\150", 5}), &v22158))) goto function_error_1184383;
-    int64_t v22159;
-    if ((gubid_error = gubid_lib_3_fn_8(local_1184430, v22158, &v22159))) goto function_error_1184383;
-    if (v22159 != 0) {
-    local_1184433 = INT64_C(1);
-    (void)local_1184433;
+    gubid_bytes v22159;
+    if ((gubid_error = gubid_lib_3_fn_10(((gubid_text){(const unsigned char *)"\142\141\164\143\150", 5}), &v22159))) goto function_error_1184383;
+    int64_t v22160;
+    if ((gubid_error = gubid_lib_3_fn_8(local_1186800, v22159, &v22160))) goto function_error_1184383;
+    if (v22160 != 0) {
+    local_1186803 = INT64_C(1);
+    (void)local_1186803;
     } else {
     }
-    gubid_bytes v22160;
-    if ((gubid_error = gubid_lib_3_fn_10(((gubid_text){(const unsigned char *)"\154\151\142\162\141\162\151\145\163", 9}), &v22160))) goto function_error_1184383;
-    int64_t v22161;
-    if ((gubid_error = gubid_lib_3_fn_8(local_1184430, v22160, &v22161))) goto function_error_1184383;
-    if (v22161 != 0) {
-    local_1184433 = INT64_C(1);
-    (void)local_1184433;
+    gubid_bytes v22161;
+    if ((gubid_error = gubid_lib_3_fn_10(((gubid_text){(const unsigned char *)"\154\151\142\162\141\162\151\145\163", 9}), &v22161))) goto function_error_1184383;
+    int64_t v22162;
+    if ((gubid_error = gubid_lib_3_fn_8(local_1186800, v22161, &v22162))) goto function_error_1184383;
+    if (v22162 != 0) {
+    local_1186803 = INT64_C(1);
+    (void)local_1186803;
     } else {
     }
     } else {
-    gubid_bytes v22162;
-    if ((gubid_error = gubid_lib_3_fn_10(((gubid_text){(const unsigned char *)"\156\141\155\145", 4}), &v22162))) goto function_error_1184383;
-    int64_t v22163;
-    if ((gubid_error = gubid_lib_3_fn_8(local_1184430, v22162, &v22163))) goto function_error_1184383;
+    }
+    int64_t v22163 = (p2 == INT64_C(0));
     if (v22163 != 0) {
-    local_1184433 = INT64_C(1);
-    (void)local_1184433;
-    } else {
-    }
     gubid_bytes v22164;
-    if ((gubid_error = gubid_lib_3_fn_10(((gubid_text){(const unsigned char *)"\142\141\164\143\150", 5}), &v22164))) goto function_error_1184383;
+    if ((gubid_error = gubid_lib_3_fn_10(((gubid_text){(const unsigned char *)"\156\141\155\145", 4}), &v22164))) goto function_error_1184383;
     int64_t v22165;
-    if ((gubid_error = gubid_lib_3_fn_8(local_1184430, v22164, &v22165))) goto function_error_1184383;
+    if ((gubid_error = gubid_lib_3_fn_8(local_1186800, v22164, &v22165))) goto function_error_1184383;
     if (v22165 != 0) {
-    local_1184433 = INT64_C(1);
-    (void)local_1184433;
+    local_1186803 = INT64_C(1);
+    (void)local_1186803;
     } else {
     }
     gubid_bytes v22166;
-    if ((gubid_error = gubid_lib_3_fn_10(((gubid_text){(const unsigned char *)"\151\156\160\165\164", 5}), &v22166))) goto function_error_1184383;
+    if ((gubid_error = gubid_lib_3_fn_10(((gubid_text){(const unsigned char *)"\142\141\164\143\150", 5}), &v22166))) goto function_error_1184383;
     int64_t v22167;
-    if ((gubid_error = gubid_lib_3_fn_8(local_1184430, v22166, &v22167))) goto function_error_1184383;
+    if ((gubid_error = gubid_lib_3_fn_8(local_1186800, v22166, &v22167))) goto function_error_1184383;
     if (v22167 != 0) {
-    local_1184433 = INT64_C(1);
-    (void)local_1184433;
+    local_1186803 = INT64_C(1);
+    (void)local_1186803;
     } else {
     }
     gubid_bytes v22168;
-    if ((gubid_error = gubid_lib_3_fn_10(((gubid_text){(const unsigned char *)"\141\162\147\165\155\145\156\164\163", 9}), &v22168))) goto function_error_1184383;
+    if ((gubid_error = gubid_lib_3_fn_10(((gubid_text){(const unsigned char *)"\151\156\160\165\164", 5}), &v22168))) goto function_error_1184383;
     int64_t v22169;
-    if ((gubid_error = gubid_lib_3_fn_8(local_1184430, v22168, &v22169))) goto function_error_1184383;
+    if ((gubid_error = gubid_lib_3_fn_8(local_1186800, v22168, &v22169))) goto function_error_1184383;
     if (v22169 != 0) {
-    local_1184433 = INT64_C(1);
-    (void)local_1184433;
+    local_1186803 = INT64_C(1);
+    (void)local_1186803;
     } else {
     }
     gubid_bytes v22170;
-    if ((gubid_error = gubid_lib_3_fn_10(((gubid_text){(const unsigned char *)"\146\151\154\145\163", 5}), &v22170))) goto function_error_1184383;
+    if ((gubid_error = gubid_lib_3_fn_10(((gubid_text){(const unsigned char *)"\141\162\147\165\155\145\156\164\163", 9}), &v22170))) goto function_error_1184383;
     int64_t v22171;
-    if ((gubid_error = gubid_lib_3_fn_8(local_1184430, v22170, &v22171))) goto function_error_1184383;
+    if ((gubid_error = gubid_lib_3_fn_8(local_1186800, v22170, &v22171))) goto function_error_1184383;
     if (v22171 != 0) {
-    local_1184433 = INT64_C(1);
-    (void)local_1184433;
+    local_1186803 = INT64_C(1);
+    (void)local_1186803;
     } else {
     }
     gubid_bytes v22172;
-    if ((gubid_error = gubid_lib_3_fn_10(((gubid_text){(const unsigned char *)"\157\165\164\160\165\164", 6}), &v22172))) goto function_error_1184383;
+    if ((gubid_error = gubid_lib_3_fn_10(((gubid_text){(const unsigned char *)"\146\151\154\145\163", 5}), &v22172))) goto function_error_1184383;
     int64_t v22173;
-    if ((gubid_error = gubid_lib_3_fn_8(local_1184430, v22172, &v22173))) goto function_error_1184383;
+    if ((gubid_error = gubid_lib_3_fn_8(local_1186800, v22172, &v22173))) goto function_error_1184383;
     if (v22173 != 0) {
-    local_1184433 = INT64_C(1);
-    (void)local_1184433;
+    local_1186803 = INT64_C(1);
+    (void)local_1186803;
     } else {
     }
     gubid_bytes v22174;
-    if ((gubid_error = gubid_lib_3_fn_10(((gubid_text){(const unsigned char *)"\163\164\141\164\165\163", 6}), &v22174))) goto function_error_1184383;
+    if ((gubid_error = gubid_lib_3_fn_10(((gubid_text){(const unsigned char *)"\157\165\164\160\165\164", 6}), &v22174))) goto function_error_1184383;
     int64_t v22175;
-    if ((gubid_error = gubid_lib_3_fn_8(local_1184430, v22174, &v22175))) goto function_error_1184383;
+    if ((gubid_error = gubid_lib_3_fn_8(local_1186800, v22174, &v22175))) goto function_error_1184383;
     if (v22175 != 0) {
-    local_1184433 = INT64_C(1);
-    (void)local_1184433;
+    local_1186803 = INT64_C(1);
+    (void)local_1186803;
     } else {
     }
     gubid_bytes v22176;
-    if ((gubid_error = gubid_lib_3_fn_10(((gubid_text){(const unsigned char *)"\162\145\146\165\163\145\144", 7}), &v22176))) goto function_error_1184383;
+    if ((gubid_error = gubid_lib_3_fn_10(((gubid_text){(const unsigned char *)"\163\164\141\164\165\163", 6}), &v22176))) goto function_error_1184383;
     int64_t v22177;
-    if ((gubid_error = gubid_lib_3_fn_8(local_1184430, v22176, &v22177))) goto function_error_1184383;
+    if ((gubid_error = gubid_lib_3_fn_8(local_1186800, v22176, &v22177))) goto function_error_1184383;
     if (v22177 != 0) {
-    local_1184433 = INT64_C(1);
-    (void)local_1184433;
+    local_1186803 = INT64_C(1);
+    (void)local_1186803;
     } else {
     }
+    gubid_bytes v22178;
+    if ((gubid_error = gubid_lib_3_fn_10(((gubid_text){(const unsigned char *)"\162\145\146\165\163\145\144", 7}), &v22178))) goto function_error_1184383;
+    int64_t v22179;
+    if ((gubid_error = gubid_lib_3_fn_8(local_1186800, v22178, &v22179))) goto function_error_1184383;
+    if (v22179 != 0) {
+    local_1186803 = INT64_C(1);
+    (void)local_1186803;
+    } else {
     }
-    int64_t v22178 = (local_1184433 == 0);
-    if (v22178 != 0) {
-    gubid_bytes v22179;
-    if ((gubid_error = gubid_lib_3_fn_10(((gubid_text){(const unsigned char *)"\105\162\162\157\162\072\040\165\156\153\156\157\167\156\040\153\145\171\040\047", 20}), &v22179))) goto function_error_1184383;
     gubid_bytes v22180;
-    if ((gubid_error = gubid_lib_3_fn_6(v22179, local_1184430, &v22180))) goto function_error_1184383;
-    gubid_bytes v22181;
-    if ((gubid_error = gubid_lib_3_fn_10(((gubid_text){(const unsigned char *)"\047\012", 2}), &v22181))) goto function_error_1184383;
-    gubid_bytes v22182;
-    if ((gubid_error = gubid_lib_3_fn_6(v22180, v22181, &v22182))) goto function_error_1184383;
-    gubid_text v22183;
-    if ((gubid_error = gubid_lib_3_fn_11(v22182, &v22183))) goto function_error_1184383;
-    int64_t v22184;
-    if ((gubid_error = gubid_lib_84_fn_4(v22183, &v22184))) goto function_error_1184383;
-    (void)(v22184);
-    local_1184398 = INT64_C(0);
-    (void)local_1184398;
+    if ((gubid_error = gubid_lib_3_fn_10(((gubid_text){(const unsigned char *)"\164\150\145\156", 4}), &v22180))) goto function_error_1184383;
+    int64_t v22181;
+    if ((gubid_error = gubid_lib_3_fn_8(local_1186800, v22180, &v22181))) goto function_error_1184383;
+    if (v22181 != 0) {
+    local_1186803 = INT64_C(1);
+    (void)local_1186803;
     } else {
     }
-    int64_t v22185;
-    if ((gubid_error = gubid_fn_1051426(p0, local_1184406, &v22185))) goto function_error_1184383;
-    local_1184406 = v22185;
-    (void)local_1184406;
+    gubid_bytes v22182;
+    if ((gubid_error = gubid_lib_3_fn_10(((gubid_text){(const unsigned char *)"\145\170\160\145\143\164\137\146\151\154\145\163", 12}), &v22182))) goto function_error_1184383;
+    int64_t v22183;
+    if ((gubid_error = gubid_lib_3_fn_8(local_1186800, v22182, &v22183))) goto function_error_1184383;
+    if (v22183 != 0) {
+    local_1186803 = INT64_C(1);
+    (void)local_1186803;
+    } else {
+    }
+    } else {
+    }
+    int64_t v22184 = (p2 == INT64_C(2));
+    if (v22184 != 0) {
+    gubid_bytes v22185;
+    if ((gubid_error = gubid_lib_3_fn_10(((gubid_text){(const unsigned char *)"\151\156\160\165\164", 5}), &v22185))) goto function_error_1184383;
+    int64_t v22186;
+    if ((gubid_error = gubid_lib_3_fn_8(local_1186800, v22185, &v22186))) goto function_error_1184383;
+    if (v22186 != 0) {
+    local_1186803 = INT64_C(1);
+    (void)local_1186803;
+    } else {
+    }
+    gubid_bytes v22187;
+    if ((gubid_error = gubid_lib_3_fn_10(((gubid_text){(const unsigned char *)"\141\162\147\165\155\145\156\164\163", 9}), &v22187))) goto function_error_1184383;
+    int64_t v22188;
+    if ((gubid_error = gubid_lib_3_fn_8(local_1186800, v22187, &v22188))) goto function_error_1184383;
+    if (v22188 != 0) {
+    local_1186803 = INT64_C(1);
+    (void)local_1186803;
+    } else {
+    }
+    gubid_bytes v22189;
+    if ((gubid_error = gubid_lib_3_fn_10(((gubid_text){(const unsigned char *)"\157\165\164\160\165\164", 6}), &v22189))) goto function_error_1184383;
+    int64_t v22190;
+    if ((gubid_error = gubid_lib_3_fn_8(local_1186800, v22189, &v22190))) goto function_error_1184383;
+    if (v22190 != 0) {
+    local_1186803 = INT64_C(1);
+    (void)local_1186803;
+    } else {
+    }
+    gubid_bytes v22191;
+    if ((gubid_error = gubid_lib_3_fn_10(((gubid_text){(const unsigned char *)"\163\164\141\164\165\163", 6}), &v22191))) goto function_error_1184383;
+    int64_t v22192;
+    if ((gubid_error = gubid_lib_3_fn_8(local_1186800, v22191, &v22192))) goto function_error_1184383;
+    if (v22192 != 0) {
+    local_1186803 = INT64_C(1);
+    (void)local_1186803;
+    } else {
+    }
+    gubid_bytes v22193;
+    if ((gubid_error = gubid_lib_3_fn_10(((gubid_text){(const unsigned char *)"\145\170\160\145\143\164\137\146\151\154\145\163", 12}), &v22193))) goto function_error_1184383;
+    int64_t v22194;
+    if ((gubid_error = gubid_lib_3_fn_8(local_1186800, v22193, &v22194))) goto function_error_1184383;
+    if (v22194 != 0) {
+    local_1186803 = INT64_C(1);
+    (void)local_1186803;
+    } else {
+    }
+    } else {
+    }
+    int64_t v22195 = (local_1186803 == 0);
+    if (v22195 != 0) {
+    gubid_bytes v22196;
+    if ((gubid_error = gubid_lib_3_fn_10(((gubid_text){(const unsigned char *)"\105\162\162\157\162\072\040\165\156\153\156\157\167\156\040\153\145\171\040\047", 20}), &v22196))) goto function_error_1184383;
+    gubid_bytes v22197;
+    if ((gubid_error = gubid_lib_3_fn_6(v22196, local_1186800, &v22197))) goto function_error_1184383;
+    gubid_bytes v22198;
+    if ((gubid_error = gubid_lib_3_fn_10(((gubid_text){(const unsigned char *)"\047\012", 2}), &v22198))) goto function_error_1184383;
+    gubid_bytes v22199;
+    if ((gubid_error = gubid_lib_3_fn_6(v22197, v22198, &v22199))) goto function_error_1184383;
+    gubid_text v22200;
+    if ((gubid_error = gubid_lib_3_fn_11(v22199, &v22200))) goto function_error_1184383;
+    int64_t v22201;
+    if ((gubid_error = gubid_lib_84_fn_4(v22200, &v22201))) goto function_error_1184383;
+    (void)(v22201);
+    local_1186768 = INT64_C(0);
+    (void)local_1186768;
+    } else {
+    }
+    int64_t v22202;
+    if ((gubid_error = gubid_fn_1051426(p0, local_1186776, &v22202))) goto function_error_1184383;
+    local_1186776 = v22202;
+    (void)local_1186776;
     }
     loop_break_22154: ;
-    *result = local_1184398;
+    *result = local_1186768;
     return 0;
     function_error_1184383: return gubid_error;
 }
@@ -78722,45 +78725,45 @@ static int64_t gubid_fn_1184688(int64_t p0, int64_t p1, int64_t p2, int64_t *res
     (void)p0;
     (void)p1;
     (void)p2;
-    int64_t v22228 = (p1 == INT64_C(0));
-    if (v22228 != 0) {
+    int64_t v22245 = (p1 == INT64_C(0));
+    if (v22245 != 0) {
     *result = INT64_C(1);
     return 0;
     } else {
     }
-    int64_t v22229;
-    if ((gubid_error = gubid_fn_1051366(p0, p1, &v22229))) goto function_error_1184688;
-    int64_t v22230 = (v22229 == p2);
-    int64_t v22231 = (v22230 == 0);
-    if (v22231 != 0) {
+    int64_t v22246;
+    if ((gubid_error = gubid_fn_1051366(p0, p1, &v22246))) goto function_error_1184688;
+    int64_t v22247 = (v22246 == p2);
+    int64_t v22248 = (v22247 == 0);
+    if (v22248 != 0) {
     *result = INT64_C(0);
     return 0;
     } else {
     }
-    int64_t v22232;
-    if ((gubid_error = gubid_fn_1051396(p0, p1, &v22232))) goto function_error_1184688;
-    int64_t local_1184750 = v22232;
+    int64_t v22249;
+    if ((gubid_error = gubid_fn_1051396(p0, p1, &v22249))) goto function_error_1184688;
+    int64_t local_1184750 = v22249;
     (void)local_1184750;
-    if (0) goto loop_continue_22233;
-    if (0) goto loop_break_22233;
+    if (0) goto loop_continue_22250;
+    if (0) goto loop_break_22250;
     for (;;) {
-    loop_continue_22233: ;
+    loop_continue_22250: ;
     if (local_1184750 == 0) break;
-    int64_t v22234;
-    if ((gubid_error = gubid_fn_1051366(p0, local_1184750, &v22234))) goto function_error_1184688;
-    int64_t v22235 = (v22234 == INT64_C(4));
-    int64_t v22236 = (v22235 == 0);
-    if (v22236 != 0) {
+    int64_t v22251;
+    if ((gubid_error = gubid_fn_1051366(p0, local_1184750, &v22251))) goto function_error_1184688;
+    int64_t v22252 = (v22251 == INT64_C(4));
+    int64_t v22253 = (v22252 == 0);
+    if (v22253 != 0) {
     *result = INT64_C(0);
     return 0;
     } else {
     }
-    int64_t v22237;
-    if ((gubid_error = gubid_fn_1051426(p0, local_1184750, &v22237))) goto function_error_1184688;
-    local_1184750 = v22237;
+    int64_t v22254;
+    if ((gubid_error = gubid_fn_1051426(p0, local_1184750, &v22254))) goto function_error_1184688;
+    local_1184750 = v22254;
     (void)local_1184750;
     }
-    loop_break_22233: ;
+    loop_break_22250: ;
     *result = INT64_C(1);
     return 0;
     function_error_1184688: return gubid_error;
@@ -78782,6 +78785,352 @@ static int64_t gubid_fn_1186262(gubid_bytes p0, gubid_bytes p1, gubid_bytes *res
     *result = v15248;
     return 0;
     function_error_1186262: return gubid_error;
+}
+
+static int64_t gubid_fn_1187215(int64_t p0, int64_t p1, int64_t *result) {
+    int64_t gubid_error = 0; if (0) goto function_error_1187215;
+    (void)p0;
+    (void)p1;
+    gubid_bytes v22236;
+    if ((gubid_error = gubid_lib_3_fn_10(((gubid_text){(const unsigned char *)"\163\164\141\164\165\163", 6}), &v22236))) goto function_error_1187215;
+    int64_t v22237;
+    if ((gubid_error = gubid_fn_1051612(p0, p1, v22236, &v22237))) goto function_error_1187215;
+    int64_t local_1187239 = v22237;
+    (void)local_1187239;
+    if (local_1187239 != 0) {
+    int64_t v22238;
+    if ((gubid_error = gubid_fn_1051832(p0, local_1187239, &v22238))) goto function_error_1187215;
+    int64_t v22239 = (v22238 == 0);
+    if (v22239 != 0) {
+    *result = INT64_C(0);
+    return 0;
+    } else {
+    }
+    } else {
+    }
+    gubid_bytes v22240;
+    if ((gubid_error = gubid_lib_3_fn_10(((gubid_text){(const unsigned char *)"\151\156\160\165\164", 5}), &v22240))) goto function_error_1187215;
+    int64_t v22241;
+    if ((gubid_error = gubid_fn_1051612(p0, p1, v22240, &v22241))) goto function_error_1187215;
+    int64_t local_1187280 = v22241;
+    (void)local_1187280;
+    if (local_1187280 != 0) {
+    int64_t v22242;
+    if ((gubid_error = gubid_fn_1051366(p0, local_1187280, &v22242))) goto function_error_1187215;
+    int64_t v22243 = (v22242 == INT64_C(4));
+    int64_t v22244 = (v22243 == 0);
+    if (v22244 != 0) {
+    *result = INT64_C(0);
+    return 0;
+    } else {
+    }
+    } else {
+    }
+    gubid_bytes v22255;
+    if ((gubid_error = gubid_lib_3_fn_10(((gubid_text){(const unsigned char *)"\141\162\147\165\155\145\156\164\163", 9}), &v22255))) goto function_error_1187215;
+    int64_t v22256;
+    if ((gubid_error = gubid_fn_1051612(p0, p1, v22255, &v22256))) goto function_error_1187215;
+    int64_t v22257;
+    if ((gubid_error = gubid_fn_1184688(p0, v22256, INT64_C(5), &v22257))) goto function_error_1187215;
+    int64_t v22258 = (v22257 == 0);
+    if (v22258 != 0) {
+    *result = INT64_C(0);
+    return 0;
+    } else {
+    }
+    gubid_bytes v22259;
+    if ((gubid_error = gubid_lib_3_fn_10(((gubid_text){(const unsigned char *)"\145\170\160\145\143\164\137\146\151\154\145\163", 12}), &v22259))) goto function_error_1187215;
+    int64_t v22260;
+    if ((gubid_error = gubid_fn_1051612(p0, p1, v22259, &v22260))) goto function_error_1187215;
+    int64_t v22261;
+    if ((gubid_error = gubid_fn_1184688(p0, v22260, INT64_C(6), &v22261))) goto function_error_1187215;
+    *result = v22261;
+    return 0;
+    function_error_1187215: return gubid_error;
+}
+
+static int64_t gubid_fn_1187934(int64_t p0, int64_t p1, gubid_bytes p2, gubid_bytes p3, gubid_bytes p4, gubid_text p5, int64_t *result) {
+    int64_t gubid_error = 0; if (0) goto function_error_1187934;
+    (void)p0;
+    (void)p1;
+    (void)p2;
+    (void)p3;
+    (void)p4;
+    (void)p5;
+    gubid_bytes v22459;
+    if ((gubid_error = gubid_lib_3_fn_10(((gubid_text){(const unsigned char *)"\163\164\144\151\156\056\164\170\164", 9}), &v22459))) goto function_error_1187934;
+    gubid_text v22460;
+    if ((gubid_error = gubid_fn_1184350(p4, v22459, &v22460))) goto function_error_1187934;
+    gubid_bytes v22461;
+    if ((gubid_error = gubid_fn_1143297(p0, p1, ((gubid_text){(const unsigned char *)"\151\156\160\165\164", 5}), &v22461))) goto function_error_1187934;
+    int64_t v22462;
+    if ((gubid_error = gubid_lib_4_fn_3(v22460, v22461, &v22462))) goto function_error_1187934;
+    (void)(v22462);
+    gubid_bytes v22463;
+    if ((gubid_error = gubid_lib_3_fn_10(((gubid_text){(const unsigned char *)"", 0}), &v22463))) goto function_error_1187934;
+    gubid_bytes local_1187976 = v22463;
+    (void)local_1187976;
+    gubid_text v22464;
+    if ((gubid_error = gubid_lib_3_fn_11(p3, &v22464))) goto function_error_1187934;
+    gubid_bytes v22465;
+    if ((gubid_error = gubid_fn_1044149(local_1187976, v22464, &v22465))) goto function_error_1187934;
+    local_1187976 = v22465;
+    (void)local_1187976;
+    gubid_bytes v22466;
+    if ((gubid_error = gubid_lib_3_fn_10(((gubid_text){(const unsigned char *)"\141\162\147\165\155\145\156\164\163", 9}), &v22466))) goto function_error_1187934;
+    int64_t v22467;
+    if ((gubid_error = gubid_fn_1051612(p0, p1, v22466, &v22467))) goto function_error_1187934;
+    int64_t local_1187999 = v22467;
+    (void)local_1187999;
+    if (local_1187999 != 0) {
+    int64_t v22468;
+    if ((gubid_error = gubid_fn_1051396(p0, local_1187999, &v22468))) goto function_error_1187934;
+    int64_t local_1188015 = v22468;
+    (void)local_1188015;
+    if (0) goto loop_continue_22469;
+    if (0) goto loop_break_22469;
+    for (;;) {
+    loop_continue_22469: ;
+    if (local_1188015 == 0) break;
+    gubid_bytes v22470;
+    if ((gubid_error = gubid_fn_1051743(p0, local_1188015, &v22470))) goto function_error_1187934;
+    gubid_text v22471;
+    if ((gubid_error = gubid_lib_3_fn_11(v22470, &v22471))) goto function_error_1187934;
+    gubid_bytes v22472;
+    if ((gubid_error = gubid_fn_1044149(local_1187976, v22471, &v22472))) goto function_error_1187934;
+    local_1187976 = v22472;
+    (void)local_1187976;
+    int64_t v22473;
+    if ((gubid_error = gubid_fn_1051426(p0, local_1188015, &v22473))) goto function_error_1187934;
+    local_1188015 = v22473;
+    (void)local_1188015;
+    }
+    loop_break_22469: ;
+    } else {
+    }
+    int64_t local_1188056 = (-INT64_C(1));
+    (void)local_1188056;
+    {
+    int64_t statement_previous_error_22474 = 0; int statement_flow_22474 = 0;
+    if (0) goto statement_catch_22474;
+    if (0) goto statement_catch_error_22474;
+    if (0) goto statement_finish_22474;
+    if (0) goto statement_finally_error_22474;
+    {
+    gubid_text v22475;
+    if ((gubid_error = gubid_lib_3_fn_11(p4, &v22475))) goto statement_catch_22474;
+    int64_t v22476;
+    if ((gubid_error = gubid_lib_84_fn_25(local_1187976, v22475, p5, ((gubid_text){(const unsigned char *)"\163\164\144\151\156\056\164\170\164", 9}), &v22476))) goto statement_catch_22474;
+    local_1188056 = v22476;
+    (void)local_1188056;
+    }
+    goto statement_finish_22474;
+    statement_catch_22474: ;
+    if (gubid_is_a(gubid_error, INT64_C(6))) {
+    gubid_error = 0;
+    {
+    }
+    goto statement_finish_22474;
+    }
+    statement_catch_error_22474: ;
+    statement_previous_error_22474 = gubid_error; gubid_error = 0;
+    statement_finish_22474: ;
+    {
+    }
+    statement_finally_error_22474: ;
+    if (gubid_error) goto function_error_1187934;
+    if (statement_previous_error_22474) { gubid_error = statement_previous_error_22474; goto function_error_1187934; }
+    (void)statement_flow_22474;
+    }
+    int64_t local_1188083 = INT64_C(0);
+    (void)local_1188083;
+    gubid_bytes v22477;
+    if ((gubid_error = gubid_lib_3_fn_10(((gubid_text){(const unsigned char *)"\163\164\141\164\165\163", 6}), &v22477))) goto function_error_1187934;
+    int64_t v22478;
+    if ((gubid_error = gubid_fn_1051612(p0, p1, v22477, &v22478))) goto function_error_1187934;
+    int64_t local_1188096 = v22478;
+    (void)local_1188096;
+    if (local_1188096 != 0) {
+    int64_t v22479;
+    if ((gubid_error = gubid_fn_1052163(p0, local_1188096, &v22479))) goto function_error_1187934;
+    local_1188083 = v22479;
+    (void)local_1188083;
+    } else {
+    }
+    gubid_bytes v22480;
+    if ((gubid_error = gubid_fn_1143106(p5, &v22480))) goto function_error_1187934;
+    gubid_bytes local_1188117 = v22480;
+    (void)local_1188117;
+    gubid_bytes v22481;
+    if ((gubid_error = gubid_fn_1143297(p0, p1, ((gubid_text){(const unsigned char *)"\157\165\164\160\165\164", 6}), &v22481))) goto function_error_1187934;
+    gubid_bytes local_1188127 = v22481;
+    (void)local_1188127;
+    int64_t v22482;
+    if ((gubid_error = gubid_lib_3_fn_8(local_1188117, local_1188127, &v22482))) goto function_error_1187934;
+    int64_t v22483 = (v22482 == 0);
+    if (v22483 != 0) {
+    gubid_bytes v22484;
+    if ((gubid_error = gubid_lib_3_fn_10(((gubid_text){(const unsigned char *)"\145\170\160\145\143\164\145\144\040\157\165\164\160\165\164\040\047", 17}), &v22484))) goto function_error_1187934;
+    gubid_bytes v22485;
+    if ((gubid_error = gubid_lib_3_fn_6(v22484, local_1188127, &v22485))) goto function_error_1187934;
+    gubid_bytes v22486;
+    if ((gubid_error = gubid_lib_3_fn_10(((gubid_text){(const unsigned char *)"\047\040\142\165\164\040\147\157\164", 9}), &v22486))) goto function_error_1187934;
+    gubid_bytes v22487;
+    if ((gubid_error = gubid_lib_3_fn_6(v22485, v22486, &v22487))) goto function_error_1187934;
+    int64_t v22488;
+    if ((gubid_error = gubid_fn_1143233(p2, v22487, local_1188117, &v22488))) goto function_error_1187934;
+    (void)(v22488);
+    *result = INT64_C(0);
+    return 0;
+    } else {
+    }
+    int64_t v22489 = (local_1188056 == local_1188083);
+    int64_t v22490 = (v22489 == 0);
+    if (v22490 != 0) {
+    gubid_bytes v22491;
+    if ((gubid_error = gubid_lib_3_fn_10(((gubid_text){(const unsigned char *)"\145\170\160\145\143\164\145\144\040\163\164\141\164\165\163\040", 16}), &v22491))) goto function_error_1187934;
+    gubid_text v22492;
+    if ((gubid_error = gubid_lib_84_fn_6(local_1188083, &v22492))) goto function_error_1187934;
+    gubid_bytes v22493;
+    if ((gubid_error = gubid_lib_3_fn_10(v22492, &v22493))) goto function_error_1187934;
+    gubid_bytes v22494;
+    if ((gubid_error = gubid_lib_3_fn_6(v22491, v22493, &v22494))) goto function_error_1187934;
+    gubid_bytes v22495;
+    if ((gubid_error = gubid_lib_3_fn_10(((gubid_text){(const unsigned char *)"\040\142\165\164\040\147\157\164\040", 9}), &v22495))) goto function_error_1187934;
+    gubid_bytes v22496;
+    if ((gubid_error = gubid_lib_3_fn_6(v22494, v22495, &v22496))) goto function_error_1187934;
+    gubid_text v22497;
+    if ((gubid_error = gubid_lib_84_fn_6(local_1188056, &v22497))) goto function_error_1187934;
+    gubid_bytes v22498;
+    if ((gubid_error = gubid_lib_3_fn_10(v22497, &v22498))) goto function_error_1187934;
+    gubid_bytes v22499;
+    if ((gubid_error = gubid_lib_3_fn_6(v22496, v22498, &v22499))) goto function_error_1187934;
+    int64_t v22500;
+    if ((gubid_error = gubid_fn_1143233(p2, v22499, local_1188117, &v22500))) goto function_error_1187934;
+    (void)(v22500);
+    *result = INT64_C(0);
+    return 0;
+    } else {
+    }
+    gubid_bytes v22501;
+    if ((gubid_error = gubid_lib_3_fn_10(((gubid_text){(const unsigned char *)"\145\170\160\145\143\164\137\146\151\154\145\163", 12}), &v22501))) goto function_error_1187934;
+    int64_t v22502;
+    if ((gubid_error = gubid_fn_1051612(p0, p1, v22501, &v22502))) goto function_error_1187934;
+    int64_t local_1188245 = v22502;
+    (void)local_1188245;
+    if (local_1188245 != 0) {
+    int64_t v22503;
+    if ((gubid_error = gubid_fn_1051396(p0, local_1188245, &v22503))) goto function_error_1187934;
+    int64_t local_1188261 = v22503;
+    (void)local_1188261;
+    if (0) goto loop_continue_22504;
+    if (0) goto loop_break_22504;
+    for (;;) {
+    loop_continue_22504: ;
+    if (local_1188261 == 0) break;
+    gubid_bytes v22505;
+    if ((gubid_error = gubid_fn_1051667(p0, local_1188261, &v22505))) goto function_error_1187934;
+    gubid_bytes local_1188285 = v22505;
+    (void)local_1188285;
+    gubid_bytes v22506;
+    if ((gubid_error = gubid_lib_3_fn_10(((gubid_text){(const unsigned char *)"", 0}), &v22506))) goto function_error_1187934;
+    gubid_bytes local_1188291 = v22506;
+    (void)local_1188291;
+    int64_t local_1188294 = INT64_C(0);
+    (void)local_1188294;
+    {
+    int64_t statement_previous_error_22507 = 0; int statement_flow_22507 = 0;
+    if (0) goto statement_catch_22507;
+    if (0) goto statement_catch_error_22507;
+    if (0) goto statement_finish_22507;
+    if (0) goto statement_finally_error_22507;
+    {
+    gubid_text v22508;
+    if ((gubid_error = gubid_fn_1184350(p4, local_1188285, &v22508))) goto statement_catch_22507;
+    gubid_bytes v22509;
+    if ((gubid_error = gubid_fn_1143106(v22508, &v22509))) goto statement_catch_22507;
+    local_1188291 = v22509;
+    (void)local_1188291;
+    local_1188294 = INT64_C(1);
+    (void)local_1188294;
+    }
+    goto statement_finish_22507;
+    statement_catch_22507: ;
+    if (gubid_is_a(gubid_error, INT64_C(6))) {
+    gubid_error = 0;
+    {
+    }
+    goto statement_finish_22507;
+    }
+    statement_catch_error_22507: ;
+    statement_previous_error_22507 = gubid_error; gubid_error = 0;
+    statement_finish_22507: ;
+    {
+    }
+    statement_finally_error_22507: ;
+    if (gubid_error) goto function_error_1187934;
+    if (statement_previous_error_22507) { gubid_error = statement_previous_error_22507; goto function_error_1187934; }
+    (void)statement_flow_22507;
+    }
+    int64_t v22510 = (local_1188294 == 0);
+    if (v22510 != 0) {
+    gubid_bytes v22511;
+    if ((gubid_error = gubid_lib_3_fn_10(((gubid_text){(const unsigned char *)"\164\150\145\040\146\151\154\145\040\047", 10}), &v22511))) goto function_error_1187934;
+    gubid_bytes v22512;
+    if ((gubid_error = gubid_lib_3_fn_6(v22511, local_1188285, &v22512))) goto function_error_1187934;
+    gubid_bytes v22513;
+    if ((gubid_error = gubid_lib_3_fn_10(((gubid_text){(const unsigned char *)"\047\040\167\141\163\040\156\157\164\040\167\162\151\164\164\145\156", 17}), &v22513))) goto function_error_1187934;
+    gubid_bytes v22514;
+    if ((gubid_error = gubid_lib_3_fn_6(v22512, v22513, &v22514))) goto function_error_1187934;
+    gubid_bytes v22515;
+    if ((gubid_error = gubid_lib_3_fn_10(((gubid_text){(const unsigned char *)"", 0}), &v22515))) goto function_error_1187934;
+    int64_t v22516;
+    if ((gubid_error = gubid_fn_1143233(p2, v22514, v22515, &v22516))) goto function_error_1187934;
+    (void)(v22516);
+    *result = INT64_C(0);
+    return 0;
+    } else {
+    }
+    gubid_bytes v22517;
+    if ((gubid_error = gubid_fn_1051743(p0, local_1188261, &v22517))) goto function_error_1187934;
+    int64_t v22518;
+    if ((gubid_error = gubid_lib_3_fn_8(local_1188291, v22517, &v22518))) goto function_error_1187934;
+    int64_t v22519 = (v22518 == 0);
+    if (v22519 != 0) {
+    gubid_bytes v22520;
+    if ((gubid_error = gubid_lib_3_fn_10(((gubid_text){(const unsigned char *)"\164\150\145\040\146\151\154\145\040\047", 10}), &v22520))) goto function_error_1187934;
+    gubid_bytes v22521;
+    if ((gubid_error = gubid_lib_3_fn_6(v22520, local_1188285, &v22521))) goto function_error_1187934;
+    gubid_bytes v22522;
+    if ((gubid_error = gubid_lib_3_fn_10(((gubid_text){(const unsigned char *)"\047\040\163\150\157\165\154\144\040\150\157\154\144\040\047", 15}), &v22522))) goto function_error_1187934;
+    gubid_bytes v22523;
+    if ((gubid_error = gubid_lib_3_fn_6(v22521, v22522, &v22523))) goto function_error_1187934;
+    gubid_bytes v22524;
+    if ((gubid_error = gubid_fn_1051743(p0, local_1188261, &v22524))) goto function_error_1187934;
+    gubid_bytes v22525;
+    if ((gubid_error = gubid_lib_3_fn_6(v22523, v22524, &v22525))) goto function_error_1187934;
+    gubid_bytes v22526;
+    if ((gubid_error = gubid_lib_3_fn_10(((gubid_text){(const unsigned char *)"\047\040\142\165\164\040\150\157\154\144\163", 11}), &v22526))) goto function_error_1187934;
+    gubid_bytes v22527;
+    if ((gubid_error = gubid_lib_3_fn_6(v22525, v22526, &v22527))) goto function_error_1187934;
+    int64_t v22528;
+    if ((gubid_error = gubid_fn_1143233(p2, v22527, local_1188291, &v22528))) goto function_error_1187934;
+    (void)(v22528);
+    *result = INT64_C(0);
+    return 0;
+    } else {
+    }
+    int64_t v22529;
+    if ((gubid_error = gubid_fn_1051426(p0, local_1188261, &v22529))) goto function_error_1187934;
+    local_1188261 = v22529;
+    (void)local_1188261;
+    }
+    loop_break_22504: ;
+    } else {
+    }
+    *result = INT64_C(1);
+    return 0;
+    function_error_1187934: return gubid_error;
 }
 
 int main(void) {

@@ -109,6 +109,34 @@ class BehaviourCaseTests(unittest.TestCase):
         self.assertEqual(done.returncode, 0, done.stdout.decode(errors="replace"))
         self.assertIn(b"3 cases, 0 failed", done.stdout)
 
+    def test_later_runs_and_expected_files(self):
+        setup = [{"op": "standard_function", "as": name, "library_id": library, "external_id": number}
+                 for name, library, number in (("argument", 84, 2), ("read_file", 2, 1), ("replace_file", 2, 3))]
+        batch = program([say("before", call("read_file", {"text": "kept.txt"})),
+                         {"op": "call_inferred", "as": "stored", "function": "replace_file",
+                          "arguments": [{"value": {"text": "kept.txt"}},
+                                        {"value": call("argument", {"int": 0})}]}], [], setup)
+        first = {"arguments": ["one"], "files": {"kept.txt": "none"}, "output": "none"}
+        second = {"arguments": ["two"], "output": "one", "expect_files": {"kept.txt": "two"}}
+        cases = [{**first, "name": "persists", "batch": batch,
+                  "expect_files": {"kept.txt": "one"}, "then": [second]},
+                 {**first, "name": "later run", "batch": batch, "then": [{**second, "output": "none"}]},
+                 {**first, "name": "content", "batch": batch, "expect_files": {"kept.txt": "other"}},
+                 {**first, "name": "missing", "batch": batch, "expect_files": {"absent.txt": ""}}]
+        (self.root / "cases.json").write_text(json.dumps({"cases": cases}), encoding="utf-8")
+        done = self.run_cases("cases.json")
+        self.assertEqual(done.returncode, 1, done.stderr)
+        for message in (b"later run (a later run): expected output 'none' but got",
+                        b"the file 'kept.txt' should hold 'other' but holds",
+                        b"the file 'absent.txt' was not written", b"4 cases, 3 failed"):
+            self.assertIn(message, done.stdout)
+
+        bad = {"name": "a", "output": "", "batch": {}, "then": [{"output": "", "files": {}}]}
+        (self.root / "cases.json").write_text(json.dumps({"cases": [bad]}), encoding="utf-8")
+        done = self.run_cases("cases.json")
+        self.assertEqual(done.returncode, 2)
+        self.assertIn(b"unknown key 'files'", done.stderr)
+
     def test_refuses_a_misspelled_key(self):
         for text, key in (('{"cases": [{"name": "a", "output": "", "batch": {}, "stdin": "x"}]}', b"stdin"),
                           ('{"batches": {}, "cases": [{"name": "a", "output": "", "batch": {}}]}', b"batches")):

@@ -14,7 +14,8 @@ why it exists, not what it does.
    C calls in [CBindings.md](CBindings.md).
 3. Copy shapes from [hello.json](hello.json) and the test cases in
    [examples](examples), which `gubid test FILE` runs; a case can give the
-   program input, arguments, files and libraries.
+   program input, arguments, files and libraries, check the files the program
+   wrote and run it again to check what it kept.
 4. For text handling (including money with two decimals), an interactive command
    line, internet downloads, CSV tables, numeric arrays, full-screen programs or
    windows, build the libraries in [libraries](libraries) and import them, as
