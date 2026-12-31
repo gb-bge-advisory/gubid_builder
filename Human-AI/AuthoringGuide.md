@@ -844,7 +844,8 @@ opens, so both the computer that builds and the one that runs the program need
 Tcl/Tk 8.6:
 
 - Debian or Ubuntu: `apt install tcl-dev tk`
-- MSYS2 (UCRT64): `pacman -S mingw-w64-ucrt-x86_64-tk`
+- MSYS2 (UCRT64): `pacman -S mingw-w64-ucrt-x86_64-tk`; outside the MSYS2
+  terminal a window program starts only with `C:\msys64\ucrt64\bin` on `PATH`
 - macOS: `brew install tcl-tk@8`, then build with
   `CPATH="$(brew --prefix tcl-tk@8)/include/tcl-tk"` and
   `LIBRARY_PATH="$(brew --prefix tcl-tk@8)/lib"`
