@@ -15,7 +15,7 @@ compiles it to native code through C.
 | `LibraryReference.md` | The standard library operations |
 | `CBindings.md` | Calling C functions from a GUBID library |
 | `hello.json`, `examples/` | Batches and test cases |
-| `libraries/` | Libraries written in GUBID: text, JSON, command line, HTTP, CSV and JSON tables, dates, binary serialization, numeric arrays, full screen and windows |
+| `libraries/` | Libraries written in GUBID: text, JSON, command line, HTTP, CSV and JSON tables, dates, typed data frames, binary serialization, numeric arrays, full screen and windows |
 | `applications/` | Programs written in GUBID: the interactive data shell, an expense window and a JSON report |
 | `zoneinfo/` (Windows only) | Time zone files for the dates library (IANA, public domain) |
 | `LICENSE`, `NOTICE` | Apache License 2.0 |

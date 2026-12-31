@@ -17,7 +17,9 @@ why it exists, not what it does.
    program input, arguments, files and libraries, check the files the program
    wrote and run it again to check what it kept.
 4. For text handling (including money with two decimals), JSON, an interactive command
-   line, internet downloads, CSV tables, numeric arrays, full-screen programs or
+   line, internet downloads, CSV tables, dates and time zones, typed data frames
+   for data analysis (as with pandas), binary serialization, numeric arrays,
+   full-screen programs or
    windows, build the libraries in [libraries](libraries) and import them, as
    AUTHORING.md explains.
 
