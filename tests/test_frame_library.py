@@ -22,7 +22,7 @@ EXPORTS = {
     "is_missing": 7, "get_int": 8, "get_number": 9, "with_texts": 10, "with_ints": 11,
     "with_numbers": 12, "select": 13, "rename": 14, "filter": 15, "sort": 16, "slice_rows": 17,
     "take": 18, "group_by": 19, "join": 20, "concat_rows": 21, "to_table": 22, "release": 23,
-    "with_missing": 24,
+    "with_missing": 24, "compute": 26, "convert": 27, "fill_missing": 28,
 }
 # Each library and those it needs, in build order.
 LIBRARIES = (("dates", []), ("pack", []), ("frame", ["dates"]), ("frame_pack", ["frame", "pack", "dates"]))
@@ -309,6 +309,41 @@ def scenario(rows, other):
     frame(call("with_missing", call("slice_rows", f, {"int": 0}, {"int": 5}), text("city"), positions),
           COLUMNS, blanked)
 
+    # Columns are computed, converted and filled.
+    def divided(a, b):
+        return None if a is None or b is None or b == 0 else a / b
+
+    def both(a, b, operation):
+        return None if a is None or b is None else operation(a, b)
+
+    def computed(name, left, operator, right, result):
+        frame(call("compute", f, text(name), text(left), text(operator), text(right)), [*COLUMNS, name],
+              [[*row, result(dict(zip(COLUMNS, row)))] for row in rows])
+
+    computed("amount", "price", "*", "qty", lambda r: both(r["price"], r["qty"], lambda a, b: a * b))
+    computed("twice", "qty", "*", "2", lambda r: both(r["qty"], 2, lambda a, b: a * b))
+    computed("less", "qty", "-", "qty", lambda r: both(r["qty"], r["qty"], lambda a, b: a - b))
+    computed("per", "price", "/", "qty", lambda r: divided(r["price"], r["qty"]))
+    computed("age", "day", "-", "day", lambda r: both(r["day"], r["day"], lambda a, b: 0))
+    computed("next", "day", "+", "1",
+             lambda r: both(r["day"], 1, lambda a, b: a + datetime.timedelta(days=b)))
+
+    def converted(name, kind, result, source=None):
+        column = COLUMNS.index(name)
+        frame(call("convert", source or f, text(name), {"int": kind}), COLUMNS,
+              [[*row[:column], result(row[column]), *row[column + 1:]] for row in rows])
+
+    converted("qty", 3, lambda v: None if v is None else float(v))
+    converted("price", 1, lambda v: None if v is None else repr(v))
+    converted("day", 1, lambda v: None if v is None else v.isoformat())
+    converted("qty", 2, lambda v: v, call("convert", f, text("qty"), {"int": 3}))
+    for name, value, filled in (("qty", "0", 0), ("city", "?", "?"), ("price", "2", 2.0),
+                                ("day", "2024-05-01", datetime.date(2024, 5, 1))):
+        column = COLUMNS.index(name)
+        frame(call("fill_missing", f, text(name), text(value)), COLUMNS,
+              [[*row[:column], filled if row[column] is None else row[column], *row[column + 1:]]
+               for row in rows])
+
     def raises(kind, function, *arguments):
         client.body.append({"op": "try_statement", "body": [
             {"op": "call_inferred", "function": function,
@@ -323,6 +358,13 @@ def scenario(rows, other):
     raises(16, "get_int", f, text("city"), {"int": 0})
     raises(11, "rename", f, text("qty"), text("city"))
     raises(10, "concat_rows", f, g)
+    raises(10, "compute", f, text("a"), text("qty"), text("%"), text("2"))
+    raises(10, "compute", f, text("a"), text("qty"), text("+"), text("nothing"))
+    raises(16, "compute", f, text("a"), text("city"), text("+"), text("1"))
+    raises(16, "compute", f, text("a"), text("day"), text("*"), text("2"))
+    raises(16, "convert", f, text("city"), {"int": 2})
+    raises(16, "convert", f, text("price"), {"int": 2})
+    raises(16, "fill_missing", f, text("qty"), text("many"))
     raises(16, "read_csv", text('a\n"open'), text(""), text("."), text("ymd"))
     raises(17, "from_bytes", call("not_a_frame", text("junk")))
     return client.batch(), expected

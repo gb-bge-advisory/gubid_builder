@@ -1052,13 +1052,16 @@ numbered from 0.
 | 23 | `release(frame)` |
 | 24 | `with_missing(frame, name, list<int64>)`: the cells of those rows lose their value |
 | 25 | `move_columns(frame, other)`: moves the columns of `other` to the end of `frame` and releases `other`; no cell is copied |
+| 26 | `compute(frame, name, left, operator, right)`: adds or replaces `name` with `+ - * /` of a column and a column or number (`"2"`, `"1.5"`). Two integers give an integer, except with `/`; a date minus a date of the same kind is an integer (days for dates), and a date plus or minus an integer keeps its kind. A missing cell or division by zero gives a missing cell |
+| 27 | `convert(frame, name, kind)`: changes the kind of a column, through the text of each cell (decimal point, ISO dates); a number becomes an integer only when whole |
+| 28 | `fill_missing(frame, name, value)`: the value is text with a decimal point and ISO dates |
 
 Every operation except 23 and 25 returns a new frame and leaves the given ones
 unchanged, so release each one. `filter` drops missing cells unless it asks for
 them. The `sum` of no values is 0; the `mean`, `min`, `max` or `first` of no
 values is missing. An unknown column or operator raises `not_found` (10), a kind that does
 not fit and an unclosed quote raise `bounds` (16), and a name already used
-raises `already_exists` (11). To compute a column, read the values with
+raises `already_exists` (11). For other computations, read the values with
 `get_int` or `get_number`, fill a list and add it with `with_ints` or
 `with_numbers`.
 

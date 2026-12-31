@@ -471,6 +471,111 @@
        "else": [{"op": "list", "do": "set", "type": "numbers", "args": [{"call": "ints_in", "args": [{"var": "wm_column"}]}, {"var": "wm_row"}, {"int": 0}]}]}]},
     {"op": "assign", "variable": "wm_at", "value": {"add": [{"var": "wm_at"}, {"int": 1}]}}]},
   {"op": "return", "value": {"var": "wm_made"}}]},
+{"op": "function", "as": "value_kind", "result_type": 1, "arguments": [{"as": "vk_c", "type": "column", "intention": "A column."}], "intention": "Tell the kind to compute with: a text column with no value counts as integers.", "result_intention": "The kind.", "body": [
+  {"op": "local", "as": "vk_kind", "type": 1, "initial": {"call": "kind_in", "args": [{"arg": "vk_c"}]}, "intention": "Kind."},
+  {"op": "if", "condition": {"not_equal": [{"var": "vk_kind"}, {"int": 1}]}, "then": [{"op": "return", "value": {"var": "vk_kind"}}]},
+  {"op": "local", "as": "vk_at", "type": 1, "initial": {"int": 0}, "intention": "Row."},
+  {"op": "while", "condition": {"less": [{"var": "vk_at"}, {"list": "numbers", "do": "length", "args": [{"call": "gaps_in", "args": [{"arg": "vk_c"}]}]}]}, "body": [
+    {"op": "if", "condition": {"not": {"call": "gap", "args": [{"arg": "vk_c"}, {"var": "vk_at"}]}}, "then": [{"op": "return", "value": {"int": 1}}]},
+    {"op": "assign", "variable": "vk_at", "value": {"add": [{"var": "vk_at"}, {"int": 1}]}}]},
+  {"op": "return", "value": {"int": 2}}]},
+{"op": "function", "as": "add_fit", "result_type": 1, "arguments": [{"as": "af_c", "type": "column", "intention": "A column."}, {"as": "af_t", "type": 5, "intention": "A cell with a decimal point and ISO dates; empty is missing."}], "intention": "Read a cell into a column; one that does not fit its kind raises bounds.", "result_intention": "0.", "body": [
+  {"op": "local", "as": "af_kind", "type": 1, "initial": {"call": "kind_in", "args": [{"arg": "af_c"}]}, "intention": "Kind wanted."},
+  {"op": "if", "condition": {"greater": [{"var": "af_kind"}, {"int": 1}]}, "then": [
+    {"op": "if", "condition": {"greater": [{"call": "size", "args": [{"arg": "af_t"}]}, {"int": 0}]}, "then": [
+      {"op": "local", "as": "af_is", "type": 1, "initial": {"call": "classify", "args": [{"arg": "af_t"}, {"text": "."}, {"text": "ymd"}]}, "intention": "Kind of the cell."},
+      {"op": "if", "condition": {"equal": [{"var": "af_kind"}, {"int": 3}]}, "then": [{"op": "if", "condition": {"equal": [{"var": "af_is"}, {"int": 2}]}, "then": [{"op": "assign", "variable": "af_is", "value": {"int": 3}}]}]},
+      {"op": "require", "condition": {"equal": [{"var": "af_is"}, {"var": "af_kind"}]}, "exception": 16}]}]},
+  {"op": "return", "value": {"call": "add_text", "args": [{"arg": "af_c"}, {"arg": "af_t"}, {"text": "."}, {"text": "ymd"}]}}]},
+{"op": "function", "as": "compute", "result_type": "table", "arguments": [{"as": "cm_f", "type": "table", "intention": "A frame."}, {"as": "cm_name", "type": 5, "intention": "Column added or replaced."}, {"as": "cm_left", "type": 5, "intention": "Left column."}, {"as": "cm_operator", "type": 5, "intention": "+ - * or /."}, {"as": "cm_right", "type": 5, "intention": "Right column, or else a number."}], "intention": "Compute a column from another and a column or number; missing cells and division by zero give missing cells.", "result_intention": "A new frame.", "body": [
+  {"op": "local", "as": "cm_code", "type": 1, "initial": {"int": 0}, "intention": "1 add, 2 subtract, 3 multiply, 4 divide."},
+  {"op": "if", "condition": {"call": "same", "args": [{"arg": "cm_operator"}, {"text": "+"}]}, "then": [{"op": "assign", "variable": "cm_code", "value": {"int": 1}}]},
+  {"op": "if", "condition": {"call": "same", "args": [{"arg": "cm_operator"}, {"text": "-"}]}, "then": [{"op": "assign", "variable": "cm_code", "value": {"int": 2}}]},
+  {"op": "if", "condition": {"call": "same", "args": [{"arg": "cm_operator"}, {"text": "*"}]}, "then": [{"op": "assign", "variable": "cm_code", "value": {"int": 3}}]},
+  {"op": "if", "condition": {"call": "same", "args": [{"arg": "cm_operator"}, {"text": "/"}]}, "then": [{"op": "assign", "variable": "cm_code", "value": {"int": 4}}]},
+  {"op": "require", "condition": {"greater": [{"var": "cm_code"}, {"int": 0}]}, "exception": 10},
+  {"op": "local", "as": "cm_a", "type": "column", "initial": {"call": "find_column", "args": [{"arg": "cm_f"}, {"arg": "cm_left"}]}, "intention": "Left values."},
+  {"op": "local", "as": "cm_held", "type": "table", "initial": {"list": "table", "do": "new", "args": []}, "intention": "Columns made here, to release."},
+  {"op": "local", "as": "cm_b", "type": "column", "initial": {"call": "new_column", "args": [{"text": ""}, {"int": 2}]}, "intention": "Right values."},
+  {"op": "list", "do": "push", "type": "table", "args": [{"var": "cm_held"}, {"var": "cm_b"}]},
+  {"op": "if", "condition": {"greater_equal": [{"call": "position_of", "args": [{"arg": "cm_f"}, {"arg": "cm_right"}]}, {"int": 0}]}, "then": [
+    {"op": "assign", "variable": "cm_b", "value": {"call": "find_column", "args": [{"arg": "cm_f"}, {"arg": "cm_right"}]}}],
+   "else": [
+    {"op": "local", "as": "cm_number", "type": 1, "initial": {"call": "classify", "args": [{"arg": "cm_right"}, {"text": "."}, {"text": "ymd"}]}, "intention": "Kind of the number."},
+    {"op": "require", "condition": {"or": [{"equal": [{"var": "cm_number"}, {"int": 2}]}, {"equal": [{"var": "cm_number"}, {"int": 3}]}]}, "exception": 10},
+    {"op": "assign", "variable": "cm_b", "value": {"call": "new_column", "args": [{"text": ""}, {"var": "cm_number"}]}},
+    {"op": "list", "do": "push", "type": "table", "args": [{"var": "cm_held"}, {"var": "cm_b"}]},
+    {"op": "local", "as": "cm_fill", "type": 1, "initial": {"int": 0}, "intention": "Row."},
+    {"op": "while", "condition": {"less": [{"var": "cm_fill"}, {"call": "rows", "args": [{"arg": "cm_f"}]}]}, "body": [
+      {"op": "call_inferred", "function": "add_text", "arguments": [{"value": {"var": "cm_b"}}, {"value": {"arg": "cm_right"}}, {"value": {"text": "."}}, {"value": {"text": "ymd"}}]},
+      {"op": "assign", "variable": "cm_fill", "value": {"add": [{"var": "cm_fill"}, {"int": 1}]}}]}]},
+  {"op": "local", "as": "cm_ka", "type": 1, "initial": {"call": "value_kind", "args": [{"var": "cm_a"}]}, "intention": "Left kind."},
+  {"op": "local", "as": "cm_kb", "type": 1, "initial": {"call": "value_kind", "args": [{"var": "cm_b"}]}, "intention": "Right kind."},
+  {"op": "local", "as": "cm_out", "type": 1, "initial": {"int": 0}, "intention": "Kind of the result."},
+  {"op": "if", "condition": {"or": [{"equal": [{"var": "cm_ka"}, {"int": 2}]}, {"equal": [{"var": "cm_ka"}, {"int": 3}]}]}, "then": [
+    {"op": "if", "condition": {"or": [{"equal": [{"var": "cm_kb"}, {"int": 2}]}, {"equal": [{"var": "cm_kb"}, {"int": 3}]}]}, "then": [
+      {"op": "assign", "variable": "cm_out", "value": {"int": 2}},
+      {"op": "if", "condition": {"or": [{"equal": [{"var": "cm_ka"}, {"int": 3}]}, {"or": [{"equal": [{"var": "cm_kb"}, {"int": 3}]}, {"equal": [{"var": "cm_code"}, {"int": 4}]}]}]}, "then": [{"op": "assign", "variable": "cm_out", "value": {"int": 3}}]}]}]},
+  {"op": "if", "condition": {"greater_equal": [{"var": "cm_ka"}, {"int": 4}]}, "then": [
+    {"op": "if", "condition": {"equal": [{"var": "cm_kb"}, {"var": "cm_ka"}]}, "then": [{"op": "if", "condition": {"equal": [{"var": "cm_code"}, {"int": 2}]}, "then": [{"op": "assign", "variable": "cm_out", "value": {"int": 2}}]}]},
+    {"op": "if", "condition": {"equal": [{"var": "cm_kb"}, {"int": 2}]}, "then": [{"op": "if", "condition": {"less_equal": [{"var": "cm_code"}, {"int": 2}]}, "then": [{"op": "assign", "variable": "cm_out", "value": {"var": "cm_ka"}}]}]}]},
+  {"op": "require", "condition": {"greater": [{"var": "cm_out"}, {"int": 0}]}, "exception": 16},
+  {"op": "local", "as": "cm_made", "type": "column", "initial": {"call": "new_column", "args": [{"arg": "cm_name"}, {"var": "cm_out"}]}, "intention": "Result."},
+  {"op": "local", "as": "cm_at", "type": 1, "initial": {"int": 0}, "intention": "Row."},
+  {"op": "while", "condition": {"less": [{"var": "cm_at"}, {"call": "rows", "args": [{"arg": "cm_f"}]}]}, "body": [
+    {"op": "local", "as": "cm_known", "type": 1, "initial": {"not": {"call": "gap", "args": [{"var": "cm_a"}, {"var": "cm_at"}]}}, "intention": "Whether both cells have a value."},
+    {"op": "if", "condition": {"call": "gap", "args": [{"var": "cm_b"}, {"var": "cm_at"}]}, "then": [{"op": "assign", "variable": "cm_known", "value": {"int": 0}}]},
+    {"op": "if", "condition": {"var": "cm_known"}, "then": [
+      {"op": "if", "condition": {"equal": [{"var": "cm_out"}, {"int": 3}]}, "then": [
+        {"op": "local", "as": "cm_x", "type": 128, "initial": {"call": "number_at", "args": [{"var": "cm_a"}, {"var": "cm_at"}]}, "intention": "Left."},
+        {"op": "local", "as": "cm_y", "type": 128, "initial": {"call": "number_at", "args": [{"var": "cm_b"}, {"var": "cm_at"}]}, "intention": "Right."},
+        {"op": "if", "condition": {"equal": [{"var": "cm_code"}, {"int": 1}]}, "then": [{"op": "assign", "variable": "cm_x", "value": {"add_float64": [{"var": "cm_x"}, {"var": "cm_y"}]}}]},
+        {"op": "if", "condition": {"equal": [{"var": "cm_code"}, {"int": 2}]}, "then": [{"op": "assign", "variable": "cm_x", "value": {"subtract_float64": [{"var": "cm_x"}, {"var": "cm_y"}]}}]},
+        {"op": "if", "condition": {"equal": [{"var": "cm_code"}, {"int": 3}]}, "then": [{"op": "assign", "variable": "cm_x", "value": {"multiply_float64": [{"var": "cm_x"}, {"var": "cm_y"}]}}]},
+        {"op": "if", "condition": {"equal": [{"var": "cm_code"}, {"int": 4}]}, "then": [
+          {"op": "if", "condition": {"equal_float64": [{"var": "cm_y"}, {"float": "0.0"}]}, "then": [{"op": "assign", "variable": "cm_known", "value": {"int": 0}}],
+           "else": [{"op": "assign", "variable": "cm_x", "value": {"divide_float64": [{"var": "cm_x"}, {"var": "cm_y"}]}}]}]},
+        {"op": "if", "condition": {"var": "cm_known"}, "then": [{"op": "list", "do": "push", "type": "floats", "args": [{"call": "floats_in", "args": [{"var": "cm_made"}]}, {"var": "cm_x"}]}]}],
+       "else": [
+        {"op": "local", "as": "cm_i", "type": 1, "initial": {"list": "numbers", "do": "get", "args": [{"call": "ints_in", "args": [{"var": "cm_a"}]}, {"var": "cm_at"}]}, "intention": "Left."},
+        {"op": "local", "as": "cm_j", "type": 1, "initial": {"list": "numbers", "do": "get", "args": [{"call": "ints_in", "args": [{"var": "cm_b"}]}, {"var": "cm_at"}]}, "intention": "Right."},
+        {"op": "if", "condition": {"equal": [{"var": "cm_code"}, {"int": 1}]}, "then": [{"op": "assign", "variable": "cm_i", "value": {"add": [{"var": "cm_i"}, {"var": "cm_j"}]}}]},
+        {"op": "if", "condition": {"equal": [{"var": "cm_code"}, {"int": 2}]}, "then": [{"op": "assign", "variable": "cm_i", "value": {"subtract": [{"var": "cm_i"}, {"var": "cm_j"}]}}]},
+        {"op": "if", "condition": {"equal": [{"var": "cm_code"}, {"int": 3}]}, "then": [{"op": "assign", "variable": "cm_i", "value": {"multiply": [{"var": "cm_i"}, {"var": "cm_j"}]}}]},
+        {"op": "list", "do": "push", "type": "numbers", "args": [{"call": "ints_in", "args": [{"var": "cm_made"}]}, {"var": "cm_i"}]}]}]},
+    {"op": "if", "condition": {"var": "cm_known"}, "then": [{"op": "list", "do": "push", "type": "numbers", "args": [{"call": "gaps_in", "args": [{"var": "cm_made"}]}, {"int": 0}]}],
+     "else": [{"op": "call_inferred", "function": "add_gap", "arguments": [{"value": {"var": "cm_made"}}]}]},
+    {"op": "assign", "variable": "cm_at", "value": {"add": [{"var": "cm_at"}, {"int": 1}]}}]},
+  {"op": "call_inferred", "function": "release", "arguments": [{"value": {"var": "cm_held"}}]},
+  {"op": "return", "value": {"call": "with_column", "args": [{"arg": "cm_f"}, {"var": "cm_made"}]}}]},
+{"op": "function", "as": "convert", "result_type": "table", "arguments": [{"as": "cv_f", "type": "table", "intention": "A frame."}, {"as": "cv_name", "type": 5, "intention": "Column."}, {"as": "cv_kind", "type": 1, "intention": "Kind wanted, 1 to 6."}], "intention": "Change the kind of a column; a cell that does not fit raises bounds.", "result_intention": "A new frame.", "body": [
+  {"op": "require", "condition": {"and": [{"greater_equal": [{"arg": "cv_kind"}, {"int": 1}]}, {"less_equal": [{"arg": "cv_kind"}, {"int": 6}]}]}, "exception": 16},
+  {"op": "local", "as": "cv_from", "type": "column", "initial": {"call": "find_column", "args": [{"arg": "cv_f"}, {"arg": "cv_name"}]}, "intention": "Column read."},
+  {"op": "local", "as": "cv_made", "type": "column", "initial": {"call": "new_column", "args": [{"arg": "cv_name"}, {"arg": "cv_kind"}]}, "intention": "Result."},
+  {"op": "local", "as": "cv_whole", "type": 1, "initial": {"int": 0}, "intention": "Whether numbers become integers."},
+  {"op": "if", "condition": {"equal": [{"arg": "cv_kind"}, {"int": 2}]}, "then": [{"op": "assign", "variable": "cv_whole", "value": {"equal": [{"call": "kind_in", "args": [{"var": "cv_from"}]}, {"int": 3}]}}]},
+  {"op": "local", "as": "cv_at", "type": 1, "initial": {"int": 0}, "intention": "Row."},
+  {"op": "while", "condition": {"less": [{"var": "cv_at"}, {"call": "rows", "args": [{"arg": "cv_f"}]}]}, "body": [
+    {"op": "local", "as": "cv_cell", "type": 5, "initial": {"call": "cell_as", "args": [{"var": "cv_from"}, {"var": "cv_at"}, {"text": "."}, {"text": "ymd"}]}, "intention": "Text of the cell."},
+    {"op": "if", "condition": {"var": "cv_whole"}, "then": [
+      {"op": "local", "as": "cv_size", "type": 1, "initial": {"call": "size", "args": [{"var": "cv_cell"}]}, "intention": "Bytes."},
+      {"op": "if", "condition": {"greater": [{"var": "cv_size"}, {"int": 2}]}, "then": [
+        {"op": "if", "condition": {"equal": [{"call": "letter", "args": [{"var": "cv_cell"}, {"subtract": [{"var": "cv_size"}, {"int": 2}]}]}, {"int": 46}]}, "then": [
+          {"op": "if", "condition": {"equal": [{"call": "letter", "args": [{"var": "cv_cell"}, {"subtract": [{"var": "cv_size"}, {"int": 1}]}]}, {"int": 48}]}, "then": [
+            {"op": "assign", "variable": "cv_cell", "value": {"call": "sub", "args": [{"var": "cv_cell"}, {"int": 0}, {"subtract": [{"var": "cv_size"}, {"int": 2}]}]}}]}]}]}]},
+    {"op": "call_inferred", "function": "add_fit", "arguments": [{"value": {"var": "cv_made"}}, {"value": {"var": "cv_cell"}}]},
+    {"op": "assign", "variable": "cv_at", "value": {"add": [{"var": "cv_at"}, {"int": 1}]}}]},
+  {"op": "return", "value": {"call": "with_column", "args": [{"arg": "cv_f"}, {"var": "cv_made"}]}}]},
+{"op": "function", "as": "fill_missing", "result_type": "table", "arguments": [{"as": "fm_f", "type": "table", "intention": "A frame."}, {"as": "fm_name", "type": 5, "intention": "Column."}, {"as": "fm_value", "type": 5, "intention": "Value with a decimal point and ISO dates."}], "intention": "Give the missing cells of a column a value; one that does not fit its kind raises bounds.", "result_intention": "A new frame.", "body": [
+  {"op": "require", "condition": {"greater": [{"call": "size", "args": [{"arg": "fm_value"}]}, {"int": 0}]}, "exception": 16},
+  {"op": "local", "as": "fm_from", "type": "column", "initial": {"call": "find_column", "args": [{"arg": "fm_f"}, {"arg": "fm_name"}]}, "intention": "Column read."},
+  {"op": "local", "as": "fm_made", "type": "column", "initial": {"call": "new_column", "args": [{"arg": "fm_name"}, {"call": "kind_in", "args": [{"var": "fm_from"}]}]}, "intention": "Result."},
+  {"op": "local", "as": "fm_at", "type": 1, "initial": {"int": 0}, "intention": "Row."},
+  {"op": "while", "condition": {"less": [{"var": "fm_at"}, {"call": "rows", "args": [{"arg": "fm_f"}]}]}, "body": [
+    {"op": "if", "condition": {"call": "gap", "args": [{"var": "fm_from"}, {"var": "fm_at"}]}, "then": [{"op": "call_inferred", "function": "add_fit", "arguments": [{"value": {"var": "fm_made"}}, {"value": {"arg": "fm_value"}}]}],
+     "else": [{"op": "call_inferred", "function": "add_cell", "arguments": [{"value": {"var": "fm_made"}}, {"value": {"var": "fm_from"}}, {"value": {"var": "fm_at"}}]}]},
+    {"op": "assign", "variable": "fm_at", "value": {"add": [{"var": "fm_at"}, {"int": 1}]}}]},
+  {"op": "return", "value": {"call": "with_column", "args": [{"arg": "fm_f"}, {"var": "fm_made"}]}}]},
 {"op": "function", "as": "select", "result_type": "table", "arguments": [{"as": "se_f", "type": "table", "intention": "A frame."}, {"as": "se_names", "type": "words", "intention": "Columns, in the order wanted."}], "intention": "Keep some columns.", "result_intention": "A new frame.", "body": [
   {"op": "local", "as": "se_all", "type": "numbers", "initial": {"call": "span", "args": [{"int": 0}, {"call": "rows", "args": [{"arg": "se_f"}]}]}, "intention": "Every row."},
   {"op": "local", "as": "se_made", "type": "table", "initial": {"list": "table", "do": "new", "args": []}, "intention": "Result."},
@@ -825,5 +930,8 @@
 {"op": "export", "node": "to_table", "external_id": 22},
 {"op": "export", "node": "release", "external_id": 23},
 {"op": "export", "node": "with_missing", "external_id": 24},
-{"op": "export", "node": "move_columns", "external_id": 25}
+{"op": "export", "node": "move_columns", "external_id": 25},
+{"op": "export", "node": "compute", "external_id": 26},
+{"op": "export", "node": "convert", "external_id": 27},
+{"op": "export", "node": "fill_missing", "external_id": 28}
 ]}

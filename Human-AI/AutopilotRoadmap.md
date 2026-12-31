@@ -97,7 +97,7 @@ The items above are done. Next, one verified step at a time, each challenged by
    typed columns (text, integer, number, date, datetime, timestamp, missing
    values), select, filter, sort, group, aggregate, join, reading and saving
    CSV, then the binary format of item 3. Done: the `frame` library (ID 7210,
-   operations 1-25), built on the `dates` library, and `frame_pack` (ID 7211)
+   operations 1-28), built on the `dates` library, and `frame_pack` (ID 7211)
    for binary save and load.
 7. Faster `import` and `build` of large programs.
 8. The [graphics library](GraphicsLibrary.md), stage by stage.
