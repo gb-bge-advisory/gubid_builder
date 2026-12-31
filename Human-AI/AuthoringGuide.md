@@ -366,6 +366,9 @@ Examples: [tests/cases/owned.json](../tests/cases/owned.json).
   `result_type`, `arguments` as `[{"as","type","intention"}]`, `intention`,
   `result_intention`, `return_argument_intention`.
 - `library_id`: `value`. `export`: `node`, `external_id`.
+- `library_function`: `as`, `external_id`, and `manifest` or `library_id`.
+  `library_exception`: `as`, `manifest`, `id` (see "Use a library someone else
+  built").
 - `standard_function`: `as`, `library_id`, `external_id`, `parameters` (one
   intention each), `result`. It imports a bundled function; the operations are
   listed in [LibraryReference.md](LibraryReference.md). A program that already
@@ -437,10 +440,12 @@ In the long form, `body` and each `block` name blocks
 (`{"op": "node", "as": "protected", "kind": 4}`) and the statement takes
 `block` and `position`.
 
-A catch `type` is a built-in exception ID (`6` matches any) or the node of an
-exception type of the program. To know what a call can raise, read `raises:` in
-`function-show`, or `raises` in `library-info` for a library. A variable
-declared before the statement carries the result out of the blocks.
+A catch `type` is a built-in exception ID (`6` matches any), the node of an
+exception type of the program, or a library's exception type named with
+`library_exception` (see "Use a library someone else built"). To know what a
+call can raise, read `raises:` in `function-show`, or `raises` in
+`library-info` for a library. A variable declared before the statement carries
+the result out of the blocks.
 
 ## Use floating-point numbers
 
@@ -596,9 +601,20 @@ to `build` (or `library-build`) for each library the program imports;
 the libraries it imports. Only use libraries you trust: their code runs inside
 your program.
 
+`library-info` also lists `exceptions`: each exception type the library
+publishes, with its node `id` in that manifest, its parent and its intention.
+`{"op": "library_exception", "as": "short", "manifest":
+"PATH/NAME.library.json", "id": 1000001}` names one; use `"short"` wherever an
+exception type is expected (`catches`, `require`, `throw`, or the `parent` of
+your own type). Catching a type also catches its subtypes. A library that
+passes on another library's type lists it with its own `id`, so take the `id`
+from the manifest named in the operation. The compiler written in GUBID
+(`gubid`) provides this; the Python reference compiler refuses exception types
+in libraries. A library with its own exception types needs a library ID below
+2147483648, because a caller receives them as `library ID * 2^32 + node ID`.
+
 Limits: only int64, text, bytes and float64 signatures can be imported (not
-records or handles); exception types defined by a library cannot be caught by
-name in another one.
+records or handles).
 
 ## Write an interactive command line
 

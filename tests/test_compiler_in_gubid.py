@@ -825,5 +825,83 @@ class CompilerInGubidTests(unittest.TestCase):
                                          compile_c(Path(directory, f"{name}.sqlite")))
 
 
+    def test_catches_the_exception_types_of_libraries_by_name(self):
+        # Only the compiler written in GUBID publishes a library's own exception types.
+        with tempfile.TemporaryDirectory() as directory:
+            program = build_gubid(Path(directory, "tool"), cc=CC, ar=AR)
+
+            def gubid(*arguments):
+                done = subprocess.run([program, *arguments], cwd=directory, capture_output=True, text=True)
+                self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+                return done.stdout
+
+            def author(name, profile, operations):
+                gubid("store-init", name)
+                Path(directory, f"{name}.json").write_text(json.dumps(
+                    {"format": "gubid-graph-batch", "version": 1, "profile": profile, "semantic": True,
+                     "operations": operations}), encoding="utf-8")
+                return json.loads(gubid("graph-apply", name, f"{name}.json", "--brief"))["aliases"]
+
+            def manifest(name):
+                return f"build/compiled-data/{name}.library.json"
+
+            def imported(alias, name, node):
+                return {"op": "library_exception", "as": alias, "manifest": manifest(name), "id": node}
+
+            def function(name, body):
+                return {"op": "function", "as": name, "result_type": INT, "intention": name,
+                        "arguments": [{"as": "n", "type": INT, "intention": "Number."}], "body": body}
+
+            def require(bound, exception):
+                return {"op": "require", "condition": {"less": [{"int": bound}, {"arg": "n"}]},
+                        "exception": exception}
+
+            def give(value):
+                return {"op": "return", "value": value}
+
+            stock = author("stock", "library", [
+                {"op": "library_id", "value": 7001},
+                {"op": "exception_type", "as": "stock_error", "parent": 6, "intention": "Stock failed."},
+                {"op": "exception_type", "as": "shortage", "parent": "stock_error", "intention": "Too few."},
+                function("take", [require(0, "shortage"), require(-10, "stock_error"), give({"arg": "n"})]),
+                {"op": "export", "node": "take", "external_id": 1}])
+            gubid("library-build", "stock", "--name", "stock")
+            take = {"op": "library_function", "as": "take", "manifest": manifest("stock"), "external_id": 1}
+            shop = author("shop", "library", [
+                {"op": "library_id", "value": 7002},
+                {"op": "ensure_builtins", "ids": [INT]}, take,
+                imported("stock", "stock", stock["stock_error"]),
+                {"op": "exception_type", "as": "order_error", "parent": "stock", "intention": "Order failed."},
+                function("order", [require(-100, "order_error"),
+                                   give({"call": "take", "args": [{"arg": "n"}]})]),
+                {"op": "export", "node": "order", "external_id": 1}])
+            gubid("library-build", "shop", "--name", "shop", "--library", manifest("stock"))
+            listed = json.loads(Path(directory, manifest("shop")).read_text(encoding="utf-8"))["exceptions"]
+            codes = {entry["intention"]: entry["code"] for entry in listed}
+            self.assertEqual(codes["Order failed."], 7002 * 2**32 + shop["order_error"])
+            self.assertEqual(codes["Stock failed."], 7001 * 2**32 + stock["stock_error"])
+            stock_in_shop = next(entry["id"] for entry in listed if entry["intention"] == "Stock failed.")
+
+            catches = [{"type": "short", "block": [give({"int": 100})]},
+                       {"type": "stock", "block": [give({"int": 200})]}]
+            call = lambda number: {"call": "one", "args": [{"int": number}]}
+            author("app", "executable", [
+                {"op": "ensure_builtins", "ids": [INT]},
+                {"op": "library_function", "as": "order", "manifest": manifest("shop"), "external_id": 1},
+                imported("short", "stock", stock["shortage"]),
+                imported("stock", "shop", stock_in_shop),
+                function("one", [{"op": "try_statement",
+                                  "body": [give({"call": "order", "args": [{"arg": "n"}]})],
+                                  "catches": catches}, give({"int": 0})]),
+                {"op": "function", "as": "main", "result_type": INT, "intention": "main", "arguments": [],
+                 "body": [give({"add": [call(-5), {"add": [call(-500), call(3)]}]})]},
+                {"op": "entry", "node": "main"}])
+            built = gubid("build", "app", "--name", "app", "--library", manifest("shop"))
+            executable = built.rsplit("Test executable: ", 1)[1].strip()
+            # Child type by name, a type the program never names by its parent, and a normal call.
+            self.assertEqual(subprocess.run([str(Path(directory, executable))], capture_output=True,
+                                            text=True, check=True).stdout, "303\n")
+
+
 if __name__ == "__main__":
     unittest.main()
