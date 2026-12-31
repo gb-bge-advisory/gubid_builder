@@ -18,7 +18,14 @@ variable.
 - Everything else is a call. `if`, `while` and arithmetic are built-in functions.
 
 Types are `1` int64, `5` text and `15` bytes. Int64 arithmetic is checked.
-Conditions are int64: 0 is false, any other value is true.
+Conditions are int64: 0 is false, any other value is true. `and` and `or`
+evaluate their second value only when the first does not decide the result.
+`equal` compares int64 values; text and bytes have their own comparison
+functions.
+
+Every function body ends with `return`, after any `if`, `while` or `match`; a
+`return` inside one of those does not end the function's body, so set a local
+and return it last.
 
 ## Read a program
 
@@ -46,7 +53,9 @@ If a command reports that the database needs recovery, a change was interrupted:
 
 `graph-apply PROGRAM BATCH.json` applies a list of operations as one atomic
 change: all succeed or nothing changes. An error names the failing operation
-and its missing or unknown fields. Add `--preview` to try it without saving, and
+and its missing or unknown fields. When the whole program is then found wrong,
+the message names a node, and the functions of the batch are listed with their
+node IDs; IDs are given in the order of the operations. Add `--preview` to try it without saving, and
 `--brief` to print only the named IDs.
 
 `"as"` names what an operation creates. Later or earlier operations of the same
