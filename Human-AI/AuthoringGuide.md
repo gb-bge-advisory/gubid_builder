@@ -1049,8 +1049,11 @@ numbered from 0.
 | 21 | `concat_rows(first, second)` |
 | 22 | `to_table(frame) -> text`: the text form of the `table` library |
 | 23 | `release(frame)` |
+| 24 | `with_missing(frame, name, list<int64>)`: the cells of those rows lose their value |
+| 25 | `move_columns(frame, other)`: moves the columns of `other` to the end of `frame` and releases `other`; no cell is copied |
 
-Every operation returns a new frame and leaves the given ones unchanged, so
+Every operation except 23 and 25 returns a new frame and leaves the given ones
+unchanged, so
 release each one. `filter` drops missing cells unless it asks for them. The
 `sum` of no values is 0; the `mean`, `min`, `max` or `first` of no values is
 missing. An unknown column or operator raises `not_found` (10), a kind that does
@@ -1058,6 +1061,13 @@ not fit and an unclosed quote raise `bounds` (16), and a name already used
 raises `already_exists` (11). To compute a column, read the values with
 `get_int` or `get_number`, fill a list and add it with `with_ints` or
 `with_numbers`.
+
+To save a frame with its kinds and missing cells, build
+[libraries/frame_pack.json](../libraries/frame_pack.json) with
+`--name frame_pack` and the manifests of `frame`, `pack` and `dates`, and give
+all four manifests to your program. Operation 1 is `to_bytes(frame) -> bytes`
+and operation 2 is `from_bytes(bytes) -> frame`; bytes that are no frame raise
+`binary_format` (17). Write the bytes to a file with library 6.
 
 ## Save values as bytes
 

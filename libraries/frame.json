@@ -456,6 +456,21 @@
     {"op": "list", "do": "push", "type": "numbers", "args": [{"call": "gaps_in", "args": [{"var": "wf_column"}]}, {"int": 0}]},
     {"op": "assign", "variable": "wf_at", "value": {"add": [{"var": "wf_at"}, {"int": 1}]}}]},
   {"op": "return", "value": {"call": "with_column", "args": [{"arg": "wf_f"}, {"var": "wf_column"}]}}]},
+{"op": "function", "as": "with_missing", "result_type": "table", "arguments": [{"as": "wm_f", "type": "table", "intention": "A frame."}, {"as": "wm_name", "type": 5, "intention": "Column."}, {"as": "wm_rows", "type": "numbers", "intention": "Rows whose cells lose their value."}], "intention": "Copy a frame with some cells of a column made missing; an unknown row raises bounds.", "result_intention": "A new frame.", "body": [
+  {"op": "local", "as": "wm_all", "type": "numbers", "initial": {"call": "span", "args": [{"int": 0}, {"call": "rows", "args": [{"arg": "wm_f"}]}]}, "intention": "Every row."},
+  {"op": "local", "as": "wm_made", "type": "table", "initial": {"call": "take", "args": [{"arg": "wm_f"}, {"var": "wm_all"}]}, "intention": "Result."},
+  {"op": "list", "do": "release", "type": "numbers", "args": [{"var": "wm_all"}]},
+  {"op": "local", "as": "wm_column", "type": "column", "initial": {"call": "find_column", "args": [{"var": "wm_made"}, {"arg": "wm_name"}]}, "intention": "Column changed."},
+  {"op": "local", "as": "wm_kind", "type": 1, "initial": {"call": "kind_in", "args": [{"var": "wm_column"}]}, "intention": "Kind."},
+  {"op": "local", "as": "wm_at", "type": 1, "initial": {"int": 0}, "intention": "Position in the rows."},
+  {"op": "while", "condition": {"less": [{"var": "wm_at"}, {"list": "numbers", "do": "length", "args": [{"arg": "wm_rows"}]}]}, "body": [
+    {"op": "local", "as": "wm_row", "type": 1, "initial": {"list": "numbers", "do": "get", "args": [{"arg": "wm_rows"}, {"var": "wm_at"}]}, "intention": "Row."},
+    {"op": "list", "do": "set", "type": "numbers", "args": [{"call": "gaps_in", "args": [{"var": "wm_column"}]}, {"var": "wm_row"}, {"int": 1}]},
+    {"op": "if", "condition": {"equal": [{"var": "wm_kind"}, {"int": 1}]}, "then": [{"op": "list", "do": "set", "type": "words", "args": [{"call": "texts_in", "args": [{"var": "wm_column"}]}, {"var": "wm_row"}, {"text": ""}]}],
+     "else": [{"op": "if", "condition": {"equal": [{"var": "wm_kind"}, {"int": 3}]}, "then": [{"op": "list", "do": "set", "type": "floats", "args": [{"call": "floats_in", "args": [{"var": "wm_column"}]}, {"var": "wm_row"}, {"float": "0.0"}]}],
+       "else": [{"op": "list", "do": "set", "type": "numbers", "args": [{"call": "ints_in", "args": [{"var": "wm_column"}]}, {"var": "wm_row"}, {"int": 0}]}]}]},
+    {"op": "assign", "variable": "wm_at", "value": {"add": [{"var": "wm_at"}, {"int": 1}]}}]},
+  {"op": "return", "value": {"var": "wm_made"}}]},
 {"op": "function", "as": "select", "result_type": "table", "arguments": [{"as": "se_f", "type": "table", "intention": "A frame."}, {"as": "se_names", "type": "words", "intention": "Columns, in the order wanted."}], "intention": "Keep some columns.", "result_intention": "A new frame.", "body": [
   {"op": "local", "as": "se_all", "type": "numbers", "initial": {"call": "span", "args": [{"int": 0}, {"call": "rows", "args": [{"arg": "se_f"}]}]}, "intention": "Every row."},
   {"op": "local", "as": "se_made", "type": "table", "initial": {"list": "table", "do": "new", "args": []}, "intention": "Result."},
@@ -771,6 +786,20 @@
     {"op": "assign", "variable": "cr_at", "value": {"add": [{"var": "cr_at"}, {"int": 1}]}}]},
   {"op": "list", "do": "release", "type": "numbers", "args": [{"var": "cr_all"}]},
   {"op": "return", "value": {"var": "cr_made"}}]},
+{"op": "function", "as": "move_columns", "result_type": 1, "arguments": [{"as": "mc_f", "type": "table", "intention": "A frame that receives the columns."}, {"as": "mc_from", "type": "table", "intention": "A frame that gives its columns and is released."}], "intention": "Move every column of one frame to the end of another without copying cells; another length raises bounds and a name already used already_exists.", "result_intention": "0.", "body": [
+  {"op": "local", "as": "mc_at", "type": 1, "initial": {"int": 0}, "intention": "Column."},
+  {"op": "while", "condition": {"less": [{"var": "mc_at"}, {"call": "width", "args": [{"arg": "mc_from"}]}]}, "body": [
+    {"op": "local", "as": "mc_column", "type": "column", "initial": {"call": "at_column", "args": [{"arg": "mc_from"}, {"var": "mc_at"}]}, "intention": "Column."},
+    {"op": "require", "condition": {"less": [{"call": "position_of", "args": [{"arg": "mc_f"}, {"call": "name_of", "args": [{"var": "mc_column"}]}]}, {"int": 0}]}, "exception": 11},
+    {"op": "if", "condition": {"greater": [{"call": "width", "args": [{"arg": "mc_f"}]}, {"int": 0}]}, "then": [
+      {"op": "require", "condition": {"equal": [{"list": "numbers", "do": "length", "args": [{"call": "gaps_in", "args": [{"var": "mc_column"}]}]}, {"call": "rows", "args": [{"arg": "mc_f"}]}]}, "exception": 16}]},
+    {"op": "assign", "variable": "mc_at", "value": {"add": [{"var": "mc_at"}, {"int": 1}]}}]},
+  {"op": "assign", "variable": "mc_at", "value": {"int": 0}},
+  {"op": "while", "condition": {"less": [{"var": "mc_at"}, {"call": "width", "args": [{"arg": "mc_from"}]}]}, "body": [
+    {"op": "list", "do": "push", "type": "table", "args": [{"arg": "mc_f"}, {"call": "at_column", "args": [{"arg": "mc_from"}, {"var": "mc_at"}]}]},
+    {"op": "assign", "variable": "mc_at", "value": {"add": [{"var": "mc_at"}, {"int": 1}]}}]},
+  {"op": "list", "do": "release", "type": "table", "args": [{"arg": "mc_from"}]},
+  {"op": "return", "value": {"int": 0}}]},
 
 {"op": "export", "node": "read_csv", "external_id": 1},
 {"op": "export", "node": "write_csv", "external_id": 2},
@@ -794,5 +823,7 @@
 {"op": "export", "node": "join", "external_id": 20},
 {"op": "export", "node": "concat_rows", "external_id": 21},
 {"op": "export", "node": "to_table", "external_id": 22},
-{"op": "export", "node": "release", "external_id": 23}
+{"op": "export", "node": "release", "external_id": 23},
+{"op": "export", "node": "with_missing", "external_id": 24},
+{"op": "export", "node": "move_columns", "external_id": 25}
 ]}

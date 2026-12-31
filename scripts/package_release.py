@@ -167,7 +167,7 @@ def verify(archive):
         run(gubid, "graph-apply", "imports", "every-operation.json", "--preview", "--brief")
         # Only the CLI library builds without a third-party C library; the others are only checked.
         # A library that imports another one is applied after that one is built.
-        dependent = {"table_json": "json", "frame": "dates"}
+        dependent = {"table_json": ["json"], "frame": ["dates"], "frame_pack": ["frame", "pack", "dates"]}
         for path in sorted((folder / "libraries").glob("*.json")):
             if path.stem == "json":  # An export: import creates its database.
                 run(gubid, "import", f"source-{path.stem}", f"libraries/{path.name}")
@@ -177,11 +177,13 @@ def verify(archive):
         run(gubid, "library-build", "source-cli", "--name", "cli")
         run(gubid, "library-build", "source-json", "--name", "json")
         run(gubid, "library-build", "source-dates", "--name", "dates")
-        for name, needed in dependent.items():
+        run(gubid, "library-build", "source-pack", "--name", "pack")
+        for name, needed in dependent.items():  # Listed after what they need.
             run(gubid, "store-init", f"source-{name}")
             run(gubid, "graph-apply", f"source-{name}", f"libraries/{name}.json", "--brief")
-            run(gubid, "library-build", f"source-{name}", "--name", name,
-                "--library", f"build/compiled-data/{needed}.library.json")
+            run(gubid, "library-build", f"source-{name}", "--name", name, *(
+                part for other in needed
+                for part in ("--library", f"build/compiled-data/{other}.library.json")))
         run(gubid, "store-init", "report")
         run(gubid, "graph-apply", "report", "applications/json_report.json", "--brief")
         run(gubid, "build", "report", "--name", "report", "--library", "build/compiled-data/json.library.json")

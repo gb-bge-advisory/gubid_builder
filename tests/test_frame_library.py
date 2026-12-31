@@ -22,7 +22,10 @@ EXPORTS = {
     "is_missing": 7, "get_int": 8, "get_number": 9, "with_texts": 10, "with_ints": 11,
     "with_numbers": 12, "select": 13, "rename": 14, "filter": 15, "sort": 16, "slice_rows": 17,
     "take": 18, "group_by": 19, "join": 20, "concat_rows": 21, "to_table": 22, "release": 23,
+    "with_missing": 24,
 }
+# Each library and those it needs, in build order.
+LIBRARIES = (("dates", []), ("pack", []), ("frame", ["dates"]), ("frame_pack", ["frame", "pack", "dates"]))
 COLUMNS = ["city", "item", "qty", "price", "day", "seen", "code"]
 KINDS = [1, 1, 2, 3, 4, 6, 1]
 FILTERS = [("qty", ">=", "5"), ("qty", "<", "4.5"), ("price", "<", "10.5"), ("day", ">=", "2024-03-01"),
@@ -186,7 +189,15 @@ class Client:
                 operation["parameter_types_as"] = [None, "names"]
             elif name == "with_numbers":
                 operation["parameter_types_as"] = [None, None, "values"]
+            elif name == "with_missing":
+                operation["parameter_types_as"] = [None, None, "positions"]
             self.operations.append(operation)
+        for name, external in (("to_bytes", 1), ("from_bytes", 2)):
+            self.operations.append({"op": "library_function", "as": name,
+                                    "manifest": "build/compiled-data/frame_pack.library.json",
+                                    "external_id": external})
+        self.operations.append({"op": "standard_function", "as": "not_a_frame", "library_id": 3,
+                                "external_id": 10, "parameters": ["Text."], "result": "Result."})
         self.body = []
         self.count = 0
 
@@ -272,6 +283,27 @@ def scenario(rows, other):
     client.say(call("write_csv", odd, text(","), text("."), text("ymd")))
     expected.append("a,b\nab/cd/€€,2024-01-31T10:00:00\n007,\n")
 
+    # Packed bytes keep names, kinds and missing cells.
+    packed = csv_text(COLUMNS, rows)
+    for held, wanted, kinds in ((f, packed, KINDS), (odd, expected[-1], [])):
+        back = client.local(call("from_bytes", call("to_bytes", held)))
+        client.say(call("write_csv", back, text(","), text("."), text("ymd")))
+        expected.append(wanted)
+        for name, kind in zip(COLUMNS, kinds):
+            client.say(call("int_text", call("kind_of", back, text(name))))
+            expected.append(str(kind))
+    empty = call("read_csv", text(""), text(""), text("."), text("ymd"))
+    client.say(call("int_text", call("rows", call("from_bytes", call("to_bytes", empty)))))
+    expected.append("0")
+    positions = client.local({"list": "positions", "do": "new", "args": []}, "positions")
+    for row in (1, 3):
+        client.body.append({"op": "list", "do": "push", "type": "positions", "args": [positions, {"int": row}]})
+    blanked = [list(row) for row in rows[:5]]
+    for row in (1, 3):
+        blanked[row][0] = None
+    frame(call("with_missing", call("slice_rows", f, {"int": 0}, {"int": 5}), text("city"), positions),
+          COLUMNS, blanked)
+
     def raises(kind, function, *arguments):
         client.body.append({"op": "try_statement", "body": [
             {"op": "call_inferred", "function": function,
@@ -287,6 +319,7 @@ def scenario(rows, other):
     raises(11, "rename", f, text("qty"), text("city"))
     raises(10, "concat_rows", f, g)
     raises(16, "read_csv", text('a\n"open'), text(""), text("."), text("ymd"))
+    raises(17, "from_bytes", call("not_a_frame", text("junk")))
     return client.batch(), expected
 
 
@@ -300,7 +333,7 @@ class FrameLibraryTests(unittest.TestCase):
         batch, expected = scenario(rows, other)
         with tempfile.TemporaryDirectory() as directory:
             workspace = Workspace(directory, build_gubid(Path(directory, "tool"), cc=CC, ar=AR))
-            for name, needed in (("dates", []), ("frame", ["dates"])):
+            for name, needed in LIBRARIES:
                 workspace.gubid("store-init", f"{name}-source")
                 workspace.gubid("graph-apply", f"{name}-source", str(ROOT / "libraries" / f"{name}.json"),
                                 "--brief")
@@ -314,9 +347,9 @@ class FrameLibraryTests(unittest.TestCase):
             Path(directory, "client.json").write_text(json.dumps(batch), encoding="utf-8")
             workspace.gubid("store-init", "app")
             workspace.gubid("graph-apply", "app", "client.json", "--brief")
-            workspace.gubid("build", "app", "--name", "app",
-                            "--library", "build/compiled-data/frame.library.json",
-                            "--library", "build/compiled-data/dates.library.json")
+            workspace.gubid("build", "app", "--name", "app", *(
+                part for name, _ in LIBRARIES
+                for part in ("--library", f"build/compiled-data/{name}.library.json")))
             executable = next(p for p in Path(directory, "build", "test-versions").iterdir()
                               if p.stem.endswith("app") and p.suffix in ("", ".exe"))
             result = subprocess.run([str(executable)], capture_output=True, check=True, cwd=directory)
