@@ -14,9 +14,10 @@ CC = shutil.which("cc") or shutil.which("gcc")
 AR = shutil.which("ar")
 MANIFEST = "out/compiled-data/text.library.json"
 EXPORTS = ("join", "equals", "length", "part", "find", "trim", "lower", "upper", "replace", "number",
-           "whole", "fixed")
+           "whole", "fixed", "read", "write_latin1")
 IMPORTS = [(name, MANIFEST, key) for key, name in enumerate(EXPORTS, 1)]
 MIXED = "ÉCOLE az@[`{ AZ 漢 " * 500
+LATIN = "Câble;é\u00a0ÿ\x7f€Ÿ\n" * 200
 
 
 def value(item):
@@ -71,6 +72,10 @@ class TextLibraryTests(unittest.TestCase):
             (("fixed", [1234.5, 0], str), "1235"),
             (("fixed", [0.05, 3], str), "0.050"),
             (("fixed", [-12.0, 1], str), "-12.0"),
+            # Latin-1 and Windows-1252 files; spreadsheets write them.
+            (("write_latin1", ["latin.txt", LATIN], int), "0"),
+            (("read", ["latin.txt"], str), LATIN),
+            (("read", ["marked.txt"], str), "é漢"),
         ]
         failures = [
             (("number", ["two"], float), 18),
@@ -81,6 +86,7 @@ class TextLibraryTests(unittest.TestCase):
             (("replace", ["ab", "", "x"], str), 16),
             (("fixed", [1.0, 16], str), 16),
             (("fixed", [1e18, 2], str), 18),
+            (("write_latin1", ["never.txt", "é漢"], int), 18),
         ]
         with tempfile.TemporaryDirectory() as directory:
             workspace = Workspace(directory, build_gubid(Path(directory, "tool"), cc=CC, ar=AR))
@@ -91,8 +97,10 @@ class TextLibraryTests(unittest.TestCase):
                 workspace.apply(name, application(selected))
                 return workspace.run_program(name, [MANIFEST])
 
+            Path(directory, "marked.txt").write_bytes("\ufeffé漢".encode())
             output = run("results", [case for case, _ in cases])
             self.assertEqual(output.split("|"), [expected for _, expected in cases] + [""])
+            self.assertEqual(Path(directory, "latin.txt").read_bytes(), LATIN.encode("cp1252"))
             for number, (case, exception) in enumerate(failures):
                 with self.subTest(case=case), self.assertRaises(ProgramFailed) as caught:
                     run(f"failure{number}", [case])

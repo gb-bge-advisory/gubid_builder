@@ -153,6 +153,27 @@
    "result": "Result."
   },
   {
+   "op": "standard_function",
+   "as": "read_file",
+   "library_id": 4,
+   "external_id": 1,
+   "parameters": [
+    "Path."
+   ],
+   "result": "Result."
+  },
+  {
+   "op": "standard_function",
+   "as": "replace_file",
+   "library_id": 4,
+   "external_id": 3,
+   "parameters": [
+    "Path.",
+    "Bytes."
+   ],
+   "result": "Result."
+  },
+  {
    "op": "list_type",
    "as": "words",
    "element": 5,
@@ -2237,6 +2258,1830 @@
    }
   },
   {
+   "op": "function",
+   "as": "decoded",
+   "body_as": "decoded__body",
+   "return_as": "decoded__ghost",
+   "return_argument_as": "decoded__definition",
+   "result_type": 5,
+   "arguments": [
+    {
+     "as": "decoded__data",
+     "type": 15,
+     "intention": "Windows-1252 bytes."
+    }
+   ],
+   "intention": "Read bytes as Windows-1252.",
+   "result_intention": "The text.",
+   "return_argument_intention": "The text."
+  },
+  {
+   "as": "decoded__size",
+   "block": "decoded__body",
+   "position": 0,
+   "op": "local",
+   "type": 1,
+   "initial": {
+    "call": "byte_length",
+    "args": [
+     {
+      "arg": "decoded__data"
+     }
+    ]
+   },
+   "intention": "Number of bytes."
+  },
+  {
+   "op": "list",
+   "as": "l138",
+   "do": "split",
+   "type": "words",
+   "args": [
+    {
+     "text": "\u20ac \u0081 \u201a \u0192 \u201e \u2026 \u2020 \u2021 \u02c6 \u2030 \u0160 \u2039 \u0152 \u008d \u017d \u008f \u0090 \u2018 \u2019 \u201c \u201d \u2022 \u2013 \u2014 \u02dc \u2122 \u0161 \u203a \u0153 \u009d \u017e \u0178"
+    },
+    {
+     "text": " "
+    }
+   ]
+  },
+  {
+   "as": "decoded__high",
+   "block": "decoded__body",
+   "position": 1,
+   "op": "local",
+   "type": "words",
+   "initial": "l138",
+   "intention": "Characters of bytes 128 to 159."
+  },
+  {
+   "op": "list",
+   "as": "l140",
+   "do": "new",
+   "type": "words",
+   "args": []
+  },
+  {
+   "as": "decoded__pieces",
+   "block": "decoded__body",
+   "position": 2,
+   "op": "local",
+   "type": "words",
+   "initial": "l140",
+   "intention": "Parts of the text."
+  },
+  {
+   "as": "decoded__start",
+   "block": "decoded__body",
+   "position": 3,
+   "op": "local",
+   "type": 1,
+   "initial": {
+    "int": 0
+   },
+   "intention": "First byte not yet taken."
+  },
+  {
+   "as": "decoded__i",
+   "block": "decoded__body",
+   "position": 4,
+   "op": "local",
+   "type": 1,
+   "initial": {
+    "int": 0
+   },
+   "intention": "Index."
+  },
+  {
+   "op": "node",
+   "as": "b144",
+   "kind": 4
+  },
+  {
+   "as": "s143",
+   "block": "decoded__body",
+   "position": 5,
+   "op": "while",
+   "condition": {
+    "less": [
+     {
+      "var": "decoded__i"
+     },
+     {
+      "var": "decoded__size"
+     }
+    ]
+   },
+   "body": "b144",
+   "break_as": "stop145",
+   "continue_as": "next146"
+  },
+  {
+   "as": "decoded__byte",
+   "block": "b144",
+   "position": 0,
+   "op": "local",
+   "type": 1,
+   "initial": {
+    "call": "byte_at",
+    "args": [
+     {
+      "arg": "decoded__data"
+     },
+     {
+      "var": "decoded__i"
+     }
+    ]
+   },
+   "intention": "One byte."
+  },
+  {
+   "op": "node",
+   "as": "b149",
+   "kind": 4
+  },
+  {
+   "op": "node",
+   "as": "b150",
+   "kind": 4
+  },
+  {
+   "as": "s148",
+   "block": "b144",
+   "position": 1,
+   "op": "if",
+   "condition": {
+    "greater_equal": [
+     {
+      "var": "decoded__byte"
+     },
+     {
+      "int": 128
+     }
+    ]
+   },
+   "then": "b149",
+   "else": "b150"
+  },
+  {
+   "as": "s151",
+   "block": "b149",
+   "position": 0,
+   "op": "list",
+   "do": "push",
+   "type": "words",
+   "args": [
+    {
+     "var": "decoded__pieces"
+    },
+    {
+     "call": "as_text",
+     "args": [
+      {
+       "call": "slice",
+       "args": [
+        {
+         "arg": "decoded__data"
+        },
+        {
+         "var": "decoded__start"
+        },
+        {
+         "subtract": [
+          {
+           "var": "decoded__i"
+          },
+          {
+           "var": "decoded__start"
+          }
+         ]
+        }
+       ]
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "as": "s152",
+   "block": "b149",
+   "position": 1,
+   "op": "assign",
+   "variable": "decoded__start",
+   "value": {
+    "add": [
+     {
+      "var": "decoded__i"
+     },
+     {
+      "int": 1
+     }
+    ]
+   }
+  },
+  {
+   "op": "node",
+   "as": "b154",
+   "kind": 4
+  },
+  {
+   "op": "node",
+   "as": "b155",
+   "kind": 4
+  },
+  {
+   "as": "s153",
+   "block": "b149",
+   "position": 2,
+   "op": "if",
+   "condition": {
+    "less": [
+     {
+      "var": "decoded__byte"
+     },
+     {
+      "int": 160
+     }
+    ]
+   },
+   "then": "b154",
+   "else": "b155"
+  },
+  {
+   "op": "list",
+   "as": "l157",
+   "do": "get",
+   "type": "words",
+   "args": [
+    {
+     "var": "decoded__high"
+    },
+    {
+     "subtract": [
+      {
+       "var": "decoded__byte"
+      },
+      {
+       "int": 128
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "as": "s156",
+   "block": "b154",
+   "position": 0,
+   "op": "list",
+   "do": "push",
+   "type": "words",
+   "args": [
+    {
+     "var": "decoded__pieces"
+    },
+    "l157"
+   ]
+  },
+  {
+   "as": "decoded__lead",
+   "block": "b155",
+   "position": 0,
+   "op": "local",
+   "type": 1,
+   "initial": {
+    "int": 194
+   },
+   "intention": "First byte in UTF-8."
+  },
+  {
+   "as": "decoded__next",
+   "block": "b155",
+   "position": 1,
+   "op": "local",
+   "type": 1,
+   "initial": {
+    "var": "decoded__byte"
+   },
+   "intention": "Second byte."
+  },
+  {
+   "op": "node",
+   "as": "b161",
+   "kind": 4
+  },
+  {
+   "op": "node",
+   "as": "b162",
+   "kind": 4
+  },
+  {
+   "as": "s160",
+   "block": "b155",
+   "position": 2,
+   "op": "if",
+   "condition": {
+    "greater_equal": [
+     {
+      "var": "decoded__byte"
+     },
+     {
+      "int": 192
+     }
+    ]
+   },
+   "then": "b161",
+   "else": "b162"
+  },
+  {
+   "as": "s163",
+   "block": "b161",
+   "position": 0,
+   "op": "assign",
+   "variable": "decoded__lead",
+   "value": {
+    "int": 195
+   }
+  },
+  {
+   "as": "s164",
+   "block": "b161",
+   "position": 1,
+   "op": "assign",
+   "variable": "decoded__next",
+   "value": {
+    "subtract": [
+     {
+      "var": "decoded__byte"
+     },
+     {
+      "int": 64
+     }
+    ]
+   }
+  },
+  {
+   "as": "s165",
+   "block": "b155",
+   "position": 3,
+   "op": "list",
+   "do": "push",
+   "type": "words",
+   "args": [
+    {
+     "var": "decoded__pieces"
+    },
+    {
+     "call": "as_text",
+     "args": [
+      {
+       "call": "concat",
+       "args": [
+        {
+         "call": "one_byte",
+         "args": [
+          {
+           "var": "decoded__lead"
+          }
+         ]
+        },
+        {
+         "call": "one_byte",
+         "args": [
+          {
+           "var": "decoded__next"
+          }
+         ]
+        }
+       ]
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "as": "s166",
+   "block": "b144",
+   "position": 2,
+   "op": "assign",
+   "variable": "decoded__i",
+   "value": {
+    "add": [
+     {
+      "var": "decoded__i"
+     },
+     {
+      "int": 1
+     }
+    ]
+   }
+  },
+  {
+   "as": "s167",
+   "block": "decoded__body",
+   "position": 6,
+   "op": "list",
+   "do": "push",
+   "type": "words",
+   "args": [
+    {
+     "var": "decoded__pieces"
+    },
+    {
+     "call": "as_text",
+     "args": [
+      {
+       "call": "slice",
+       "args": [
+        {
+         "arg": "decoded__data"
+        },
+        {
+         "var": "decoded__start"
+        },
+        {
+         "subtract": [
+          {
+           "var": "decoded__size"
+          },
+          {
+           "var": "decoded__start"
+          }
+         ]
+        }
+       ]
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "op": "list",
+   "as": "l169",
+   "do": "join",
+   "type": "words",
+   "args": [
+    {
+     "var": "decoded__pieces"
+    },
+    {
+     "text": ""
+    }
+   ]
+  },
+  {
+   "as": "decoded__result",
+   "block": "decoded__body",
+   "position": 7,
+   "op": "local",
+   "type": 5,
+   "initial": "l169",
+   "intention": "The text."
+  },
+  {
+   "as": "s170",
+   "block": "decoded__body",
+   "position": 8,
+   "op": "list",
+   "do": "release",
+   "type": "words",
+   "args": [
+    {
+     "var": "decoded__pieces"
+    }
+   ]
+  },
+  {
+   "as": "s171",
+   "block": "decoded__body",
+   "position": 9,
+   "op": "list",
+   "do": "release",
+   "type": "words",
+   "args": [
+    {
+     "var": "decoded__high"
+    }
+   ]
+  },
+  {
+   "as": "s172",
+   "block": "decoded__body",
+   "position": 10,
+   "op": "return",
+   "ghost": "decoded__ghost",
+   "definition": "decoded__definition",
+   "value": {
+    "var": "decoded__result"
+   }
+  },
+  {
+   "op": "function",
+   "as": "read",
+   "body_as": "read__body",
+   "return_as": "read__ghost",
+   "return_argument_as": "read__definition",
+   "result_type": 5,
+   "arguments": [
+    {
+     "as": "read__path",
+     "type": 5,
+     "intention": "A text file."
+    }
+   ],
+   "intention": "Read a whole file as text: UTF-8, or else Windows-1252 (which includes Latin-1), as spreadsheets write. A UTF-8 byte order mark is dropped.",
+   "result_intention": "The content.",
+   "return_argument_intention": "The content."
+  },
+  {
+   "as": "read__data",
+   "block": "read__body",
+   "position": 0,
+   "op": "local",
+   "type": 15,
+   "initial": {
+    "call": "read_file",
+    "args": [
+     {
+      "arg": "read__path"
+     }
+    ]
+   },
+   "intention": "Its bytes."
+  },
+  {
+   "as": "read__size",
+   "block": "read__body",
+   "position": 1,
+   "op": "local",
+   "type": 1,
+   "initial": {
+    "call": "byte_length",
+    "args": [
+     {
+      "var": "read__data"
+     }
+    ]
+   },
+   "intention": "Its length."
+  },
+  {
+   "op": "node",
+   "as": "b176",
+   "kind": 4
+  },
+  {
+   "op": "node",
+   "as": "b177",
+   "kind": 4
+  },
+  {
+   "as": "s175",
+   "block": "read__body",
+   "position": 2,
+   "op": "if",
+   "condition": {
+    "greater_equal": [
+     {
+      "var": "read__size"
+     },
+     {
+      "int": 3
+     }
+    ]
+   },
+   "then": "b176",
+   "else": "b177"
+  },
+  {
+   "op": "node",
+   "as": "b179",
+   "kind": 4
+  },
+  {
+   "op": "node",
+   "as": "b180",
+   "kind": 4
+  },
+  {
+   "as": "s178",
+   "block": "b176",
+   "position": 0,
+   "op": "if",
+   "condition": {
+    "call": "same",
+    "args": [
+     {
+      "call": "slice",
+      "args": [
+       {
+        "var": "read__data"
+       },
+       {
+        "int": 0
+       },
+       {
+        "int": 3
+       }
+      ]
+     },
+     {
+      "call": "as_bytes",
+      "args": [
+       {
+        "text": "\ufeff"
+       }
+      ]
+     }
+    ]
+   },
+   "then": "b179",
+   "else": "b180"
+  },
+  {
+   "as": "s181",
+   "block": "b179",
+   "position": 0,
+   "op": "assign",
+   "variable": "read__size",
+   "value": {
+    "subtract": [
+     {
+      "var": "read__size"
+     },
+     {
+      "int": 3
+     }
+    ]
+   }
+  },
+  {
+   "as": "s182",
+   "block": "b179",
+   "position": 1,
+   "op": "assign",
+   "variable": "read__data",
+   "value": {
+    "call": "slice",
+    "args": [
+     {
+      "var": "read__data"
+     },
+     {
+      "int": 3
+     },
+     {
+      "var": "read__size"
+     }
+    ]
+   }
+  },
+  {
+   "as": "read__text",
+   "block": "read__body",
+   "position": 3,
+   "op": "local",
+   "type": 5,
+   "initial": {
+    "text": ""
+   },
+   "intention": "The text."
+  },
+  {
+   "as": "read__valid",
+   "block": "read__body",
+   "position": 4,
+   "op": "local",
+   "type": 1,
+   "initial": {
+    "int": 1
+   },
+   "intention": "Whether it is UTF-8."
+  },
+  {
+   "op": "node",
+   "as": "b186",
+   "kind": 4
+  },
+  {
+   "op": "node",
+   "as": "b187",
+   "kind": 4
+  },
+  {
+   "as": "s185",
+   "block": "read__body",
+   "position": 5,
+   "op": "try_statement",
+   "body": "b186",
+   "catches": [
+    {
+     "type": 6,
+     "block": "b187"
+    }
+   ]
+  },
+  {
+   "as": "s188",
+   "block": "b186",
+   "position": 0,
+   "op": "assign",
+   "variable": "read__text",
+   "value": {
+    "call": "as_text",
+    "args": [
+     {
+      "var": "read__data"
+     }
+    ]
+   }
+  },
+  {
+   "as": "s189",
+   "block": "b187",
+   "position": 0,
+   "op": "assign",
+   "variable": "read__valid",
+   "value": {
+    "int": 0
+   }
+  },
+  {
+   "op": "node",
+   "as": "b191",
+   "kind": 4
+  },
+  {
+   "op": "node",
+   "as": "b192",
+   "kind": 4
+  },
+  {
+   "as": "s190",
+   "block": "read__body",
+   "position": 6,
+   "op": "if",
+   "condition": {
+    "equal": [
+     {
+      "var": "read__valid"
+     },
+     {
+      "int": 0
+     }
+    ]
+   },
+   "then": "b191",
+   "else": "b192"
+  },
+  {
+   "as": "s193",
+   "block": "b191",
+   "position": 0,
+   "op": "assign",
+   "variable": "read__text",
+   "value": {
+    "call": "decoded",
+    "args": [
+     {
+      "var": "read__data"
+     }
+    ]
+   }
+  },
+  {
+   "as": "s194",
+   "block": "read__body",
+   "position": 7,
+   "op": "return",
+   "ghost": "read__ghost",
+   "definition": "read__definition",
+   "value": {
+    "var": "read__text"
+   }
+  },
+  {
+   "op": "function",
+   "as": "encoded",
+   "body_as": "encoded__body",
+   "return_as": "encoded__ghost",
+   "return_argument_as": "encoded__definition",
+   "result_type": 15,
+   "arguments": [
+    {
+     "as": "encoded__data",
+     "type": 15,
+     "intention": "UTF-8 bytes."
+    }
+   ],
+   "intention": "Write characters as Windows-1252 bytes.",
+   "result_intention": "The bytes.",
+   "return_argument_intention": "The bytes."
+  },
+  {
+   "as": "encoded__size",
+   "block": "encoded__body",
+   "position": 0,
+   "op": "local",
+   "type": 1,
+   "initial": {
+    "call": "byte_length",
+    "args": [
+     {
+      "arg": "encoded__data"
+     }
+    ]
+   },
+   "intention": "Number of bytes."
+  },
+  {
+   "op": "node",
+   "as": "b197",
+   "kind": 4
+  },
+  {
+   "op": "node",
+   "as": "b198",
+   "kind": 4
+  },
+  {
+   "as": "s196",
+   "block": "encoded__body",
+   "position": 1,
+   "op": "if",
+   "condition": {
+    "equal": [
+     {
+      "var": "encoded__size"
+     },
+     {
+      "int": 0
+     }
+    ]
+   },
+   "then": "b197",
+   "else": "b198"
+  },
+  {
+   "as": "s199",
+   "block": "b197",
+   "position": 0,
+   "op": "return",
+   "ghost": "encoded__ghost",
+   "definition": "encoded__definition",
+   "value": {
+    "arg": "encoded__data"
+   }
+  },
+  {
+   "as": "encoded__first",
+   "block": "encoded__body",
+   "position": 2,
+   "op": "local",
+   "type": 1,
+   "initial": {
+    "int": 1
+   },
+   "intention": "Size of the first character."
+  },
+  {
+   "as": "encoded__more",
+   "block": "encoded__body",
+   "position": 3,
+   "op": "local",
+   "type": 1,
+   "initial": {
+    "int": 1
+   },
+   "intention": "Inside the first character."
+  },
+  {
+   "op": "node",
+   "as": "b203",
+   "kind": 4
+  },
+  {
+   "as": "s202",
+   "block": "encoded__body",
+   "position": 4,
+   "op": "while",
+   "condition": {
+    "var": "encoded__more"
+   },
+   "body": "b203",
+   "break_as": "stop204",
+   "continue_as": "next205"
+  },
+  {
+   "as": "s206",
+   "block": "b203",
+   "position": 0,
+   "op": "assign",
+   "variable": "encoded__more",
+   "value": {
+    "int": 0
+   }
+  },
+  {
+   "op": "node",
+   "as": "b208",
+   "kind": 4
+  },
+  {
+   "op": "node",
+   "as": "b209",
+   "kind": 4
+  },
+  {
+   "as": "s207",
+   "block": "b203",
+   "position": 1,
+   "op": "if",
+   "condition": {
+    "less": [
+     {
+      "var": "encoded__first"
+     },
+     {
+      "var": "encoded__size"
+     }
+    ]
+   },
+   "then": "b208",
+   "else": "b209"
+  },
+  {
+   "op": "node",
+   "as": "b211",
+   "kind": 4
+  },
+  {
+   "op": "node",
+   "as": "b212",
+   "kind": 4
+  },
+  {
+   "as": "s210",
+   "block": "b208",
+   "position": 0,
+   "op": "if",
+   "condition": {
+    "and": [
+     {
+      "greater_equal": [
+       {
+        "call": "byte_at",
+        "args": [
+         {
+          "arg": "encoded__data"
+         },
+         {
+          "var": "encoded__first"
+         }
+        ]
+       },
+       {
+        "int": 128
+       }
+      ]
+     },
+     {
+      "less": [
+       {
+        "call": "byte_at",
+        "args": [
+         {
+          "arg": "encoded__data"
+         },
+         {
+          "var": "encoded__first"
+         }
+        ]
+       },
+       {
+        "int": 192
+       }
+      ]
+     }
+    ]
+   },
+   "then": "b211",
+   "else": "b212"
+  },
+  {
+   "as": "s213",
+   "block": "b211",
+   "position": 0,
+   "op": "assign",
+   "variable": "encoded__first",
+   "value": {
+    "add": [
+     {
+      "var": "encoded__first"
+     },
+     {
+      "int": 1
+     }
+    ]
+   }
+  },
+  {
+   "as": "s214",
+   "block": "b211",
+   "position": 1,
+   "op": "assign",
+   "variable": "encoded__more",
+   "value": {
+    "int": 1
+   }
+  },
+  {
+   "op": "node",
+   "as": "b216",
+   "kind": 4
+  },
+  {
+   "op": "node",
+   "as": "b217",
+   "kind": 4
+  },
+  {
+   "as": "s215",
+   "block": "encoded__body",
+   "position": 5,
+   "op": "if",
+   "condition": {
+    "less": [
+     {
+      "var": "encoded__first"
+     },
+     {
+      "var": "encoded__size"
+     }
+    ]
+   },
+   "then": "b216",
+   "else": "b217"
+  },
+  {
+   "as": "encoded__middle",
+   "block": "b216",
+   "position": 0,
+   "op": "local",
+   "type": 1,
+   "initial": {
+    "divide": [
+     {
+      "var": "encoded__size"
+     },
+     {
+      "int": 2
+     }
+    ]
+   },
+   "intention": "Where to cut."
+  },
+  {
+   "as": "s219",
+   "block": "b216",
+   "position": 1,
+   "op": "assign",
+   "variable": "encoded__more",
+   "value": {
+    "int": 1
+   }
+  },
+  {
+   "op": "node",
+   "as": "b221",
+   "kind": 4
+  },
+  {
+   "as": "s220",
+   "block": "b216",
+   "position": 2,
+   "op": "while",
+   "condition": {
+    "var": "encoded__more"
+   },
+   "body": "b221",
+   "break_as": "stop222",
+   "continue_as": "next223"
+  },
+  {
+   "as": "s224",
+   "block": "b221",
+   "position": 0,
+   "op": "assign",
+   "variable": "encoded__more",
+   "value": {
+    "int": 0
+   }
+  },
+  {
+   "op": "node",
+   "as": "b226",
+   "kind": 4
+  },
+  {
+   "op": "node",
+   "as": "b227",
+   "kind": 4
+  },
+  {
+   "as": "s225",
+   "block": "b221",
+   "position": 1,
+   "op": "if",
+   "condition": {
+    "less": [
+     {
+      "var": "encoded__middle"
+     },
+     {
+      "var": "encoded__size"
+     }
+    ]
+   },
+   "then": "b226",
+   "else": "b227"
+  },
+  {
+   "op": "node",
+   "as": "b229",
+   "kind": 4
+  },
+  {
+   "op": "node",
+   "as": "b230",
+   "kind": 4
+  },
+  {
+   "as": "s228",
+   "block": "b226",
+   "position": 0,
+   "op": "if",
+   "condition": {
+    "and": [
+     {
+      "greater_equal": [
+       {
+        "call": "byte_at",
+        "args": [
+         {
+          "arg": "encoded__data"
+         },
+         {
+          "var": "encoded__middle"
+         }
+        ]
+       },
+       {
+        "int": 128
+       }
+      ]
+     },
+     {
+      "less": [
+       {
+        "call": "byte_at",
+        "args": [
+         {
+          "arg": "encoded__data"
+         },
+         {
+          "var": "encoded__middle"
+         }
+        ]
+       },
+       {
+        "int": 192
+       }
+      ]
+     }
+    ]
+   },
+   "then": "b229",
+   "else": "b230"
+  },
+  {
+   "as": "s231",
+   "block": "b229",
+   "position": 0,
+   "op": "assign",
+   "variable": "encoded__middle",
+   "value": {
+    "add": [
+     {
+      "var": "encoded__middle"
+     },
+     {
+      "int": 1
+     }
+    ]
+   }
+  },
+  {
+   "as": "s232",
+   "block": "b229",
+   "position": 1,
+   "op": "assign",
+   "variable": "encoded__more",
+   "value": {
+    "int": 1
+   }
+  },
+  {
+   "op": "node",
+   "as": "b234",
+   "kind": 4
+  },
+  {
+   "op": "node",
+   "as": "b235",
+   "kind": 4
+  },
+  {
+   "as": "s233",
+   "block": "b216",
+   "position": 3,
+   "op": "if",
+   "condition": {
+    "or": [
+     {
+      "less": [
+       {
+        "var": "encoded__middle"
+       },
+       {
+        "var": "encoded__first"
+       }
+      ]
+     },
+     {
+      "equal": [
+       {
+        "var": "encoded__middle"
+       },
+       {
+        "var": "encoded__size"
+       }
+      ]
+     }
+    ]
+   },
+   "then": "b234",
+   "else": "b235"
+  },
+  {
+   "as": "s236",
+   "block": "b234",
+   "position": 0,
+   "op": "assign",
+   "variable": "encoded__middle",
+   "value": {
+    "var": "encoded__first"
+   }
+  },
+  {
+   "as": "s237",
+   "block": "b216",
+   "position": 4,
+   "op": "return",
+   "ghost": "encoded__ghost",
+   "definition": "encoded__definition",
+   "value": {
+    "call": "concat",
+    "args": [
+     {
+      "call": "encoded",
+      "args": [
+       {
+        "call": "slice",
+        "args": [
+         {
+          "arg": "encoded__data"
+         },
+         {
+          "int": 0
+         },
+         {
+          "var": "encoded__middle"
+         }
+        ]
+       }
+      ]
+     },
+     {
+      "call": "encoded",
+      "args": [
+       {
+        "call": "slice",
+        "args": [
+         {
+          "arg": "encoded__data"
+         },
+         {
+          "var": "encoded__middle"
+         },
+         {
+          "subtract": [
+           {
+            "var": "encoded__size"
+           },
+           {
+            "var": "encoded__middle"
+           }
+          ]
+         }
+        ]
+       }
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "op": "node",
+   "as": "b239",
+   "kind": 4
+  },
+  {
+   "op": "node",
+   "as": "b240",
+   "kind": 4
+  },
+  {
+   "as": "s238",
+   "block": "encoded__body",
+   "position": 6,
+   "op": "if",
+   "condition": {
+    "equal": [
+     {
+      "var": "encoded__size"
+     },
+     {
+      "int": 1
+     }
+    ]
+   },
+   "then": "b239",
+   "else": "b240"
+  },
+  {
+   "as": "s241",
+   "block": "b239",
+   "position": 0,
+   "op": "return",
+   "ghost": "encoded__ghost",
+   "definition": "encoded__definition",
+   "value": {
+    "arg": "encoded__data"
+   }
+  },
+  {
+   "as": "encoded__lead",
+   "block": "encoded__body",
+   "position": 7,
+   "op": "local",
+   "type": 1,
+   "initial": {
+    "call": "byte_at",
+    "args": [
+     {
+      "arg": "encoded__data"
+     },
+     {
+      "int": 0
+     }
+    ]
+   },
+   "intention": "First byte."
+  },
+  {
+   "op": "node",
+   "as": "b244",
+   "kind": 4
+  },
+  {
+   "op": "node",
+   "as": "b245",
+   "kind": 4
+  },
+  {
+   "as": "s243",
+   "block": "encoded__body",
+   "position": 8,
+   "op": "if",
+   "condition": {
+    "equal": [
+     {
+      "var": "encoded__size"
+     },
+     {
+      "int": 2
+     }
+    ]
+   },
+   "then": "b244",
+   "else": "b245"
+  },
+  {
+   "as": "encoded__next",
+   "block": "b244",
+   "position": 0,
+   "op": "local",
+   "type": 1,
+   "initial": {
+    "call": "byte_at",
+    "args": [
+     {
+      "arg": "encoded__data"
+     },
+     {
+      "int": 1
+     }
+    ]
+   },
+   "intention": "Second byte."
+  },
+  {
+   "op": "node",
+   "as": "b248",
+   "kind": 4
+  },
+  {
+   "op": "node",
+   "as": "b249",
+   "kind": 4
+  },
+  {
+   "as": "s247",
+   "block": "b244",
+   "position": 1,
+   "op": "if",
+   "condition": {
+    "equal": [
+     {
+      "var": "encoded__lead"
+     },
+     {
+      "int": 195
+     }
+    ]
+   },
+   "then": "b248",
+   "else": "b249"
+  },
+  {
+   "as": "s250",
+   "block": "b248",
+   "position": 0,
+   "op": "return",
+   "ghost": "encoded__ghost",
+   "definition": "encoded__definition",
+   "value": {
+    "call": "one_byte",
+    "args": [
+     {
+      "add": [
+       {
+        "var": "encoded__next"
+       },
+       {
+        "int": 64
+       }
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "op": "node",
+   "as": "b252",
+   "kind": 4
+  },
+  {
+   "op": "node",
+   "as": "b253",
+   "kind": 4
+  },
+  {
+   "as": "s251",
+   "block": "b244",
+   "position": 2,
+   "op": "if",
+   "condition": {
+    "and": [
+     {
+      "equal": [
+       {
+        "var": "encoded__lead"
+       },
+       {
+        "int": 194
+       }
+      ]
+     },
+     {
+      "greater_equal": [
+       {
+        "var": "encoded__next"
+       },
+       {
+        "int": 160
+       }
+      ]
+     }
+    ]
+   },
+   "then": "b252",
+   "else": "b253"
+  },
+  {
+   "as": "s254",
+   "block": "b252",
+   "position": 0,
+   "op": "return",
+   "ghost": "encoded__ghost",
+   "definition": "encoded__definition",
+   "value": {
+    "call": "one_byte",
+    "args": [
+     {
+      "var": "encoded__next"
+     }
+    ]
+   }
+  },
+  {
+   "op": "list",
+   "as": "l256",
+   "do": "split",
+   "type": "words",
+   "args": [
+    {
+     "text": "\u20ac \u0081 \u201a \u0192 \u201e \u2026 \u2020 \u2021 \u02c6 \u2030 \u0160 \u2039 \u0152 \u008d \u017d \u008f \u0090 \u2018 \u2019 \u201c \u201d \u2022 \u2013 \u2014 \u02dc \u2122 \u0161 \u203a \u0153 \u009d \u017e \u0178"
+    },
+    {
+     "text": " "
+    }
+   ]
+  },
+  {
+   "as": "encoded__high",
+   "block": "encoded__body",
+   "position": 9,
+   "op": "local",
+   "type": "words",
+   "initial": "l256",
+   "intention": "Characters of bytes 128 to 159."
+  },
+  {
+   "as": "encoded__code",
+   "block": "encoded__body",
+   "position": 10,
+   "op": "local",
+   "type": 1,
+   "initial": {
+    "int": -1
+   },
+   "intention": "Their byte."
+  },
+  {
+   "as": "encoded__i",
+   "block": "encoded__body",
+   "position": 11,
+   "op": "local",
+   "type": 1,
+   "initial": {
+    "int": 0
+   },
+   "intention": "Index."
+  },
+  {
+   "op": "node",
+   "as": "b260",
+   "kind": 4
+  },
+  {
+   "op": "list",
+   "as": "l261",
+   "do": "length",
+   "type": "words",
+   "args": [
+    {
+     "var": "encoded__high"
+    }
+   ]
+  },
+  {
+   "as": "s259",
+   "block": "encoded__body",
+   "position": 12,
+   "op": "while",
+   "condition": {
+    "less": [
+     {
+      "var": "encoded__i"
+     },
+     "l261"
+    ]
+   },
+   "body": "b260",
+   "break_as": "stop262",
+   "continue_as": "next263"
+  },
+  {
+   "op": "node",
+   "as": "b265",
+   "kind": 4
+  },
+  {
+   "op": "node",
+   "as": "b266",
+   "kind": 4
+  },
+  {
+   "op": "list",
+   "as": "l267",
+   "do": "get",
+   "type": "words",
+   "args": [
+    {
+     "var": "encoded__high"
+    },
+    {
+     "var": "encoded__i"
+    }
+   ]
+  },
+  {
+   "as": "s264",
+   "block": "b260",
+   "position": 0,
+   "op": "if",
+   "condition": {
+    "call": "same",
+    "args": [
+     {
+      "call": "as_bytes",
+      "args": [
+       "l267"
+      ]
+     },
+     {
+      "arg": "encoded__data"
+     }
+    ]
+   },
+   "then": "b265",
+   "else": "b266"
+  },
+  {
+   "as": "s268",
+   "block": "b265",
+   "position": 0,
+   "op": "assign",
+   "variable": "encoded__code",
+   "value": {
+    "add": [
+     {
+      "var": "encoded__i"
+     },
+     {
+      "int": 128
+     }
+    ]
+   }
+  },
+  {
+   "as": "s269",
+   "block": "b260",
+   "position": 1,
+   "op": "assign",
+   "variable": "encoded__i",
+   "value": {
+    "add": [
+     {
+      "var": "encoded__i"
+     },
+     {
+      "int": 1
+     }
+    ]
+   }
+  },
+  {
+   "as": "s270",
+   "block": "encoded__body",
+   "position": 13,
+   "op": "list",
+   "do": "release",
+   "type": "words",
+   "args": [
+    {
+     "var": "encoded__high"
+    }
+   ]
+  },
+  {
+   "as": "s271",
+   "block": "encoded__body",
+   "position": 14,
+   "op": "require",
+   "condition": {
+    "greater_equal": [
+     {
+      "var": "encoded__code"
+     },
+     {
+      "int": 0
+     }
+    ]
+   },
+   "exception": 18
+  },
+  {
+   "as": "s272",
+   "block": "encoded__body",
+   "position": 15,
+   "op": "return",
+   "ghost": "encoded__ghost",
+   "definition": "encoded__definition",
+   "value": {
+    "call": "one_byte",
+    "args": [
+     {
+      "var": "encoded__code"
+     }
+    ]
+   }
+  },
+  {
+   "op": "function",
+   "as": "write_latin1",
+   "body_as": "write_latin1__body",
+   "return_as": "write_latin1__ghost",
+   "return_argument_as": "write_latin1__definition",
+   "result_type": 1,
+   "arguments": [
+    {
+     "as": "write_latin1__path",
+     "type": 5,
+     "intention": "File, created or replaced."
+    },
+    {
+     "as": "write_latin1__text",
+     "type": 5,
+     "intention": "Its content."
+    }
+   ],
+   "intention": "Write a text as Windows-1252 (which includes Latin-1); raises numeric_range for a character it does not have.",
+   "result_intention": "0.",
+   "return_argument_intention": "0."
+  },
+  {
+   "as": "s273",
+   "block": "write_latin1__body",
+   "position": 0,
+   "op": "call_inferred",
+   "function": "replace_file",
+   "arguments": [
+    {
+     "value": {
+      "arg": "write_latin1__path"
+     }
+    },
+    {
+     "value": {
+      "call": "encoded",
+      "args": [
+       {
+        "call": "as_bytes",
+        "args": [
+         {
+          "arg": "write_latin1__text"
+         }
+        ]
+       }
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "as": "s274",
+   "block": "write_latin1__body",
+   "position": 1,
+   "op": "return",
+   "ghost": "write_latin1__ghost",
+   "definition": "write_latin1__definition",
+   "value": {
+    "int": 0
+   }
+  },
+  {
    "op": "export",
    "node": "join",
    "external_id": 1
@@ -2295,6 +4140,16 @@
    "op": "export",
    "node": "fixed",
    "external_id": 12
+  },
+  {
+   "op": "export",
+   "node": "read",
+   "external_id": 13
+  },
+  {
+   "op": "export",
+   "node": "write_latin1",
+   "external_id": 14
   }
  ]
 }

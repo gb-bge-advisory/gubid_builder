@@ -91,6 +91,8 @@ its ghost: `{"op":"call","as":"x","function":"stop","arguments":[],"block":...,"
 `require` raises when its condition is 0. To raise inside an expression, use
 `{"op": "throw", "as": "missing", "exception": 10, "result_type": 1}` and use
 `"missing"` as a value, for example as the value of a `return` inside an `if`.
+Every field in the table is required, so an `if` without an alternative still
+names an empty `else` block.
 
 A program made with an older language version is upgraded when a batch uses a
 builder that needs a newer one (`require`, `checked_call`, ...); the result then
@@ -406,9 +408,15 @@ For everyday text work, build [libraries/text.json](../libraries/text.json)
 | 10 | `number(text) -> float64`, spaces around allowed |
 | 11 | `whole(text) -> int64`, spaces around allowed |
 | 12 | `fixed(number float64, decimals) -> text`, for example `2.50` |
+| 13 | `read(path) -> text` whole file: UTF-8, or else Windows-1252 (covers Latin-1), without a byte order mark |
+| 14 | `write_latin1(path, text) -> int64` create or replace a file in Windows-1252 |
 
 `part` and `replace` with an empty `old` raise `bounds`; a part that cuts a
-character raises `invalid_utf8`; `number` and `whole` raise `numeric_range`.
+character raises `invalid_utf8`; `number`, `whole` and `write_latin1` (a
+character Windows-1252 does not have) raise `numeric_range`. `join` takes two
+texts; to join many pieces, push them into a list and use the list's `join`
+with the separator `""`. Without this library, `standard_function` 2:1 reads a
+UTF-8 file and 2:3 `(path, text)` writes one, creating it when it is missing.
 
 ## Write a command-line program
 
