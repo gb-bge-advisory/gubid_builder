@@ -1,6 +1,8 @@
 # Structured data across libraries: design
 
-Status: **proposed, nothing implemented**. The user reads this before any code.
+Status: **step 1 done** (records in `gubid graph-apply`). Steps 2 and 3 are
+proposed and wait for the user's answer in
+`autopilot_piloting/questions/structured-data-design.md`.
 
 A library that keeps a stock list cannot hand it to its caller. The program
 passes it as text and the library parses it again, which costs code, speed and
@@ -11,7 +13,7 @@ a second set of errors.
 | Type | Python reference | Compiler written in GUBID (`gubid`) |
 |------|------------------|-------------------------------------|
 | int64, float64, text, bytes | yes | yes |
-| records (also nested) | yes | compiles them, but `gubid graph-apply` cannot import them |
+| records (also nested) | yes | yes (step 1) |
 | file and buffer handles | yes, with their own ABI | compiles them |
 | lists, maps | refused | refused |
 | variants, function values | refused | refused |

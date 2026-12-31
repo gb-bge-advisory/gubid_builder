@@ -824,6 +824,69 @@ class CompilerInGubidTests(unittest.TestCase):
                         self.assertEqual(output.read_bytes().decode(),
                                          compile_c(Path(directory, f"{name}.sqlite")))
 
+    def test_imports_the_records_of_libraries(self):
+        with tempfile.TemporaryDirectory() as directory:
+            program = build_gubid(Path(directory, "tool"), cc=CC, ar=AR)
+
+            def gubid(*arguments, status=0):
+                done = subprocess.run([program, *arguments], cwd=directory, capture_output=True, text=True)
+                self.assertEqual(done.returncode, status, done.stdout + done.stderr)
+                return done.stdout + done.stderr
+
+            def author(name, profile, operations, status=0):
+                gubid("store-init", name)
+                Path(directory, f"{name}.json").write_text(json.dumps(
+                    {"format": "gubid-graph-batch", "version": 1, "profile": profile, "semantic": True,
+                     "operations": operations}), encoding="utf-8")
+                return gubid("graph-apply", name, f"{name}.json", "--brief", status=status)
+
+            author("shop", "library", [
+                {"op": "ensure_builtins", "ids": [INT, TEXT]},
+                {"op": "library_id", "value": 7003},
+                {"op": "aggregate_type", "as": "item", "fields": [field("item_name", "name", TEXT),
+                                                                 field("item_count", "count", INT)]},
+                {"op": "aggregate_type", "as": "box", "fields": [field("box_item", "item", "item"),
+                                                                field("box_size", "size", INT)]},
+                {"op": "function", "as": "pack", "result_type": "box", "intention": "Pack.",
+                 "arguments": [{"as": "n", "type": TEXT, "intention": "Name."}],
+                 "body": [{"op": "aggregate_value", "as": "held", "type": "item",
+                           "values": [{"arg": "n"}, {"int": 7}]},
+                          {"op": "aggregate_value", "as": "made", "type": "box", "values": ["held", {"int": 2}]},
+                          {"op": "return", "value": "made"}]},
+                {"op": "function", "as": "units", "result_type": INT, "intention": "Units.",
+                 "arguments": [{"as": "given", "type": "box", "intention": "Box."}],
+                 "body": [{"op": "aggregate_get", "as": "inner", "value": {"arg": "given"}, "index": "box_item"},
+                          {"op": "aggregate_get", "as": "count", "value": "inner", "index": "item_count"},
+                          {"op": "return", "value": "count"}]},
+                {"op": "export", "node": "pack", "external_id": 1},
+                {"op": "export", "node": "units", "external_id": 2}])
+            gubid("library-build", "shop", "--name", "shop")
+            manifest = "build/compiled-data/shop.library.json"
+            pack = {"op": "library_function", "as": "pack", "manifest": manifest, "external_id": 1,
+                    "result_type_as": "box"}
+            units = {"op": "library_function", "as": "units", "manifest": manifest, "external_id": 2,
+                     "parameter_types_as": ["box"]}
+            read = lambda name, value, index: {"op": "aggregate_get", "as": name, "value": value, "index": index}
+            author("app", "executable", [
+                {"op": "ensure_builtins", "ids": [INT, TEXT]}, pack, units,
+                {"op": "function", "as": "main", "result_type": INT, "intention": "main", "arguments": [], "body": [
+                    {"op": "local", "as": "made", "type": "box",
+                     "initial": {"call": "pack", "args": [{"text": "bolt"}]}},
+                    read("item", {"var": "made"}, "box.item"), read("count", "item", "box.item.count"),
+                    {"op": "aggregate_value", "as": "own", "type": "box.item:type",
+                     "values": [{"text": "nut"}, {"int": 30}]},
+                    {"op": "aggregate_value", "as": "mine", "type": "box", "values": ["own", {"int": 1}]},
+                    {"op": "return", "value": {"add": ["count", {"call": "units", "args": ["mine"]}]}}]},
+                {"op": "entry", "node": "main"}])
+            built = gubid("build", "app", "--name", "app", "--library", manifest)
+            executable = built.rsplit("Test executable: ", 1)[1].strip()
+            done = subprocess.run([executable], cwd=directory, capture_output=True, text=True)
+            self.assertEqual(done.stdout.strip(), "37", done.stderr)
+            self.assertIn("needs one name or null for each parameter",
+                          author("short", "executable", [{**units, "parameter_types_as": []}], status=2))
+            self.assertIn("Only a record type of a library can be named",
+                          author("plain", "executable", [{**units, "external_id": 2, "parameter_types_as": [None],
+                                                         "result_type_as": "count"}], status=2))
 
     def test_catches_the_exception_types_of_libraries_by_name(self):
         # Only the compiler written in GUBID publishes a library's own exception types.

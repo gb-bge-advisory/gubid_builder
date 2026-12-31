@@ -613,8 +613,24 @@ from the manifest named in the operation. The compiler written in GUBID
 in libraries. A library with its own exception types needs a library ID below
 2147483648, because a caller receives them as `library ID * 2^32 + node ID`.
 
-Limits: only int64, text, bytes and float64 signatures can be imported (not
-records or handles).
+A record in an imported signature becomes a record type of the program; a
+library record with the same field names and types reuses the type already
+there. To build or read such records, name the types in the operation:
+
+```text
+{"op":"library_function","as":"pack","manifest":"build/compiled-data/shop.library.json",
+ "external_id":1,"result_type_as":"box"}
+{"op":"library_function","as":"units","manifest":"build/compiled-data/shop.library.json",
+ "external_id":2,"parameter_types_as":["box"]}
+```
+
+`parameter_types_as` has one name or `null` for each parameter. The name is then
+a record type, each field is `box.FIELD` (usable as the `index` of
+`aggregate_get`), and the type of a record field is `box.FIELD:type`. A library
+with record exports that was built by an earlier `gubid` must be built again.
+
+Limits: only int64, text, bytes, float64 and record signatures can be imported
+(not handles, lists or maps).
 
 ## Write an interactive command line
 
