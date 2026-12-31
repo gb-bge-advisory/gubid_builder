@@ -40,7 +40,9 @@ gubid check PROGRAM                         # verify the whole database
 
 In the output, `fN` is function node `N`, `pN` the parameter definition `N`,
 `vN` the variable `N`, `L5:3` an imported library function, and `[N]` the node
-of a statement. `--ids` adds `@N` to each expression and `# block N` lines.
+of a statement. `--ids` adds `@N` to each expression, `# block N` lines and
+the position of each statement in its block, as `[N at P]`. Positions can have
+gaps after statements are removed.
 `raises:` lists what a function or import can raise, including through the
 functions it calls and excluding what it catches itself. A third-party import
 does not publish its errors and shows `any of library N`.
@@ -977,8 +979,8 @@ exports one function using a temporary buffer.
 
 - **Insert a statement** before position `P` of a block: first
   `{"op":"shift_edges","source":BLOCK,"start":P,"delta":1}`, then add the
-  statement at position `P`. `function-show --ids` names the blocks;
-  `gubid inspect PROGRAM BLOCK` lists their statements with positions.
+  statement at position `P`. `function-show --ids` names the blocks and the
+  position of each statement.
 - **Replace an expression** of a node: find its edge ID with
   `gubid inspect PROGRAM NODE` (lines `edge ID kind K position P -> node N`),
   then `{"op":"remove_edge","id":EDGE}` and

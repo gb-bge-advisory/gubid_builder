@@ -35,10 +35,11 @@ class _View:
         self.show_ids = show_ids
         self.nodes = {row[0]: row[1:] for row in connection.execute(
             "SELECT id, kind, intention, activated FROM raw_nodes")}
-        self.edges = {}
-        for source, target, kind in connection.execute(
-                "SELECT source_id, target_id, kind FROM edges ORDER BY source_id, position, id"):
+        self.edges, self.positions = {}, {}
+        for source, target, kind, position in connection.execute(
+                "SELECT source_id, target_id, kind, position FROM edges ORDER BY source_id, position, id"):
             self.edges.setdefault(source, []).append((target, kind))
+            self.positions.setdefault(source, []).append(position)
         self.constants = dict(connection.execute("SELECT node_id, value FROM integer_constants"))
         self.texts = dict(connection.execute("SELECT node_id, value FROM text_constants"))
         self.data = dict(connection.execute("SELECT node_id, value FROM bytes_constants"))
@@ -226,15 +227,16 @@ class _View:
             return
         if self.show_ids:
             lines.append(f"{indent}# block {node}")
-        for statement in self.all(node):
-            self.statement(statement, indent, ghosts, lines, depth)
+        for statement, position in zip(self.all(node), self.positions.get(node, ())):
+            self.statement(statement, position, indent, ghosts, lines, depth)
 
-    def statement(self, node, indent, ghosts, lines, depth):
+    def statement(self, node, position, indent, ghosts, lines, depth):
         kind = self.kind(node)
         inactive = "" if node not in self.nodes or self.nodes[node][2] else " (inactive)"
 
         def emit(text, extra=""):
-            lines.append(f"{indent}{text}{extra}{inactive}  [{node}]")
+            at = f" at {position}" if self.show_ids else ""
+            lines.append(f"{indent}{text}{extra}{inactive}  [{node}{at}]")
 
         def nested(block, more=None):
             self.block(block, indent + "    ", more or ghosts, lines, depth + 1)
