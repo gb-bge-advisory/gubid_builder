@@ -12,13 +12,23 @@ on:
 
 jobs:
   tests:
-    name: ${{ matrix.os }}
+    name: ${{ matrix.os }} ${{ matrix.shard }}
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 45
+    timeout-minutes: 30
     strategy:
       fail-fast: false
+      # Each system shares the suite between machines (run_tests.py --shard); the shards of a
+      # system must be K/N for every K from 1 to N, or tests are silently left out.
       matrix:
-        os: [ubuntu-latest, windows-latest, macos-latest]
+        include:
+          - {os: ubuntu-latest, shard: 1/2}
+          - {os: ubuntu-latest, shard: 2/2}
+          - {os: macos-latest, shard: 1/2}
+          - {os: macos-latest, shard: 2/2}
+          - {os: windows-latest, shard: 1/4}
+          - {os: windows-latest, shard: 2/4}
+          - {os: windows-latest, shard: 3/4}
+          - {os: windows-latest, shard: 4/4}
     env:
       PYTHONDONTWRITEBYTECODE: "1"
     steps:
@@ -54,12 +64,12 @@ jobs:
           cc --version
           ar --version || true
       - name: Check the window trial script
-        if: runner.os == 'Windows'
+        if: runner.os == 'Windows' && matrix.shard == '1/4'
         shell: powershell
         run: .\Windows-Validation\20261231-try-window\validate.ps1 -Check -ToolchainBin "${{ steps.msys2.outputs.msys2-location }}\ucrt64\bin"
       - name: Run tests
         if: runner.os != 'Linux'
-        run: python scripts/run_tests.py
+        run: python scripts/run_tests.py --shard ${{ matrix.shard }}
       - name: Run tests with a virtual display
         if: runner.os == 'Linux'
-        run: xvfb-run -a python scripts/run_tests.py
+        run: xvfb-run -a python scripts/run_tests.py --shard ${{ matrix.shard }}

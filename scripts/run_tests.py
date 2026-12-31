@@ -300,6 +300,29 @@ def run_suite(suite, jobs, log, work, paths, timings=None):
     return outcome.summary(time.monotonic() - started)
 
 
+def shard(suite, index, count, hints=None):
+    """Return the tests of one of `count` parts, balanced by the committed durations.
+
+    Every part is computed from the same tests and hints, so parts run on
+    separate machines cover each test exactly once.
+    """
+    hints = _read_json(HINTS) if hints is None else hints
+    seconds = hints.get("tests", {})
+    loads, parts = [0.0] * count, [[] for _ in range(count)]
+    for test in sorted(_flatten(suite), key=lambda test: (-seconds.get(test.id(), 1.0), test.id())):
+        target = loads.index(min(loads))
+        loads[target] += seconds.get(test.id(), 1.0)
+        parts[target].append(test)
+    return unittest.TestSuite(parts[index - 1])
+
+
+def _shard_option(text):
+    match = re.fullmatch(r"(\d+)/(\d+)", text)
+    if not match or not 1 <= int(match[1]) <= int(match[2]):
+        raise argparse.ArgumentTypeError("write K/N with 1 <= K <= N")
+    return int(match[1]), int(match[2])
+
+
 def _changed_files(base):
     git = lambda *args: subprocess.run(["git", "-C", str(ROOT), *args], check=True,
                                        capture_output=True, text=True).stdout.splitlines()
@@ -349,6 +372,8 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("names", nargs="*", help="Test modules, classes or methods; default: all")
     parser.add_argument("--jobs", type=int, default=default_jobs(), help="Worker processes")
+    parser.add_argument("--shard", type=_shard_option, metavar="K/N",
+                        help="Run only part K of N, so that N machines share the suite")
     parser.add_argument("--affected", nargs="?", const="HEAD", metavar="REVISION",
                         help="Only tests affected by changes since a revision (default HEAD)")
     parser.add_argument("--write-hints", action="store_true",
@@ -361,7 +386,11 @@ def main(argv=None):
     timings = ROOT / "build" / "test-timings.json"
     if args.write_hints:
         history = _read_json(timings)
-        hints = {key: {name: round(value) for name, value in history.get(key, {}).items() if value >= 5}
+        existing = {test.id() for test in _flatten(unittest.defaultTestLoader.discover(
+            str(ROOT / "tests"), top_level_dir=str(ROOT / "tests")))}
+        known = existing | {name.rsplit(".", 1)[0] for name in existing}
+        hints = {key: {name: round(value) for name, value in history.get(key, {}).items()
+                       if value >= 5 and name in known}
                  for key in ("tests", "setup")}
         HINTS.write_text(json.dumps(hints, indent=1, sort_keys=True) + "\n", encoding="utf-8")
         return 0
@@ -381,6 +410,8 @@ def main(argv=None):
         print("Affected modules:", "all" if names is None else " ".join(names), flush=True)
     suite = (unittest.defaultTestLoader.loadTestsFromNames(names) if names else
              unittest.defaultTestLoader.discover(str(ROOT / "tests"), top_level_dir=str(ROOT / "tests")))
+    if args.shard:
+        suite = shard(suite, *args.shard)
     with tempfile.TemporaryDirectory(prefix="gubid-tests-") as work:
         # CI temporary folders are reached through links or short names; tests compare real paths.
         result = run_suite(suite, args.jobs, sys.stderr, os.path.realpath(work), paths, timings)

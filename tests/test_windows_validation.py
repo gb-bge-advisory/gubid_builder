@@ -10,7 +10,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from scripts.run_tests import affected_modules, run_suite
+from scripts.run_tests import affected_modules, run_suite, shard
 from scripts.windows_validation import run
 from scripts.windows_step_validation import main as step_main, prepare_snapshot
 
@@ -286,6 +286,15 @@ class ValidationHarnessTests(unittest.TestCase):
                              (4, 1, 2, 1), log.getvalue())
             self.assertIn("exit code 3", log.getvalue())
             self.assertEqual(result["skips"][0]["reason"], "not here")
+
+    def test_shards_run_every_test_once_and_balance_durations(self):
+        tests = [unittest.FunctionTestCase(lambda: None, description=str(n)) for n in range(5)]
+        for n, test in enumerate(tests):
+            test.id = lambda n=n: f"test{n}"
+        hints = {"tests": {"test0": 100, "test1": 60, "test2": 50}}
+        parts = [list(shard(unittest.TestSuite(tests), k, 2, hints)) for k in (1, 2)]
+        self.assertEqual([[test.id() for test in part] for part in parts],
+                         [["test0", "test3", "test4"], ["test1", "test2"]])
 
     def test_affected_selection_follows_libraries_and_imports(self):
         sources = {"test_a": "", "test_b": "from test_a import X\n", "test_c": "", "test_new": ""}

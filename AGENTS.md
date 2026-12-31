@@ -61,6 +61,9 @@ between functions is an exploratory idea, not approved semantics.
 Preserve generated compiler data in `build/compiled-data/` and uniquely named
 test executables in `build/test-versions/`. Do not overwrite existing builds.
 
+Challenge what you ship with fresh agents, as described in
+`Human-AI/FreshAgentTrials.md`.
+
 Follow `Human-AI/AutopilotRoadmap.md` for the current work order. Before every
 project commit, update the relevant status and commit checkpoint in
 `Human-AI/Progress.md` with the work and verification actually completed;

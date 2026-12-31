@@ -45,7 +45,8 @@ status changes, and keep history elsewhere.
   ([StructuredDataAcrossLibraries.md](StructuredDataAcrossLibraries.md));
   variants and function values do not. The ordered items of
   [AutopilotRoadmap.md](AutopilotRoadmap.md) are done; new work comes from
-  trials with fresh agents and from the user.
+  trials with fresh agents ([how to run one](FreshAgentTrials.md)) and from the
+  user.
   Priority B is in good shape:
   three evaluation rounds, the last passed by all three models, and a fourth on
   using a library without its source, also passed by all three
@@ -85,7 +86,7 @@ status changes, and keep history elsewhere.
 | Python/SQLite dependencies still to replace | [PythonAndGubid.md](PythonAndGubid.md) |
 | Library operations (generated) | [LibraryReference.md](LibraryReference.md) |
 | How to write GUBID code; language plan | [CodingInGubid.md](CodingInGubid.md) |
-| AI authoring evaluation | `evaluation/` |
+| Testing and challenging GUBID with fresh agents | [FreshAgentTrials.md](FreshAgentTrials.md), `evaluation/` |
 | Database scope for the helper and compiler | [MinimumViableDatabase.md](MinimumViableDatabase.md) |
 | Compiler and helper | `gubid/` |
 | GUBID programs (the source) | `gubid/data/stdlib/*.json` (libraries), `gubid/data/tools/gubid.json` and `json.json`; `bootstrap/` is their C |
@@ -97,6 +98,7 @@ status changes, and keep history elsewhere.
 ```text
 python3 scripts/run_tests.py --affected            # during a step
 python3 scripts/run_tests.py                       # full suite, before a Windows batch
+python3 scripts/run_tests.py --write-hints         # now and then: CI shards balance by these
 python3 scripts/benchmark.py --nodes 100 1000      # Linux, native database timings
 python3 scripts/make_bootstrap.py                  # after changing a program or library
 python3 scripts/generate_library_reference.py      # after changing a library
