@@ -305,11 +305,19 @@ class GraphApplyTests(unittest.TestCase):
         def add_to_total(value):
             return {"op": "assign", "variable": "total", "value": {"add": [{"var": "total"}, value]}}
 
+        # No ensure_builtins: built-ins are created when referred to. "made", "held" and
+        # "next" are used by other statements, so they are values, not statements.
         nested = batch([
-            {"op": "ensure_builtins", "ids": [1, 16, 19, 23, 46, 66]},
+            {"op": "aggregate_type", "as": "box", "intention": "A count.",
+             "fields": [{"as": "count", "name": "count", "type": 1, "intention": "Count."}]},
             {"op": "function", "as": "main", "result_type": 1, "arguments": [], "intention": "Entry.", "body": [
                 {"op": "local", "as": "total", "type": 1, "initial": {"int": 0}},
                 {"op": "local", "as": "i", "type": 1, "initial": {"int": 0}},
+                {"op": "aggregate_value", "as": "made", "type": "box", "values": [{"int": 3}]},
+                {"op": "local", "as": "stored", "type": "box", "initial": "made"},
+                {"op": "aggregate_get", "as": "held", "value": {"var": "stored"}, "index": "count"},
+                {"op": "local", "as": "first", "type": 1, "initial": "held"},
+                {"op": "assign", "variable": "total", "value": {"var": "first"}},
                 {"op": "while", "break_as": "stop", "condition": {"less": [{"var": "i"}, {"int": 10}]}, "body": [
                     {"op": "assign", "variable": "i", "value": {"add": [{"var": "i"}, {"int": 1}]}},
                     {"op": "if", "condition": {"greater": [{"var": "i"}, {"int": 4}]}, "then": [

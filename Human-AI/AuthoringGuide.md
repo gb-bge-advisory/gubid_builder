@@ -122,10 +122,19 @@ A program made with an older language version is upgraded when a batch uses a
 builder that needs a newer one (`require`, `checked_call`, ...); the result then
 reports `language_version`. Upgrading never changes what existing code does.
 
-Built-ins that statements use must exist once in the program:
-`{"op": "ensure_builtins", "ids": [...]}` with `19` for `if`, `23` for `while`,
-the type IDs you use and the exception IDs you require: `10` not found, `11`
-already exists, `16` bounds, `18` numeric range. Inline operators add their own.
+Built-in nodes (types, exceptions, `if`, `while`, record operations, float
+operations) are created when a batch first refers to them by ID, so no
+`ensure_builtins` is needed. The type IDs are `1` int64 and `5` text; the
+exception IDs you may require are `10` not found, `11` already exists, `16`
+bounds, `18` numeric range.
+
+The value `main` returns is the exit status of the program. There is no call
+that ends the program from another function: `require` or `throw` an exception
+and catch it in `main`.
+
+Inside a block list, an operation whose `as` name is used elsewhere in the same
+function (an `aggregate_value`, `aggregate_get` or `list` `new`, for example) is
+a value and is not run as a statement; all others run in order.
 
 ### Records
 
@@ -377,8 +386,8 @@ declared before the statement carries the result out of the blocks.
 ## Use floating-point numbers
 
 `float64` is a separate type (ID `128`): nothing converts to or from `int64`
-without `int64_to_float64` or `float64_to_int64`. Declare the needed built-ins
-with `ensure_builtins`, then call them with `call`. The argument definitions of
+without `int64_to_float64` or `float64_to_int64`. Call its built-ins with
+`call`. The argument definitions of
 operation `N` are `N+1` and, for two arguments, `N+2`:
 
 | IDs | Operations (comparisons give `int64` 0 or 1) |

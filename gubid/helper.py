@@ -58,6 +58,7 @@ _CONTROL_BUILTIN_ARGUMENTS = {
     "optional_file_get": ("optional_file_get_value_argument",),
 }
 _CONTROL_ARGUMENTS = {name for arguments in _CONTROL_BUILTIN_ARGUMENTS.values() for name in arguments}
+_BUILTIN_IDS = frozenset(BUILTINS.values())
 
 
 def _ensure_builtins(connection, requested, created, created_edges):
@@ -341,17 +342,39 @@ def _inline_operands(operation, internal_alias):
     return [*added, result]
 
 
+_NESTED_STATEMENTS = ("local", "assign", "require", "return", "if", "while", "for", "cleanup",
+                      "try_statement", "match", "buffer_scope", "file_scope", "owned")
+
+
+def _uses(value, name):
+    """Whether a part of an operation refers to a name."""
+    if isinstance(value, dict):
+        return any(_uses(item, name) for key, item in value.items()
+                   if key not in ("op", "as", "do", "text", "name", "intention"))
+    if isinstance(value, list):
+        return any(_uses(item, name) for item in value)
+    return value == name
+
+
 def _flatten_statements(operation, internal_alias):
     """Return the operation preceded by the blocks and statements written inside it."""
     flat = []
 
     def statements(items, block, returns):
-        for index, item in enumerate(items):
+        position = 0
+        for item in items:
             if not isinstance(item, dict):
                 raise ValueError("A nested statement must be an object")
             if "block" in item or "position" in item:
                 raise ValueError("A nested statement takes no 'block' or 'position'")
-            item = {**item, "block": block, "position": index}
+            alias = item.get("as")
+            # An item named and used elsewhere in the function is a value, not a statement.
+            if (item.get("op") in _NESTED_STATEMENTS or not isinstance(alias, str)
+                    or not _uses(operation, alias)):
+                item = {**item, "block": block, "position": position}
+                position += 1
+            else:
+                item = dict(item)
             if "as" not in item:
                 item["as"] = internal_alias(f"s{len(flat)}", "inline")
             if returns and item.get("op") == "return":
@@ -1140,12 +1163,19 @@ def _apply_positioned(document, connect, owned, position, *, preview, max_operat
                     aliases[alias] = node_id
                 created.append(node_id)
 
+            def ensure_referenced(node_id):
+                # A built-in ID has one meaning, so referring to it creates it.
+                if node_id in _BUILTIN_IDS and not connection.execute(
+                        "SELECT 1 FROM raw_nodes WHERE id = ?", (node_id,)).fetchone():
+                    _ensure_builtins(connection, [node_id], created, ensured_edges)
+                return node_id
+
             def reference(value, allow_root=False):
                 if isinstance(value, str):
                     if value not in aliases:
                         raise ValueError(f"Unknown node alias {value!r}")
                     return aliases[value]
-                return _integer(value, "Node reference", 0 if allow_root else 1)
+                return ensure_referenced(_integer(value, "Node reference", 0 if allow_root else 1))
 
             def typed_reference(value, kind, description):
                 node_id = reference(value)
@@ -1166,6 +1196,7 @@ def _apply_positioned(document, connect, owned, position, *, preview, max_operat
             edges, shifts = ensured_edges, []
 
             def add_edge(source, target, kind, position):
+                ensure_referenced(target)
                 if connection.execute(
                     "SELECT 1 FROM edges WHERE source_id = ? AND position = ?", (source, position)
                 ).fetchone():

@@ -3648,10 +3648,6 @@ class HelperTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "cleanup block"):
             apply_batch(self.path, self.batch(invalid, profile="executable", semantic=True))
         self.assertEqual(export_json(self.path), before)
-        invalid = [operation for operation in operations if operation.get("id") != BUILTINS["while_loop"]]
-        with self.assertRaisesRegex(ValueError, "not the control-flow built-in"):
-            apply_batch(self.path, self.batch(invalid))
-        self.assertEqual(export_json(self.path), before)
         result = apply_batch(self.path, self.batch(operations, profile="executable", semantic=True))
         self.assertNotEqual(result["aliases"]["stop"], result["aliases"]["again"])
         inspected = next(item for item in inspect_function(self.path, self.base)["functions"]

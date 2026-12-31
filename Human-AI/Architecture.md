@@ -307,7 +307,8 @@ starts with `Operation N (op, 'alias')`, counting from 0, and field errors list
 the missing, unknown, required and optional fields.
 The response contains the allocated node and edge IDs.
 `{"op":"ensure_builtins","ids":[83,109]}` creates the requested known
-built-in nodes if absent. For numeric and control functions it also creates
+built-in nodes if absent; a built-in that a batch refers to by ID is created
+the same way, so this operation is optional. For numeric and control functions it also creates
 their argument-definition nodes; numeric definitions reference the int64
 type, which is created if needed. Other requested built-ins are added
 individually. Existing nodes must be active and have the expected kind and
