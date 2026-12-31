@@ -483,8 +483,14 @@ gubid build PROGRAM --name NEW-NAME --library build/compiled-data/cli.library.js
 | 2 | `ask(question)` | the answer; empty text at the end of input |
 | 3 | `word_count(line)` | the number of words |
 | 4 | `word(line, index)` | one word from 0, or empty text |
-| 5 | `option(line, name)` | the value of a `name=value` word, or empty text |
+| 5 | `option(line, name)` | the value given as `name=value`, `--name=value`, `--name value` or `-n value`, or empty text |
 | 6 | `table(rows)` | rows (newlines) of cells (tabs) aligned in columns |
+| 7 | `flag(line, name)` | 1 when the option is present, with or without a value, else 0 |
+
+`-n value` is for one-letter names. The last occurrence wins. A following word
+is the value unless it starts with `-` and is not a number such as `-5`. These
+spellings are still words for `word` and `word_count`, so put positional words
+first.
 
 Words are separated by spaces or tabs; double quotes keep spaces in a word, as
 in `name="John Smith"`. The program decides what each command does: loop while
@@ -604,8 +610,8 @@ are numbers are counted; without any, mean, min and max are empty. Sum, mean,
 min and max are float64 text, such as `10.0`.
 
 `from_csv` takes a one-byte separator, or an empty one to take the most frequent
-of `,` `;` and tab outside quotes on the first non-blank line (ties in that
-order). It honors double quotes and doubled quotes,
+of tab, `;` and `,` outside quotes on the first non-blank line (ties in that
+order, so `price;city, area` is split on `;`). It honors double quotes and doubled quotes,
 skips a leading byte order mark and blank lines, and pads or cuts each row to the
 number of names; a tab or newline inside a field becomes a space. The `filter` operators are `=`, `!=`,
 `<`, `<=`, `>`, `>=` and `contains`; two numbers are compared by value, two

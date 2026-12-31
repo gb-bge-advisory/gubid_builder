@@ -65,6 +65,7 @@ def client():
     # An empty separator takes the most frequent of , ; and tab outside quotes on the first line.
     shown.append(call("from_csv", text('"a,,,x"\tb\tc\n1,5\t2\t3\n'), text("")))
     shown.append(call("from_csv", text('\nk;"v,,,w";z,\n1;2;3\n'), text("")))
+    shown.append(call("from_csv", text("a;b, c\n1;2, 3\n"), text("")))
     statements = [{"op": "local", "as": "data", "type": 5, "initial": call("from_csv", text(CSV), text(";")),
                    "intention": "The table."}]
     for index, value in enumerate(shown):
@@ -137,6 +138,7 @@ class TableLibraryTests(unittest.TestCase):
             "city\tn\tn_2\nParis\t1\t105\nParis\t1\t106\nLyon\t2\t48\nParis\t4\t105\nParis\t4\t106\n",
             "a,,,x\tb\tc\n1,5\t2\t3\n",
             "k\tv,,,w\tz,\n1\t2\t3\n",
+            "a\tb, c\n1\t2, 3\n",
         ]
         parts = output.split("--\n")
         for index, (got, wanted) in enumerate(zip(parts, expected)):

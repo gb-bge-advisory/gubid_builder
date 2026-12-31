@@ -13,7 +13,7 @@ from tests.test_c_bindings import Workspace, call, program, say
 ROOT = Path(__file__).resolve().parents[1]
 CC = shutil.which("cc") or shutil.which("gcc")
 AR = shutil.which("ar")
-EXPORTS = {"command": 1, "ask": 2, "word_count": 3, "word": 4, "option": 5, "table": 6}
+EXPORTS = {"command": 1, "ask": 2, "word_count": 3, "word": 4, "option": 5, "table": 6, "flag": 7}
 
 
 def repl():
@@ -33,8 +33,12 @@ def repl():
         show("sep1", "turn", 2, {"text": "|"}),
         show("named", "turn", 3, call("option", command, {"text": "limit"})),
         show("sep2", "turn", 4, {"text": "|"}),
-        show("counted", "turn", 5, call("format", call("word_count", command))),
-        show("end", "turn", 6, {"text": "\n"}),
+        show("short", "turn", 5, call("option", command, {"text": "n"})),
+        show("sep3", "turn", 6, {"text": "|"}),
+        show("switched", "turn", 7, call("format", call("flag", command, {"text": "all"}))),
+        show("sep4", "turn", 8, {"text": "|"}),
+        show("counted", "turn", 9, call("format", call("word_count", command))),
+        show("end", "turn", 10, {"text": "\n"}),
     ]
     condition = {"equal": [call("equals", call("as_bytes", command), call("as_bytes", {"text": "quit"})),
                            {"int": 0}]}
@@ -48,7 +52,7 @@ def repl():
         say("aligned", call("table", {"text": "name\tqty\néclair\t3\nx\t12\n"})),
     ]
     again = {"op": "assign", "as": "reread", "variable": "typed", "value": call("command", {"text": "> "}),
-             "block": "turn", "position": 7}
+             "block": "turn", "position": 11}
     batch = program(statements, [(name, "out/compiled-data/cli.library.json", number)
                                  for name, number in EXPORTS.items()], setup)
     batch["operations"] += [*turn, again]
@@ -68,11 +72,15 @@ class CliLibraryTests(unittest.TestCase):
             workspace.gubid("build", "app", "--name", "app", "--output", "out", "--library", manifest)
             executable = next(p for p in Path(directory, "out", "test-versions").iterdir()
                               if p.stem.endswith("app") and p.suffix in ("", ".exe"))
-            typed = 'show "big red" limit=5 x\r\n\nlimit= a="b c" limit=7\nquit\nAda'
+            typed = ('show "big red" limit=5 x\r\n\nlimit= a="b c" limit=7\n'
+                     '--limit 9 -n -5 --all\n--limit=3 -n --all\n--all=no --limit\nquit\nAda')
             result = subprocess.run([str(executable)], input=typed.encode(), capture_output=True, check=True)
             self.assertEqual(result.stdout.decode().replace("\r\n", "\n"),
-                             "> big red|5|4\n"
-                             "> ||0\n"
-                             "> a=b c|7|3\n"
+                             "> big red|5||0|4\n"
+                             "> |||0|0\n"
+                             "> a=b c|7||0|3\n"
+                             "> 9|9|-5|1|5\n"
+                             "> -n|3||1|3\n"
+                             "> --limit|||1|2\n"
                              "> Name? Ada\n"
                              "name    qty\néclair  3\nx       12\n")

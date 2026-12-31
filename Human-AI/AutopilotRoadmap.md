@@ -65,7 +65,7 @@ The first release compiles and edits GUBID without Python
    numerical array library and typed table columns (done), a user interface
    (full-screen command line done, window library next), HTTP POST, headers and status
    code (done), CSV separator detection and Latin-1 (done), Unix-style options
-   (`--name value`, `-n 5`, keeping `name=value`), and a compact `gubid.json`
+   (`--name value`, `-n 5`, keeping `name=value`; done), and a compact `gubid.json`
    with one record per line (done). Do not ask about a release until the user raises it.
 
 The phases below are the earlier, longer-term order.
