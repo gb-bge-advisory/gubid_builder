@@ -61,11 +61,11 @@ ID, a name, or write the expression in place:
 
 | Write | Meaning |
 |---|---|
-| `{"int": 5}`, `{"text": "a"}` | constant |
+| `{"int": 5}`, `{"float": "1.5"}`, `{"text": "a"}` | constant |
 | `{"var": X}` | read variable `X` |
 | `{"arg": X}` | read parameter definition `X` |
 | `{"add": [a, b]}` | also `subtract`, `multiply`, `divide`, `remainder`, `less`, `less_equal`, `equal`, `not_equal`, `greater`, `greater_equal`, `and`, `or`, `bit_and`, `bit_or`, `bit_xor`, `bit_shift_left`, `bit_shift_right` |
-| `{"not": a}` | also `negate`, `absolute`, `bit_not` |
+| `{"not": a}` | also `negate`, `absolute`, `bit_not`; float64 names are [below](#use-floating-point-numbers) |
 | `{"call": F, "args": [...]}` | call a function of the program or an ordinary import |
 | `{"checked_call": F, "args": [...]}` | like `call`, for a buffer or file operation (library 5 operations 1-8, library 6 operations 10-17) whose handle is kept in a typed handle variable, as `buffer_scope` does. A program that keeps handles as `int64` uses `call` |
 
@@ -404,27 +404,24 @@ declared before the statement carries the result out of the blocks.
 ## Use floating-point numbers
 
 `float64` is a separate type (ID `128`): nothing converts to or from `int64`
-without `int64_to_float64` or `float64_to_int64`. Call its built-ins with
-`call`. The argument definitions of
-operation `N` are `N+1` and, for two arguments, `N+2`:
+without `int64_to_float64` or `float64_to_int64`. Write constants inline as
+`{"float": "1.5"}` (text) and the operations by name:
 
-| IDs | Operations (comparisons give `int64` 0 or 1) |
-|---|---|
-| 129, 132, 135, 138 | `add`, `subtract`, `multiply`, `divide` `_float64` |
-| 141, 143 | `negate_float64`, `absolute_float64` |
-| 145, 148, 151 | `less`, `equal`, `not_equal` `_float64` |
-| 154, 157, 160 | `less_equal`, `greater`, `greater_equal` `_float64` |
-| 163, 165 | `int64_to_float64`, `float64_to_int64` |
-
-A constant is a node of kind 33. Inline `{"int": ...}` and `{"add": ...}` are
-int64 only.
+| Operations (comparisons give `int64` 0 or 1) |
+|---|
+| `add`, `subtract`, `multiply`, `divide` `_float64` |
+| `negate_float64`, `absolute_float64` |
+| `less`, `equal`, `not_equal` `_float64` |
+| `less_equal`, `greater`, `greater_equal` `_float64` |
+| `int64_to_float64`, `float64_to_int64` |
 
 ```text
-{"op": "ensure_builtins", "ids": [128, 157]},
-{"op": "node", "as": "limit", "kind": 33, "value": "1.5", "intention": "Largest accepted."},
-{"op": "call", "as": "above", "function": 157, "arguments": [
-  {"definition": 158, "value": {"var": "x"}}, {"definition": 159, "value": "limit"}]}
+{"op": "local", "as": "limit", "type": 128, "initial": {"float": "1.5"}},
+{"op": "if", "condition": {"greater_float64": [{"var": "x"}, {"var": "limit"}]},
+ "then": [{"op": "return", "value": {"float64_to_int64": {"var": "x"}}}]}
 ```
+
+The other inline operators, such as `{"add": ...}`, are int64 only.
 
 A zero divisor raises `division_by_zero`; an infinite result, or a conversion
 that does not fit `int64`, raises `numeric_range`.

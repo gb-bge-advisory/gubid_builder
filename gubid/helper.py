@@ -198,8 +198,17 @@ _BINARY_OPERATORS = (
     "less", "less_equal", "equal", "not_equal", "greater", "greater_equal", "and", "or",
     "bit_and", "bit_or", "bit_xor", "bit_shift_left", "bit_shift_right",
     "bit_shift_right_arithmetic", "bit_rotate_left", "bit_rotate_right",
+    *(name for name, (arguments, _, _) in FLOAT64_OPERATIONS.items() if len(arguments) == 2),
 )
-_UNARY_OPERATORS = ("negate", "absolute", "not", "evaluate_bool", "bit_not")
+_UNARY_OPERATORS = ("negate", "absolute", "not", "evaluate_bool", "bit_not",
+                    *(name for name, (arguments, _, _) in FLOAT64_OPERATIONS.items() if len(arguments) == 1))
+
+
+def _operator_builtin(operator):
+    """Return the built-in of an operator: float64 names are complete, the others are int64."""
+    return operator if operator in FLOAT64_OPERATIONS else f"{operator}_int64"
+
+
 _EXCEPTION_IDS = {node_id for name, node_id in BUILTINS.items()
                   if name == "exception" or name.endswith("_exception")}
 
@@ -295,11 +304,12 @@ def _inline_operands(operation, internal_alias):
         alias = internal_alias(str(len(added)), "inline")
         keys = sorted(value)
         key = keys[0] if len(keys) == 1 else None
-        if key in ("int", "text"):
+        if key in ("int", "text", "float"):
             if type(value[key]) is not (int if key == "int" else str):
                 raise ValueError(f"Inline {key!r} needs a {'number' if key == 'int' else 'string'}")
             added.append({"op": "node", "as": alias, "value": value[key],
-                          "kind": int(K.INTEGER_CONSTANT if key == "int" else K.TEXT_CONSTANT)})
+                          "kind": int({"int": K.INTEGER_CONSTANT, "text": K.TEXT_CONSTANT,
+                                       "float": K.FLOAT64_CONSTANT}[key])})
         elif key == "var":
             added.append({"op": "local_ref", "as": alias, "variable": value[key]})
         elif key == "arg":
@@ -309,11 +319,11 @@ def _inline_operands(operation, internal_alias):
             if not isinstance(operands, list) or len(operands) != 2:
                 raise ValueError(f"Inline {key!r} needs a list of two operands")
             left, right = (expression(item) for item in operands)
-            added.append({"op": "ensure_builtins", "ids": [BUILTINS[f"{key}_int64"]]})
+            added.append({"op": "ensure_builtins", "ids": [BUILTINS[_operator_builtin(key)]]})
             added.append({"op": "binary", "as": alias, "operator": key, "left": left, "right": right})
         elif key in _UNARY_OPERATORS:
             operand = expression(value[key])
-            added.append({"op": "ensure_builtins", "ids": [BUILTINS[f"{key}_int64"]]})
+            added.append({"op": "ensure_builtins", "ids": [BUILTINS[_operator_builtin(key)]]})
             added.append({"op": "unary", "as": alias, "operator": key, "value": operand})
         elif keys in (["args", "call"], ["args", "checked_call"]) and isinstance(value["args"], list):
             name = "call_inferred" if keys[1] == "call" else "checked_call"
@@ -617,11 +627,10 @@ def _validate_batch_document(document, *, max_operations=None, position=None):
             _fields(operation, ("op", "as", "operator", "value"),
                     ("intention", "arguments_as", "argument_as"))
             operator = operation["operator"]
-            if not isinstance(operator, str) or operator not in ("negate", "absolute", "not", "evaluate_bool",
-                                                                "bit_not"):
+            if not isinstance(operator, str) or operator not in _UNARY_OPERATORS:
                 raise ValueError("Unsupported unary operator")
             call = {
-                "op": "call", "as": operation["as"], "function": BUILTINS[f"{operator}_int64"],
+                "op": "call", "as": operation["as"], "function": BUILTINS[_operator_builtin(operator)],
                 "arguments": [{"definition": BUILTINS[f"{operator}_value_argument"], "value": operation["value"]}],
             }
             if "intention" in operation:
@@ -638,15 +647,10 @@ def _validate_batch_document(document, *, max_operations=None, position=None):
         _fields(operation, ("op", "as", "operator", "left", "right"),
                 ("intention", "arguments_as", "left_as", "right_as"))
         operator = operation["operator"]
-        if not isinstance(operator, str) or operator not in (
-            "add", "subtract", "multiply", "divide", "remainder",
-            "less", "less_equal", "equal", "not_equal", "greater", "greater_equal", "and", "or",
-            "bit_and", "bit_or", "bit_xor", "bit_shift_left", "bit_shift_right",
-            "bit_shift_right_arithmetic", "bit_rotate_left", "bit_rotate_right"
-        ):
+        if not isinstance(operator, str) or operator not in _BINARY_OPERATORS:
             raise ValueError("Unsupported binary operator")
         call = {
-            "op": "call", "as": operation["as"], "function": BUILTINS[f"{operator}_int64"],
+            "op": "call", "as": operation["as"], "function": BUILTINS[_operator_builtin(operator)],
             "arguments": [
                 {"definition": BUILTINS[f"{operator}_left_argument"], "value": operation["left"]},
                 {"definition": BUILTINS[f"{operator}_right_argument"], "value": operation["right"]},
