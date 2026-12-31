@@ -89,13 +89,16 @@ The items above are done. Next, one verified step at a time, each challenged by
    keep the best acceptable result, and tell the user whether it was harder in
    GUBID than in Python.
 4. Function values across library boundaries, needed for callbacks.
-5. A data analysis library (like pandas) on the table and array libraries:
-   typed columns including dates, reading and saving CSV, then the binary
-   format of item 3.
-6. Faster `import` and `build` of large programs.
-7. The [graphics library](GraphicsLibrary.md), stage by stage.
+5. Named time zones with summer time in the `dates` library (the user's choice),
+   reading the standard zone files (TZif) written in GUBID.
+6. A data analysis library (like pandas) on the table and array libraries:
+   typed columns (text, integer, number, date, datetime, timestamp, missing
+   values), select, filter, sort, group, aggregate, join, reading and saving
+   CSV, then the binary format of item 3.
+7. Faster `import` and `build` of large programs.
+8. The [graphics library](GraphicsLibrary.md), stage by stage.
 
-Long term, after item 5: connectors to other formats and stores, such as
+Long term, after item 6: connectors to other formats and stores, such as
 Parquet and SQL databases through ODBC.
 
 The phases below are the earlier, longer-term order.
