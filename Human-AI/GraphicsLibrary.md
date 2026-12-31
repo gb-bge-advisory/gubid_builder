@@ -53,13 +53,13 @@ Stage 1 is built: [libraries/graphics.json](../libraries/graphics.json) on
 Linux, Windows and macOS. Its fresh-agent trial (a bar chart viewer) passed.
 Text uses an embedded subset of Inter, drawn by stb_truetype.
 
-Stage 2, first part, is built:
+Most of stage 2 is built:
 [libraries/widgets.json](../libraries/widgets.json) (label, button, field, check
-box, list box; row, column and grid layouts; focus, keyboard, mouse; light and
-dark themes) and the demo [applications/notes.json](../applications/notes.json).
-Callbacks are GUBID function values, usually closures over the window. Not yet
-in it: multi-line text, selection and clipboard in fields, scroll bars,
-drop-down lists, radio buttons, menus and dialogs.
+box, radio button, list box, drop-down list; row, column and grid layouts;
+focus, keyboard, mouse; light and dark themes) and the demo
+[applications/notes.json](../applications/notes.json). Callbacks are GUBID
+function values, usually closures over the window. Not yet in it: multi-line
+text, selection and clipboard in fields, scroll bars, menus and dialogs.
 
 To see the demo on Windows, run
 `Windows-Validation\20261231-try-widgets\validate.ps1` from the project folder.

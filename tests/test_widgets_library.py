@@ -17,10 +17,12 @@ MANIFEST = "out/compiled-data/widgets.library.json"
 EXPORTS = ("new_ui", "close_ui", "column", "row", "grid", "label", "button", "field", "checkbox",
            "listbox", "get_text", "set_text", "get_value", "set_value", "set_items", "set_enabled",
            "set_visible", "set_stretch", "draw", "handle", "run", "quit", "bounds", "set_theme", "win",
-           "get_focus", "set_focus", "save_picture")
+           "get_focus", "set_focus", "save_picture", "radio", "combobox")
 TYPED = {"new_ui": {"result_type_as": "ui"}, "handle": {"parameter_types_as": [None, "event"]},
          "button": {"parameter_types_as": [None, None, None, "action"]},
-         "listbox": {"parameter_types_as": [None, None, "words", None]}}
+         "listbox": {"parameter_types_as": [None, None, "words", None]},
+         "radio": {"parameter_types_as": [None, None, None, None, "action"]},
+         "combobox": {"parameter_types_as": [None, None, "words", None, "action"]}}
 
 
 def var(name):
@@ -117,11 +119,13 @@ def client():
                         {"op": "assign", "variable": "s_left", "value": "s_next"}]},
                     {"op": "return", "value": var("s_run")}])
 
+    shown = ["screen"]
+
     def send(kind, x=number(0), y=number(0), button=number(0), key=""):
-        return program.do(call("send", var("screen"), number(kind), x, y, button, {"text": key}))
+        return program.do(call("send", var(shown[0]), number(kind), x, y, button, {"text": key}))
 
     def middle(id_, which):
-        ui = var("screen")
+        ui = var(shown[0])
         return add(call("bounds", ui, id_, number(which)),
                    {"divide": [call("bounds", ui, id_, number(which + 2)), number(2)]})
 
@@ -236,6 +240,75 @@ def client():
         for which in range(4):
             program.show(call("bounds", small, id_, number(which)))
     program.do(call("close_ui", small))
+
+    # Radio buttons and a drop-down list with room for only some of its rows.
+    program.say({"text": "choices"})
+    pick = program.local("choices", call("new_ui", {"text": "Choices"}, number(360), number(200)), "ui")
+    shown[0] = "choices"
+    sized = callback("on_size", said("on_size", "size ", call("format", arg("on_size_id"))))
+    combined = callback("on_combo", said("on_combo", "combo ", call(
+        "format", call("get_value", pick, arg("on_combo_id")))))
+    first = program.local("w_small", call("radio", pick, number(0), {"text": "Small"}, number(1), sized))
+    second = program.local("w_large", call("radio", pick, number(0), {"text": "Large"}, number(0), sized))
+    combo = program.local("w_combo", call("combobox", pick, number(0), words, number(1), combined))
+    program.local("w_under", call("button", pick, number(0), {"text": "Under"}, callback(
+        "on_under", said("on_under", "under", {"text": ""}))))
+    program.do(call("draw", pick))
+
+    def chosen(id_):
+        program.show(call("get_value", pick, id_))
+
+    def row(at):
+        top = add(call("bounds", pick, combo, number(1)), call("bounds", pick, combo, number(3)))
+        return add(top, number(18 + 24 * at))
+
+    def open_and_click(at):
+        click(combo)
+        send(6, middle(combo, 0), row(at), number(1))
+        send(7, middle(combo, 0), row(at), number(1))
+
+    click(second)
+    chosen(first)
+    click(second)
+    send(2, key="Tab")
+    program.show(call("get_focus", pick))
+    send(2, key="Down")
+    send(2, key="Space")
+    send(2, key="Down")
+    send(2, key="Down")
+    send(2, key="Return")
+    send(2, key="Return")
+    send(2, key="Up")
+    send(2, key="Escape")
+    chosen(combo)
+    click(combo)
+    program.do(call("save_picture", pick, {"text": "popup.png"}))
+    send(2, key="Escape")
+    open_and_click(0)
+    click(combo)
+    click(combo, number(190))
+    send(6, number(350), number(190), number(1))
+    chosen(combo)
+    click(combo)
+    send(8, middle(combo, 0), row(0), number(-4))
+    send(6, middle(combo, 0), row(1), number(1))
+    send(7, middle(combo, 0), row(1), number(1))
+    click(combo)
+    send(2, key="Home")
+    send(2, key="Return")
+    click(combo)
+    send(5, middle(combo, 0), row(1))
+    send(2, key="Return")
+    click(combo)
+    send(2, key="Tab")
+    program.show(call("get_focus", pick))
+    program.do(call("set_value", pick, first, number(1)))
+    chosen(first)
+    chosen(second)
+    program.do(call("set_focus", pick, second))
+    send(2, key="Space")
+    chosen(second)
+    program.do(call("close_ui", pick))
     return program.finish(), list(ids)
 
 
@@ -260,6 +333,12 @@ class WidgetsLibraryTests(unittest.TestCase):
             workspace.apply("app", batch)
             output = workspace.run_program("app", [MANIFEST, GRAPHICS])
             lines = output.splitlines()
+            lines, choices = lines[:lines.index("choices")], lines[lines.index("choices") + 1:]
+            self.assertEqual(choices, [
+                "size 2", "0", "3", "combo 2", "combo 4", "4", "combo 2", "2", "combo 5", "combo 0",
+                "combo 1", "4", "1", "0", "size 2", "1"])
+            popup = png_pixels(Path(directory, "popup.png"))
+            self.assertEqual((len(popup[0]), len(popup)), (360, 200))
             cramped = [tuple(map(int, lines[at:at + 4])) for at in range(len(lines) - 24, len(lines), 4)]
             lines = lines[:-24]
             for x, y, width, height in cramped:

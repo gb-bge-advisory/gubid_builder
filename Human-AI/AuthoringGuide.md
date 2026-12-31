@@ -1315,7 +1315,8 @@ events and check pixels.
 
 [libraries/widgets.json](../libraries/widgets.json) is the second stage of the
 toolkit, written in GUBID on the graphics library: labels, buttons, text fields,
-check boxes and list boxes, laid out in rows, columns and grids, with the mouse,
+check boxes, radio buttons, list boxes and drop-down lists, laid out in rows,
+columns and grids, with the mouse,
 the keyboard (Tab, Shift+Tab, Enter, Space, arrows) and a light and a dark theme.
 Build it after `graphics`, in the same folder:
 
@@ -1341,8 +1342,8 @@ A program names both libraries when it builds:
 | 9 | `checkbox(ui, parent, text, checked, action)` |
 | 10 | `listbox(ui, parent, items, action)` the rows are a list of texts, copied |
 | 11, 12 | `get_text(ui, id)`, `set_text(ui, id, text)` |
-| 13, 14 | `get_value`, `set_value(ui, id, value)` checked (0, 1) or selected row (-1 none) |
-| 15 | `set_items(ui, id, items)` |
+| 13, 14 | `get_value`, `set_value(ui, id, value)` checked (0, 1) or selected row (-1 none); the action is not run |
+| 15 | `set_items(ui, id, items)` replace the rows of a list box or drop-down list; nothing is selected afterwards |
 | 16, 17, 18 | `set_enabled`, `set_visible`, `set_stretch(ui, id, on)` |
 | 19 | `draw(ui)` draw and present |
 | 20 | `handle(ui, event) -> int64` react to one event; 0 after quit or close |
@@ -1353,6 +1354,13 @@ A program names both libraries when it builds:
 | 25 | `win(ui) -> int64` the window, for graphics operations |
 | 26, 27 | `get_focus(ui)`, `set_focus(ui, id)` |
 | 28 | `save_picture(ui, path)` draw the window and save it as a PNG (use it instead of graphics `save_png`, which cannot read a window already presented) |
+| 29 | `radio(ui, parent, text, checked, action)` checking one unchecks the others of the same container; the action runs when the user checks it |
+| 30 | `combobox(ui, parent, items, selected, action)` drop-down list; `selected` is a row or -1; the action runs when the user chooses another row |
+
+A closed drop-down list moves its selection with Up, Down, Home and End and
+opens with a click, Enter or Space. Open, it shows at most 8 rows (the wheel
+scrolls), takes the keyboard and the mouse, and closes on a choice, Escape, Tab
+or a click outside, which does nothing else.
 
 Layout: a column or row that has too little room narrows its widest (or
 tallest) entries first, so fields and list boxes give way before buttons and
