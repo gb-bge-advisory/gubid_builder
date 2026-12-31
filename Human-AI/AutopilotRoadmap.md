@@ -99,7 +99,12 @@ The items above are done. Next, one verified step at a time, each challenged by
    CSV, then the binary format of item 3. Done: the `frame` library (ID 7210,
    operations 1-28), built on the `dates` library, and `frame_pack` (ID 7211)
    for binary save and load.
-7. Faster `import` and `build` of large programs.
+7. Faster `import` and `build` of large programs. First step done: the paged
+   store runtime (ID 6) reads an `int64` with one load and identifies a page
+   once, from a sample of it. On the compiler program itself, `import` went
+   from 35 s to 23 s, `compile` from 14 s to 8 s, `export` from 9 s to 4 s and
+   `check` from 1.4 s to 0.8 s (Linux, best of 3). What is left is mostly the
+   number of checked buffer accesses made by the GUBID code of the store.
 8. The [graphics library](GraphicsLibrary.md), stage by stage.
 
 Long term, after item 6: connectors to other formats and stores, such as

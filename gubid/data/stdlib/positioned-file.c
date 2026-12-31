@@ -63,6 +63,8 @@ typedef struct byte_buffer {
     unsigned char *data;
     /* Caller values derived from the content; every write clears them. */
     int64_t notes[BUFFER_NOTES];
+    /* Set once the current content was looked up, so it is hashed only once. */
+    int recalled;
 } byte_buffer;
 
 /* Each thread of a program with tasks has its own. */
@@ -182,26 +184,22 @@ static GUBID_THREAD noted_page *noted_pages[NOTED_PAGES];
 #endif
 
 static size_t noted_slot(const unsigned char *data) {
-    /* Four independent lanes let the processor hash them side by side. */
-    uint64_t lanes[4] = {0, 1, 2, 3};
-    for (size_t at = 0; at < NOTED_PAGE; at += sizeof(lanes)) {
-        uint64_t words[4];
-        memcpy(words, data + at, sizeof(words));
-        for (int lane = 0; lane < 4; lane++) {
-            lanes[lane] = (lanes[lane] ^ words[lane]) * UINT64_C(0x9E3779B97F4A7C15);
-            lanes[lane] ^= lanes[lane] >> 29;
-        }
-    }
-    uint64_t hash = 0;
-    for (int lane = 0; lane < 4; lane++) {
-        hash = (hash ^ lanes[lane]) * UINT64_C(0x9E3779B97F4A7C15);
+    /*
+     * Only picks a slot: the content is compared before use. The page header and
+     * one word of every 64 bytes are enough, and much cheaper than the page.
+     */
+    uint64_t hash = 0, word;
+    for (size_t at = 0; at < NOTED_PAGE; at += at < 128 ? sizeof(word) : 64) {
+        memcpy(&word, data + at, sizeof(word));
+        hash = (hash ^ word) * UINT64_C(0x9E3779B97F4A7C15);
         hash ^= hash >> 29;
     }
     return (size_t)(hash % NOTED_PAGES);
 }
 
 static void recall_notes(byte_buffer *item) {
-    if (item->length != NOTED_PAGE) return;
+    if (item->length != NOTED_PAGE || item->recalled) return;
+    item->recalled = 1;
     const noted_page *entry = noted_pages[noted_slot(item->data)];
     if (entry && !memcmp(entry->data, item->data, NOTED_PAGE))
         memcpy(item->notes, entry->notes, sizeof(item->notes));
@@ -226,6 +224,7 @@ static byte_buffer *find_buffer(int64_t id) {
 
 static void clear_notes(byte_buffer *item) {
     memset(item->notes, 0, sizeof(item->notes));
+    item->recalled = 0;
 }
 
 static int buffer_range(byte_buffer *item, int64_t start, int64_t count) {
@@ -699,8 +698,11 @@ int64_t gubid_lib_6_fn_28(int64_t buffer, int64_t offset, int64_t *result) {
     if (!buffer_range(item, offset, 8)) return BOUNDS;
     const unsigned char *bytes = item->data + (size_t)offset;
     if (bytes[7] >= 128) return BINARY_FORMAT;
-    uint64_t value = 0;
-    for (int index = 7; index >= 0; index--) value = value << 8 | bytes[index];
+    /* Written out so that compilers emit one load. */
+    uint64_t value = (uint64_t)bytes[0] | (uint64_t)bytes[1] << 8 | (uint64_t)bytes[2] << 16 |
+                     (uint64_t)bytes[3] << 24 | (uint64_t)bytes[4] << 32 |
+                     (uint64_t)bytes[5] << 40 | (uint64_t)bytes[6] << 48 |
+                     (uint64_t)bytes[7] << 56;
     *result = (int64_t)value;
     return 0;
 }
