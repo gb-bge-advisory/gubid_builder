@@ -25,7 +25,8 @@ MANIFEST = "out/compiled-data/graphics.library.json"
 EXPORTS = ("open", "close", "next_event", "post_event", "clear", "fill_rect", "draw_rect", "line",
            "fill_circle", "draw_text", "present", "width", "height", "pixel", "save_png", "load_png",
            "image_width", "image_height", "draw_image", "free_image", "ticks", "text_width",
-           "line_height", "fill_round_rect", "clip", "set_clipboard", "get_clipboard")
+           "line_height", "fill_round_rect", "clip", "set_clipboard", "get_clipboard", "wrap_line",
+           "span_width", "span_index", "draw_span")
 FIELDS = ("kind", "x", "y", "button", "key")
 RED, GREEN, BLUE, WHITE, YELLOW = 0xFF0000, 0x00FF00, 0x0000FF, 0xFFFFFF, 0xFFFF00
 PROBE = """#include <SDL3/SDL.h>
@@ -134,6 +135,17 @@ def client():
     do(call("clip", window, number(0), number(0), number(-1), number(0)))
     do(call("fill_rect", window, number(60), number(30), number(1), number(1), number(RED)))
     show(call("pixel", window, number(60), number(30)))
+    # Parts of a text: width, wrapping after a space or a line break, and the position under a column.
+    paragraph, size = {"text": "aa bb\ncc"}, number(16)
+    narrow = call("text_width", {"text": "aa b"}, size)
+    for value in (call("span_width", paragraph, number(3), number(5), size),
+                  call("text_width", {"text": "bb"}, size),
+                  call("wrap_line", paragraph, number(0), narrow, size),
+                  call("wrap_line", paragraph, number(3), number(1000), size),
+                  call("wrap_line", paragraph, number(6), number(1000), size),
+                  call("span_index", paragraph, number(0), number(8), size, number(0)),
+                  call("span_index", paragraph, number(0), number(8), size, number(1000))):
+        show(value)
     # Events of creating the window come first.
     drained = local("drained", call("next_event", window, number(0)), "event")
     statements.append({"op": "while", "as": "drain", "condition": {"not_equal": [field(drained, "kind"), number(0)]},
@@ -207,7 +219,9 @@ class GraphicsLibraryTests(unittest.TestCase):
             self.assertLess(narrow, wide)
             # A round corner is empty; the clip keeps the right part of the rectangle dark.
             self.assertEqual(out[22:28], [str(value) for value in (0, WHITE, WHITE, WHITE, 0, RED)])
-            events = out[28:-2]
+            self.assertEqual(out[28], out[29])
+            self.assertEqual(out[30:35], ["3", "6", "8", "0", "5"])
+            events = out[35:-2]
             expected = []
             for kind, x, y, button, key in (*posted, (0, 0, 0, 0, "")):
                 expected += [str(kind), str(x), str(y), str(button), key]

@@ -17,12 +17,13 @@ MANIFEST = "out/compiled-data/widgets.library.json"
 EXPORTS = ("new_ui", "close_ui", "column", "row", "grid", "label", "button", "field", "checkbox",
            "listbox", "get_text", "set_text", "get_value", "set_value", "set_items", "set_enabled",
            "set_visible", "set_stretch", "draw", "handle", "run", "quit", "bounds", "set_theme", "win",
-           "get_focus", "set_focus", "save_picture", "radio", "combobox")
+           "get_focus", "set_focus", "save_picture", "radio", "combobox", "textarea")
 TYPED = {"new_ui": {"result_type_as": "ui"}, "handle": {"parameter_types_as": [None, "event"]},
          "button": {"parameter_types_as": [None, None, None, "action"]},
          "listbox": {"parameter_types_as": [None, None, "words", None]},
          "radio": {"parameter_types_as": [None, None, None, None, "action"]},
-         "combobox": {"parameter_types_as": [None, None, "words", None, "action"]}}
+         "combobox": {"parameter_types_as": [None, None, "words", None, "action"]},
+         "textarea": {"parameter_types_as": [None, None, None, "action"]}}
 
 
 def var(name):
@@ -390,6 +391,73 @@ def client():
     send(4, key="!")
     text()
     program.do(call("close_ui", edit))
+
+    # A text area: new lines, moves by lines, wrapping, paste, scrolling.
+    program.say({"text": "area"})
+    note = program.local("noting", call("new_ui", {"text": "Note"}, number(200), number(150)), "ui")
+    shown[0] = "noting"
+    changed = callback("on_note", said("on_note", "changed", {"text": ""}))
+    area = program.local("w_area", call("textarea", note, number(0), {"text": ""}, changed))
+    program.do(call("draw", note))
+
+    def content():
+        program.say(call("get_text", note, area))
+
+    def cursor():
+        program.show(call("get_value", note, area))
+
+    click(area)
+    send(4, key="ab")
+    key("Return")
+    send(4, key="cdef")
+    content()
+    cursor()
+    key("Up")
+    cursor()
+    key("Down")
+    cursor()
+    key("Home")
+    cursor()
+    key("End")
+    cursor()
+    key("Up", shift)
+    key("Delete")
+    content()
+    program.do(call("set_clipboard", {"text": "\r\nx\ty"}))
+    key("V", ctrl)
+    content()
+    # Thirty numbered lines: End of the text, pages, and the wheel.
+    program.do(call("set_text", note, area, {"text": "0\n1\n2\n3\n4\n5\n6\n7\n8\n9\n" * 3}))
+    key("End", ctrl)
+    cursor()
+    key("PageUp")
+    cursor()
+    key("Home", ctrl)
+    cursor()
+    middle_x, middle_y = middle(area, 0), middle(area, 1)
+    first_line = add(call("bounds", note, area, number(1)), number(14))
+    start = add(call("bounds", note, area, number(0)), number(8))
+    send(8, middle_x, middle_y, number(-3))
+    send(6, start, first_line, number(1))
+    send(7, start, first_line, number(1))
+    cursor()
+    # The scroll bar: dragged to the bottom, then the first line shown is clicked.
+    edge = add(add(call("bounds", note, area, number(0)), call("bounds", note, area, number(2))), number(-6))
+    send(6, edge, first_line, number(1))
+    send(5, edge, number(1000))
+    send(7, edge, number(1000), number(1))
+    program.do(call("save_picture", note, {"text": "area.png"}))
+    send(6, start, first_line, number(1))
+    send(7, start, first_line, number(1))
+    cursor()
+    # Wrapping: one long paragraph occupies several lines.
+    program.do(call("set_text", note, area, {"text": "alpha beta gamma delta epsilon zeta eta theta"}))
+    key("End")
+    cursor()
+    key("Down")
+    key("Home")
+    cursor()
+    program.do(call("close_ui", note))
     return program.finish(), list(ids)
 
 
@@ -416,6 +484,12 @@ class WidgetsLibraryTests(unittest.TestCase):
             lines = output.splitlines()
             lines, choices = lines[:lines.index("choices")], lines[lines.index("choices") + 1:]
             choices, editing = choices[:choices.index("editing")], choices[choices.index("editing") + 1:]
+            editing, noting = editing[:editing.index("area")], editing[editing.index("area") + 1:]
+            # Typing, Enter, moving by lines, deleting and pasting; then thirty short lines moved through
+            # by keys, wheel and scroll bar, and a paragraph wrapped into several lines.
+            self.assertEqual(noting, [
+                "changed", "changed", "changed", "ab", "cdef", "7", "2", "7", "3", "7",
+                "changed", "ab", "changed", "ab", "x\ty", "60", "52", "0", "6", "52", "16", "17"])
             # Cutting nothing left the clipboard (a text of two lines) as it was.
             self.assertEqual(editing, [
                 "hello", "hello worldhello", "x", "xa b c", "xa b", "xa b", "a\tb", "c", "", "", "xa b",

@@ -1291,6 +1291,13 @@ gubid library-build graphics-source --name graphics
 | 24 | `fill_round_rect(window, x, y, width, height, radius, color)` smooth round corners |
 | 25 | `clip(window, x, y, width, height)` draw only inside; a negative width removes the limit |
 | 26, 27 | `set_clipboard(text)`, `get_clipboard() -> text` the system clipboard; a window must be open |
+| 28 | `wrap_line(text, from, width, size) -> int64` where the line after `from` starts when wrapped to `width` pixels; the text length when the rest fits |
+| 29 | `span_width(text, from, to, size) -> int64` pixels of the bytes `from` to `to` |
+| 30 | `span_index(text, from, to, size, x) -> int64` the character boundary nearest to `x` pixels after `from`, before a line break |
+| 31 | `draw_span(window, x, y, text, from, to, color, size)` draw those bytes |
+
+Positions in 28 to 31 are byte positions, and no copy of the text is made.
+Tabs are four spaces wide; line breaks draw nothing.
 
 The font covers Latin, Greek, Cyrillic, currency signs, arrows and common
 symbols (Inter, SIL Open Font License, embedded in `gubid_font.h`).
@@ -1318,8 +1325,8 @@ events and check pixels.
 
 [libraries/widgets.json](../libraries/widgets.json) is the second stage of the
 toolkit, written in GUBID on the graphics library: labels, buttons, text fields,
-check boxes, radio buttons, list boxes and drop-down lists, laid out in rows,
-columns and grids, with the mouse,
+check boxes, radio buttons, list boxes, drop-down lists and text areas, laid out
+in rows, columns and grids, with the mouse,
 the keyboard (Tab, Shift+Tab, Enter, Space, arrows) and a light and a dark theme.
 Build it after `graphics`, in the same folder:
 
@@ -1359,11 +1366,19 @@ A program names both libraries when it builds:
 | 28 | `save_picture(ui, path)` draw the window and save it as a PNG (use it instead of graphics `save_png`, which cannot read a window already presented) |
 | 29 | `radio(ui, parent, text, checked, action)` checking one unchecks the others of the same container; the action runs when the user checks it |
 | 30 | `combobox(ui, parent, items, selected, action)` drop-down list; `selected` is a row or -1; the action runs when the user chooses another row |
+| 31 | `textarea(ui, parent, text, action)` several lines, wrapped and scrollable; the action runs after the user changes the text |
 
 Fields hold one line. Shift with Left, Right, Home or End, Shift+click and
 dragging select; typing replaces the selection. Ctrl (Command on macOS) with A,
 C, X and V selects all, copies, cuts and pastes; pasted line breaks and tabs
 become spaces.
+
+A text area has the same editing keys. Enter starts a new line (lines end with
+a line feed; pasted carriage returns are removed), Up, Down, Page Up and Page
+Down move by shown lines, Home and End go to the ends of the shown line, and
+with Ctrl to the ends of the text. Long lines wrap at spaces. It grows with the
+window, scrolls with the wheel, and shows a draggable scroll bar, as do list
+boxes. Tab moves to the next widget. `set_text` puts the cursor at the start.
 
 A closed drop-down list moves its selection with Up, Down, Home and End and
 opens with a click, Enter or Space. Open, it shows at most 8 rows (the wheel

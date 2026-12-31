@@ -235,6 +235,51 @@
    {"op": "return", "value": "line_value"}
   ]},
 
+  {"op": "function", "as": "wrap_line", "result_type": 1, "intention": "Find where the next line starts when a text wraps at a width.", "result_intention": "Byte position; the length of the text when the rest fits.", "arguments": [
+   {"as": "wl_text", "type": 5, "intention": "Text."},
+   {"as": "wl_from", "type": 1, "intention": "Byte position where the line starts."},
+   {"as": "wl_width", "type": 1, "intention": "Room in pixels."},
+   {"as": "wl_size", "type": 1, "intention": "Pixels of one em, 4 to 256."}
+  ], "body": [
+   {"op": "c_call", "as": "wl_value", "type": 1, "intention": "Wrap.", "args": [{"text": "gubid_gfx.h"}, {"text": "SDL3"}, {"text": "gfx_wrap_line"}, {"text": "value"}, {"text": "text"}, {"arg": "wl_text"}, {"text": "value"}, {"arg": "wl_from"}, {"text": "value"}, {"arg": "wl_width"}, {"text": "value"}, {"arg": "wl_size"}]},
+   {"op": "return", "value": "wl_value"}
+  ]},
+
+  {"op": "function", "as": "span_width", "result_type": 1, "intention": "Width of the bytes of a text between two character starts.", "result_intention": "Pixels.", "arguments": [
+   {"as": "sw_text", "type": 5, "intention": "Text."},
+   {"as": "sw_from", "type": 1, "intention": "First byte."},
+   {"as": "sw_to", "type": 1, "intention": "End of the bytes."},
+   {"as": "sw_size", "type": 1, "intention": "Pixels of one em, 4 to 256."}
+  ], "body": [
+   {"op": "c_call", "as": "sw_value", "type": 1, "intention": "Measure.", "args": [{"text": "gubid_gfx.h"}, {"text": "SDL3"}, {"text": "gfx_span_width"}, {"text": "value"}, {"text": "text"}, {"arg": "sw_text"}, {"text": "value"}, {"arg": "sw_from"}, {"text": "value"}, {"arg": "sw_to"}, {"text": "value"}, {"arg": "sw_size"}]},
+   {"op": "return", "value": "sw_value"}
+  ]},
+
+  {"op": "function", "as": "span_index", "result_type": 1, "intention": "Find the character boundary of a part of a text nearest to a column.", "result_intention": "Byte position, before a line break.", "arguments": [
+   {"as": "si_text", "type": 5, "intention": "Text."},
+   {"as": "si_from", "type": 1, "intention": "First byte."},
+   {"as": "si_to", "type": 1, "intention": "End of the bytes."},
+   {"as": "si_size", "type": 1, "intention": "Pixels of one em, 4 to 256."},
+   {"as": "si_x", "type": 1, "intention": "Pixels after the first byte."}
+  ], "body": [
+   {"op": "c_call", "as": "si_value", "type": 1, "intention": "Find.", "args": [{"text": "gubid_gfx.h"}, {"text": "SDL3"}, {"text": "gfx_span_index"}, {"text": "value"}, {"text": "text"}, {"arg": "si_text"}, {"text": "value"}, {"arg": "si_from"}, {"text": "value"}, {"arg": "si_to"}, {"text": "value"}, {"arg": "si_size"}, {"text": "value"}, {"arg": "si_x"}]},
+   {"op": "return", "value": "si_value"}
+  ]},
+
+  {"op": "function", "as": "draw_span", "result_type": 1, "intention": "Draw the bytes of a text between two character starts.", "result_intention": "0.", "arguments": [
+   {"as": "ds_window", "type": 1, "intention": "Window."},
+   {"as": "ds_x", "type": 1, "intention": "Left."},
+   {"as": "ds_y", "type": 1, "intention": "Top."},
+   {"as": "ds_text", "type": 5, "intention": "Text."},
+   {"as": "ds_from", "type": 1, "intention": "First byte."},
+   {"as": "ds_to", "type": 1, "intention": "End of the bytes."},
+   {"as": "ds_color", "type": 1, "intention": "Color 0xRRGGBB."},
+   {"as": "ds_size", "type": 1, "intention": "Pixels of one em, 4 to 256."}
+  ], "body": [
+   {"op": "c_call", "as": "ds_done", "type": 1, "intention": "Draw.", "args": [{"text": "gubid_gfx.h"}, {"text": "SDL3"}, {"text": "gfx_draw_span"}, {"text": "status"}, {"text": "handle:gubid_window"}, {"arg": "ds_window"}, {"text": "value"}, {"arg": "ds_x"}, {"text": "value"}, {"arg": "ds_y"}, {"text": "text"}, {"arg": "ds_text"}, {"text": "value"}, {"arg": "ds_from"}, {"text": "value"}, {"arg": "ds_to"}, {"text": "value"}, {"arg": "ds_color"}, {"text": "value"}, {"arg": "ds_size"}]},
+   {"op": "return", "value": "ds_done"}
+  ]},
+
   {"op": "function", "as": "fill_round_rect", "result_type": 1, "intention": "Fill a rectangle with smooth round corners.", "result_intention": "0.", "arguments": [
    {"as": "round_window", "type": 1, "intention": "Window."},
    {"as": "round_x", "type": 1, "intention": "Left."},
@@ -285,6 +330,10 @@
   {"op": "export", "node": "fill_round_rect", "external_id": 24},
   {"op": "export", "node": "clip", "external_id": 25},
   {"op": "export", "node": "set_clipboard", "external_id": 26},
-  {"op": "export", "node": "get_clipboard", "external_id": 27}
+  {"op": "export", "node": "get_clipboard", "external_id": 27},
+  {"op": "export", "node": "wrap_line", "external_id": 28},
+  {"op": "export", "node": "span_width", "external_id": 29},
+  {"op": "export", "node": "span_index", "external_id": 30},
+  {"op": "export", "node": "draw_span", "external_id": 31}
  ]
 }

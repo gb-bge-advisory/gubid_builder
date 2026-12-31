@@ -343,18 +343,34 @@ static inline gfx_glyph *gfx_load_glyph(gubid_window *w, Uint32 code, int size) 
     return glyph;
 }
 
-/* Walks one line of text; draws it when `w` is not NULL. Returns its width in pixels. */
+/* The pen advance of a character, a tab being four spaces wide. */
+static inline float gfx_advance(Uint32 code, Uint32 next, float scale) {
+    const stbtt_fontinfo *font = gfx_get_font();
+    int advance, bearing;
+    stbtt_GetCodepointHMetrics(font, code == '\t' ? ' ' : (int)code, &advance, &bearing);
+    float pen = (float)advance * (code == '\t' ? 4 : 1) * scale;
+    if (next && code != '\t' && next != '\t')
+        pen += (float)stbtt_GetCodepointKernAdvance(font, (int)code, (int)next) * scale;
+    return pen;
+}
+
+/* The next character before `end` (NULL: the end of the text), or 0. */
+static inline Uint32 gfx_step(const char **text, const char *end) {
+    return end && *text >= end ? 0 : SDL_StepUTF8(text, NULL);
+}
+
+/* Walks one line of text up to `end`; draws it when `w` is not NULL. Returns its width. */
 static inline int gfx_walk_text(gubid_window *w, int64_t x, int64_t y, const char *text,
-                                int64_t color, int64_t size, int64_t *width) {
+                                const char *end, int64_t color, int64_t size, int64_t *width) {
     const stbtt_fontinfo *font = gfx_get_font();
     float scale = gfx_scale(size), pen = 0;
     int ascent, descent, gap;
     stbtt_GetFontVMetrics(font, &ascent, &descent, &gap);
     int baseline = (int)SDL_roundf((float)ascent * scale);
-    Uint32 code = SDL_StepUTF8(&text, NULL), next;
+    Uint32 code = gfx_step(&text, end), next;
     for (; code; code = next) {
-        next = SDL_StepUTF8(&text, NULL);
-        if (w) {
+        next = gfx_step(&text, end);
+        if (w && code != '\t' && code != '\n' && code != '\r') {
             gfx_glyph *glyph = gfx_load_glyph(w, code, gfx_size(size));
             if (!glyph) return 1;
             if (glyph->texture) {
@@ -366,10 +382,7 @@ static inline int gfx_walk_text(gubid_window *w, int64_t x, int64_t y, const cha
                 if (!SDL_RenderTexture(w->renderer, glyph->texture, NULL, &target)) return 1;
             }
         }
-        int advance, bearing;
-        stbtt_GetCodepointHMetrics(font, (int)code, &advance, &bearing);
-        pen += (float)advance * scale;
-        if (next) pen += (float)stbtt_GetCodepointKernAdvance(font, (int)code, (int)next) * scale;
+        pen += gfx_advance(code, next, scale);
     }
     *width = (int64_t)SDL_ceilf(pen);
     return 0;
@@ -379,13 +392,74 @@ static inline int gfx_walk_text(gubid_window *w, int64_t x, int64_t y, const cha
 static inline int gfx_text(gubid_window *w, int64_t x, int64_t y, const char *text,
                            int64_t color, int64_t size) {
     int64_t width;
-    return gfx_walk_text(w, x, y, text, color, size, &width);
+    return gfx_walk_text(w, x, y, text, NULL, color, size, &width);
 }
 
 static inline int64_t gfx_text_width(const char *text, int64_t size) {
     int64_t width = 0;
-    gfx_walk_text(NULL, 0, 0, text, 0, size, &width);
+    gfx_walk_text(NULL, 0, 0, text, NULL, 0, size, &width);
     return width;
+}
+
+/* Keeps a byte position of a caller within the text. */
+static inline const char *gfx_at(const char *text, int64_t position) {
+    size_t length = strlen(text);
+    return text + (position < 0 ? 0 : (uint64_t)position > length ? length : (size_t)position);
+}
+
+/* The functions below work on the bytes `from` to `to` of a text, without copying them. */
+static inline int gfx_draw_span(gubid_window *w, int64_t x, int64_t y, const char *text,
+                                int64_t from, int64_t to, int64_t color, int64_t size) {
+    int64_t width;
+    return gfx_walk_text(w, x, y, gfx_at(text, from), gfx_at(text, to), color, size, &width);
+}
+
+static inline int64_t gfx_span_width(const char *text, int64_t from, int64_t to, int64_t size) {
+    int64_t width = 0;
+    gfx_walk_text(NULL, 0, 0, gfx_at(text, from), gfx_at(text, to), 0, size, &width);
+    return width;
+}
+
+/* The character boundary nearest to `x` pixels after `from`; stops before a line break. */
+static inline int64_t gfx_span_index(const char *text, int64_t from, int64_t to, int64_t size,
+                                     int64_t x) {
+    const char *at = gfx_at(text, from), *end = gfx_at(text, to), *here = at;
+    float scale = gfx_scale(size), pen = 0;
+    Uint32 code = gfx_step(&at, end), next;
+    for (; code && code != '\n'; code = next) {
+        const char *after = at;
+        next = gfx_step(&at, end);
+        float advance = gfx_advance(code, next, scale);
+        if ((float)x < pen + advance / 2) break;
+        pen += advance;
+        here = after;
+    }
+    return here - text;
+}
+
+/*
+ * Where the line after the one starting at `from` starts when text wraps at `width`
+ * pixels: after a line break, else after the last space that fits, else inside the
+ * word. Spaces may hang past the edge. The length of the text when the rest fits.
+ */
+static inline int64_t gfx_wrap_line(const char *text, int64_t from, int64_t width, int64_t size) {
+    const char *at = gfx_at(text, from), *start = at, *word = at;
+    float scale = gfx_scale(size), pen = 0;
+    Uint32 code = gfx_step(&at, NULL), next;
+    const char *here = start;
+    for (; code; code = next) {
+        const char *after = at;
+        next = gfx_step(&at, NULL);
+        if (code == '\n') return after - text;
+        pen += gfx_advance(code, next, scale);
+        if (code == ' ' || code == '\t') {
+            word = after;
+        } else if (pen > (float)width && here > start) {
+            return (word > start ? word : here) - text;
+        }
+        here = after;
+    }
+    return here - text;
 }
 
 /* Only draws inside the rectangle until the next call; a negative width removes the limit. */
