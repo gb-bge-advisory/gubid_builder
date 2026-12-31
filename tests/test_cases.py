@@ -91,6 +91,19 @@ class BehaviourCaseTests(unittest.TestCase):
                 done = subprocess.run([self.program, *arguments], cwd=self.root, capture_output=True)
                 self.assertEqual((done.returncode, done.stderr.replace(b"\r\n", b"\n")), (1, message))
 
+    def test_a_leftover_generated_file_is_named(self):
+        leftover = self.root / "build" / "compiled-data" / "p.lib-84.c"
+        leftover.parent.mkdir(parents=True)
+        case = json.loads((CASES / "text_lists.json").read_text(encoding="utf-8"))["cases"][0]
+        (self.root / "batch.json").write_text(json.dumps(case["batch"]), encoding="utf-8")
+        for arguments in (["store-init", "source"], ["graph-apply", "source", "batch.json"]):
+            subprocess.run([self.program, *arguments], cwd=self.root, check=True, capture_output=True)
+        leftover.write_bytes(b"")
+        done = subprocess.run([self.program, "build", "source", "--name", "p", "--cc", CC], cwd=self.root,
+                              capture_output=True)
+        self.assertEqual(done.returncode, 1)
+        self.assertIn(b"p.lib-84.c' already exists", done.stderr)
+
     def test_binding_a_standard_function_keeps_a_newer_language_version(self):
         def apply(operations):
             batch = {"format": "gubid-graph-batch", "version": 1, "profile": "executable", "semantic": True,
