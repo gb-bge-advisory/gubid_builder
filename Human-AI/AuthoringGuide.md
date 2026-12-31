@@ -1255,7 +1255,9 @@ folder of that header, as an absolute path:
 - macOS: `brew install sdl3`, and add `$(brew --prefix sdl3)/include` to `CPATH`
   and `$(brew --prefix sdl3)/lib` to `LIBRARY_PATH`
 - Linux: the SDL3 development package of the system, or SDL3 built from source
-  (Ubuntu 24.04 has no package)
+  (Ubuntu 24.04 has no package). For an SDL3 outside the system folders, add its
+  `include` folder to `CPATH` and its `lib` folder to `LIBRARY_PATH` to build,
+  and to `LD_LIBRARY_PATH` to run
 
 ```text
 export CPATH="$PWD/libraries"
@@ -1296,7 +1298,9 @@ moved, 6 button down, 7 button up (`button` 1 left, 2 middle, 3 right), 8 wheel
 (`button` is the steps, up positive) and 9 resized (`x`, `y` the new size).
 
 A program usually draws everything, calls `present`, then `next_event` with -1
-and redraws. Opening a second window raises an exception. For tests without a
+and redraws. Opening a second window raises an exception. `post_event` raises
+`other_io` (12) for an unknown kind, key name or mouse button. `save_png`
+replaces an existing file. For tests without a
 screen set `SDL_VIDEO_DRIVER=dummy` and `SDL_RENDER_DRIVER=software`, post
 events and check pixels.
 
