@@ -497,6 +497,12 @@ For everyday text work, build [libraries/text.json](../libraries/text.json)
 | 12 | `fixed(number float64, decimals) -> text`, for example `2.50` |
 | 13 | `read(path) -> text` whole file: UTF-8, or else Windows-1252 (covers Latin-1), without a byte order mark |
 | 14 | `write_latin1(path, text) -> int64` create or replace a file in Windows-1252 |
+| 15 | `cents(text) -> int64` an amount such as `12.5` in hundredths, exactly (`1250`) |
+| 16 | `money(cents int64) -> text`, for example `-0.05` |
+
+For money, keep hundredths in `int64` (`cents`, `money`), not float64.
+`cents` accepts an optional `-`, digits, and at most two decimals after a point,
+with spaces around; anything else raises `numeric_range`.
 
 `part` and `replace` with an empty `old` raise `bounds`; a part that cuts a
 character raises `invalid_utf8`; `number`, `whole` and `write_latin1` (a

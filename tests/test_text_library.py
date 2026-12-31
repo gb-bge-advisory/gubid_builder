@@ -14,7 +14,7 @@ CC = shutil.which("cc") or shutil.which("gcc")
 AR = shutil.which("ar")
 MANIFEST = "out/compiled-data/text.library.json"
 EXPORTS = ("join", "equals", "length", "part", "find", "trim", "lower", "upper", "replace", "number",
-           "whole", "fixed", "read", "write_latin1")
+           "whole", "fixed", "read", "write_latin1", "cents", "money")
 IMPORTS = [(name, MANIFEST, key) for key, name in enumerate(EXPORTS, 1)]
 MIXED = "ÉCOLE az@[`{ AZ 漢 " * 500
 LATIN = "Câble;é\u00a0ÿ\x7f€Ÿ\n" * 200
@@ -76,8 +76,19 @@ class TextLibraryTests(unittest.TestCase):
             (("write_latin1", ["latin.txt", LATIN], int), "0"),
             (("read", ["latin.txt"], str), LATIN),
             (("read", ["marked.txt"], str), "é漢"),
+            (("cents", [" 12.50 "], int), "1250"),
+            (("cents", ["7"], int), "700"),
+            (("cents", ["-0.5"], int), "-50"),
+            (("money", [0], str), "0.00"),
+            (("money", [-5], str), "-0.05"),
+            (("money", [123456], str), "1234.56"),
         ]
         failures = [
+            (("cents", ["1.234"], int), 18),
+            (("cents", ["1."], int), 18),
+            (("cents", [".5"], int), 18),
+            (("cents", ["1e3"], int), 18),
+            (("cents", ["-"], int), 18),
             (("number", ["two"], float), 18),
             (("whole", ["1.5"], int), 18),
             (("part", ["é", 0, 1], str), 9),

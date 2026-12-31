@@ -4082,6 +4082,858 @@
    }
   },
   {
+   "op": "function",
+   "as": "cents",
+   "body_as": "cents__body",
+   "return_as": "cents__ghost",
+   "return_argument_as": "cents__definition",
+   "result_type": 1,
+   "arguments": [
+    {
+     "as": "cents__text",
+     "type": 5,
+     "intention": "Amount with at most two decimals, spaces around allowed."
+    }
+   ],
+   "intention": "The amount in hundredths, exactly: '12.5' is 1250. Raises numeric_range when it is not such an amount.",
+   "result_intention": "The hundredths.",
+   "return_argument_intention": "The hundredths."
+  },
+  {
+   "as": "cents__data",
+   "block": "cents__body",
+   "position": 0,
+   "op": "local",
+   "type": 15,
+   "initial": {
+    "call": "as_bytes",
+    "args": [
+     {
+      "call": "trim",
+      "args": [
+       {
+        "arg": "cents__text"
+       }
+      ]
+     }
+    ]
+   },
+   "intention": "Bytes."
+  },
+  {
+   "as": "cents__size",
+   "block": "cents__body",
+   "position": 1,
+   "op": "local",
+   "type": 1,
+   "initial": {
+    "call": "byte_length",
+    "args": [
+     {
+      "var": "cents__data"
+     }
+    ]
+   },
+   "intention": "Number of bytes."
+  },
+  {
+   "as": "cents__start",
+   "block": "cents__body",
+   "position": 2,
+   "op": "local",
+   "type": 1,
+   "initial": {
+    "int": 0
+   },
+   "intention": "First digit."
+  },
+  {
+   "as": "cents__sign",
+   "block": "cents__body",
+   "position": 3,
+   "op": "local",
+   "type": 1,
+   "initial": {
+    "int": 1
+   },
+   "intention": "1 or -1."
+  },
+  {
+   "op": "node",
+   "as": "b280",
+   "kind": 4
+  },
+  {
+   "op": "node",
+   "as": "b281",
+   "kind": 4
+  },
+  {
+   "as": "s279",
+   "block": "cents__body",
+   "position": 4,
+   "op": "if",
+   "condition": {
+    "less": [
+     {
+      "int": 0
+     },
+     {
+      "var": "cents__size"
+     }
+    ]
+   },
+   "then": "b280",
+   "else": "b281"
+  },
+  {
+   "op": "node",
+   "as": "b283",
+   "kind": 4
+  },
+  {
+   "op": "node",
+   "as": "b284",
+   "kind": 4
+  },
+  {
+   "as": "s282",
+   "block": "b280",
+   "position": 0,
+   "op": "if",
+   "condition": {
+    "equal": [
+     {
+      "call": "byte_at",
+      "args": [
+       {
+        "var": "cents__data"
+       },
+       {
+        "int": 0
+       }
+      ]
+     },
+     {
+      "int": 45
+     }
+    ]
+   },
+   "then": "b283",
+   "else": "b284"
+  },
+  {
+   "as": "s285",
+   "block": "b283",
+   "position": 0,
+   "op": "assign",
+   "variable": "cents__sign",
+   "value": {
+    "int": -1
+   }
+  },
+  {
+   "as": "s286",
+   "block": "b283",
+   "position": 1,
+   "op": "assign",
+   "variable": "cents__start",
+   "value": {
+    "int": 1
+   }
+  },
+  {
+   "as": "cents__value",
+   "block": "cents__body",
+   "position": 5,
+   "op": "local",
+   "type": 1,
+   "initial": {
+    "int": 0
+   },
+   "intention": "Digits read."
+  },
+  {
+   "as": "cents__whole",
+   "block": "cents__body",
+   "position": 6,
+   "op": "local",
+   "type": 1,
+   "initial": {
+    "int": 0
+   },
+   "intention": "Digits before the point."
+  },
+  {
+   "as": "cents__decimals",
+   "block": "cents__body",
+   "position": 7,
+   "op": "local",
+   "type": 1,
+   "initial": {
+    "int": -1
+   },
+   "intention": "Digits after the point, -1 without one."
+  },
+  {
+   "as": "cents__i",
+   "block": "cents__body",
+   "position": 8,
+   "op": "local",
+   "type": 1,
+   "initial": {
+    "var": "cents__start"
+   },
+   "intention": "Index."
+  },
+  {
+   "op": "node",
+   "as": "b292",
+   "kind": 4
+  },
+  {
+   "as": "s291",
+   "block": "cents__body",
+   "position": 9,
+   "op": "while",
+   "condition": {
+    "less": [
+     {
+      "var": "cents__i"
+     },
+     {
+      "var": "cents__size"
+     }
+    ]
+   },
+   "body": "b292",
+   "break_as": "stop293",
+   "continue_as": "next294"
+  },
+  {
+   "as": "cents__byte",
+   "block": "b292",
+   "position": 0,
+   "op": "local",
+   "type": 1,
+   "initial": {
+    "call": "byte_at",
+    "args": [
+     {
+      "var": "cents__data"
+     },
+     {
+      "var": "cents__i"
+     }
+    ]
+   },
+   "intention": "One byte."
+  },
+  {
+   "op": "node",
+   "as": "b297",
+   "kind": 4
+  },
+  {
+   "op": "node",
+   "as": "b298",
+   "kind": 4
+  },
+  {
+   "as": "s296",
+   "block": "b292",
+   "position": 1,
+   "op": "if",
+   "condition": {
+    "equal": [
+     {
+      "var": "cents__byte"
+     },
+     {
+      "int": 46
+     }
+    ]
+   },
+   "then": "b297",
+   "else": "b298"
+  },
+  {
+   "as": "s299",
+   "block": "b297",
+   "position": 0,
+   "op": "require",
+   "condition": {
+    "equal": [
+     {
+      "var": "cents__decimals"
+     },
+     {
+      "int": -1
+     }
+    ]
+   },
+   "exception": 18
+  },
+  {
+   "as": "s300",
+   "block": "b297",
+   "position": 1,
+   "op": "assign",
+   "variable": "cents__decimals",
+   "value": {
+    "int": 0
+   }
+  },
+  {
+   "as": "s301",
+   "block": "b298",
+   "position": 0,
+   "op": "require",
+   "condition": {
+    "greater_equal": [
+     {
+      "var": "cents__byte"
+     },
+     {
+      "int": 48
+     }
+    ]
+   },
+   "exception": 18
+  },
+  {
+   "as": "s302",
+   "block": "b298",
+   "position": 1,
+   "op": "require",
+   "condition": {
+    "greater_equal": [
+     {
+      "int": 57
+     },
+     {
+      "var": "cents__byte"
+     }
+    ]
+   },
+   "exception": 18
+  },
+  {
+   "as": "s303",
+   "block": "b298",
+   "position": 2,
+   "op": "assign",
+   "variable": "cents__value",
+   "value": {
+    "add": [
+     {
+      "multiply": [
+       {
+        "var": "cents__value"
+       },
+       {
+        "int": 10
+       }
+      ]
+     },
+     {
+      "subtract": [
+       {
+        "var": "cents__byte"
+       },
+       {
+        "int": 48
+       }
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "op": "node",
+   "as": "b305",
+   "kind": 4
+  },
+  {
+   "op": "node",
+   "as": "b306",
+   "kind": 4
+  },
+  {
+   "as": "s304",
+   "block": "b298",
+   "position": 3,
+   "op": "if",
+   "condition": {
+    "less": [
+     {
+      "var": "cents__decimals"
+     },
+     {
+      "int": 0
+     }
+    ]
+   },
+   "then": "b305",
+   "else": "b306"
+  },
+  {
+   "as": "s307",
+   "block": "b305",
+   "position": 0,
+   "op": "assign",
+   "variable": "cents__whole",
+   "value": {
+    "add": [
+     {
+      "var": "cents__whole"
+     },
+     {
+      "int": 1
+     }
+    ]
+   }
+  },
+  {
+   "as": "s308",
+   "block": "b306",
+   "position": 0,
+   "op": "assign",
+   "variable": "cents__decimals",
+   "value": {
+    "add": [
+     {
+      "var": "cents__decimals"
+     },
+     {
+      "int": 1
+     }
+    ]
+   }
+  },
+  {
+   "as": "s309",
+   "block": "b292",
+   "position": 2,
+   "op": "assign",
+   "variable": "cents__i",
+   "value": {
+    "add": [
+     {
+      "var": "cents__i"
+     },
+     {
+      "int": 1
+     }
+    ]
+   }
+  },
+  {
+   "as": "s310",
+   "block": "cents__body",
+   "position": 10,
+   "op": "require",
+   "condition": {
+    "greater_equal": [
+     {
+      "var": "cents__whole"
+     },
+     {
+      "int": 1
+     }
+    ]
+   },
+   "exception": 18
+  },
+  {
+   "as": "s311",
+   "block": "cents__body",
+   "position": 11,
+   "op": "require",
+   "condition": {
+    "and": [
+     {
+      "not_equal": [
+       {
+        "var": "cents__decimals"
+       },
+       {
+        "int": 0
+       }
+      ]
+     },
+     {
+      "greater_equal": [
+       {
+        "int": 2
+       },
+       {
+        "var": "cents__decimals"
+       }
+      ]
+     }
+    ]
+   },
+   "exception": 18
+  },
+  {
+   "op": "node",
+   "as": "b313",
+   "kind": 4
+  },
+  {
+   "op": "node",
+   "as": "b314",
+   "kind": 4
+  },
+  {
+   "as": "s312",
+   "block": "cents__body",
+   "position": 12,
+   "op": "if",
+   "condition": {
+    "less": [
+     {
+      "var": "cents__decimals"
+     },
+     {
+      "int": 1
+     }
+    ]
+   },
+   "then": "b313",
+   "else": "b314"
+  },
+  {
+   "as": "s315",
+   "block": "b313",
+   "position": 0,
+   "op": "assign",
+   "variable": "cents__value",
+   "value": {
+    "multiply": [
+     {
+      "var": "cents__value"
+     },
+     {
+      "int": 100
+     }
+    ]
+   }
+  },
+  {
+   "op": "node",
+   "as": "b317",
+   "kind": 4
+  },
+  {
+   "op": "node",
+   "as": "b318",
+   "kind": 4
+  },
+  {
+   "as": "s316",
+   "block": "cents__body",
+   "position": 13,
+   "op": "if",
+   "condition": {
+    "equal": [
+     {
+      "var": "cents__decimals"
+     },
+     {
+      "int": 1
+     }
+    ]
+   },
+   "then": "b317",
+   "else": "b318"
+  },
+  {
+   "as": "s319",
+   "block": "b317",
+   "position": 0,
+   "op": "assign",
+   "variable": "cents__value",
+   "value": {
+    "multiply": [
+     {
+      "var": "cents__value"
+     },
+     {
+      "int": 10
+     }
+    ]
+   }
+  },
+  {
+   "as": "s320",
+   "block": "cents__body",
+   "position": 14,
+   "op": "return",
+   "ghost": "cents__ghost",
+   "definition": "cents__definition",
+   "value": {
+    "multiply": [
+     {
+      "var": "cents__sign"
+     },
+     {
+      "var": "cents__value"
+     }
+    ]
+   }
+  },
+  {
+   "op": "function",
+   "as": "money",
+   "body_as": "money__body",
+   "return_as": "money__ghost",
+   "return_argument_as": "money__definition",
+   "result_type": 5,
+   "arguments": [
+    {
+     "as": "money__cents",
+     "type": 1,
+     "intention": "Amount in hundredths."
+    }
+   ],
+   "intention": "The amount with two decimals: -5 is '-0.05'.",
+   "result_intention": "Decimal text.",
+   "return_argument_intention": "Decimal text."
+  },
+  {
+   "as": "money__units",
+   "block": "money__body",
+   "position": 0,
+   "op": "local",
+   "type": 1,
+   "initial": {
+    "divide": [
+     {
+      "arg": "money__cents"
+     },
+     {
+      "int": 100
+     }
+    ]
+   },
+   "intention": "Whole part."
+  },
+  {
+   "as": "money__rest",
+   "block": "money__body",
+   "position": 1,
+   "op": "local",
+   "type": 1,
+   "initial": {
+    "remainder": [
+     {
+      "arg": "money__cents"
+     },
+     {
+      "int": 100
+     }
+    ]
+   },
+   "intention": "Hundredths."
+  },
+  {
+   "as": "money__sign",
+   "block": "money__body",
+   "position": 2,
+   "op": "local",
+   "type": 5,
+   "initial": {
+    "text": ""
+   },
+   "intention": "Minus sign."
+  },
+  {
+   "op": "node",
+   "as": "b325",
+   "kind": 4
+  },
+  {
+   "op": "node",
+   "as": "b326",
+   "kind": 4
+  },
+  {
+   "as": "s324",
+   "block": "money__body",
+   "position": 3,
+   "op": "if",
+   "condition": {
+    "less": [
+     {
+      "arg": "money__cents"
+     },
+     {
+      "int": 0
+     }
+    ]
+   },
+   "then": "b325",
+   "else": "b326"
+  },
+  {
+   "as": "s327",
+   "block": "b325",
+   "position": 0,
+   "op": "assign",
+   "variable": "money__sign",
+   "value": {
+    "text": "-"
+   }
+  },
+  {
+   "as": "s328",
+   "block": "b325",
+   "position": 1,
+   "op": "assign",
+   "variable": "money__units",
+   "value": {
+    "subtract": [
+     {
+      "int": 0
+     },
+     {
+      "var": "money__units"
+     }
+    ]
+   }
+  },
+  {
+   "as": "s329",
+   "block": "b325",
+   "position": 2,
+   "op": "assign",
+   "variable": "money__rest",
+   "value": {
+    "subtract": [
+     {
+      "int": 0
+     },
+     {
+      "var": "money__rest"
+     }
+    ]
+   }
+  },
+  {
+   "as": "money__result",
+   "block": "money__body",
+   "position": 4,
+   "op": "local",
+   "type": 5,
+   "initial": {
+    "call": "join",
+    "args": [
+     {
+      "var": "money__sign"
+     },
+     {
+      "call": "format",
+      "args": [
+       {
+        "var": "money__units"
+       }
+      ]
+     }
+    ]
+   },
+   "intention": "Text built."
+  },
+  {
+   "as": "s331",
+   "block": "money__body",
+   "position": 5,
+   "op": "assign",
+   "variable": "money__result",
+   "value": {
+    "call": "join",
+    "args": [
+     {
+      "var": "money__result"
+     },
+     {
+      "text": "."
+     }
+    ]
+   }
+  },
+  {
+   "op": "node",
+   "as": "b333",
+   "kind": 4
+  },
+  {
+   "op": "node",
+   "as": "b334",
+   "kind": 4
+  },
+  {
+   "as": "s332",
+   "block": "money__body",
+   "position": 6,
+   "op": "if",
+   "condition": {
+    "less": [
+     {
+      "var": "money__rest"
+     },
+     {
+      "int": 10
+     }
+    ]
+   },
+   "then": "b333",
+   "else": "b334"
+  },
+  {
+   "as": "s335",
+   "block": "b333",
+   "position": 0,
+   "op": "assign",
+   "variable": "money__result",
+   "value": {
+    "call": "join",
+    "args": [
+     {
+      "var": "money__result"
+     },
+     {
+      "text": "0"
+     }
+    ]
+   }
+  },
+  {
+   "as": "s336",
+   "block": "money__body",
+   "position": 7,
+   "op": "return",
+   "ghost": "money__ghost",
+   "definition": "money__definition",
+   "value": {
+    "call": "join",
+    "args": [
+     {
+      "var": "money__result"
+     },
+     {
+      "call": "format",
+      "args": [
+       {
+        "var": "money__rest"
+       }
+      ]
+     }
+    ]
+   }
+  },
+  {
    "op": "export",
    "node": "join",
    "external_id": 1
@@ -4150,6 +5002,16 @@
    "op": "export",
    "node": "write_latin1",
    "external_id": 14
+  },
+  {
+   "op": "export",
+   "node": "cents",
+   "external_id": 15
+  },
+  {
+   "op": "export",
+   "node": "money",
+   "external_id": 16
   }
  ]
 }
