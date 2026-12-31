@@ -160,6 +160,17 @@ def _apply_batch_connection(connection, document):
     return _apply_batch(document, lambda: connection, False)
 
 
+class _Aliases(dict):
+    """The batch's aliases, remembering the last one found so that a duplicate can be named."""
+
+    hit = None
+
+    def __contains__(self, key):
+        found = super().__contains__(key)
+        self.hit = key if found else None
+        return found
+
+
 class _Position:
     """Tracks which authored operation is being processed, to name it in errors."""
 
@@ -329,6 +340,12 @@ def _inline_operands(operation, internal_alias):
             name = "call_inferred" if keys[1] == "call" else "checked_call"
             arguments = [{"value": expression(item)} for item in value["args"]]
             added.append({"op": name, "as": alias, "function": value[keys[1]], "arguments": arguments})
+        elif keys in (["args", "do", "list"], ["args", "do", "map"]):
+            name = keys[2]
+            if not isinstance(value["args"], list):
+                raise ValueError("Inline 'list' or 'map' needs a list of 'args'")
+            arguments = [expression(item) for item in value["args"]]
+            added.append({"op": name, "as": alias, "do": value["do"], "type": value[name], "args": arguments})
         else:
             raise ValueError(f"Unknown inline expression with keys {', '.join(map(repr, keys))}")
         return alias
@@ -719,7 +736,7 @@ def _apply_positioned(document, connect, owned, position, *, preview, max_operat
                     explicit.add(node_id)
             maximum = connection.execute("SELECT COALESCE(MAX(id), 0) FROM raw_nodes").fetchone()[0]
             next_id = max(maximum, RESERVED_NODE_ID_MAX) + 1
-            aliases, created, ensured_edges = {}, [], []
+            aliases, created, ensured_edges = _Aliases(), [], []
             calls, locals_, controls, functions, tries, statement_tries = {}, {}, {}, {}, {}, {}
             inferred_calls = []
 
@@ -1677,8 +1694,11 @@ def _apply_positioned(document, connect, owned, position, *, preview, max_operat
             else:
                 connection.commit()
             return result
-        except Exception:
+        except Exception as error:
             connection.rollback()
+            if str(error) == "Node aliases must be unique nonempty strings" and aliases.hit is not None:
+                raise ValueError(f"Duplicate node alias '{aliases.hit}'; aliases are unique in the whole batch"
+                                 ) from error
             raise
 
 

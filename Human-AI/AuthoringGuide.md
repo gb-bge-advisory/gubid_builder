@@ -67,6 +67,7 @@ ID, a name, or write the expression in place:
 | `{"add": [a, b]}` | also `subtract`, `multiply`, `divide`, `remainder`, `less`, `less_equal`, `equal`, `not_equal`, `greater`, `greater_equal`, `and`, `or`, `bit_and`, `bit_or`, `bit_xor`, `bit_shift_left`, `bit_shift_right` |
 | `{"not": a}` | also `negate`, `absolute`, `bit_not`; float64 names are [below](#use-floating-point-numbers) |
 | `{"call": F, "args": [...]}` | call a function of the program or an ordinary import |
+| `{"list": T, "do": "get", "args": [...]}` | the value of a [list](#lists) operation on list type `T`; `{"map": T, ...}` for [maps](#maps) |
 | `{"checked_call": F, "args": [...]}` | like `call`, for a buffer or file operation (library 5 operations 1-8, library 6 operations 10-17) whose handle is kept in a typed handle variable, as `buffer_scope` does. A program that keeps handles as `int64` uses `call` |
 
 ### Statements
@@ -126,8 +127,23 @@ reports `language_version`. Upgrading never changes what existing code does.
 Built-in nodes (types, exceptions, `if`, `while`, record operations, float
 operations) are created when a batch first refers to them by ID, so no
 `ensure_builtins` is needed. The type IDs are `1` int64 and `5` text; the
-exception IDs you may require are `10` not found, `11` already exists, `16`
-bounds, `18` numeric range.
+built-in exception IDs are:
+
+| ID | Exception | ID | Exception |
+|---|---|---|---|
+| `6` | any (parent of all) | `12` | other input/output |
+| `7` | int64 overflow | `13` | allocation |
+| `8` | input/output (parent of 9-12, 14) | `14` | invalid path |
+| `9` | invalid UTF-8 | `16` | bounds |
+| `10` | not found | `17` | binary format |
+| `11` | already exists | `18` | numeric range (parsing, conversions) |
+| `49` | division by zero | | |
+
+An exception of your own is
+`{"op":"exception_type","as":"bad_amount","parent":6,"intention":"..."}`; use
+its name wherever an exception ID goes. Catching a parent also catches its
+children. `throw` needs a built-in `result_type`; a function returning a record
+or variant uses `require` (condition `{"int":0}`) to raise instead.
 
 The value `main` returns is the exit status of the program. There is no call
 that ends the program from another function: `require` or `throw` an exception
@@ -179,9 +195,9 @@ data of one type. An optional value is a variant with two cases:
 `match` is a statement. It needs one entry for every case of the type, each
 with its own `block` as `body`; `as` and `type` name the case's data inside
 that block. The compiler refuses a `match` that misses or repeats a case, so
-adding a case shows every place to update. Variants are local to one library:
-they cannot yet be parameters or results of calls or exports, or aggregate
-fields. Variants need language version 26.
+adding a case shows every place to update. Variants can be parameters and
+results of functions of the program, but cannot yet cross library boundaries or
+be aggregate fields. Variants need language version 26.
 
 ### Function values
 
@@ -223,6 +239,9 @@ used as an expression or, with `block` and `position`, as a statement:
 {"op":"list","as":"add","do":"push","type":"numbers","args":[{"var":"values"},{"int":7}],"block":"body","position":1}
 {"op":"list","as":"head","do":"get","type":"numbers","args":[{"var":"values"},{"int":0}]}
 ```
+
+A value can also be written where it is used, without a name:
+`{"less":[{"var":"i"},{"list":"numbers","do":"length","args":[{"var":"values"}]}]}`.
 
 | `do` | `args` | Value |
 |------|--------|-------|
