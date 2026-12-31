@@ -29,6 +29,8 @@
   {"op": "library_function", "as": "g_line_height", "manifest": "build/compiled-data/graphics.library.json", "external_id": 23},
   {"op": "library_function", "as": "g_round", "manifest": "build/compiled-data/graphics.library.json", "external_id": 24},
   {"op": "library_function", "as": "g_clip", "manifest": "build/compiled-data/graphics.library.json", "external_id": 25},
+  {"op": "library_function", "as": "g_copy", "manifest": "build/compiled-data/graphics.library.json", "external_id": 26},
+  {"op": "library_function", "as": "g_paste", "manifest": "build/compiled-data/graphics.library.json", "external_id": 27},
 
   {"op": "function_type", "as": "action", "parameters": [1], "result": 1, "intention": "Called with the widget that was activated or changed."},
   {"op": "list_type", "as": "numbers", "element": 1, "intention": "Integers."},
@@ -54,7 +56,7 @@
   {"op": "aggregate_type", "as": "ui", "intention": "A window and its widgets.", "fields": [
    {"as": "u_window", "name": "window", "type": 1, "intention": "Window handle."},
    {"as": "u_widgets", "name": "widgets", "type": "widgets", "intention": "Widgets; 0 is the window itself."},
-   {"as": "u_state", "name": "state", "type": "numbers", "intention": "0 focus, 1 pointer over, 2 pressed, 3 running, 4 shift held, 5 dark, 6 open drop-down list, 7 its highlighted row."}
+   {"as": "u_state", "name": "state", "type": "numbers", "intention": "0 focus, 1 pointer over, 2 pressed, 3 running, 4 shift held, 5 dark, 6 open drop-down list, 7 its highlighted row, 8 selection anchor, 9 the field it belongs to."}
   ]},
 
   {"op": "function", "as": "nothing", "result_type": 1, "intention": "The callback of widgets that have none.", "result_intention": "0.", "arguments": [{"as": "no_id", "type": 1, "intention": "Widget."}], "body": [
@@ -165,6 +167,8 @@
    {"op": "list", "do": "push", "type": "numbers", "args": [{"var": "nu_state"}, {"int": 0}]},
    {"op": "list", "do": "push", "type": "numbers", "args": [{"var": "nu_state"}, {"int": -1}]},
    {"op": "list", "do": "push", "type": "numbers", "args": [{"var": "nu_state"}, {"int": 0}]},
+   {"op": "list", "do": "push", "type": "numbers", "args": [{"var": "nu_state"}, {"int": 0}]},
+   {"op": "list", "do": "push", "type": "numbers", "args": [{"var": "nu_state"}, {"int": -1}]},
    {"op": "list", "as": "nu_widgets_new", "do": "new", "type": "widgets", "args": []},
    {"op": "local", "as": "nu_widgets", "type": "widgets", "initial": "nu_widgets_new", "intention": "Widgets."},
    {"op": "list", "as": "nu_items", "do": "new", "type": "words", "args": []},
@@ -240,7 +244,9 @@
 
   {"op": "function", "as": "set_text", "result_type": 1, "intention": "Change the caption or content of a widget.", "result_intention": "0.", "arguments": [{"as": "stx_u", "type": "ui", "intention": "User interface."}, {"as": "stx_id", "type": 1, "intention": "Widget."}, {"as": "stx_text", "type": 5, "intention": "Text."}], "body": [
    {"op": "if", "condition": {"equal": [{"call": "kind", "args": [{"arg": "stx_u"}, {"arg": "stx_id"}]}, {"int": 6}]}, "then": [
-     {"op": "local", "as": "stx_z", "type": 1, "initial": {"call": "put_value", "args": [{"arg": "stx_u"}, {"arg": "stx_id"}, {"call": "length", "args": [{"call": "as_bytes", "args": [{"arg": "stx_text"}]}]}]}, "intention": "Cursor at the end."}]},
+     {"op": "local", "as": "stx_z", "type": 1, "initial": {"call": "put_value", "args": [{"arg": "stx_u"}, {"arg": "stx_id"}, {"call": "length", "args": [{"call": "as_bytes", "args": [{"arg": "stx_text"}]}]}]}, "intention": "Cursor at the end."},
+     {"op": "if", "condition": {"equal": [{"call": "st", "args": [{"arg": "stx_u"}, {"int": 9}]}, {"arg": "stx_id"}]}, "then": [
+       {"op": "assign", "variable": "stx_z", "value": {"call": "st_set", "args": [{"arg": "stx_u"}, {"int": 9}, {"int": -1}]}}]}]},
    {"op": "return", "value": {"call": "put_text", "args": [{"arg": "stx_u"}, {"arg": "stx_id"}, {"arg": "stx_text"}]}}]},
   {"op": "function", "as": "set_value", "result_type": 1, "intention": "Check or uncheck a check box or radio button, or select a row of a list (-1 none). The action is not run.", "result_intention": "0.", "arguments": [{"as": "svl_u", "type": "ui", "intention": "User interface."}, {"as": "svl_id", "type": 1, "intention": "Widget."}, {"as": "svl_v", "type": 1, "intention": "Value."}], "body": [
    {"op": "local", "as": "svl_k", "type": 1, "initial": {"call": "kind", "args": [{"arg": "svl_u"}, {"arg": "svl_id"}]}, "intention": "Kind."},
@@ -619,6 +625,11 @@
        {"op": "assign", "variable": "dw_s", "value": {"int": 0}}]},
      {"op": "assign", "variable": "dw_z", "value": {"call": "put_scroll", "args": [{"arg": "dw_u"}, {"arg": "dw_i"}, {"var": "dw_s"}]}},
      {"op": "assign", "variable": "dw_z", "value": {"call": "g_clip", "args": [{"var": "dw_w"}, {"add": [{"var": "dw_x"}, {"int": 8}]}, {"var": "dw_y"}, {"var": "dw_n"}, {"var": "dw_ht"}]}},
+     {"op": "if", "condition": {"var": "dw_focus"}, "then": [
+       {"op": "local", "as": "dw_from", "type": 1, "initial": {"call": "prefix_width", "args": [{"var": "dw_text"}, {"call": "selection", "args": [{"arg": "dw_u"}, {"arg": "dw_i"}, {"int": 0}]}]}, "intention": "Left of the selection."},
+       {"op": "local", "as": "dw_to", "type": 1, "initial": {"call": "prefix_width", "args": [{"var": "dw_text"}, {"call": "selection", "args": [{"arg": "dw_u"}, {"arg": "dw_i"}, {"int": 1}]}]}, "intention": "Right of the selection."},
+       {"op": "if", "condition": {"less": [{"var": "dw_from"}, {"var": "dw_to"}]}, "then": [
+         {"op": "assign", "variable": "dw_z", "value": {"call": "g_fill", "args": [{"var": "dw_w"}, {"add": [{"subtract": [{"add": [{"var": "dw_x"}, {"int": 8}]}, {"var": "dw_s"}]}, {"var": "dw_from"}]}, {"add": [{"var": "dw_y"}, {"int": 6}]}, {"subtract": [{"var": "dw_to"}, {"var": "dw_from"}]}, {"subtract": [{"var": "dw_ht"}, {"int": 12}]}, {"call": "tint", "args": [{"arg": "dw_u"}, {"int": 8}]}]}}]}]},
      {"op": "assign", "variable": "dw_z", "value": {"call": "g_text", "args": [{"var": "dw_w"}, {"subtract": [{"add": [{"var": "dw_x"}, {"int": 8}]}, {"var": "dw_s"}]}, {"add": [{"var": "dw_y"}, {"divide": [{"subtract": [{"var": "dw_ht"}, {"var": "dw_lh"}]}, {"int": 2}]}]}, {"var": "dw_text"}, {"var": "dw_ink"}, {"int": 16}]}},
      {"op": "if", "condition": {"var": "dw_focus"}, "then": [
        {"op": "assign", "variable": "dw_z", "value": {"call": "g_fill", "args": [{"var": "dw_w"}, {"add": [{"subtract": [{"add": [{"var": "dw_x"}, {"int": 8}]}, {"var": "dw_s"}]}, {"var": "dw_t"}]}, {"add": [{"var": "dw_y"}, {"int": 6}]}, {"int": 1}, {"subtract": [{"var": "dw_ht"}, {"int": 12}]}, {"var": "dw_ink"}]}}]},
@@ -718,7 +729,26 @@
    {"op": "return", "value": {"var": "sc_p"}}]},
   {"op": "function", "as": "prefix_width", "result_type": 1, "intention": "Width of the start of a text.", "result_intention": "Pixels.", "arguments": [{"as": "pw_text", "type": 5, "intention": "Text."}, {"as": "pw_at", "type": 1, "intention": "Bytes."}], "body": [
    {"op": "return", "value": {"call": "g_text_width", "args": [{"call": "as_text", "args": [{"call": "slice_of", "args": [{"call": "as_bytes", "args": [{"arg": "pw_text"}]}, {"int": 0}, {"arg": "pw_at"}]}]}, {"int": 16}]}}]},
-  {"op": "function", "as": "click_field", "result_type": 1, "intention": "Put the cursor between the characters nearest to the pointer.", "result_intention": "0.", "arguments": [{"as": "cf2_u", "type": "ui", "intention": "User interface."}, {"as": "cf2_i", "type": 1, "intention": "Field."}, {"as": "cf2_x", "type": 1, "intention": "Pointer column."}], "body": [
+  {"op": "function", "as": "anchor_of", "result_type": 1, "intention": "The end of the selection of a field that stays put; the cursor when nothing is selected.", "result_intention": "Byte position.", "arguments": [{"as": "anc_u", "type": "ui", "intention": "User interface."}, {"as": "anc_i", "type": 1, "intention": "Field."}], "body": [
+   {"op": "local", "as": "anc_at", "type": 1, "initial": {"call": "st", "args": [{"arg": "anc_u"}, {"int": 8}]}, "intention": "Anchor."},
+   {"op": "if", "condition": {"and": [{"equal": [{"call": "st", "args": [{"arg": "anc_u"}, {"int": 9}]}, {"arg": "anc_i"}]}, {"less_equal": [{"var": "anc_at"}, {"call": "size_of", "args": [{"call": "get_text", "args": [{"arg": "anc_u"}, {"arg": "anc_i"}]}]}]}]}, "then": [
+     {"op": "return", "value": {"var": "anc_at"}}]},
+   {"op": "return", "value": {"call": "get_value", "args": [{"arg": "anc_u"}, {"arg": "anc_i"}]}}]},
+  {"op": "function", "as": "selection", "result_type": 1, "intention": "One end of the selected part of a field.", "result_intention": "Byte position.", "arguments": [{"as": "sel_u", "type": "ui", "intention": "User interface."}, {"as": "sel_i", "type": 1, "intention": "Field."}, {"as": "sel_end", "type": 1, "intention": "0 for the start, 1 for the end."}], "body": [
+   {"op": "local", "as": "sel_a", "type": 1, "initial": {"call": "anchor_of", "args": [{"arg": "sel_u"}, {"arg": "sel_i"}]}, "intention": "Anchor."},
+   {"op": "local", "as": "sel_c", "type": 1, "initial": {"call": "get_value", "args": [{"arg": "sel_u"}, {"arg": "sel_i"}]}, "intention": "Cursor."},
+   {"op": "if", "condition": {"equal": [{"less": [{"var": "sel_a"}, {"var": "sel_c"}]}, {"equal": [{"arg": "sel_end"}, {"int": 0}]}]}, "then": [
+     {"op": "return", "value": {"var": "sel_a"}}]},
+   {"op": "return", "value": {"var": "sel_c"}}]},
+  {"op": "function", "as": "move_cursor", "result_type": 1, "intention": "Move the cursor of a field, extending the selection or dropping it.", "result_intention": "0.", "arguments": [{"as": "cur_u", "type": "ui", "intention": "User interface."}, {"as": "cur_i", "type": 1, "intention": "Field."}, {"as": "cur_at", "type": 1, "intention": "New position."}, {"as": "cur_keep", "type": 1, "intention": "Not 0 to extend the selection."}], "body": [
+   {"op": "local", "as": "cur_z", "type": 1, "initial": {"int": 0}, "intention": "Stored."},
+   {"op": "if", "condition": {"equal": [{"arg": "cur_keep"}, {"int": 0}]}, "then": [
+     {"op": "assign", "variable": "cur_z", "value": {"call": "st_set", "args": [{"arg": "cur_u"}, {"int": 9}, {"int": -1}]}}]},
+   {"op": "if", "condition": {"and": [{"not_equal": [{"arg": "cur_keep"}, {"int": 0}]}, {"not_equal": [{"call": "st", "args": [{"arg": "cur_u"}, {"int": 9}]}, {"arg": "cur_i"}]}]}, "then": [
+     {"op": "assign", "variable": "cur_z", "value": {"call": "st_set", "args": [{"arg": "cur_u"}, {"int": 8}, {"call": "get_value", "args": [{"arg": "cur_u"}, {"arg": "cur_i"}]}]}},
+     {"op": "assign", "variable": "cur_z", "value": {"call": "st_set", "args": [{"arg": "cur_u"}, {"int": 9}, {"arg": "cur_i"}]}}]},
+   {"op": "return", "value": {"call": "put_value", "args": [{"arg": "cur_u"}, {"arg": "cur_i"}, {"arg": "cur_at"}]}}]},
+  {"op": "function", "as": "click_field", "result_type": 1, "intention": "Put the cursor between the characters nearest to the pointer.", "result_intention": "0.", "arguments": [{"as": "cf2_u", "type": "ui", "intention": "User interface."}, {"as": "cf2_i", "type": 1, "intention": "Field."}, {"as": "cf2_x", "type": 1, "intention": "Pointer column."}, {"as": "cf2_keep", "type": 1, "intention": "Not 0 to extend the selection."}], "body": [
    {"op": "local", "as": "cf2_text", "type": 5, "initial": {"call": "get_text", "args": [{"arg": "cf2_u"}, {"arg": "cf2_i"}]}, "intention": "Content."},
    {"op": "local", "as": "cf2_want", "type": 1, "initial": {"add": [{"subtract": [{"arg": "cf2_x"}, {"add": [{"call": "get_x", "args": [{"arg": "cf2_u"}, {"arg": "cf2_i"}]}, {"int": 8}]}]}, {"call": "get_scroll", "args": [{"arg": "cf2_u"}, {"arg": "cf2_i"}]}]}, "intention": "Wanted width."},
    {"op": "local", "as": "cf2_at", "type": 1, "initial": {"int": 0}, "intention": "Cursor."},
@@ -726,9 +756,51 @@
    {"op": "while", "condition": {"less": [{"var": "cf2_at"}, {"call": "size_of", "args": [{"var": "cf2_text"}]}]}, "body": [
      {"op": "assign", "variable": "cf2_next", "value": {"call": "step_char", "args": [{"var": "cf2_text"}, {"var": "cf2_at"}, {"int": 1}]}},
      {"op": "if", "condition": {"greater": [{"add": [{"call": "prefix_width", "args": [{"var": "cf2_text"}, {"var": "cf2_at"}]}, {"call": "prefix_width", "args": [{"var": "cf2_text"}, {"var": "cf2_next"}]}]}, {"multiply": [{"var": "cf2_want"}, {"int": 2}]}]}, "then": [
-       {"op": "return", "value": {"call": "put_value", "args": [{"arg": "cf2_u"}, {"arg": "cf2_i"}, {"var": "cf2_at"}]}}]},
+       {"op": "return", "value": {"call": "move_cursor", "args": [{"arg": "cf2_u"}, {"arg": "cf2_i"}, {"var": "cf2_at"}, {"arg": "cf2_keep"}]}}]},
      {"op": "assign", "variable": "cf2_at", "value": {"var": "cf2_next"}}]},
-   {"op": "return", "value": {"call": "put_value", "args": [{"arg": "cf2_u"}, {"arg": "cf2_i"}, {"var": "cf2_at"}]}}]},
+   {"op": "return", "value": {"call": "move_cursor", "args": [{"arg": "cf2_u"}, {"arg": "cf2_i"}, {"var": "cf2_at"}, {"arg": "cf2_keep"}]}}]},
+  {"op": "function", "as": "replace_selection", "result_type": 1, "intention": "Put a text in place of the selection, or at the cursor, and place the cursor after it.", "result_intention": "0.", "arguments": [{"as": "rep_u", "type": "ui", "intention": "User interface."}, {"as": "rep_i", "type": 1, "intention": "Field."}, {"as": "rep_new", "type": 5, "intention": "Put in."}], "body": [
+   {"op": "local", "as": "rep_from", "type": 1, "initial": {"call": "selection", "args": [{"arg": "rep_u"}, {"arg": "rep_i"}, {"int": 0}]}, "intention": "Start."},
+   {"op": "local", "as": "rep_to", "type": 1, "initial": {"call": "selection", "args": [{"arg": "rep_u"}, {"arg": "rep_i"}, {"int": 1}]}, "intention": "End."},
+   {"op": "local", "as": "rep_z", "type": 1, "initial": {"call": "put_text", "args": [{"arg": "rep_u"}, {"arg": "rep_i"}, {"call": "splice", "args": [{"call": "get_text", "args": [{"arg": "rep_u"}, {"arg": "rep_i"}]}, {"var": "rep_from"}, {"var": "rep_to"}, {"arg": "rep_new"}]}]}, "intention": "Changed."},
+   {"op": "return", "value": {"call": "move_cursor", "args": [{"arg": "rep_u"}, {"arg": "rep_i"}, {"add": [{"var": "rep_from"}, {"call": "size_of", "args": [{"arg": "rep_new"}]}]}, {"int": 0}]}}]},
+  {"op": "function", "as": "one_line", "result_type": 5, "intention": "Make a pasted text fit a field: no line breaks at the end, spaces for the other breaks and tabs.", "result_intention": "The text on one line.", "arguments": [{"as": "ol_text", "type": 5, "intention": "Text."}], "body": [
+   {"op": "local", "as": "ol_out", "type": 5, "initial": {"arg": "ol_text"}, "intention": "Result."},
+   {"op": "local", "as": "ol_n", "type": 1, "initial": {"call": "size_of", "args": [{"arg": "ol_text"}]}, "intention": "Bytes."},
+   {"op": "local", "as": "ol_b", "type": 1, "initial": {"int": 0}, "intention": "Byte."},
+   {"op": "local", "as": "ol_more", "type": 1, "initial": {"int": 1}, "intention": "Trimming."},
+   {"op": "while", "condition": {"and": [{"var": "ol_more"}, {"greater": [{"var": "ol_n"}, {"int": 0}]}]}, "body": [
+     {"op": "assign", "variable": "ol_b", "value": {"call": "byte_of", "args": [{"call": "as_bytes", "args": [{"var": "ol_out"}]}, {"subtract": [{"var": "ol_n"}, {"int": 1}]}]}},
+     {"op": "assign", "variable": "ol_more", "value": {"or": [{"equal": [{"var": "ol_b"}, {"int": 10}]}, {"equal": [{"var": "ol_b"}, {"int": 13}]}]}},
+     {"op": "if", "condition": {"var": "ol_more"}, "then": [
+       {"op": "assign", "variable": "ol_n", "value": {"subtract": [{"var": "ol_n"}, {"int": 1}]}},
+       {"op": "assign", "variable": "ol_out", "value": {"call": "splice", "args": [{"var": "ol_out"}, {"var": "ol_n"}, {"add": [{"var": "ol_n"}, {"int": 1}]}, {"text": ""}]}}]}]},
+   {"op": "local", "as": "ol_at", "type": 1, "initial": {"subtract": [{"var": "ol_n"}, {"int": 1}]}, "intention": "Position, from the end."},
+   {"op": "while", "condition": {"greater_equal": [{"var": "ol_at"}, {"int": 0}]}, "body": [
+     {"op": "assign", "variable": "ol_b", "value": {"call": "byte_of", "args": [{"call": "as_bytes", "args": [{"var": "ol_out"}]}, {"var": "ol_at"}]}},
+     {"op": "if", "condition": {"or": [{"equal": [{"var": "ol_b"}, {"int": 9}]}, {"equal": [{"var": "ol_b"}, {"int": 10}]}]}, "then": [
+       {"op": "assign", "variable": "ol_out", "value": {"call": "splice", "args": [{"var": "ol_out"}, {"var": "ol_at"}, {"add": [{"var": "ol_at"}, {"int": 1}]}, {"text": " "}]}}]},
+     {"op": "if", "condition": {"equal": [{"var": "ol_b"}, {"int": 13}]}, "then": [
+       {"op": "assign", "variable": "ol_out", "value": {"call": "splice", "args": [{"var": "ol_out"}, {"var": "ol_at"}, {"add": [{"var": "ol_at"}, {"int": 1}]}, {"text": ""}]}}]},
+     {"op": "assign", "variable": "ol_at", "value": {"subtract": [{"var": "ol_at"}, {"int": 1}]}}]},
+   {"op": "return", "value": {"var": "ol_out"}}]},
+  {"op": "function", "as": "shortcut", "result_type": 1, "intention": "Handle Ctrl or Command with A, C, X or V in a field.", "result_intention": "0.", "arguments": [{"as": "sct_u", "type": "ui", "intention": "User interface."}, {"as": "sct_i", "type": 1, "intention": "Field."}, {"as": "sct_key", "type": 5, "intention": "Key name."}], "body": [
+   {"op": "local", "as": "sct_text", "type": 5, "initial": {"call": "get_text", "args": [{"arg": "sct_u"}, {"arg": "sct_i"}]}, "intention": "Content."},
+   {"op": "local", "as": "sct_from", "type": 1, "initial": {"call": "selection", "args": [{"arg": "sct_u"}, {"arg": "sct_i"}, {"int": 0}]}, "intention": "Start."},
+   {"op": "local", "as": "sct_to", "type": 1, "initial": {"call": "selection", "args": [{"arg": "sct_u"}, {"arg": "sct_i"}, {"int": 1}]}, "intention": "End."},
+   {"op": "local", "as": "sct_z", "type": 1, "initial": {"int": 0}, "intention": "Done."},
+   {"op": "if", "condition": {"call": "is", "args": [{"arg": "sct_key"}, {"text": "A"}]}, "then": [
+     {"op": "assign", "variable": "sct_z", "value": {"call": "move_cursor", "args": [{"arg": "sct_u"}, {"arg": "sct_i"}, {"int": 0}, {"int": 0}]}},
+     {"op": "assign", "variable": "sct_z", "value": {"call": "move_cursor", "args": [{"arg": "sct_u"}, {"arg": "sct_i"}, {"call": "size_of", "args": [{"var": "sct_text"}]}, {"int": 1}]}}]},
+   {"op": "if", "condition": {"and": [{"or": [{"call": "is", "args": [{"arg": "sct_key"}, {"text": "C"}]}, {"call": "is", "args": [{"arg": "sct_key"}, {"text": "X"}]}]}, {"less": [{"var": "sct_from"}, {"var": "sct_to"}]}]}, "then": [
+     {"op": "assign", "variable": "sct_z", "value": {"call": "g_copy", "args": [{"call": "as_text", "args": [{"call": "slice_of", "args": [{"call": "as_bytes", "args": [{"var": "sct_text"}]}, {"var": "sct_from"}, {"subtract": [{"var": "sct_to"}, {"var": "sct_from"}]}]}]}]}},
+     {"op": "if", "condition": {"call": "is", "args": [{"arg": "sct_key"}, {"text": "X"}]}, "then": [
+       {"op": "assign", "variable": "sct_z", "value": {"call": "replace_selection", "args": [{"arg": "sct_u"}, {"arg": "sct_i"}, {"text": ""}]}}]}]},
+   {"op": "if", "condition": {"call": "is", "args": [{"arg": "sct_key"}, {"text": "V"}]}, "then": [
+     {"op": "local", "as": "sct_paste", "type": 5, "initial": {"call": "one_line", "args": [{"call": "g_paste", "args": []}]}, "intention": "Clipboard."},
+     {"op": "if", "condition": {"greater": [{"call": "size_of", "args": [{"var": "sct_paste"}]}, {"int": 0}]}, "then": [
+       {"op": "assign", "variable": "sct_z", "value": {"call": "replace_selection", "args": [{"arg": "sct_u"}, {"arg": "sct_i"}, {"var": "sct_paste"}]}}]}]},
+   {"op": "return", "value": {"int": 0}}]},
   {"op": "function", "as": "act", "result_type": 1, "intention": "Run the action of a widget.", "result_intention": "Its result.", "arguments": [{"as": "ac_u", "type": "ui", "intention": "User interface."}, {"as": "ac_i", "type": 1, "intention": "Widget."}], "body": [
    {"op": "aggregate_get", "as": "ac_f", "value": {"call": "record", "args": [{"arg": "ac_u"}, {"arg": "ac_i"}]}, "index": "w_action"},
    {"op": "local", "as": "ac_fn", "type": "action", "initial": "ac_f", "intention": "Callback."},
@@ -875,7 +947,7 @@
      {"op": "assign", "variable": "nf_tried", "value": {"add": [{"var": "nf_tried"}, {"int": 1}]}}]},
    {"op": "list", "do": "release", "type": "numbers", "args": [{"var": "nf_order"}]},
    {"op": "return", "value": {"var": "nf_found"}}]},
-  {"op": "function", "as": "key_down", "result_type": 1, "intention": "Handle a pressed key.", "result_intention": "0.", "arguments": [{"as": "kp_u", "type": "ui", "intention": "User interface."}, {"as": "kp_key", "type": 5, "intention": "Key name."}], "body": [
+  {"op": "function", "as": "key_down", "result_type": 1, "intention": "Handle a pressed key.", "result_intention": "0.", "arguments": [{"as": "kp_u", "type": "ui", "intention": "User interface."}, {"as": "kp_key", "type": 5, "intention": "Key name."}, {"as": "kp_mods", "type": 1, "intention": "Held modifiers of the event: 1 Shift, 2 Ctrl or Command, 4 AltGr."}], "body": [
    {"op": "local", "as": "kp_z", "type": 1, "initial": {"int": 0}, "intention": "Done."},
    {"op": "if", "condition": {"or": [{"call": "is", "args": [{"arg": "kp_key"}, {"text": "Left Shift"}]}, {"call": "is", "args": [{"arg": "kp_key"}, {"text": "Right Shift"}]}]}, "then": [
      {"op": "return", "value": {"call": "st_set", "args": [{"arg": "kp_u"}, {"int": 4}, {"int": 1}]}}]},
@@ -915,18 +987,35 @@
    {"op": "if", "condition": {"var": "kp_enter"}, "then": [
      {"op": "assign", "variable": "kp_z", "value": {"call": "act", "args": [{"arg": "kp_u"}, {"var": "kp_f"}]}},
      {"op": "return", "value": {"int": 0}}]},
+   {"op": "if", "condition": {"and": [{"equal": [{"bit_and": [{"arg": "kp_mods"}, {"int": 6}]}, {"int": 2}]}, {"or": [{"or": [{"call": "is", "args": [{"arg": "kp_key"}, {"text": "A"}]}, {"call": "is", "args": [{"arg": "kp_key"}, {"text": "C"}]}]}, {"or": [{"call": "is", "args": [{"arg": "kp_key"}, {"text": "X"}]}, {"call": "is", "args": [{"arg": "kp_key"}, {"text": "V"}]}]}]}]}, "then": [
+     {"op": "return", "value": {"call": "shortcut", "args": [{"arg": "kp_u"}, {"var": "kp_f"}, {"arg": "kp_key"}]}}]},
    {"op": "local", "as": "kp_text", "type": 5, "initial": {"call": "get_text", "args": [{"arg": "kp_u"}, {"var": "kp_f"}]}, "intention": "Content."},
    {"op": "local", "as": "kp_at", "type": 1, "initial": {"var": "kp_value"}, "intention": "New cursor."},
-   {"op": "if", "condition": {"call": "is", "args": [{"arg": "kp_key"}, {"text": "Left"}]}, "then": [{"op": "assign", "variable": "kp_at", "value": {"call": "step_char", "args": [{"var": "kp_text"}, {"var": "kp_value"}, {"int": -1}]}}]},
-   {"op": "if", "condition": {"call": "is", "args": [{"arg": "kp_key"}, {"text": "Right"}]}, "then": [{"op": "assign", "variable": "kp_at", "value": {"call": "step_char", "args": [{"var": "kp_text"}, {"var": "kp_value"}, {"int": 1}]}}]},
-   {"op": "if", "condition": {"call": "is", "args": [{"arg": "kp_key"}, {"text": "Home"}]}, "then": [{"op": "assign", "variable": "kp_at", "value": {"int": 0}}]},
-   {"op": "if", "condition": {"call": "is", "args": [{"arg": "kp_key"}, {"text": "End"}]}, "then": [{"op": "assign", "variable": "kp_at", "value": {"call": "size_of", "args": [{"var": "kp_text"}]}}]},
+   {"op": "local", "as": "kp_shift", "type": 1, "initial": {"or": [{"call": "st", "args": [{"arg": "kp_u"}, {"int": 4}]}, {"bit_and": [{"arg": "kp_mods"}, {"int": 1}]}]}, "intention": "Extending."},
+   {"op": "local", "as": "kp_from", "type": 1, "initial": {"call": "selection", "args": [{"arg": "kp_u"}, {"var": "kp_f"}, {"int": 0}]}, "intention": "Start."},
+   {"op": "local", "as": "kp_to", "type": 1, "initial": {"call": "selection", "args": [{"arg": "kp_u"}, {"var": "kp_f"}, {"int": 1}]}, "intention": "End."},
+   {"op": "local", "as": "kp_some", "type": 1, "initial": {"less": [{"var": "kp_from"}, {"var": "kp_to"}]}, "intention": "Something selected."},
+   {"op": "if", "condition": {"and": [{"var": "kp_some"}, {"or": [{"call": "is", "args": [{"arg": "kp_key"}, {"text": "Backspace"}]}, {"call": "is", "args": [{"arg": "kp_key"}, {"text": "Delete"}]}]}]}, "then": [
+     {"op": "return", "value": {"call": "replace_selection", "args": [{"arg": "kp_u"}, {"var": "kp_f"}, {"text": ""}]}}]},
+   {"op": "local", "as": "kp_move", "type": 1, "initial": {"int": 0}, "intention": "A moving key."},
+   {"op": "if", "condition": {"call": "is", "args": [{"arg": "kp_key"}, {"text": "Left"}]}, "then": [
+     {"op": "assign", "variable": "kp_move", "value": {"int": 1}},
+     {"op": "assign", "variable": "kp_at", "value": {"call": "step_char", "args": [{"var": "kp_text"}, {"var": "kp_value"}, {"int": -1}]}},
+     {"op": "if", "condition": {"and": [{"var": "kp_some"}, {"equal": [{"var": "kp_shift"}, {"int": 0}]}]}, "then": [{"op": "assign", "variable": "kp_at", "value": {"var": "kp_from"}}]}]},
+   {"op": "if", "condition": {"call": "is", "args": [{"arg": "kp_key"}, {"text": "Right"}]}, "then": [
+     {"op": "assign", "variable": "kp_move", "value": {"int": 1}},
+     {"op": "assign", "variable": "kp_at", "value": {"call": "step_char", "args": [{"var": "kp_text"}, {"var": "kp_value"}, {"int": 1}]}},
+     {"op": "if", "condition": {"and": [{"var": "kp_some"}, {"equal": [{"var": "kp_shift"}, {"int": 0}]}]}, "then": [{"op": "assign", "variable": "kp_at", "value": {"var": "kp_to"}}]}]},
+   {"op": "if", "condition": {"call": "is", "args": [{"arg": "kp_key"}, {"text": "Home"}]}, "then": [{"op": "assign", "variable": "kp_move", "value": {"int": 1}}, {"op": "assign", "variable": "kp_at", "value": {"int": 0}}]},
+   {"op": "if", "condition": {"call": "is", "args": [{"arg": "kp_key"}, {"text": "End"}]}, "then": [{"op": "assign", "variable": "kp_move", "value": {"int": 1}}, {"op": "assign", "variable": "kp_at", "value": {"call": "size_of", "args": [{"var": "kp_text"}]}}]},
+   {"op": "if", "condition": {"var": "kp_move"}, "then": [
+     {"op": "return", "value": {"call": "move_cursor", "args": [{"arg": "kp_u"}, {"var": "kp_f"}, {"var": "kp_at"}, {"var": "kp_shift"}]}}]},
    {"op": "if", "condition": {"and": [{"call": "is", "args": [{"arg": "kp_key"}, {"text": "Backspace"}]}, {"greater": [{"var": "kp_value"}, {"int": 0}]}]}, "then": [
      {"op": "assign", "variable": "kp_at", "value": {"call": "step_char", "args": [{"var": "kp_text"}, {"var": "kp_value"}, {"int": -1}]}},
      {"op": "assign", "variable": "kp_z", "value": {"call": "put_text", "args": [{"arg": "kp_u"}, {"var": "kp_f"}, {"call": "splice", "args": [{"var": "kp_text"}, {"var": "kp_at"}, {"var": "kp_value"}, {"text": ""}]}]}}]},
    {"op": "if", "condition": {"and": [{"call": "is", "args": [{"arg": "kp_key"}, {"text": "Delete"}]}, {"less": [{"var": "kp_value"}, {"call": "size_of", "args": [{"var": "kp_text"}]}]}]}, "then": [
      {"op": "assign", "variable": "kp_z", "value": {"call": "put_text", "args": [{"arg": "kp_u"}, {"var": "kp_f"}, {"call": "splice", "args": [{"var": "kp_text"}, {"var": "kp_value"}, {"call": "step_char", "args": [{"var": "kp_text"}, {"var": "kp_value"}, {"int": 1}]}, {"text": ""}]}]}}]},
-   {"op": "return", "value": {"call": "put_value", "args": [{"arg": "kp_u"}, {"var": "kp_f"}, {"var": "kp_at"}]}}]},
+   {"op": "return", "value": {"call": "move_cursor", "args": [{"arg": "kp_u"}, {"var": "kp_f"}, {"var": "kp_at"}, {"int": 0}]}}]},
   {"op": "function", "as": "handle", "result_type": 1, "intention": "React to one window event: clicks, keys, typed text, wheel and close.", "result_intention": "1 while running, 0 after quit or close.", "arguments": [{"as": "hd_u", "type": "ui", "intention": "User interface."}, {"as": "hd_e", "type": "event", "intention": "Event of the window."}], "body": [
    {"op": "aggregate_get", "as": "hd_kind_get", "value": {"arg": "hd_e"}, "index": "event.kind"},
    {"op": "aggregate_get", "as": "hd_x", "value": {"arg": "hd_e"}, "index": "event.x"},
@@ -951,23 +1040,25 @@
    {"op": "if", "condition": {"equal": [{"var": "hd_kind"}, {"int": 1}]}, "then": [
      {"op": "assign", "variable": "hd_z", "value": {"call": "st_set", "args": [{"arg": "hd_u"}, {"int": 3}, {"int": 0}]}}]},
    {"op": "if", "condition": {"equal": [{"var": "hd_kind"}, {"int": 2}]}, "then": [
-     {"op": "assign", "variable": "hd_z", "value": {"call": "key_down", "args": [{"arg": "hd_u"}, "hd_key"]}}]},
+     {"op": "assign", "variable": "hd_z", "value": {"call": "key_down", "args": [{"arg": "hd_u"}, "hd_key", "hd_button"]}}]},
    {"op": "if", "condition": {"and": [{"equal": [{"var": "hd_kind"}, {"int": 3}]}, {"or": [{"call": "is", "args": ["hd_key", {"text": "Left Shift"}]}, {"call": "is", "args": ["hd_key", {"text": "Right Shift"}]}]}]}, "then": [
      {"op": "assign", "variable": "hd_z", "value": {"call": "st_set", "args": [{"arg": "hd_u"}, {"int": 4}, {"int": 0}]}}]},
    {"op": "if", "condition": {"and": [{"equal": [{"var": "hd_kind"}, {"int": 4}]}, {"call": "usable", "args": [{"arg": "hd_u"}, {"var": "hd_f"}]}]}, "then": [
      {"op": "if", "condition": {"equal": [{"call": "kind", "args": [{"arg": "hd_u"}, {"var": "hd_f"}]}, {"int": 6}]}, "then": [
-       {"op": "assign", "variable": "hd_t", "value": {"call": "get_value", "args": [{"arg": "hd_u"}, {"var": "hd_f"}]}},
-       {"op": "assign", "variable": "hd_z", "value": {"call": "put_text", "args": [{"arg": "hd_u"}, {"var": "hd_f"}, {"call": "splice", "args": [{"call": "get_text", "args": [{"arg": "hd_u"}, {"var": "hd_f"}]}, {"var": "hd_t"}, {"var": "hd_t"}, "hd_key"]}]}},
-       {"op": "assign", "variable": "hd_z", "value": {"call": "put_value", "args": [{"arg": "hd_u"}, {"var": "hd_f"}, {"add": [{"var": "hd_t"}, {"call": "size_of", "args": ["hd_key"]}]}]}}]}]},
+       {"op": "assign", "variable": "hd_z", "value": {"call": "replace_selection", "args": [{"arg": "hd_u"}, {"var": "hd_f"}, "hd_key"]}}]}]},
    {"op": "if", "condition": {"equal": [{"var": "hd_kind"}, {"int": 5}]}, "then": [
-     {"op": "assign", "variable": "hd_z", "value": {"call": "st_set", "args": [{"arg": "hd_u"}, {"int": 1}, {"var": "hd_h"}]}}]},
+     {"op": "assign", "variable": "hd_z", "value": {"call": "st_set", "args": [{"arg": "hd_u"}, {"int": 1}, {"var": "hd_h"}]}},
+     {"op": "assign", "variable": "hd_t", "value": {"call": "st", "args": [{"arg": "hd_u"}, {"int": 2}]}},
+     {"op": "if", "condition": {"and": [{"greater": [{"var": "hd_t"}, {"int": 0}]}, {"call": "usable", "args": [{"arg": "hd_u"}, {"var": "hd_t"}]}]}, "then": [
+       {"op": "if", "condition": {"equal": [{"call": "kind", "args": [{"arg": "hd_u"}, {"var": "hd_t"}]}, {"int": 6}]}, "then": [
+         {"op": "assign", "variable": "hd_z", "value": {"call": "click_field", "args": [{"arg": "hd_u"}, {"var": "hd_t"}, "hd_x", {"int": 1}]}}]}]}]},
    {"op": "if", "condition": {"and": [{"equal": [{"var": "hd_kind"}, {"int": 6}]}, {"equal": ["hd_button", {"int": 1}]}]}, "then": [
      {"op": "assign", "variable": "hd_z", "value": {"call": "st_set", "args": [{"arg": "hd_u"}, {"int": 1}, {"var": "hd_h"}]}},
      {"op": "assign", "variable": "hd_z", "value": {"call": "st_set", "args": [{"arg": "hd_u"}, {"int": 2}, {"var": "hd_h"}]}},
      {"op": "if", "condition": {"greater": [{"var": "hd_h"}, {"int": 0}]}, "then": [
        {"op": "assign", "variable": "hd_z", "value": {"call": "st_set", "args": [{"arg": "hd_u"}, {"int": 0}, {"var": "hd_h"}]}}]},
      {"op": "if", "condition": {"equal": [{"var": "hd_k"}, {"int": 6}]}, "then": [
-       {"op": "assign", "variable": "hd_z", "value": {"call": "click_field", "args": [{"arg": "hd_u"}, {"var": "hd_h"}, "hd_x"]}}]},
+       {"op": "assign", "variable": "hd_z", "value": {"call": "click_field", "args": [{"arg": "hd_u"}, {"var": "hd_h"}, "hd_x", {"call": "st", "args": [{"arg": "hd_u"}, {"int": 4}]}]}}]},
      {"op": "if", "condition": {"equal": [{"var": "hd_k"}, {"int": 10}]}, "then": [
        {"op": "assign", "variable": "hd_z", "value": {"call": "open_popup", "args": [{"arg": "hd_u"}, {"var": "hd_h"}]}}]},
      {"op": "if", "condition": {"equal": [{"var": "hd_k"}, {"int": 8}]}, "then": [

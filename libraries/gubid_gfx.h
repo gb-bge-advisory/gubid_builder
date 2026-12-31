@@ -114,6 +114,10 @@ static inline int gfx_translate(gubid_window *w, const SDL_Event *event) {
     case SDL_EVENT_KEY_DOWN:
     case SDL_EVENT_KEY_UP:
         gfx_copy_key(w, SDL_GetKeyName(event->key.key));
+        /* Held modifiers: 1 Shift, 2 Ctrl or Command, 4 AltGr (Windows reports it with Ctrl). */
+        if (event->key.mod & SDL_KMOD_SHIFT) w->button |= 1;
+        if (event->key.mod & (SDL_KMOD_CTRL | SDL_KMOD_GUI)) w->button |= 2;
+        if (event->key.mod & (SDL_KMOD_RALT | SDL_KMOD_MODE)) w->button |= 4;
         return event->type == SDL_EVENT_KEY_DOWN ? GFX_KEY_DOWN : GFX_KEY_UP;
     case SDL_EVENT_TEXT_INPUT:
         gfx_copy_key(w, event->text.text);
@@ -188,6 +192,9 @@ static inline int gfx_post_event(gubid_window *w, int64_t kind, int64_t x, int64
         event.key.windowID = id;
         event.key.down = kind == GFX_KEY_DOWN;
         event.key.key = SDL_GetKeyFromName(key);
+        if (button & 1) event.key.mod |= SDL_KMOD_LSHIFT;
+        if (button & 2) event.key.mod |= SDL_KMOD_LCTRL;
+        if (button & 4) event.key.mod |= SDL_KMOD_RALT;
         if (event.key.key == SDLK_UNKNOWN) return 1;
         break;
     case GFX_TEXT:
@@ -492,5 +499,15 @@ static inline int gfx_free_image(gubid_image *image) {
 }
 
 static inline int64_t gfx_ticks(void) { return (int64_t)SDL_GetTicks(); }
+
+static inline int gfx_set_clipboard(const char *text) { return SDL_SetClipboardText(text) ? 0 : 1; }
+
+/* The text stays valid until the next call. */
+static inline const char *gfx_get_clipboard(void) {
+    static char *held;
+    SDL_free(held);
+    held = SDL_GetClipboardText();
+    return held ? held : "";
+}
 
 #endif

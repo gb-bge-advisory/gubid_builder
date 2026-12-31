@@ -25,7 +25,7 @@ MANIFEST = "out/compiled-data/graphics.library.json"
 EXPORTS = ("open", "close", "next_event", "post_event", "clear", "fill_rect", "draw_rect", "line",
            "fill_circle", "draw_text", "present", "width", "height", "pixel", "save_png", "load_png",
            "image_width", "image_height", "draw_image", "free_image", "ticks", "text_width",
-           "line_height", "fill_round_rect", "clip")
+           "line_height", "fill_round_rect", "clip", "set_clipboard", "get_clipboard")
 FIELDS = ("kind", "x", "y", "button", "key")
 RED, GREEN, BLUE, WHITE, YELLOW = 0xFF0000, 0x00FF00, 0x0000FF, 0xFFFFFF, 0xFFFF00
 PROBE = """#include <SDL3/SDL.h>
@@ -139,7 +139,7 @@ def client():
     statements.append({"op": "while", "as": "drain", "condition": {"not_equal": [field(drained, "kind"), number(0)]},
                        "body": [{"op": "assign", "as": "drain_next", "variable": "drained",
                                  "value": call("next_event", window, number(0))}]})
-    posted = ((2, 0, 0, 0, "Return"), (3, 0, 0, 0, "A"), (4, 0, 0, 0, "é€"), (5, 7, 8, 0, ""),
+    posted = ((2, 0, 0, 0, "Return"), (2, 0, 0, 3, "A"), (3, 0, 0, 0, "A"), (4, 0, 0, 0, "é€"), (5, 7, 8, 0, ""),
               (6, 5, 6, 1, ""), (7, 5, 6, 3, ""), (8, 9, 4, -2, ""), (1, 0, 0, 0, ""))
     for index, values in enumerate(posted):
         parts = [{"text": value} if isinstance(value, str) else number(value) for value in values]
@@ -155,6 +155,9 @@ def client():
     statements.append({"op": "assign", "as": "reopen", "variable": "window",
                        "value": call("open", {"text": "Again"}, number(20), number(20))})
     show(call("width", window))
+    do(call("set_clipboard", {"text": "copié €"}))
+    statements.append(say("pasted", call("get_clipboard")))
+    statements.append(say("pasted_end", {"text": "\n"}))
     do(call("close", window))
     batch = program(statements, [(name, MANIFEST, key) for key, name in enumerate(EXPORTS, 1)], setup)
     for op in batch["operations"]:
@@ -204,12 +207,12 @@ class GraphicsLibraryTests(unittest.TestCase):
             self.assertLess(narrow, wide)
             # A round corner is empty; the clip keeps the right part of the rectangle dark.
             self.assertEqual(out[22:28], [str(value) for value in (0, WHITE, WHITE, WHITE, 0, RED)])
-            events = out[28:-1]
+            events = out[28:-2]
             expected = []
             for kind, x, y, button, key in (*posted, (0, 0, 0, 0, "")):
                 expected += [str(kind), str(x), str(y), str(button), key]
             self.assertEqual(events, expected)
-            self.assertEqual(out[-1], "20")
+            self.assertEqual(out[-2:], ["20", "copié €"])
             rows = png_pixels(Path(directory, "shot.png"))
             self.assertEqual((len(rows[0]), len(rows), rows[15][15], rows[50][3]), (200, 100, RED, BLUE))
             letters = {value for row in rows[10:30] for value in row[120:150]}

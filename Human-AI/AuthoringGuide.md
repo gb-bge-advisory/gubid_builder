@@ -1290,6 +1290,7 @@ gubid library-build graphics-source --name graphics
 | 23 | `line_height(size) -> int64` pixels from one line to the next |
 | 24 | `fill_round_rect(window, x, y, width, height, radius, color)` smooth round corners |
 | 25 | `clip(window, x, y, width, height)` draw only inside; a negative width removes the limit |
+| 26, 27 | `set_clipboard(text)`, `get_clipboard() -> text` the system clipboard; a window must be open |
 
 The font covers Latin, Greek, Cyrillic, currency signs, arrows and common
 symbols (Inter, SIL Open Font License, embedded in `gubid_font.h`).
@@ -1302,7 +1303,9 @@ its fields are then `event.kind` and so on. The kinds are 0 none (time ran
 out), 1 close request, 2 key down, 3 key up (`key` is a name such as `A`,
 `Return`, `Escape` or `Left`), 4 typed text (`key` holds the text), 5 mouse
 moved, 6 button down, 7 button up (`button` 1 left, 2 middle, 3 right), 8 wheel
-(`button` is the steps, up positive) and 9 resized (`x`, `y` the new size).
+(`button` is the steps, up positive) and 9 resized (`x`, `y` the new size). For
+key events `button` holds the modifiers held, added up: 1 Shift, 2 Ctrl or
+Command, 4 AltGr (test with `bit_and`).
 
 A program usually draws everything, calls `present`, then `next_event` with -1
 and redraws. Opening a second window raises an exception. `post_event` raises
@@ -1356,6 +1359,11 @@ A program names both libraries when it builds:
 | 28 | `save_picture(ui, path)` draw the window and save it as a PNG (use it instead of graphics `save_png`, which cannot read a window already presented) |
 | 29 | `radio(ui, parent, text, checked, action)` checking one unchecks the others of the same container; the action runs when the user checks it |
 | 30 | `combobox(ui, parent, items, selected, action)` drop-down list; `selected` is a row or -1; the action runs when the user chooses another row |
+
+Fields hold one line. Shift with Left, Right, Home or End, Shift+click and
+dragging select; typing replaces the selection. Ctrl (Command on macOS) with A,
+C, X and V selects all, copies, cuts and pastes; pasted line breaks and tabs
+become spaces.
 
 A closed drop-down list moves its selection with Up, Down, Home and End and
 opens with a click, Enter or Space. Open, it shows at most 8 rows (the wheel

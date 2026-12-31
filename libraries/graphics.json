@@ -10,7 +10,7 @@
    {"as": "f_kind", "name": "kind", "type": 1, "intention": "0 none, 1 close request, 2 key down, 3 key up, 4 typed text, 5 mouse moved, 6 button down, 7 button up, 8 wheel, 9 resized."},
    {"as": "f_x", "name": "x", "type": 1, "intention": "Pointer column, or the new width after a resize."},
    {"as": "f_y", "name": "y", "type": 1, "intention": "Pointer line, or the new height after a resize."},
-   {"as": "f_button", "name": "button", "type": 1, "intention": "Mouse button (1 left, 2 middle, 3 right), or wheel steps, up positive."},
+   {"as": "f_button", "name": "button", "type": 1, "intention": "Mouse button (1 left, 2 middle, 3 right), wheel steps (up positive), or for a key the held modifiers added up: 1 Shift, 2 Ctrl or Command, 4 AltGr."},
    {"as": "f_key", "name": "key", "type": 5, "intention": "Key name such as A, Return, Escape or Left, or the typed text."}
   ]},
 
@@ -208,6 +208,18 @@
    {"op": "return", "value": "ticks_value"}
   ]},
 
+  {"op": "function", "as": "set_clipboard", "result_type": 1, "intention": "Put a text on the system clipboard.", "result_intention": "0.", "arguments": [
+   {"as": "cbs_text", "type": 5, "intention": "Text."}
+  ], "body": [
+   {"op": "c_call", "as": "cbs_done", "type": 1, "intention": "Copy.", "args": [{"text": "gubid_gfx.h"}, {"text": "SDL3"}, {"text": "gfx_set_clipboard"}, {"text": "status"}, {"text": "text"}, {"arg": "cbs_text"}]},
+   {"op": "return", "value": "cbs_done"}
+  ]},
+
+  {"op": "function", "as": "get_clipboard", "result_type": 5, "intention": "Read the text on the system clipboard.", "result_intention": "The text, empty when there is none.", "arguments": [], "body": [
+   {"op": "c_call", "as": "cbg_value", "type": 5, "intention": "Paste.", "args": [{"text": "gubid_gfx.h"}, {"text": "SDL3"}, {"text": "gfx_get_clipboard"}, {"text": "text"}]},
+   {"op": "return", "value": "cbg_value"}
+  ]},
+
   {"op": "function", "as": "text_width", "result_type": 1, "intention": "Width that draw_text would use for a line.", "result_intention": "Pixels.", "arguments": [
    {"as": "measured_text", "type": 5, "intention": "Text."},
    {"as": "measured_size", "type": 1, "intention": "Pixels of one em, 4 to 256."}
@@ -271,6 +283,8 @@
   {"op": "export", "node": "text_width", "external_id": 22},
   {"op": "export", "node": "line_height", "external_id": 23},
   {"op": "export", "node": "fill_round_rect", "external_id": 24},
-  {"op": "export", "node": "clip", "external_id": 25}
+  {"op": "export", "node": "clip", "external_id": 25},
+  {"op": "export", "node": "set_clipboard", "external_id": 26},
+  {"op": "export", "node": "get_clipboard", "external_id": 27}
  ]
 }

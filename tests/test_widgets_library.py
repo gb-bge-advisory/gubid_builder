@@ -92,7 +92,8 @@ def client():
                     **TYPED.get(name, {}))
     for external, name, typed in ((3, "next_event", {"result_type_as": "event"}),
                                   (4, "post_event", {"parameter_types_as": [None, "event"]}),
-                                  (15, "save_png", {})):
+                                  (15, "save_png", {}), (26, "set_clipboard", {}),
+                                  (27, "get_clipboard", {})):
         program.add(op="library_function", **{"as": name}, manifest=GRAPHICS, external_id=external, **typed)
 
     ui_argument = {"as": "s_u", "type": "ui", "intention": "User interface."}
@@ -309,6 +310,86 @@ def client():
     send(2, key="Space")
     chosen(second)
     program.do(call("close_ui", pick))
+
+    # Selection and clipboard in a field.
+    program.say({"text": "editing"})
+    edit = program.local("editing", call("new_ui", {"text": "Edit"}, number(360), number(100)), "ui")
+    shown[0] = "editing"
+    box = program.local("w_box", call("field", edit, number(0), {"text": ""}, "on_pick_value"))
+    program.do(call("draw", edit))
+
+    def text():
+        program.say(call("get_text", edit, box))
+
+    def clipboard():
+        program.say(call("get_clipboard"))
+
+    def key(name, held=0):
+        send(2, button=number(held), key=name)
+
+    shift, ctrl, altgr = 1, 2, 6
+    click(box)
+    send(4, key="hello world")
+    key("Home")
+    for _ in range(5):
+        key("Right", shift)
+    key("C", ctrl)
+    clipboard()
+    key("End")
+    key("V", ctrl)
+    text()
+    key("A", ctrl)
+    send(4, key="x")
+    text()
+    program.do(call("set_clipboard", {"text": "a\tb\r\nc\r\n"}))
+    key("V", ctrl)
+    text()
+    key("Left", shift)
+    key("Left", shift)
+    key("Backspace")
+    text()
+    key("X", ctrl)
+    text()
+    clipboard()
+    key("Home", shift)
+    key("X", ctrl)
+    text()
+    clipboard()
+    key("V", ctrl)
+    key("A", ctrl)
+    key("Left")
+    send(4, key="<")
+    key("A", ctrl)
+    key("Right")
+    send(4, key=">")
+    key("A", altgr)
+    send(4, key="@")
+    text()
+
+    left = add(call("bounds", edit, box, number(0)), number(8))
+    right = add(call("bounds", edit, box, number(0)), number(300))
+    line = middle(box, 1)
+    program.do(call("set_text", edit, box, {"text": "abcdef"}))
+    send(6, left, line, number(1))
+    send(5, right, line)
+    send(7, right, line, number(1))
+    program.do(call("save_picture", edit, {"text": "selected.png"}))
+    key("C", ctrl)
+    clipboard()
+    send(5, left, line)
+    send(6, left, line, number(1))
+    send(7, left, line, number(1))
+    key("Left Shift", shift)
+    send(6, right, line, number(1))
+    send(7, right, line, number(1))
+    send(3, key="Left Shift")
+    send(4, key="z")
+    text()
+    key("A", ctrl)
+    program.do(call("set_text", edit, box, {"text": "new"}))
+    send(4, key="!")
+    text()
+    program.do(call("close_ui", edit))
     return program.finish(), list(ids)
 
 
@@ -334,6 +415,14 @@ class WidgetsLibraryTests(unittest.TestCase):
             output = workspace.run_program("app", [MANIFEST, GRAPHICS])
             lines = output.splitlines()
             lines, choices = lines[:lines.index("choices")], lines[lines.index("choices") + 1:]
+            choices, editing = choices[:choices.index("editing")], choices[choices.index("editing") + 1:]
+            # Cutting nothing left the clipboard (a text of two lines) as it was.
+            self.assertEqual(editing, [
+                "hello", "hello worldhello", "x", "xa b c", "xa b", "xa b", "a\tb", "c", "", "", "xa b",
+                "<xa b>@", "abcdef", "z", "new!"])
+            # The selected text is drawn on the color of pressed controls.
+            selected = png_pixels(Path(directory, "selected.png"))
+            self.assertGreater(sum(row.count(14542062) for row in selected), 200)
             self.assertEqual(choices, [
                 "size 2", "0", "3", "combo 2", "combo 4", "4", "combo 2", "2", "combo 5", "combo 0",
                 "combo 1", "4", "1", "0", "size 2", "1"])
