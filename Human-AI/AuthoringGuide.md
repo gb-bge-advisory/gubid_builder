@@ -390,6 +390,26 @@ functions on `bytes`: turn text into bytes with 3:10 and back with 3:11,
 concatenate with 3:6, take the length with 3:3 and a byte with 3:4, take a part
 with 3:5, test equality with 3:8 (1 or 0) and order with 3:9 (-1, 0 or 1).
 
+For everyday text work, build [libraries/text.json](../libraries/text.json)
+(written in GUBID) with `--name text`; positions and sizes are UTF-8 bytes:
+
+| Operation | Function |
+|---|---|
+| 1 | `join(first, second) -> text` |
+| 2 | `equals(first, second) -> int64` 1 or 0 |
+| 3 | `length(text) -> int64` |
+| 4 | `part(text, start, count) -> text` |
+| 5 | `find(text, wanted, from) -> int64` position, or -1 |
+| 6 | `trim(text) -> text` without surrounding spaces, tabs and line ends |
+| 7, 8 | `lower(text)`, `upper(text)` ASCII letters only |
+| 9 | `replace(text, old, new) -> text` every occurrence |
+| 10 | `number(text) -> float64`, spaces around allowed |
+| 11 | `whole(text) -> int64`, spaces around allowed |
+| 12 | `fixed(number float64, decimals) -> text`, for example `2.50` |
+
+`part` and `replace` with an empty `old` raise `bounds`; a part that cuts a
+character raises `invalid_utf8`; `number` and `whole` raise `numeric_range`.
+
 ## Write a command-line program
 
 An executable program starts at its entry function, which takes no arguments and
@@ -741,12 +761,13 @@ under `xvfb-run`.
 
 [applications/expenses.json](../applications/expenses.json) is a complete window
 program: input fields, a button, a list, a running total in whole cents and a
-message when the amount is not a number. Build the library as `window`, then:
+message when the amount is not a number. Build the libraries as `window` and
+`text`, then:
 
 ```text
 gubid store-init expenses-source
 gubid graph-apply expenses-source applications/expenses.json
-gubid build expenses-source --name expenses --library build/compiled-data/window.library.json
+gubid build expenses-source --name expenses --library build/compiled-data/window.library.json --library build/compiled-data/text.library.json
 ```
 
 ## A complete application: the data shell

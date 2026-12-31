@@ -1,0 +1,2300 @@
+{
+ "format": "gubid-graph-batch",
+ "version": 1,
+ "profile": "library",
+ "semantic": true,
+ "operations": [
+  {
+   "op": "library_id",
+   "value": 7206
+  },
+  {
+   "op": "ensure_builtins",
+   "ids": [
+    1,
+    5,
+    9,
+    12,
+    13,
+    15,
+    16,
+    18,
+    19,
+    23,
+    128,
+    135,
+    163,
+    165
+   ]
+  },
+  {
+   "op": "standard_function",
+   "as": "format",
+   "library_id": 84,
+   "external_id": 6,
+   "parameters": [
+    "Number."
+   ],
+   "result": "Result."
+  },
+  {
+   "op": "standard_function",
+   "as": "parse_int",
+   "library_id": 84,
+   "external_id": 7,
+   "parameters": [
+    "Decimal text."
+   ],
+   "result": "Result."
+  },
+  {
+   "op": "standard_function",
+   "as": "parse_float",
+   "library_id": 84,
+   "external_id": 14,
+   "parameters": [
+    "Decimal text."
+   ],
+   "result": "Result."
+  },
+  {
+   "op": "standard_function",
+   "as": "round",
+   "library_id": 85,
+   "external_id": 4,
+   "parameters": [
+    "Number."
+   ],
+   "result": "Result."
+  },
+  {
+   "op": "standard_function",
+   "as": "byte_length",
+   "library_id": 3,
+   "external_id": 3,
+   "parameters": [
+    "Bytes."
+   ],
+   "result": "Result."
+  },
+  {
+   "op": "standard_function",
+   "as": "byte_at",
+   "library_id": 3,
+   "external_id": 4,
+   "parameters": [
+    "Bytes.",
+    "Index."
+   ],
+   "result": "Result."
+  },
+  {
+   "op": "standard_function",
+   "as": "slice",
+   "library_id": 3,
+   "external_id": 5,
+   "parameters": [
+    "Bytes.",
+    "Offset.",
+    "Length."
+   ],
+   "result": "Result."
+  },
+  {
+   "op": "standard_function",
+   "as": "concat",
+   "library_id": 3,
+   "external_id": 6,
+   "parameters": [
+    "First.",
+    "Second."
+   ],
+   "result": "Result."
+  },
+  {
+   "op": "standard_function",
+   "as": "same",
+   "library_id": 3,
+   "external_id": 8,
+   "parameters": [
+    "First.",
+    "Second."
+   ],
+   "result": "Result."
+  },
+  {
+   "op": "standard_function",
+   "as": "as_bytes",
+   "library_id": 3,
+   "external_id": 10,
+   "parameters": [
+    "Text."
+   ],
+   "result": "Result."
+  },
+  {
+   "op": "standard_function",
+   "as": "as_text",
+   "library_id": 3,
+   "external_id": 11,
+   "parameters": [
+    "UTF-8 bytes."
+   ],
+   "result": "Result."
+  },
+  {
+   "op": "standard_function",
+   "as": "one_byte",
+   "library_id": 3,
+   "external_id": 24,
+   "parameters": [
+    "Byte value."
+   ],
+   "result": "Result."
+  },
+  {
+   "op": "list_type",
+   "as": "words",
+   "element": 5,
+   "intention": "Texts."
+  },
+  {
+   "op": "function",
+   "as": "join",
+   "body_as": "join__body",
+   "return_as": "join__ghost",
+   "return_argument_as": "join__definition",
+   "result_type": 5,
+   "arguments": [
+    {
+     "as": "join__first",
+     "type": 5,
+     "intention": "Start."
+    },
+    {
+     "as": "join__second",
+     "type": 5,
+     "intention": "End."
+    }
+   ],
+   "intention": "The two texts, one after the other.",
+   "result_intention": "Both texts.",
+   "return_argument_intention": "Both texts."
+  },
+  {
+   "as": "s1",
+   "block": "join__body",
+   "position": 0,
+   "op": "return",
+   "ghost": "join__ghost",
+   "definition": "join__definition",
+   "value": {
+    "call": "as_text",
+    "args": [
+     {
+      "call": "concat",
+      "args": [
+       {
+        "call": "as_bytes",
+        "args": [
+         {
+          "arg": "join__first"
+         }
+        ]
+       },
+       {
+        "call": "as_bytes",
+        "args": [
+         {
+          "arg": "join__second"
+         }
+        ]
+       }
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "op": "function",
+   "as": "equals",
+   "body_as": "equals__body",
+   "return_as": "equals__ghost",
+   "return_argument_as": "equals__definition",
+   "result_type": 1,
+   "arguments": [
+    {
+     "as": "equals__first",
+     "type": 5,
+     "intention": "A text."
+    },
+    {
+     "as": "equals__second",
+     "type": 5,
+     "intention": "Another."
+    }
+   ],
+   "intention": "Compare two texts.",
+   "result_intention": "1 when equal, else 0.",
+   "return_argument_intention": "1 when equal, else 0."
+  },
+  {
+   "as": "s2",
+   "block": "equals__body",
+   "position": 0,
+   "op": "return",
+   "ghost": "equals__ghost",
+   "definition": "equals__definition",
+   "value": {
+    "call": "same",
+    "args": [
+     {
+      "call": "as_bytes",
+      "args": [
+       {
+        "arg": "equals__first"
+       }
+      ]
+     },
+     {
+      "call": "as_bytes",
+      "args": [
+       {
+        "arg": "equals__second"
+       }
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "op": "function",
+   "as": "length",
+   "body_as": "length__body",
+   "return_as": "length__ghost",
+   "return_argument_as": "length__definition",
+   "result_type": 1,
+   "arguments": [
+    {
+     "as": "length__text",
+     "type": 5,
+     "intention": "A text."
+    }
+   ],
+   "intention": "Size in UTF-8 bytes (a character outside ASCII has several).",
+   "result_intention": "Number of bytes.",
+   "return_argument_intention": "Number of bytes."
+  },
+  {
+   "as": "s3",
+   "block": "length__body",
+   "position": 0,
+   "op": "return",
+   "ghost": "length__ghost",
+   "definition": "length__definition",
+   "value": {
+    "call": "byte_length",
+    "args": [
+     {
+      "call": "as_bytes",
+      "args": [
+       {
+        "arg": "length__text"
+       }
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "op": "function",
+   "as": "part",
+   "body_as": "part__body",
+   "return_as": "part__ghost",
+   "return_argument_as": "part__definition",
+   "result_type": 5,
+   "arguments": [
+    {
+     "as": "part__text",
+     "type": 5,
+     "intention": "A text."
+    },
+    {
+     "as": "part__start",
+     "type": 1,
+     "intention": "First byte, from 0."
+    },
+    {
+     "as": "part__count",
+     "type": 1,
+     "intention": "Number of bytes."
+    }
+   ],
+   "intention": "The bytes from start; raises bounds outside the text and invalid_utf8 when a character is cut.",
+   "result_intention": "That part.",
+   "return_argument_intention": "That part."
+  },
+  {
+   "as": "s4",
+   "block": "part__body",
+   "position": 0,
+   "op": "return",
+   "ghost": "part__ghost",
+   "definition": "part__definition",
+   "value": {
+    "call": "as_text",
+    "args": [
+     {
+      "call": "slice",
+      "args": [
+       {
+        "call": "as_bytes",
+        "args": [
+         {
+          "arg": "part__text"
+         }
+        ]
+       },
+       {
+        "arg": "part__start"
+       },
+       {
+        "arg": "part__count"
+       }
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "op": "function",
+   "as": "find",
+   "body_as": "find__body",
+   "return_as": "find__ghost",
+   "return_argument_as": "find__definition",
+   "result_type": 1,
+   "arguments": [
+    {
+     "as": "find__text",
+     "type": 5,
+     "intention": "Text searched."
+    },
+    {
+     "as": "find__wanted",
+     "type": 5,
+     "intention": "Text looked for."
+    },
+    {
+     "as": "find__from",
+     "type": 1,
+     "intention": "First byte position tried, from 0."
+    }
+   ],
+   "intention": "Byte position of the first occurrence at or after from; raises bounds when from is outside the text.",
+   "result_intention": "The position, or -1.",
+   "return_argument_intention": "The position, or -1."
+  },
+  {
+   "as": "find__data",
+   "block": "find__body",
+   "position": 0,
+   "op": "local",
+   "type": 15,
+   "initial": {
+    "call": "as_bytes",
+    "args": [
+     {
+      "arg": "find__text"
+     }
+    ]
+   },
+   "intention": "Bytes searched."
+  },
+  {
+   "as": "find__goal",
+   "block": "find__body",
+   "position": 1,
+   "op": "local",
+   "type": 15,
+   "initial": {
+    "call": "as_bytes",
+    "args": [
+     {
+      "arg": "find__wanted"
+     }
+    ]
+   },
+   "intention": "Bytes looked for."
+  },
+  {
+   "as": "find__width",
+   "block": "find__body",
+   "position": 2,
+   "op": "local",
+   "type": 1,
+   "initial": {
+    "call": "byte_length",
+    "args": [
+     {
+      "var": "find__goal"
+     }
+    ]
+   },
+   "intention": "Size looked for."
+  },
+  {
+   "as": "find__last",
+   "block": "find__body",
+   "position": 3,
+   "op": "local",
+   "type": 1,
+   "initial": {
+    "subtract": [
+     {
+      "call": "byte_length",
+      "args": [
+       {
+        "var": "find__data"
+       }
+      ]
+     },
+     {
+      "var": "find__width"
+     }
+    ]
+   },
+   "intention": "Last possible position."
+  },
+  {
+   "as": "s9",
+   "block": "find__body",
+   "position": 4,
+   "op": "require",
+   "condition": {
+    "greater_equal": [
+     {
+      "arg": "find__from"
+     },
+     {
+      "int": 0
+     }
+    ]
+   },
+   "exception": 16
+  },
+  {
+   "as": "s10",
+   "block": "find__body",
+   "position": 5,
+   "op": "require",
+   "condition": {
+    "greater_equal": [
+     {
+      "call": "byte_length",
+      "args": [
+       {
+        "var": "find__data"
+       }
+      ]
+     },
+     {
+      "arg": "find__from"
+     }
+    ]
+   },
+   "exception": 16
+  },
+  {
+   "as": "find__at",
+   "block": "find__body",
+   "position": 6,
+   "op": "local",
+   "type": 1,
+   "initial": {
+    "arg": "find__from"
+   },
+   "intention": "Position tried."
+  },
+  {
+   "as": "find__found",
+   "block": "find__body",
+   "position": 7,
+   "op": "local",
+   "type": 1,
+   "initial": {
+    "int": -1
+   },
+   "intention": "Answer."
+  },
+  {
+   "op": "node",
+   "as": "b14",
+   "kind": 4
+  },
+  {
+   "as": "s13",
+   "block": "find__body",
+   "position": 8,
+   "op": "while",
+   "condition": {
+    "and": [
+     {
+      "greater_equal": [
+       {
+        "var": "find__last"
+       },
+       {
+        "var": "find__at"
+       }
+      ]
+     },
+     {
+      "less": [
+       {
+        "var": "find__found"
+       },
+       {
+        "int": 0
+       }
+      ]
+     }
+    ]
+   },
+   "body": "b14",
+   "break_as": "stop15",
+   "continue_as": "next16"
+  },
+  {
+   "op": "node",
+   "as": "b18",
+   "kind": 4
+  },
+  {
+   "op": "node",
+   "as": "b19",
+   "kind": 4
+  },
+  {
+   "as": "s17",
+   "block": "b14",
+   "position": 0,
+   "op": "if",
+   "condition": {
+    "equal": [
+     {
+      "call": "same",
+      "args": [
+       {
+        "call": "slice",
+        "args": [
+         {
+          "var": "find__data"
+         },
+         {
+          "var": "find__at"
+         },
+         {
+          "var": "find__width"
+         }
+        ]
+       },
+       {
+        "var": "find__goal"
+       }
+      ]
+     },
+     {
+      "int": 1
+     }
+    ]
+   },
+   "then": "b18",
+   "else": "b19"
+  },
+  {
+   "as": "s20",
+   "block": "b18",
+   "position": 0,
+   "op": "assign",
+   "variable": "find__found",
+   "value": {
+    "var": "find__at"
+   }
+  },
+  {
+   "as": "s21",
+   "block": "b14",
+   "position": 1,
+   "op": "assign",
+   "variable": "find__at",
+   "value": {
+    "add": [
+     {
+      "var": "find__at"
+     },
+     {
+      "int": 1
+     }
+    ]
+   }
+  },
+  {
+   "as": "s22",
+   "block": "find__body",
+   "position": 9,
+   "op": "return",
+   "ghost": "find__ghost",
+   "definition": "find__definition",
+   "value": {
+    "var": "find__found"
+   }
+  },
+  {
+   "op": "function",
+   "as": "is_space",
+   "body_as": "is_space__body",
+   "return_as": "is_space__ghost",
+   "return_argument_as": "is_space__definition",
+   "result_type": 1,
+   "arguments": [
+    {
+     "as": "is_space__byte",
+     "type": 1,
+     "intention": "A byte value."
+    }
+   ],
+   "intention": "Space, tab or line end.",
+   "result_intention": "1 when it is.",
+   "return_argument_intention": "1 when it is."
+  },
+  {
+   "op": "node",
+   "as": "b24",
+   "kind": 4
+  },
+  {
+   "op": "node",
+   "as": "b25",
+   "kind": 4
+  },
+  {
+   "as": "s23",
+   "block": "is_space__body",
+   "position": 0,
+   "op": "if",
+   "condition": {
+    "equal": [
+     {
+      "arg": "is_space__byte"
+     },
+     {
+      "int": 32
+     }
+    ]
+   },
+   "then": "b24",
+   "else": "b25"
+  },
+  {
+   "as": "s26",
+   "block": "b24",
+   "position": 0,
+   "op": "return",
+   "ghost": "is_space__ghost",
+   "definition": "is_space__definition",
+   "value": {
+    "int": 1
+   }
+  },
+  {
+   "op": "node",
+   "as": "b28",
+   "kind": 4
+  },
+  {
+   "op": "node",
+   "as": "b29",
+   "kind": 4
+  },
+  {
+   "as": "s27",
+   "block": "is_space__body",
+   "position": 1,
+   "op": "if",
+   "condition": {
+    "equal": [
+     {
+      "arg": "is_space__byte"
+     },
+     {
+      "int": 9
+     }
+    ]
+   },
+   "then": "b28",
+   "else": "b29"
+  },
+  {
+   "as": "s30",
+   "block": "b28",
+   "position": 0,
+   "op": "return",
+   "ghost": "is_space__ghost",
+   "definition": "is_space__definition",
+   "value": {
+    "int": 1
+   }
+  },
+  {
+   "op": "node",
+   "as": "b32",
+   "kind": 4
+  },
+  {
+   "op": "node",
+   "as": "b33",
+   "kind": 4
+  },
+  {
+   "as": "s31",
+   "block": "is_space__body",
+   "position": 2,
+   "op": "if",
+   "condition": {
+    "equal": [
+     {
+      "arg": "is_space__byte"
+     },
+     {
+      "int": 10
+     }
+    ]
+   },
+   "then": "b32",
+   "else": "b33"
+  },
+  {
+   "as": "s34",
+   "block": "b32",
+   "position": 0,
+   "op": "return",
+   "ghost": "is_space__ghost",
+   "definition": "is_space__definition",
+   "value": {
+    "int": 1
+   }
+  },
+  {
+   "op": "node",
+   "as": "b36",
+   "kind": 4
+  },
+  {
+   "op": "node",
+   "as": "b37",
+   "kind": 4
+  },
+  {
+   "as": "s35",
+   "block": "is_space__body",
+   "position": 3,
+   "op": "if",
+   "condition": {
+    "equal": [
+     {
+      "arg": "is_space__byte"
+     },
+     {
+      "int": 13
+     }
+    ]
+   },
+   "then": "b36",
+   "else": "b37"
+  },
+  {
+   "as": "s38",
+   "block": "b36",
+   "position": 0,
+   "op": "return",
+   "ghost": "is_space__ghost",
+   "definition": "is_space__definition",
+   "value": {
+    "int": 1
+   }
+  },
+  {
+   "as": "s39",
+   "block": "is_space__body",
+   "position": 4,
+   "op": "return",
+   "ghost": "is_space__ghost",
+   "definition": "is_space__definition",
+   "value": {
+    "int": 0
+   }
+  },
+  {
+   "op": "function",
+   "as": "trim",
+   "body_as": "trim__body",
+   "return_as": "trim__ghost",
+   "return_argument_as": "trim__definition",
+   "result_type": 5,
+   "arguments": [
+    {
+     "as": "trim__text",
+     "type": 5,
+     "intention": "A text."
+    }
+   ],
+   "intention": "The text without the spaces, tabs and line ends around it.",
+   "result_intention": "The inner text.",
+   "return_argument_intention": "The inner text."
+  },
+  {
+   "as": "trim__data",
+   "block": "trim__body",
+   "position": 0,
+   "op": "local",
+   "type": 15,
+   "initial": {
+    "call": "as_bytes",
+    "args": [
+     {
+      "arg": "trim__text"
+     }
+    ]
+   },
+   "intention": "Bytes."
+  },
+  {
+   "as": "trim__start",
+   "block": "trim__body",
+   "position": 1,
+   "op": "local",
+   "type": 1,
+   "initial": {
+    "int": 0
+   },
+   "intention": "First byte kept."
+  },
+  {
+   "as": "trim__end",
+   "block": "trim__body",
+   "position": 2,
+   "op": "local",
+   "type": 1,
+   "initial": {
+    "call": "byte_length",
+    "args": [
+     {
+      "var": "trim__data"
+     }
+    ]
+   },
+   "intention": "After the last byte kept."
+  },
+  {
+   "as": "trim__more",
+   "block": "trim__body",
+   "position": 3,
+   "op": "local",
+   "type": 1,
+   "initial": {
+    "int": 1
+   },
+   "intention": "Still trimming."
+  },
+  {
+   "op": "node",
+   "as": "b45",
+   "kind": 4
+  },
+  {
+   "as": "s44",
+   "block": "trim__body",
+   "position": 4,
+   "op": "while",
+   "condition": {
+    "var": "trim__more"
+   },
+   "body": "b45",
+   "break_as": "stop46",
+   "continue_as": "next47"
+  },
+  {
+   "as": "s48",
+   "block": "b45",
+   "position": 0,
+   "op": "assign",
+   "variable": "trim__more",
+   "value": {
+    "int": 0
+   }
+  },
+  {
+   "op": "node",
+   "as": "b50",
+   "kind": 4
+  },
+  {
+   "op": "node",
+   "as": "b51",
+   "kind": 4
+  },
+  {
+   "as": "s49",
+   "block": "b45",
+   "position": 1,
+   "op": "if",
+   "condition": {
+    "less": [
+     {
+      "var": "trim__start"
+     },
+     {
+      "var": "trim__end"
+     }
+    ]
+   },
+   "then": "b50",
+   "else": "b51"
+  },
+  {
+   "op": "node",
+   "as": "b53",
+   "kind": 4
+  },
+  {
+   "op": "node",
+   "as": "b54",
+   "kind": 4
+  },
+  {
+   "as": "s52",
+   "block": "b50",
+   "position": 0,
+   "op": "if",
+   "condition": {
+    "call": "is_space",
+    "args": [
+     {
+      "call": "byte_at",
+      "args": [
+       {
+        "var": "trim__data"
+       },
+       {
+        "var": "trim__start"
+       }
+      ]
+     }
+    ]
+   },
+   "then": "b53",
+   "else": "b54"
+  },
+  {
+   "as": "s55",
+   "block": "b53",
+   "position": 0,
+   "op": "assign",
+   "variable": "trim__start",
+   "value": {
+    "add": [
+     {
+      "var": "trim__start"
+     },
+     {
+      "int": 1
+     }
+    ]
+   }
+  },
+  {
+   "as": "s56",
+   "block": "b53",
+   "position": 1,
+   "op": "assign",
+   "variable": "trim__more",
+   "value": {
+    "int": 1
+   }
+  },
+  {
+   "as": "s57",
+   "block": "trim__body",
+   "position": 5,
+   "op": "assign",
+   "variable": "trim__more",
+   "value": {
+    "int": 1
+   }
+  },
+  {
+   "op": "node",
+   "as": "b59",
+   "kind": 4
+  },
+  {
+   "as": "s58",
+   "block": "trim__body",
+   "position": 6,
+   "op": "while",
+   "condition": {
+    "var": "trim__more"
+   },
+   "body": "b59",
+   "break_as": "stop60",
+   "continue_as": "next61"
+  },
+  {
+   "as": "s62",
+   "block": "b59",
+   "position": 0,
+   "op": "assign",
+   "variable": "trim__more",
+   "value": {
+    "int": 0
+   }
+  },
+  {
+   "op": "node",
+   "as": "b64",
+   "kind": 4
+  },
+  {
+   "op": "node",
+   "as": "b65",
+   "kind": 4
+  },
+  {
+   "as": "s63",
+   "block": "b59",
+   "position": 1,
+   "op": "if",
+   "condition": {
+    "less": [
+     {
+      "var": "trim__start"
+     },
+     {
+      "var": "trim__end"
+     }
+    ]
+   },
+   "then": "b64",
+   "else": "b65"
+  },
+  {
+   "op": "node",
+   "as": "b67",
+   "kind": 4
+  },
+  {
+   "op": "node",
+   "as": "b68",
+   "kind": 4
+  },
+  {
+   "as": "s66",
+   "block": "b64",
+   "position": 0,
+   "op": "if",
+   "condition": {
+    "call": "is_space",
+    "args": [
+     {
+      "call": "byte_at",
+      "args": [
+       {
+        "var": "trim__data"
+       },
+       {
+        "subtract": [
+         {
+          "var": "trim__end"
+         },
+         {
+          "int": 1
+         }
+        ]
+       }
+      ]
+     }
+    ]
+   },
+   "then": "b67",
+   "else": "b68"
+  },
+  {
+   "as": "s69",
+   "block": "b67",
+   "position": 0,
+   "op": "assign",
+   "variable": "trim__end",
+   "value": {
+    "subtract": [
+     {
+      "var": "trim__end"
+     },
+     {
+      "int": 1
+     }
+    ]
+   }
+  },
+  {
+   "as": "s70",
+   "block": "b67",
+   "position": 1,
+   "op": "assign",
+   "variable": "trim__more",
+   "value": {
+    "int": 1
+   }
+  },
+  {
+   "as": "s71",
+   "block": "trim__body",
+   "position": 7,
+   "op": "return",
+   "ghost": "trim__ghost",
+   "definition": "trim__definition",
+   "value": {
+    "call": "as_text",
+    "args": [
+     {
+      "call": "slice",
+      "args": [
+       {
+        "var": "trim__data"
+       },
+       {
+        "var": "trim__start"
+       },
+       {
+        "subtract": [
+         {
+          "var": "trim__end"
+         },
+         {
+          "var": "trim__start"
+         }
+        ]
+       }
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "op": "function",
+   "as": "shifted",
+   "body_as": "shifted__body",
+   "return_as": "shifted__ghost",
+   "return_argument_as": "shifted__definition",
+   "result_type": 15,
+   "arguments": [
+    {
+     "as": "shifted__data",
+     "type": 15,
+     "intention": "Bytes."
+    },
+    {
+     "as": "shifted__first",
+     "type": 1,
+     "intention": "First letter changed."
+    },
+    {
+     "as": "shifted__delta",
+     "type": 1,
+     "intention": "Added to the 26 letters from it."
+    }
+   ],
+   "intention": "Change the case of the ASCII letters.",
+   "result_intention": "The changed bytes.",
+   "return_argument_intention": "The changed bytes."
+  },
+  {
+   "as": "shifted__size",
+   "block": "shifted__body",
+   "position": 0,
+   "op": "local",
+   "type": 1,
+   "initial": {
+    "call": "byte_length",
+    "args": [
+     {
+      "arg": "shifted__data"
+     }
+    ]
+   },
+   "intention": "Number of bytes."
+  },
+  {
+   "op": "node",
+   "as": "b74",
+   "kind": 4
+  },
+  {
+   "op": "node",
+   "as": "b75",
+   "kind": 4
+  },
+  {
+   "as": "s73",
+   "block": "shifted__body",
+   "position": 1,
+   "op": "if",
+   "condition": {
+    "less": [
+     {
+      "var": "shifted__size"
+     },
+     {
+      "int": 2
+     }
+    ]
+   },
+   "then": "b74",
+   "else": "b75"
+  },
+  {
+   "op": "node",
+   "as": "b77",
+   "kind": 4
+  },
+  {
+   "op": "node",
+   "as": "b78",
+   "kind": 4
+  },
+  {
+   "as": "s76",
+   "block": "b74",
+   "position": 0,
+   "op": "if",
+   "condition": {
+    "equal": [
+     {
+      "var": "shifted__size"
+     },
+     {
+      "int": 1
+     }
+    ]
+   },
+   "then": "b77",
+   "else": "b78"
+  },
+  {
+   "as": "shifted__byte",
+   "block": "b77",
+   "position": 0,
+   "op": "local",
+   "type": 1,
+   "initial": {
+    "call": "byte_at",
+    "args": [
+     {
+      "arg": "shifted__data"
+     },
+     {
+      "int": 0
+     }
+    ]
+   },
+   "intention": "The only byte."
+  },
+  {
+   "op": "node",
+   "as": "b81",
+   "kind": 4
+  },
+  {
+   "op": "node",
+   "as": "b82",
+   "kind": 4
+  },
+  {
+   "as": "s80",
+   "block": "b77",
+   "position": 1,
+   "op": "if",
+   "condition": {
+    "greater_equal": [
+     {
+      "var": "shifted__byte"
+     },
+     {
+      "arg": "shifted__first"
+     }
+    ]
+   },
+   "then": "b81",
+   "else": "b82"
+  },
+  {
+   "op": "node",
+   "as": "b84",
+   "kind": 4
+  },
+  {
+   "op": "node",
+   "as": "b85",
+   "kind": 4
+  },
+  {
+   "as": "s83",
+   "block": "b81",
+   "position": 0,
+   "op": "if",
+   "condition": {
+    "less": [
+     {
+      "var": "shifted__byte"
+     },
+     {
+      "add": [
+       {
+        "arg": "shifted__first"
+       },
+       {
+        "int": 26
+       }
+      ]
+     }
+    ]
+   },
+   "then": "b84",
+   "else": "b85"
+  },
+  {
+   "as": "s86",
+   "block": "b84",
+   "position": 0,
+   "op": "return",
+   "ghost": "shifted__ghost",
+   "definition": "shifted__definition",
+   "value": {
+    "call": "one_byte",
+    "args": [
+     {
+      "add": [
+       {
+        "var": "shifted__byte"
+       },
+       {
+        "arg": "shifted__delta"
+       }
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "as": "s87",
+   "block": "b74",
+   "position": 1,
+   "op": "return",
+   "ghost": "shifted__ghost",
+   "definition": "shifted__definition",
+   "value": {
+    "arg": "shifted__data"
+   }
+  },
+  {
+   "as": "shifted__half",
+   "block": "shifted__body",
+   "position": 2,
+   "op": "local",
+   "type": 1,
+   "initial": {
+    "divide": [
+     {
+      "var": "shifted__size"
+     },
+     {
+      "int": 2
+     }
+    ]
+   },
+   "intention": "Middle."
+  },
+  {
+   "as": "s89",
+   "block": "shifted__body",
+   "position": 3,
+   "op": "return",
+   "ghost": "shifted__ghost",
+   "definition": "shifted__definition",
+   "value": {
+    "call": "concat",
+    "args": [
+     {
+      "call": "shifted",
+      "args": [
+       {
+        "call": "slice",
+        "args": [
+         {
+          "arg": "shifted__data"
+         },
+         {
+          "int": 0
+         },
+         {
+          "var": "shifted__half"
+         }
+        ]
+       },
+       {
+        "arg": "shifted__first"
+       },
+       {
+        "arg": "shifted__delta"
+       }
+      ]
+     },
+     {
+      "call": "shifted",
+      "args": [
+       {
+        "call": "slice",
+        "args": [
+         {
+          "arg": "shifted__data"
+         },
+         {
+          "var": "shifted__half"
+         },
+         {
+          "subtract": [
+           {
+            "var": "shifted__size"
+           },
+           {
+            "var": "shifted__half"
+           }
+          ]
+         }
+        ]
+       },
+       {
+        "arg": "shifted__first"
+       },
+       {
+        "arg": "shifted__delta"
+       }
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "op": "function",
+   "as": "lower",
+   "body_as": "lower__body",
+   "return_as": "lower__ghost",
+   "return_argument_as": "lower__definition",
+   "result_type": 5,
+   "arguments": [
+    {
+     "as": "lower__text",
+     "type": 5,
+     "intention": "A text."
+    }
+   ],
+   "intention": "ASCII capital letters written as small ones; other characters are kept.",
+   "result_intention": "The new text.",
+   "return_argument_intention": "The new text."
+  },
+  {
+   "as": "s90",
+   "block": "lower__body",
+   "position": 0,
+   "op": "return",
+   "ghost": "lower__ghost",
+   "definition": "lower__definition",
+   "value": {
+    "call": "as_text",
+    "args": [
+     {
+      "call": "shifted",
+      "args": [
+       {
+        "call": "as_bytes",
+        "args": [
+         {
+          "arg": "lower__text"
+         }
+        ]
+       },
+       {
+        "int": 65
+       },
+       {
+        "int": 32
+       }
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "op": "function",
+   "as": "upper",
+   "body_as": "upper__body",
+   "return_as": "upper__ghost",
+   "return_argument_as": "upper__definition",
+   "result_type": 5,
+   "arguments": [
+    {
+     "as": "upper__text",
+     "type": 5,
+     "intention": "A text."
+    }
+   ],
+   "intention": "ASCII small letters written as capitals; other characters are kept.",
+   "result_intention": "The new text.",
+   "return_argument_intention": "The new text."
+  },
+  {
+   "as": "s91",
+   "block": "upper__body",
+   "position": 0,
+   "op": "return",
+   "ghost": "upper__ghost",
+   "definition": "upper__definition",
+   "value": {
+    "call": "as_text",
+    "args": [
+     {
+      "call": "shifted",
+      "args": [
+       {
+        "call": "as_bytes",
+        "args": [
+         {
+          "arg": "upper__text"
+         }
+        ]
+       },
+       {
+        "int": 97
+       },
+       {
+        "int": -32
+       }
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "op": "function",
+   "as": "replace",
+   "body_as": "replace__body",
+   "return_as": "replace__ghost",
+   "return_argument_as": "replace__definition",
+   "result_type": 5,
+   "arguments": [
+    {
+     "as": "replace__text",
+     "type": 5,
+     "intention": "A text."
+    },
+    {
+     "as": "replace__old",
+     "type": 5,
+     "intention": "Text replaced; not empty."
+    },
+    {
+     "as": "replace__new",
+     "type": 5,
+     "intention": "Text put instead."
+    }
+   ],
+   "intention": "Replace every occurrence, left to right.",
+   "result_intention": "The new text.",
+   "return_argument_intention": "The new text."
+  },
+  {
+   "op": "list",
+   "as": "l93",
+   "do": "split",
+   "type": "words",
+   "args": [
+    {
+     "arg": "replace__text"
+    },
+    {
+     "arg": "replace__old"
+    }
+   ]
+  },
+  {
+   "as": "replace__parts",
+   "block": "replace__body",
+   "position": 0,
+   "op": "local",
+   "type": "words",
+   "initial": "l93",
+   "intention": "Text around the occurrences."
+  },
+  {
+   "op": "list",
+   "as": "l95",
+   "do": "join",
+   "type": "words",
+   "args": [
+    {
+     "var": "replace__parts"
+    },
+    {
+     "arg": "replace__new"
+    }
+   ]
+  },
+  {
+   "as": "replace__result",
+   "block": "replace__body",
+   "position": 1,
+   "op": "local",
+   "type": 5,
+   "initial": "l95",
+   "intention": "The new text."
+  },
+  {
+   "as": "s96",
+   "block": "replace__body",
+   "position": 2,
+   "op": "list",
+   "do": "release",
+   "type": "words",
+   "args": [
+    {
+     "var": "replace__parts"
+    }
+   ]
+  },
+  {
+   "as": "s97",
+   "block": "replace__body",
+   "position": 3,
+   "op": "return",
+   "ghost": "replace__ghost",
+   "definition": "replace__definition",
+   "value": {
+    "var": "replace__result"
+   }
+  },
+  {
+   "op": "function",
+   "as": "number",
+   "body_as": "number__body",
+   "return_as": "number__ghost",
+   "return_argument_as": "number__definition",
+   "result_type": 128,
+   "arguments": [
+    {
+     "as": "number__text",
+     "type": 5,
+     "intention": "Decimal text, spaces around allowed."
+    }
+   ],
+   "intention": "The number written; raises numeric_range when it is not one.",
+   "result_intention": "The number.",
+   "return_argument_intention": "The number."
+  },
+  {
+   "as": "s98",
+   "block": "number__body",
+   "position": 0,
+   "op": "return",
+   "ghost": "number__ghost",
+   "definition": "number__definition",
+   "value": {
+    "call": "parse_float",
+    "args": [
+     {
+      "call": "trim",
+      "args": [
+       {
+        "arg": "number__text"
+       }
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "op": "function",
+   "as": "whole",
+   "body_as": "whole__body",
+   "return_as": "whole__ghost",
+   "return_argument_as": "whole__definition",
+   "result_type": 1,
+   "arguments": [
+    {
+     "as": "whole__text",
+     "type": 5,
+     "intention": "Decimal text, spaces around allowed."
+    }
+   ],
+   "intention": "The integer written; raises numeric_range when it is not one.",
+   "result_intention": "The integer.",
+   "return_argument_intention": "The integer."
+  },
+  {
+   "as": "s99",
+   "block": "whole__body",
+   "position": 0,
+   "op": "return",
+   "ghost": "whole__ghost",
+   "definition": "whole__definition",
+   "value": {
+    "call": "parse_int",
+    "args": [
+     {
+      "call": "trim",
+      "args": [
+       {
+        "arg": "whole__text"
+       }
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "op": "function",
+   "as": "fixed",
+   "body_as": "fixed__body",
+   "return_as": "fixed__ghost",
+   "return_argument_as": "fixed__definition",
+   "result_type": 5,
+   "arguments": [
+    {
+     "as": "fixed__number",
+     "type": 128,
+     "intention": "A number."
+    },
+    {
+     "as": "fixed__decimals",
+     "type": 1,
+     "intention": "Digits after the point, 0 to 15."
+    }
+   ],
+   "intention": "The number with exactly that many decimals, halves rounded away from zero; raises numeric_range when number times ten to the decimals does not fit int64.",
+   "result_intention": "Decimal text.",
+   "return_argument_intention": "Decimal text."
+  },
+  {
+   "as": "s100",
+   "block": "fixed__body",
+   "position": 0,
+   "op": "require",
+   "condition": {
+    "greater_equal": [
+     {
+      "arg": "fixed__decimals"
+     },
+     {
+      "int": 0
+     }
+    ]
+   },
+   "exception": 16
+  },
+  {
+   "as": "s101",
+   "block": "fixed__body",
+   "position": 1,
+   "op": "require",
+   "condition": {
+    "greater_equal": [
+     {
+      "int": 15
+     },
+     {
+      "arg": "fixed__decimals"
+     }
+    ]
+   },
+   "exception": 16
+  },
+  {
+   "op": "node",
+   "as": "k103",
+   "kind": 33,
+   "value": "1.0",
+   "intention": "The number 1.0."
+  },
+  {
+   "as": "fixed__scale",
+   "block": "fixed__body",
+   "position": 2,
+   "op": "local",
+   "type": 128,
+   "initial": "k103",
+   "intention": "Ten to the decimals."
+  },
+  {
+   "as": "fixed__unit",
+   "block": "fixed__body",
+   "position": 3,
+   "op": "local",
+   "type": 1,
+   "initial": {
+    "int": 1
+   },
+   "intention": "The same as an integer."
+  },
+  {
+   "as": "fixed__i",
+   "block": "fixed__body",
+   "position": 4,
+   "op": "local",
+   "type": 1,
+   "initial": {
+    "int": 0
+   },
+   "intention": "Index."
+  },
+  {
+   "op": "node",
+   "as": "b107",
+   "kind": 4
+  },
+  {
+   "as": "s106",
+   "block": "fixed__body",
+   "position": 5,
+   "op": "while",
+   "condition": {
+    "less": [
+     {
+      "var": "fixed__i"
+     },
+     {
+      "arg": "fixed__decimals"
+     }
+    ]
+   },
+   "body": "b107",
+   "break_as": "stop108",
+   "continue_as": "next109"
+  },
+  {
+   "op": "node",
+   "as": "k111",
+   "kind": 33,
+   "value": "10.0",
+   "intention": "The number 10.0."
+  },
+  {
+   "op": "call",
+   "as": "f112",
+   "function": 135,
+   "arguments": [
+    {
+     "definition": 136,
+     "value": {
+      "var": "fixed__scale"
+     }
+    },
+    {
+     "definition": 137,
+     "value": "k111"
+    }
+   ]
+  },
+  {
+   "as": "s110",
+   "block": "b107",
+   "position": 0,
+   "op": "assign",
+   "variable": "fixed__scale",
+   "value": "f112"
+  },
+  {
+   "as": "s113",
+   "block": "b107",
+   "position": 1,
+   "op": "assign",
+   "variable": "fixed__unit",
+   "value": {
+    "multiply": [
+     {
+      "var": "fixed__unit"
+     },
+     {
+      "int": 10
+     }
+    ]
+   }
+  },
+  {
+   "as": "s114",
+   "block": "b107",
+   "position": 2,
+   "op": "assign",
+   "variable": "fixed__i",
+   "value": {
+    "add": [
+     {
+      "var": "fixed__i"
+     },
+     {
+      "int": 1
+     }
+    ]
+   }
+  },
+  {
+   "op": "call",
+   "as": "f116",
+   "function": 135,
+   "arguments": [
+    {
+     "definition": 136,
+     "value": {
+      "arg": "fixed__number"
+     }
+    },
+    {
+     "definition": 137,
+     "value": {
+      "var": "fixed__scale"
+     }
+    }
+   ]
+  },
+  {
+   "op": "call",
+   "as": "f117",
+   "function": 165,
+   "arguments": [
+    {
+     "definition": 166,
+     "value": {
+      "call": "round",
+      "args": [
+       "f116"
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "as": "fixed__scaled",
+   "block": "fixed__body",
+   "position": 6,
+   "op": "local",
+   "type": 1,
+   "initial": "f117",
+   "intention": "Number of smallest units."
+  },
+  {
+   "as": "fixed__sign",
+   "block": "fixed__body",
+   "position": 7,
+   "op": "local",
+   "type": 5,
+   "initial": {
+    "text": ""
+   },
+   "intention": "Minus sign."
+  },
+  {
+   "op": "node",
+   "as": "b120",
+   "kind": 4
+  },
+  {
+   "op": "node",
+   "as": "b121",
+   "kind": 4
+  },
+  {
+   "as": "s119",
+   "block": "fixed__body",
+   "position": 8,
+   "op": "if",
+   "condition": {
+    "less": [
+     {
+      "var": "fixed__scaled"
+     },
+     {
+      "int": 0
+     }
+    ]
+   },
+   "then": "b120",
+   "else": "b121"
+  },
+  {
+   "as": "s122",
+   "block": "b120",
+   "position": 0,
+   "op": "assign",
+   "variable": "fixed__sign",
+   "value": {
+    "text": "-"
+   }
+  },
+  {
+   "as": "s123",
+   "block": "b120",
+   "position": 1,
+   "op": "assign",
+   "variable": "fixed__scaled",
+   "value": {
+    "subtract": [
+     {
+      "int": 0
+     },
+     {
+      "var": "fixed__scaled"
+     }
+    ]
+   }
+  },
+  {
+   "as": "fixed__result",
+   "block": "fixed__body",
+   "position": 9,
+   "op": "local",
+   "type": 5,
+   "initial": {
+    "call": "join",
+    "args": [
+     {
+      "var": "fixed__sign"
+     },
+     {
+      "call": "format",
+      "args": [
+       {
+        "divide": [
+         {
+          "var": "fixed__scaled"
+         },
+         {
+          "var": "fixed__unit"
+         }
+        ]
+       }
+      ]
+     }
+    ]
+   },
+   "intention": "Text built."
+  },
+  {
+   "op": "node",
+   "as": "b126",
+   "kind": 4
+  },
+  {
+   "op": "node",
+   "as": "b127",
+   "kind": 4
+  },
+  {
+   "as": "s125",
+   "block": "fixed__body",
+   "position": 10,
+   "op": "if",
+   "condition": {
+    "equal": [
+     {
+      "arg": "fixed__decimals"
+     },
+     {
+      "int": 0
+     }
+    ]
+   },
+   "then": "b126",
+   "else": "b127"
+  },
+  {
+   "as": "s128",
+   "block": "b126",
+   "position": 0,
+   "op": "return",
+   "ghost": "fixed__ghost",
+   "definition": "fixed__definition",
+   "value": {
+    "var": "fixed__result"
+   }
+  },
+  {
+   "as": "fixed__digits",
+   "block": "fixed__body",
+   "position": 11,
+   "op": "local",
+   "type": 5,
+   "initial": {
+    "call": "format",
+    "args": [
+     {
+      "remainder": [
+       {
+        "var": "fixed__scaled"
+       },
+       {
+        "var": "fixed__unit"
+       }
+      ]
+     }
+    ]
+   },
+   "intention": "Digits after the point."
+  },
+  {
+   "op": "node",
+   "as": "b131",
+   "kind": 4
+  },
+  {
+   "as": "s130",
+   "block": "fixed__body",
+   "position": 12,
+   "op": "while",
+   "condition": {
+    "less": [
+     {
+      "call": "byte_length",
+      "args": [
+       {
+        "call": "as_bytes",
+        "args": [
+         {
+          "var": "fixed__digits"
+         }
+        ]
+       }
+      ]
+     },
+     {
+      "arg": "fixed__decimals"
+     }
+    ]
+   },
+   "body": "b131",
+   "break_as": "stop132",
+   "continue_as": "next133"
+  },
+  {
+   "as": "s134",
+   "block": "b131",
+   "position": 0,
+   "op": "assign",
+   "variable": "fixed__digits",
+   "value": {
+    "call": "join",
+    "args": [
+     {
+      "text": "0"
+     },
+     {
+      "var": "fixed__digits"
+     }
+    ]
+   }
+  },
+  {
+   "as": "s135",
+   "block": "fixed__body",
+   "position": 13,
+   "op": "return",
+   "ghost": "fixed__ghost",
+   "definition": "fixed__definition",
+   "value": {
+    "call": "join",
+    "args": [
+     {
+      "call": "join",
+      "args": [
+       {
+        "var": "fixed__result"
+       },
+       {
+        "text": "."
+       }
+      ]
+     },
+     {
+      "var": "fixed__digits"
+     }
+    ]
+   }
+  },
+  {
+   "op": "export",
+   "node": "join",
+   "external_id": 1
+  },
+  {
+   "op": "export",
+   "node": "equals",
+   "external_id": 2
+  },
+  {
+   "op": "export",
+   "node": "length",
+   "external_id": 3
+  },
+  {
+   "op": "export",
+   "node": "part",
+   "external_id": 4
+  },
+  {
+   "op": "export",
+   "node": "find",
+   "external_id": 5
+  },
+  {
+   "op": "export",
+   "node": "trim",
+   "external_id": 6
+  },
+  {
+   "op": "export",
+   "node": "lower",
+   "external_id": 7
+  },
+  {
+   "op": "export",
+   "node": "upper",
+   "external_id": 8
+  },
+  {
+   "op": "export",
+   "node": "replace",
+   "external_id": 9
+  },
+  {
+   "op": "export",
+   "node": "number",
+   "external_id": 10
+  },
+  {
+   "op": "export",
+   "node": "whole",
+   "external_id": 11
+  },
+  {
+   "op": "export",
+   "node": "fixed",
+   "external_id": 12
+  }
+ ]
+}

@@ -14,7 +14,8 @@ why it exists, not what it does.
    C calls in [CBindings.md](CBindings.md).
 3. Copy shapes from [hello.json](hello.json) and the test cases in
    [examples](examples), which `gubid test FILE` runs.
-4. For an interactive command line, internet downloads or CSV tables, build the libraries in
+4. For text handling, an interactive command line, internet downloads, CSV tables, numeric arrays,
+   full-screen programs or windows, build the libraries in
    [libraries](libraries) and import them, as AUTHORING.md explains.
 
 Work in small batches: `gubid graph-apply DIRECTORY batch.json --preview --brief`

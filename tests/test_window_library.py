@@ -86,10 +86,11 @@ class WindowLibraryTests(unittest.TestCase):
             library = json.loads((ROOT / "libraries" / "window.json").read_text(encoding="utf-8"))
             workspace.library("window", library)
 
-            def run(name, batch):
+            def run(name, batch, *libraries):
                 workspace.gubid("store-init", name)
                 workspace.apply(name, batch)
-                workspace.gubid("build", name, "--name", name, "--output", "out", "--library", MANIFEST)
+                options = [item for manifest in (MANIFEST, *libraries) for item in ("--library", manifest)]
+                workspace.gubid("build", name, "--name", name, "--output", "out", *options)
                 executable = next(p for p in Path(directory, "out", "test-versions").iterdir()
                                   if p.stem.endswith(name) and p.suffix in ("", ".exe"))
                 return subprocess.run([executable], capture_output=True, timeout=60,
@@ -113,15 +114,16 @@ class WindowLibraryTests(unittest.TestCase):
             self.assertIn(b"cannot start Tcl shell gubid-no-tclsh", done.stderr)
             self.assertIn(b"exception 12", done.stderr)
 
-            self.check_expenses(run)
+            text_library = json.loads((ROOT / "libraries" / "text.json").read_text(encoding="utf-8"))
+            self.check_expenses(run, workspace.library("text", text_library))
 
-    def check_expenses(self, run):
+    def check_expenses(self, run, text_manifest):
         """The shipped application, driven by user actions inserted before its own event loop."""
         application = json.loads((ROOT / "applications" / "expenses.json").read_text(encoding="utf-8"))
         operations = application["operations"]
         for operation in operations:
             if operation["op"] == "library_function":
-                operation["manifest"] = MANIFEST
+                operation["manifest"] = operation["manifest"].replace("build/", "out/")
         first = next(item for item in operations if item.get("as") == "first_event")
         start = first["position"]
         actions = []
@@ -152,7 +154,7 @@ class WindowLibraryTests(unittest.TestCase):
         operations[at:at] = [
             {"op": "standard_function", "as": "output", "library_id": 84, "external_id": 3},
             {"op": "library_function", "as": "press", "manifest": MANIFEST, "external_id": 11}, *actions]
-        done = run("expenses", application)
+        done = run("expenses", application, text_manifest)
         self.assertEqual(done.returncode, 0, done.stderr)
         self.assertEqual(done.stdout.decode(),
                          "Total: 2.50||Total: 2.50|The amount is not a number.|Total: 12.50||")
