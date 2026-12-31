@@ -917,6 +917,39 @@ texts and names become spaces. Text that is not such JSON raises
 `true` or `false`, without quotes, an empty cell as `null` and any other cell as
 a string.
 
+## Dates and times
+
+Build [libraries/dates.json](../libraries/dates.json) with `--name dates`. All
+three kinds are `int64`, so compare them with `less` and `equal`, and keep in a
+name which kind a value is: the compiler does not.
+
+| Kind | Meaning |
+|---|---|
+| date | days since 1970-01-01; add days with `add` |
+| datetime | microseconds on a calendar with no time zone |
+| timestamp | microseconds since 1970-01-01 UTC |
+
+| Operation | Function |
+|---|---|
+| 1 | `date_of_parts(year, month, day) -> date` |
+| 2, 3, 4 | `year_of(date)`, `month_of(date)`, `day_of(date)` |
+| 5 | `weekday_of(date)`: 1 Monday to 7 Sunday |
+| 6 | `add_months(date, months)`: January 31 plus one month is the end of February |
+| 7, 8 | `parse_date(text)`, `format_date(date)`: `2024-03-05` |
+| 9 | `datetime_of_parts(date, hour, minute, second, microsecond)` |
+| 10, 11 | `date_of(datetime)`, `time_of(datetime)`: microseconds after midnight |
+| 12, 13 | `parse_datetime(text)`, `format_datetime(datetime)`: `2024-03-05T14:30:00` |
+| 14 | `parse_timestamp(text)`: `2024-03-05T14:30:00+02:00` or ending in `Z` |
+| 15 | `format_timestamp(timestamp, offset)`: offset from UTC in minutes |
+| 16 | `now() -> timestamp`, to the second |
+| 17 | `kind_of(text) -> int64`: 1 date, 2 datetime, 3 timestamp, 0 none |
+
+Parsing accepts a space or `T` before the time, optional seconds and up to six
+decimals. Years run from 1 to 9999. Text or parts that are no date raise
+`numeric_range` (18). Named time zones and summer time are not known.
+To read a timestamp in the calendar of an offset, add `offset * 60000000` and
+use it as a datetime.
+
 ## Compute with numerical arrays
 
 The array library, written in GUBID, needs no C library. Build it from

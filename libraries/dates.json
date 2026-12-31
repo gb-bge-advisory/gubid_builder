@@ -1,0 +1,291 @@
+{"format": "gubid-graph-batch", "version": 1, "profile": "library", "semantic": true,
+ "operations": [
+  {"op": "library_id", "value": 7208},
+  {"op": "ensure_builtins", "ids": [1, 5, 10, 11, 15, 16, 19, 23]},
+  {"op": "standard_function", "as": "length", "library_id": 3, "external_id": 3, "parameters": ["Bytes."], "result": "Result."},
+  {"op": "standard_function", "as": "byte", "library_id": 3, "external_id": 4, "parameters": ["Bytes.", "Position."], "result": "Result."},
+  {"op": "standard_function", "as": "part", "library_id": 3, "external_id": 5, "parameters": ["Bytes.", "Start.", "Length."], "result": "Result."},
+  {"op": "standard_function", "as": "concat", "library_id": 3, "external_id": 6, "parameters": ["First.", "Second."], "result": "Result."},
+  {"op": "standard_function", "as": "as_bytes", "library_id": 3, "external_id": 10, "parameters": ["Text."], "result": "Result."},
+  {"op": "standard_function", "as": "as_text", "library_id": 3, "external_id": 11, "parameters": ["UTF-8 bytes."], "result": "Result."},
+
+  {"op": "function", "as": "size", "result_type": 1, "arguments": [{"as": "sz_text", "type": 5, "intention": "A text."}], "intention": "Count the bytes of a text.", "result_intention": "Byte count.", "body": [
+    {"op": "return", "value": {"call": "length", "args": [{"call": "as_bytes", "args": [{"arg": "sz_text"}]}]}}]},
+
+  {"op": "function", "as": "letter", "result_type": 1, "arguments": [{"as": "le_text", "type": 5, "intention": "A text."}, {"as": "le_at", "type": 1, "intention": "Byte position."}], "intention": "Read one byte of a text.", "result_intention": "The byte, or -1 past the end.", "body": [
+    {"op": "if", "condition": {"less": [{"arg": "le_at"}, {"call": "size", "args": [{"arg": "le_text"}]}]}, "then": [
+      {"op": "return", "value": {"call": "byte", "args": [{"call": "as_bytes", "args": [{"arg": "le_text"}]}, {"arg": "le_at"}]}}]},
+    {"op": "return", "value": {"int": -1}}]},
+
+  {"op": "function", "as": "glue", "result_type": 5, "arguments": [{"as": "gl_first", "type": 5, "intention": "A text."}, {"as": "gl_second", "type": 5, "intention": "Another text."}], "intention": "Join two texts.", "result_intention": "Both texts.", "body": [
+    {"op": "return", "value": {"call": "as_text", "args": [{"call": "concat", "args": [{"call": "as_bytes", "args": [{"arg": "gl_first"}]}, {"call": "as_bytes", "args": [{"arg": "gl_second"}]}]}]}}]},
+
+  {"op": "function", "as": "padded", "result_type": 5, "arguments": [{"as": "pa_value", "type": 1, "intention": "A number, not negative."}, {"as": "pa_width", "type": 1, "intention": "Digits to write."}], "intention": "Write a number with leading zeros.", "result_intention": "The digits.", "body": [
+    {"op": "local", "as": "pa_result", "type": 5, "initial": {"text": ""}, "intention": "Digits written."},
+    {"op": "local", "as": "pa_rest", "type": 1, "initial": {"arg": "pa_value"}, "intention": "Number left to write."},
+    {"op": "local", "as": "pa_done", "type": 1, "initial": {"int": 0}, "intention": "Digits written."},
+    {"op": "while", "condition": {"less": [{"var": "pa_done"}, {"arg": "pa_width"}]}, "body": [
+      {"op": "assign", "variable": "pa_result", "value": {"call": "glue", "args": [{"call": "as_text", "args": [{"call": "part", "args": [{"call": "as_bytes", "args": [{"text": "0123456789"}]}, {"remainder": [{"var": "pa_rest"}, {"int": 10}]}, {"int": 1}]}]}, {"var": "pa_result"}]}},
+      {"op": "assign", "variable": "pa_rest", "value": {"divide": [{"var": "pa_rest"}, {"int": 10}]}},
+      {"op": "assign", "variable": "pa_done", "value": {"add": [{"var": "pa_done"}, {"int": 1}]}}]},
+    {"op": "return", "value": {"var": "pa_result"}}]},
+
+  {"op": "function", "as": "digits", "result_type": 1, "arguments": [{"as": "dg_text", "type": 5, "intention": "A text."}, {"as": "dg_at", "type": 1, "intention": "Start."}, {"as": "dg_count", "type": 1, "intention": "Digits expected."}], "intention": "Read a fixed number of digits.", "result_intention": "Their value, or -1 when one is not a digit.", "body": [
+    {"op": "local", "as": "dg_value", "type": 1, "initial": {"int": 0}, "intention": "Value read."},
+    {"op": "local", "as": "dg_done", "type": 1, "initial": {"int": 0}, "intention": "Digits read."},
+    {"op": "while", "condition": {"less": [{"var": "dg_done"}, {"arg": "dg_count"}]}, "body": [
+      {"op": "local", "as": "dg_byte", "type": 1, "initial": {"call": "letter", "args": [{"arg": "dg_text"}, {"add": [{"arg": "dg_at"}, {"var": "dg_done"}]}]}, "intention": "Next byte."},
+      {"op": "if", "condition": {"or": [{"less": [{"var": "dg_byte"}, {"int": 48}]}, {"greater": [{"var": "dg_byte"}, {"int": 57}]}]}, "then": [
+        {"op": "return", "value": {"int": -1}}]},
+      {"op": "assign", "variable": "dg_value", "value": {"add": [{"multiply": [{"var": "dg_value"}, {"int": 10}]}, {"subtract": [{"var": "dg_byte"}, {"int": 48}]}]}},
+      {"op": "assign", "variable": "dg_done", "value": {"add": [{"var": "dg_done"}, {"int": 1}]}}]},
+    {"op": "return", "value": {"var": "dg_value"}}]},
+
+  {"op": "function", "as": "bad", "result_type": 1, "arguments": [], "intention": "A value no date or time has, marking text that is not one.", "result_intention": "The mark.", "body": [
+    {"op": "return", "value": {"int": 4611686018427387904}}]},
+
+  {"op": "function", "as": "month_length", "result_type": 1, "arguments": [{"as": "ml_year", "type": 1, "intention": "A year."}, {"as": "ml_month", "type": 1, "intention": "A month, 1 to 12."}], "intention": "Count the days of a month.", "result_intention": "Days.", "body": [
+    {"op": "if", "condition": {"equal": [{"arg": "ml_month"}, {"int": 2}]}, "then": [
+      {"op": "if", "condition": {"and": [{"equal": [{"remainder": [{"arg": "ml_year"}, {"int": 4}]}, {"int": 0}]}, {"or": [{"not_equal": [{"remainder": [{"arg": "ml_year"}, {"int": 100}]}, {"int": 0}]}, {"equal": [{"remainder": [{"arg": "ml_year"}, {"int": 400}]}, {"int": 0}]}]}]}, "then": [
+        {"op": "return", "value": {"int": 29}}]},
+      {"op": "return", "value": {"int": 28}}]},
+    {"op": "if", "condition": {"or": [{"or": [{"equal": [{"arg": "ml_month"}, {"int": 4}]}, {"equal": [{"arg": "ml_month"}, {"int": 6}]}]}, {"or": [{"equal": [{"arg": "ml_month"}, {"int": 9}]}, {"equal": [{"arg": "ml_month"}, {"int": 11}]}]}]}, "then": [
+      {"op": "return", "value": {"int": 30}}]},
+    {"op": "return", "value": {"int": 31}}]},
+
+  {"op": "function", "as": "is_calendar_day", "result_type": 1, "arguments": [{"as": "ic_year", "type": 1, "intention": "A year."}, {"as": "ic_month", "type": 1, "intention": "A month."}, {"as": "ic_day", "type": 1, "intention": "A day."}], "intention": "Tell whether a year, month and day exist, from year 1 to 9999.", "result_intention": "1 or 0.", "body": [
+    {"op": "if", "condition": {"or": [{"less": [{"arg": "ic_year"}, {"int": 1}]}, {"greater": [{"arg": "ic_year"}, {"int": 9999}]}]}, "then": [
+      {"op": "return", "value": {"int": 0}}]},
+    {"op": "if", "condition": {"or": [{"less": [{"arg": "ic_month"}, {"int": 1}]}, {"greater": [{"arg": "ic_month"}, {"int": 12}]}]}, "then": [
+      {"op": "return", "value": {"int": 0}}]},
+    {"op": "if", "condition": {"or": [{"less": [{"arg": "ic_day"}, {"int": 1}]}, {"greater": [{"arg": "ic_day"}, {"call": "month_length", "args": [{"arg": "ic_year"}, {"arg": "ic_month"}]}]}]}, "then": [
+      {"op": "return", "value": {"int": 0}}]},
+    {"op": "return", "value": {"int": 1}}]},
+
+  {"op": "function", "as": "day_number", "result_type": 1, "arguments": [{"as": "dn_year", "type": 1, "intention": "An existing year."}, {"as": "dn_month", "type": 1, "intention": "An existing month."}, {"as": "dn_day", "type": 1, "intention": "An existing day."}], "intention": "Count the days from 1970-01-01 to a calendar day.", "result_intention": "The date.", "body": [
+    {"op": "local", "as": "dn_years", "type": 1, "initial": {"arg": "dn_year"}, "intention": "Year counted from March."},
+    {"op": "local", "as": "dn_shift", "type": 1, "initial": {"int": -3}, "intention": "Month counted from March."},
+    {"op": "if", "condition": {"less_equal": [{"arg": "dn_month"}, {"int": 2}]}, "then": [
+      {"op": "assign", "variable": "dn_years", "value": {"subtract": [{"var": "dn_years"}, {"int": 1}]}},
+      {"op": "assign", "variable": "dn_shift", "value": {"int": 9}}]},
+    {"op": "local", "as": "dn_era", "type": 1, "initial": {"divide": [{"var": "dn_years"}, {"int": 400}]}, "intention": "400 year cycle."},
+    {"op": "local", "as": "dn_of_era", "type": 1, "initial": {"subtract": [{"var": "dn_years"}, {"multiply": [{"var": "dn_era"}, {"int": 400}]}]}, "intention": "Year in the cycle."},
+    {"op": "local", "as": "dn_of_year", "type": 1, "initial": {"subtract": [{"add": [{"divide": [{"add": [{"multiply": [{"int": 153}, {"add": [{"arg": "dn_month"}, {"var": "dn_shift"}]}]}, {"int": 2}]}, {"int": 5}]}, {"arg": "dn_day"}]}, {"int": 1}]}, "intention": "Day in the year from March."},
+    {"op": "local", "as": "dn_in_era", "type": 1, "initial": {"add": [{"subtract": [{"add": [{"multiply": [{"var": "dn_of_era"}, {"int": 365}]}, {"divide": [{"var": "dn_of_era"}, {"int": 4}]}]}, {"divide": [{"var": "dn_of_era"}, {"int": 100}]}]}, {"var": "dn_of_year"}]}, "intention": "Day in the cycle."},
+    {"op": "return", "value": {"subtract": [{"add": [{"multiply": [{"var": "dn_era"}, {"int": 146097}]}, {"var": "dn_in_era"}]}, {"int": 719468}]}}]},
+
+  {"op": "function", "as": "calendar", "result_type": 1, "arguments": [{"as": "ca_date", "type": 1, "intention": "A date."}], "intention": "Split a date into its calendar parts; a date outside years 1 to 9999 raises numeric_range.", "result_intention": "year * 10000 + month * 100 + day.", "body": [
+    {"op": "require", "condition": {"and": [{"greater_equal": [{"arg": "ca_date"}, {"int": -719162}]}, {"less_equal": [{"arg": "ca_date"}, {"int": 2932896}]}]}, "exception": 18},
+    {"op": "local", "as": "ca_shifted", "type": 1, "initial": {"add": [{"arg": "ca_date"}, {"int": 719468}]}, "intention": "Days from 0000-03-01."},
+    {"op": "local", "as": "ca_era", "type": 1, "initial": {"divide": [{"var": "ca_shifted"}, {"int": 146097}]}, "intention": "400 year cycle."},
+    {"op": "local", "as": "ca_in_era", "type": 1, "initial": {"subtract": [{"var": "ca_shifted"}, {"multiply": [{"var": "ca_era"}, {"int": 146097}]}]}, "intention": "Day in the cycle."},
+    {"op": "local", "as": "ca_of_era", "type": 1, "initial": {"divide": [{"subtract": [{"add": [{"subtract": [{"var": "ca_in_era"}, {"divide": [{"var": "ca_in_era"}, {"int": 1460}]}]}, {"divide": [{"var": "ca_in_era"}, {"int": 36524}]}]}, {"divide": [{"var": "ca_in_era"}, {"int": 146096}]}]}, {"int": 365}]}, "intention": "Year in the cycle."},
+    {"op": "local", "as": "ca_of_year", "type": 1, "initial": {"subtract": [{"var": "ca_in_era"}, {"subtract": [{"add": [{"multiply": [{"int": 365}, {"var": "ca_of_era"}]}, {"divide": [{"var": "ca_of_era"}, {"int": 4}]}]}, {"divide": [{"var": "ca_of_era"}, {"int": 100}]}]}]}, "intention": "Day in the year from March."},
+    {"op": "local", "as": "ca_march", "type": 1, "initial": {"divide": [{"add": [{"multiply": [{"int": 5}, {"var": "ca_of_year"}]}, {"int": 2}]}, {"int": 153}]}, "intention": "Month from March."},
+    {"op": "local", "as": "ca_day", "type": 1, "initial": {"add": [{"subtract": [{"var": "ca_of_year"}, {"divide": [{"add": [{"multiply": [{"int": 153}, {"var": "ca_march"}]}, {"int": 2}]}, {"int": 5}]}]}, {"int": 1}]}, "intention": "Day of the month."},
+    {"op": "local", "as": "ca_month", "type": 1, "initial": {"add": [{"var": "ca_march"}, {"int": 3}]}, "intention": "Month."},
+    {"op": "local", "as": "ca_year", "type": 1, "initial": {"add": [{"var": "ca_of_era"}, {"multiply": [{"var": "ca_era"}, {"int": 400}]}]}, "intention": "Year."},
+    {"op": "if", "condition": {"greater_equal": [{"var": "ca_march"}, {"int": 10}]}, "then": [
+      {"op": "assign", "variable": "ca_month", "value": {"subtract": [{"var": "ca_march"}, {"int": 9}]}},
+      {"op": "assign", "variable": "ca_year", "value": {"add": [{"var": "ca_year"}, {"int": 1}]}}]},
+    {"op": "return", "value": {"add": [{"add": [{"multiply": [{"var": "ca_year"}, {"int": 10000}]}, {"multiply": [{"var": "ca_month"}, {"int": 100}]}]}, {"var": "ca_day"}]}}]},
+
+  {"op": "function", "as": "date_of_parts", "result_type": 1, "arguments": [{"as": "dp_year", "type": 1, "intention": "Year."}, {"as": "dp_month", "type": 1, "intention": "Month."}, {"as": "dp_day", "type": 1, "intention": "Day."}], "intention": "Make a date; a day that does not exist raises numeric_range.", "result_intention": "Days since 1970-01-01.", "body": [
+    {"op": "require", "condition": {"call": "is_calendar_day", "args": [{"arg": "dp_year"}, {"arg": "dp_month"}, {"arg": "dp_day"}]}, "exception": 18},
+    {"op": "return", "value": {"call": "day_number", "args": [{"arg": "dp_year"}, {"arg": "dp_month"}, {"arg": "dp_day"}]}}]},
+
+  {"op": "function", "as": "year_of", "result_type": 1, "arguments": [{"as": "yo_date", "type": 1, "intention": "A date."}], "intention": "Read the year of a date.", "result_intention": "Year.", "body": [
+    {"op": "return", "value": {"divide": [{"call": "calendar", "args": [{"arg": "yo_date"}]}, {"int": 10000}]}}]},
+
+  {"op": "function", "as": "month_of", "result_type": 1, "arguments": [{"as": "mo_date", "type": 1, "intention": "A date."}], "intention": "Read the month of a date.", "result_intention": "1 to 12.", "body": [
+    {"op": "return", "value": {"remainder": [{"divide": [{"call": "calendar", "args": [{"arg": "mo_date"}]}, {"int": 100}]}, {"int": 100}]}}]},
+
+  {"op": "function", "as": "day_of", "result_type": 1, "arguments": [{"as": "do_date", "type": 1, "intention": "A date."}], "intention": "Read the day of the month of a date.", "result_intention": "1 to 31.", "body": [
+    {"op": "return", "value": {"remainder": [{"call": "calendar", "args": [{"arg": "do_date"}]}, {"int": 100}]}}]},
+
+  {"op": "function", "as": "weekday_of", "result_type": 1, "arguments": [{"as": "wd_date", "type": 1, "intention": "A date."}], "intention": "Read the day of the week of a date.", "result_intention": "1 Monday to 7 Sunday.", "body": [
+    {"op": "local", "as": "wd_rest", "type": 1, "initial": {"remainder": [{"add": [{"arg": "wd_date"}, {"int": 3}]}, {"int": 7}]}, "intention": "1970-01-01 was a Thursday."},
+    {"op": "if", "condition": {"less": [{"var": "wd_rest"}, {"int": 0}]}, "then": [
+      {"op": "assign", "variable": "wd_rest", "value": {"add": [{"var": "wd_rest"}, {"int": 7}]}}]},
+    {"op": "return", "value": {"add": [{"var": "wd_rest"}, {"int": 1}]}}]},
+
+  {"op": "function", "as": "add_months", "result_type": 1, "arguments": [{"as": "am_date", "type": 1, "intention": "A date."}, {"as": "am_months", "type": 1, "intention": "Months to add, possibly negative."}], "intention": "Move a date by months, keeping the day or the last day of a shorter month.", "result_intention": "The new date.", "body": [
+    {"op": "local", "as": "am_parts", "type": 1, "initial": {"call": "calendar", "args": [{"arg": "am_date"}]}, "intention": "Calendar parts."},
+    {"op": "local", "as": "am_total", "type": 1, "initial": {"add": [{"add": [{"multiply": [{"divide": [{"var": "am_parts"}, {"int": 10000}]}, {"int": 12}]}, {"subtract": [{"remainder": [{"divide": [{"var": "am_parts"}, {"int": 100}]}, {"int": 100}]}, {"int": 1}]}]}, {"arg": "am_months"}]}, "intention": "Months since year 0."},
+    {"op": "require", "condition": {"greater_equal": [{"var": "am_total"}, {"int": 12}]}, "exception": 18},
+    {"op": "local", "as": "am_year", "type": 1, "initial": {"divide": [{"var": "am_total"}, {"int": 12}]}, "intention": "New year."},
+    {"op": "local", "as": "am_month", "type": 1, "initial": {"add": [{"remainder": [{"var": "am_total"}, {"int": 12}]}, {"int": 1}]}, "intention": "New month."},
+    {"op": "local", "as": "am_day", "type": 1, "initial": {"remainder": [{"var": "am_parts"}, {"int": 100}]}, "intention": "Day kept."},
+    {"op": "local", "as": "am_last", "type": 1, "initial": {"call": "month_length", "args": [{"var": "am_year"}, {"var": "am_month"}]}, "intention": "Last day of the new month."},
+    {"op": "if", "condition": {"greater": [{"var": "am_day"}, {"var": "am_last"}]}, "then": [
+      {"op": "assign", "variable": "am_day", "value": {"var": "am_last"}}]},
+    {"op": "return", "value": {"call": "date_of_parts", "args": [{"var": "am_year"}, {"var": "am_month"}, {"var": "am_day"}]}}]},
+
+  {"op": "function", "as": "read_date", "result_type": 1, "arguments": [{"as": "rd_text", "type": 5, "intention": "A text."}], "intention": "Read YYYY-MM-DD at the start of a text.", "result_intention": "The date, or the mark of bad text.", "body": [
+    {"op": "local", "as": "rd_year", "type": 1, "initial": {"call": "digits", "args": [{"arg": "rd_text"}, {"int": 0}, {"int": 4}]}, "intention": "Year."},
+    {"op": "local", "as": "rd_month", "type": 1, "initial": {"call": "digits", "args": [{"arg": "rd_text"}, {"int": 5}, {"int": 2}]}, "intention": "Month."},
+    {"op": "local", "as": "rd_day", "type": 1, "initial": {"call": "digits", "args": [{"arg": "rd_text"}, {"int": 8}, {"int": 2}]}, "intention": "Day."},
+    {"op": "if", "condition": {"or": [{"not_equal": [{"call": "letter", "args": [{"arg": "rd_text"}, {"int": 4}]}, {"int": 45}]}, {"not_equal": [{"call": "letter", "args": [{"arg": "rd_text"}, {"int": 7}]}, {"int": 45}]}]}, "then": [
+      {"op": "return", "value": {"call": "bad", "args": []}}]},
+    {"op": "if", "condition": {"not": {"call": "is_calendar_day", "args": [{"var": "rd_year"}, {"var": "rd_month"}, {"var": "rd_day"}]}}, "then": [
+      {"op": "return", "value": {"call": "bad", "args": []}}]},
+    {"op": "return", "value": {"call": "day_number", "args": [{"var": "rd_year"}, {"var": "rd_month"}, {"var": "rd_day"}]}}]},
+
+  {"op": "function", "as": "read_clock", "result_type": 1, "arguments": [{"as": "rc_text", "type": 5, "intention": "A text."}, {"as": "rc_from", "type": 1, "intention": "First byte of the time."}, {"as": "rc_end", "type": 1, "intention": "Byte after the time."}], "intention": "Read HH:MM, HH:MM:SS or HH:MM:SS with up to six decimals.", "result_intention": "Microseconds after midnight, or the mark of bad text.", "body": [
+    {"op": "local", "as": "rc_length", "type": 1, "initial": {"subtract": [{"arg": "rc_end"}, {"arg": "rc_from"}]}, "intention": "Bytes of the time."},
+    {"op": "local", "as": "rc_hour", "type": 1, "initial": {"call": "digits", "args": [{"arg": "rc_text"}, {"arg": "rc_from"}, {"int": 2}]}, "intention": "Hour."},
+    {"op": "local", "as": "rc_minute", "type": 1, "initial": {"call": "digits", "args": [{"arg": "rc_text"}, {"add": [{"arg": "rc_from"}, {"int": 3}]}, {"int": 2}]}, "intention": "Minute."},
+    {"op": "local", "as": "rc_second", "type": 1, "initial": {"int": 0}, "intention": "Second."},
+    {"op": "local", "as": "rc_micros", "type": 1, "initial": {"int": 0}, "intention": "Microsecond."},
+    {"op": "local", "as": "rc_ok", "type": 1, "initial": {"equal": [{"call": "letter", "args": [{"arg": "rc_text"}, {"add": [{"arg": "rc_from"}, {"int": 2}]}]}, {"int": 58}]}, "intention": "Whether the text is a time so far."},
+    {"op": "if", "condition": {"not_equal": [{"var": "rc_length"}, {"int": 5}]}, "then": [
+      {"op": "assign", "variable": "rc_second", "value": {"call": "digits", "args": [{"arg": "rc_text"}, {"add": [{"arg": "rc_from"}, {"int": 6}]}, {"int": 2}]}},
+      {"op": "if", "condition": {"or": [{"less": [{"var": "rc_length"}, {"int": 8}]}, {"not_equal": [{"call": "letter", "args": [{"arg": "rc_text"}, {"add": [{"arg": "rc_from"}, {"int": 5}]}]}, {"int": 58}]}]}, "then": [
+        {"op": "assign", "variable": "rc_ok", "value": {"int": 0}}]},
+      {"op": "if", "condition": {"greater": [{"var": "rc_length"}, {"int": 8}]}, "then": [
+        {"op": "local", "as": "rc_places", "type": 1, "initial": {"subtract": [{"var": "rc_length"}, {"int": 9}]}, "intention": "Decimals."},
+        {"op": "if", "condition": {"or": [{"or": [{"less": [{"var": "rc_places"}, {"int": 1}]}, {"greater": [{"var": "rc_places"}, {"int": 6}]}]}, {"not_equal": [{"call": "letter", "args": [{"arg": "rc_text"}, {"add": [{"arg": "rc_from"}, {"int": 8}]}]}, {"int": 46}]}]}, "then": [
+          {"op": "return", "value": {"call": "bad", "args": []}}]},
+        {"op": "assign", "variable": "rc_micros", "value": {"call": "digits", "args": [{"arg": "rc_text"}, {"add": [{"arg": "rc_from"}, {"int": 9}]}, {"var": "rc_places"}]}},
+        {"op": "if", "condition": {"less": [{"var": "rc_micros"}, {"int": 0}]}, "then": [
+          {"op": "return", "value": {"call": "bad", "args": []}}]},
+        {"op": "while", "condition": {"less": [{"var": "rc_places"}, {"int": 6}]}, "body": [
+          {"op": "assign", "variable": "rc_micros", "value": {"multiply": [{"var": "rc_micros"}, {"int": 10}]}},
+          {"op": "assign", "variable": "rc_places", "value": {"add": [{"var": "rc_places"}, {"int": 1}]}}]}]}]},
+    {"op": "if", "condition": {"or": [{"not": {"var": "rc_ok"}}, {"or": [{"less": [{"var": "rc_hour"}, {"int": 0}]}, {"greater": [{"var": "rc_hour"}, {"int": 23}]}]}]}, "then": [
+      {"op": "return", "value": {"call": "bad", "args": []}}]},
+    {"op": "if", "condition": {"or": [{"or": [{"less": [{"var": "rc_minute"}, {"int": 0}]}, {"greater": [{"var": "rc_minute"}, {"int": 59}]}]}, {"or": [{"less": [{"var": "rc_second"}, {"int": 0}]}, {"greater": [{"var": "rc_second"}, {"int": 59}]}]}]}, "then": [
+      {"op": "return", "value": {"call": "bad", "args": []}}]},
+    {"op": "return", "value": {"add": [{"multiply": [{"add": [{"add": [{"multiply": [{"var": "rc_hour"}, {"int": 3600}]}, {"multiply": [{"var": "rc_minute"}, {"int": 60}]}]}, {"var": "rc_second"}]}, {"int": 1000000}]}, {"var": "rc_micros"}]}}]},
+
+  {"op": "function", "as": "read_datetime", "result_type": 1, "arguments": [{"as": "rt_text", "type": 5, "intention": "A text."}, {"as": "rt_end", "type": 1, "intention": "Byte after the date and time."}], "intention": "Read a date and a time separated by T or a space.", "result_intention": "The datetime, or the mark of bad text.", "body": [
+    {"op": "local", "as": "rt_date", "type": 1, "initial": {"call": "read_date", "args": [{"arg": "rt_text"}]}, "intention": "Date."},
+    {"op": "local", "as": "rt_between", "type": 1, "initial": {"call": "letter", "args": [{"arg": "rt_text"}, {"int": 10}]}, "intention": "Separator."},
+    {"op": "if", "condition": {"or": [{"equal": [{"var": "rt_date"}, {"call": "bad", "args": []}]}, {"and": [{"not_equal": [{"var": "rt_between"}, {"int": 84}]}, {"not_equal": [{"var": "rt_between"}, {"int": 32}]}]}]}, "then": [
+      {"op": "return", "value": {"call": "bad", "args": []}}]},
+    {"op": "local", "as": "rt_clock", "type": 1, "initial": {"call": "read_clock", "args": [{"arg": "rt_text"}, {"int": 11}, {"arg": "rt_end"}]}, "intention": "Time of day."},
+    {"op": "if", "condition": {"equal": [{"var": "rt_clock"}, {"call": "bad", "args": []}]}, "then": [
+      {"op": "return", "value": {"call": "bad", "args": []}}]},
+    {"op": "return", "value": {"add": [{"multiply": [{"var": "rt_date"}, {"int": 86400000000}]}, {"var": "rt_clock"}]}}]},
+
+  {"op": "function", "as": "read_timestamp", "result_type": 1, "arguments": [{"as": "rs_text", "type": 5, "intention": "A text."}], "intention": "Read a date and time followed by Z or an offset such as +02:00.", "result_intention": "The timestamp, or the mark of bad text.", "body": [
+    {"op": "local", "as": "rs_end", "type": 1, "initial": {"subtract": [{"call": "size", "args": [{"arg": "rs_text"}]}, {"int": 1}]}, "intention": "Where the zone starts."},
+    {"op": "local", "as": "rs_offset", "type": 1, "initial": {"int": 0}, "intention": "Offset in minutes."},
+    {"op": "if", "condition": {"less": [{"var": "rs_end"}, {"int": 10}]}, "then": [
+      {"op": "return", "value": {"call": "bad", "args": []}}]},
+    {"op": "if", "condition": {"not_equal": [{"call": "letter", "args": [{"arg": "rs_text"}, {"var": "rs_end"}]}, {"int": 90}]}, "then": [
+      {"op": "assign", "variable": "rs_end", "value": {"subtract": [{"var": "rs_end"}, {"int": 5}]}},
+      {"op": "local", "as": "rs_sign", "type": 1, "initial": {"call": "letter", "args": [{"arg": "rs_text"}, {"var": "rs_end"}]}, "intention": "Sign."},
+      {"op": "local", "as": "rs_hours", "type": 1, "initial": {"call": "digits", "args": [{"arg": "rs_text"}, {"add": [{"var": "rs_end"}, {"int": 1}]}, {"int": 2}]}, "intention": "Hours of the offset."},
+      {"op": "local", "as": "rs_minutes", "type": 1, "initial": {"call": "digits", "args": [{"arg": "rs_text"}, {"add": [{"var": "rs_end"}, {"int": 4}]}, {"int": 2}]}, "intention": "Minutes of the offset."},
+      {"op": "if", "condition": {"or": [{"and": [{"not_equal": [{"var": "rs_sign"}, {"int": 43}]}, {"not_equal": [{"var": "rs_sign"}, {"int": 45}]}]}, {"not_equal": [{"call": "letter", "args": [{"arg": "rs_text"}, {"add": [{"var": "rs_end"}, {"int": 3}]}]}, {"int": 58}]}]}, "then": [
+        {"op": "return", "value": {"call": "bad", "args": []}}]},
+      {"op": "if", "condition": {"or": [{"or": [{"less": [{"var": "rs_hours"}, {"int": 0}]}, {"greater": [{"var": "rs_hours"}, {"int": 23}]}]}, {"or": [{"less": [{"var": "rs_minutes"}, {"int": 0}]}, {"greater": [{"var": "rs_minutes"}, {"int": 59}]}]}]}, "then": [
+        {"op": "return", "value": {"call": "bad", "args": []}}]},
+      {"op": "assign", "variable": "rs_offset", "value": {"add": [{"multiply": [{"var": "rs_hours"}, {"int": 60}]}, {"var": "rs_minutes"}]}},
+      {"op": "if", "condition": {"equal": [{"var": "rs_sign"}, {"int": 45}]}, "then": [
+        {"op": "assign", "variable": "rs_offset", "value": {"negate": {"var": "rs_offset"}}}]}]},
+    {"op": "local", "as": "rs_local", "type": 1, "initial": {"call": "read_datetime", "args": [{"arg": "rs_text"}, {"var": "rs_end"}]}, "intention": "Date and time."},
+    {"op": "if", "condition": {"equal": [{"var": "rs_local"}, {"call": "bad", "args": []}]}, "then": [
+      {"op": "return", "value": {"call": "bad", "args": []}}]},
+    {"op": "return", "value": {"subtract": [{"var": "rs_local"}, {"multiply": [{"var": "rs_offset"}, {"int": 60000000}]}]}}]},
+
+  {"op": "function", "as": "parse_date", "result_type": 1, "arguments": [{"as": "pd_text", "type": 5, "intention": "YYYY-MM-DD."}], "intention": "Read a date; other text raises numeric_range.", "result_intention": "The date.", "body": [
+    {"op": "local", "as": "pd_value", "type": 1, "initial": {"call": "read_date", "args": [{"arg": "pd_text"}]}, "intention": "Value read."},
+    {"op": "require", "condition": {"and": [{"equal": [{"call": "size", "args": [{"arg": "pd_text"}]}, {"int": 10}]}, {"not_equal": [{"var": "pd_value"}, {"call": "bad", "args": []}]}]}, "exception": 18},
+    {"op": "return", "value": {"var": "pd_value"}}]},
+
+  {"op": "function", "as": "format_date", "result_type": 5, "arguments": [{"as": "fd_date", "type": 1, "intention": "A date."}], "intention": "Write a date as YYYY-MM-DD.", "result_intention": "The text.", "body": [
+    {"op": "local", "as": "fd_parts", "type": 1, "initial": {"call": "calendar", "args": [{"arg": "fd_date"}]}, "intention": "Calendar parts."},
+    {"op": "local", "as": "fd_result", "type": 5, "initial": {"call": "glue", "args": [{"call": "padded", "args": [{"divide": [{"var": "fd_parts"}, {"int": 10000}]}, {"int": 4}]}, {"text": "-"}]}, "intention": "Text."},
+    {"op": "assign", "variable": "fd_result", "value": {"call": "glue", "args": [{"var": "fd_result"}, {"call": "padded", "args": [{"remainder": [{"divide": [{"var": "fd_parts"}, {"int": 100}]}, {"int": 100}]}, {"int": 2}]}]}},
+    {"op": "assign", "variable": "fd_result", "value": {"call": "glue", "args": [{"var": "fd_result"}, {"text": "-"}]}},
+    {"op": "return", "value": {"call": "glue", "args": [{"var": "fd_result"}, {"call": "padded", "args": [{"remainder": [{"var": "fd_parts"}, {"int": 100}]}, {"int": 2}]}]}}]},
+
+  {"op": "function", "as": "date_of", "result_type": 1, "arguments": [{"as": "df_time", "type": 1, "intention": "A datetime or timestamp."}], "intention": "Take the date of a datetime, or the UTC date of a timestamp.", "result_intention": "The date.", "body": [
+    {"op": "local", "as": "df_days", "type": 1, "initial": {"divide": [{"arg": "df_time"}, {"int": 86400000000}]}, "intention": "Days, rounded toward zero."},
+    {"op": "if", "condition": {"less": [{"remainder": [{"arg": "df_time"}, {"int": 86400000000}]}, {"int": 0}]}, "then": [
+      {"op": "assign", "variable": "df_days", "value": {"subtract": [{"var": "df_days"}, {"int": 1}]}}]},
+    {"op": "return", "value": {"var": "df_days"}}]},
+
+  {"op": "function", "as": "time_of", "result_type": 1, "arguments": [{"as": "tf_time", "type": 1, "intention": "A datetime or timestamp."}], "intention": "Take the time of day.", "result_intention": "Microseconds after midnight.", "body": [
+    {"op": "return", "value": {"subtract": [{"arg": "tf_time"}, {"multiply": [{"call": "date_of", "args": [{"arg": "tf_time"}]}, {"int": 86400000000}]}]}}]},
+
+  {"op": "function", "as": "datetime_of_parts", "result_type": 1, "arguments": [{"as": "tp_date", "type": 1, "intention": "A date."}, {"as": "tp_hour", "type": 1, "intention": "0 to 23."}, {"as": "tp_minute", "type": 1, "intention": "0 to 59."}, {"as": "tp_second", "type": 1, "intention": "0 to 59."}, {"as": "tp_micros", "type": 1, "intention": "0 to 999999."}], "intention": "Make a datetime; a part out of range raises numeric_range.", "result_intention": "Microseconds on a calendar with no time zone.", "body": [
+    {"op": "require", "condition": {"and": [{"greater_equal": [{"arg": "tp_date"}, {"int": -719162}]}, {"less_equal": [{"arg": "tp_date"}, {"int": 2932896}]}]}, "exception": 18},
+    {"op": "require", "condition": {"and": [{"greater_equal": [{"arg": "tp_hour"}, {"int": 0}]}, {"less_equal": [{"arg": "tp_hour"}, {"int": 23}]}]}, "exception": 18},
+    {"op": "require", "condition": {"and": [{"greater_equal": [{"arg": "tp_minute"}, {"int": 0}]}, {"less_equal": [{"arg": "tp_minute"}, {"int": 59}]}]}, "exception": 18},
+    {"op": "require", "condition": {"and": [{"greater_equal": [{"arg": "tp_second"}, {"int": 0}]}, {"less_equal": [{"arg": "tp_second"}, {"int": 59}]}]}, "exception": 18},
+    {"op": "require", "condition": {"and": [{"greater_equal": [{"arg": "tp_micros"}, {"int": 0}]}, {"less_equal": [{"arg": "tp_micros"}, {"int": 999999}]}]}, "exception": 18},
+    {"op": "local", "as": "tp_seconds", "type": 1, "initial": {"add": [{"add": [{"multiply": [{"arg": "tp_hour"}, {"int": 3600}]}, {"multiply": [{"arg": "tp_minute"}, {"int": 60}]}]}, {"arg": "tp_second"}]}, "intention": "Seconds after midnight."},
+    {"op": "return", "value": {"add": [{"add": [{"multiply": [{"arg": "tp_date"}, {"int": 86400000000}]}, {"multiply": [{"var": "tp_seconds"}, {"int": 1000000}]}]}, {"arg": "tp_micros"}]}}]},
+
+  {"op": "function", "as": "parse_datetime", "result_type": 1, "arguments": [{"as": "pt_text", "type": 5, "intention": "YYYY-MM-DD HH:MM[:SS[.ffffff]], or with T."}], "intention": "Read a date and time without a zone; other text raises numeric_range.", "result_intention": "The datetime.", "body": [
+    {"op": "local", "as": "pt_value", "type": 1, "initial": {"call": "read_datetime", "args": [{"arg": "pt_text"}, {"call": "size", "args": [{"arg": "pt_text"}]}]}, "intention": "Value read."},
+    {"op": "require", "condition": {"not_equal": [{"var": "pt_value"}, {"call": "bad", "args": []}]}, "exception": 18},
+    {"op": "return", "value": {"var": "pt_value"}}]},
+
+  {"op": "function", "as": "format_datetime", "result_type": 5, "arguments": [{"as": "ft_time", "type": 1, "intention": "A datetime."}], "intention": "Write a datetime as YYYY-MM-DDTHH:MM:SS, with six decimals when the microseconds are not zero.", "result_intention": "The text.", "body": [
+    {"op": "local", "as": "ft_clock", "type": 1, "initial": {"call": "time_of", "args": [{"arg": "ft_time"}]}, "intention": "Microseconds after midnight."},
+    {"op": "local", "as": "ft_seconds", "type": 1, "initial": {"divide": [{"var": "ft_clock"}, {"int": 1000000}]}, "intention": "Seconds after midnight."},
+    {"op": "local", "as": "ft_result", "type": 5, "initial": {"call": "glue", "args": [{"call": "format_date", "args": [{"call": "date_of", "args": [{"arg": "ft_time"}]}]}, {"text": "T"}]}, "intention": "Text."},
+    {"op": "assign", "variable": "ft_result", "value": {"call": "glue", "args": [{"var": "ft_result"}, {"call": "padded", "args": [{"divide": [{"var": "ft_seconds"}, {"int": 3600}]}, {"int": 2}]}]}},
+    {"op": "assign", "variable": "ft_result", "value": {"call": "glue", "args": [{"var": "ft_result"}, {"text": ":"}]}},
+    {"op": "assign", "variable": "ft_result", "value": {"call": "glue", "args": [{"var": "ft_result"}, {"call": "padded", "args": [{"remainder": [{"divide": [{"var": "ft_seconds"}, {"int": 60}]}, {"int": 60}]}, {"int": 2}]}]}},
+    {"op": "assign", "variable": "ft_result", "value": {"call": "glue", "args": [{"var": "ft_result"}, {"text": ":"}]}},
+    {"op": "assign", "variable": "ft_result", "value": {"call": "glue", "args": [{"var": "ft_result"}, {"call": "padded", "args": [{"remainder": [{"var": "ft_seconds"}, {"int": 60}]}, {"int": 2}]}]}},
+    {"op": "if", "condition": {"not_equal": [{"remainder": [{"var": "ft_clock"}, {"int": 1000000}]}, {"int": 0}]}, "then": [
+      {"op": "assign", "variable": "ft_result", "value": {"call": "glue", "args": [{"var": "ft_result"}, {"text": "."}]}},
+      {"op": "assign", "variable": "ft_result", "value": {"call": "glue", "args": [{"var": "ft_result"}, {"call": "padded", "args": [{"remainder": [{"var": "ft_clock"}, {"int": 1000000}]}, {"int": 6}]}]}}]},
+    {"op": "return", "value": {"var": "ft_result"}}]},
+
+  {"op": "function", "as": "parse_timestamp", "result_type": 1, "arguments": [{"as": "ps_text", "type": 5, "intention": "A date and time followed by Z or +HH:MM."}], "intention": "Read an instant; text without a zone raises numeric_range.", "result_intention": "Microseconds since 1970-01-01 UTC.", "body": [
+    {"op": "local", "as": "ps_value", "type": 1, "initial": {"call": "read_timestamp", "args": [{"arg": "ps_text"}]}, "intention": "Value read."},
+    {"op": "require", "condition": {"not_equal": [{"var": "ps_value"}, {"call": "bad", "args": []}]}, "exception": 18},
+    {"op": "return", "value": {"var": "ps_value"}}]},
+
+  {"op": "function", "as": "format_timestamp", "result_type": 5, "arguments": [{"as": "fs_time", "type": 1, "intention": "A timestamp."}, {"as": "fs_offset", "type": 1, "intention": "Offset from UTC in minutes, such as 120."}], "intention": "Write an instant as seen at an offset from UTC.", "result_intention": "The text, ending in Z or +HH:MM.", "body": [
+    {"op": "require", "condition": {"and": [{"greater_equal": [{"arg": "fs_offset"}, {"int": -1439}]}, {"less_equal": [{"arg": "fs_offset"}, {"int": 1439}]}]}, "exception": 18},
+    {"op": "local", "as": "fs_result", "type": 5, "initial": {"call": "format_datetime", "args": [{"add": [{"arg": "fs_time"}, {"multiply": [{"arg": "fs_offset"}, {"int": 60000000}]}]}]}, "intention": "Local date and time."},
+    {"op": "if", "condition": {"equal": [{"arg": "fs_offset"}, {"int": 0}]}, "then": [
+      {"op": "return", "value": {"call": "glue", "args": [{"var": "fs_result"}, {"text": "Z"}]}}]},
+    {"op": "local", "as": "fs_minutes", "type": 1, "initial": {"absolute": {"arg": "fs_offset"}}, "intention": "Size of the offset."},
+    {"op": "local", "as": "fs_sign", "type": 5, "initial": {"text": "+"}, "intention": "Sign."},
+    {"op": "if", "condition": {"less": [{"arg": "fs_offset"}, {"int": 0}]}, "then": [
+      {"op": "assign", "variable": "fs_sign", "value": {"text": "-"}}]},
+    {"op": "assign", "variable": "fs_result", "value": {"call": "glue", "args": [{"var": "fs_result"}, {"var": "fs_sign"}]}},
+    {"op": "assign", "variable": "fs_result", "value": {"call": "glue", "args": [{"var": "fs_result"}, {"call": "padded", "args": [{"divide": [{"var": "fs_minutes"}, {"int": 60}]}, {"int": 2}]}]}},
+    {"op": "assign", "variable": "fs_result", "value": {"call": "glue", "args": [{"var": "fs_result"}, {"text": ":"}]}},
+    {"op": "return", "value": {"call": "glue", "args": [{"var": "fs_result"}, {"call": "padded", "args": [{"remainder": [{"var": "fs_minutes"}, {"int": 60}]}, {"int": 2}]}]}}]},
+
+  {"op": "c_call", "as": "seconds_now", "type": 1, "intention": "Seconds since 1970-01-01 UTC.", "args": [{"text": "time.h"}, {"text": ""}, {"text": "time"}, {"text": "value"}, {"text": "const:NULL"}]},
+  {"op": "function", "as": "now", "result_type": 1, "arguments": [], "intention": "Read the clock of the system, to the second.", "result_intention": "The current timestamp.", "body": [
+    {"op": "return", "value": {"multiply": ["seconds_now", {"int": 1000000}]}}]},
+
+  {"op": "function", "as": "kind_of", "result_type": 1, "arguments": [{"as": "ko_text", "type": 5, "intention": "A text."}], "intention": "Tell what a text holds.", "result_intention": "1 date, 2 datetime, 3 timestamp, 0 none of them.", "body": [
+    {"op": "if", "condition": {"and": [{"equal": [{"call": "size", "args": [{"arg": "ko_text"}]}, {"int": 10}]}, {"not_equal": [{"call": "read_date", "args": [{"arg": "ko_text"}]}, {"call": "bad", "args": []}]}]}, "then": [
+      {"op": "return", "value": {"int": 1}}]},
+    {"op": "if", "condition": {"not_equal": [{"call": "read_datetime", "args": [{"arg": "ko_text"}, {"call": "size", "args": [{"arg": "ko_text"}]}]}, {"call": "bad", "args": []}]}, "then": [
+      {"op": "return", "value": {"int": 2}}]},
+    {"op": "if", "condition": {"not_equal": [{"call": "read_timestamp", "args": [{"arg": "ko_text"}]}, {"call": "bad", "args": []}]}, "then": [
+      {"op": "return", "value": {"int": 3}}]},
+    {"op": "return", "value": {"int": 0}}]},
+
+  {"op": "export", "node": "date_of_parts", "external_id": 1},
+  {"op": "export", "node": "year_of", "external_id": 2},
+  {"op": "export", "node": "month_of", "external_id": 3},
+  {"op": "export", "node": "day_of", "external_id": 4},
+  {"op": "export", "node": "weekday_of", "external_id": 5},
+  {"op": "export", "node": "add_months", "external_id": 6},
+  {"op": "export", "node": "parse_date", "external_id": 7},
+  {"op": "export", "node": "format_date", "external_id": 8},
+  {"op": "export", "node": "datetime_of_parts", "external_id": 9},
+  {"op": "export", "node": "date_of", "external_id": 10},
+  {"op": "export", "node": "time_of", "external_id": 11},
+  {"op": "export", "node": "parse_datetime", "external_id": 12},
+  {"op": "export", "node": "format_datetime", "external_id": 13},
+  {"op": "export", "node": "parse_timestamp", "external_id": 14},
+  {"op": "export", "node": "format_timestamp", "external_id": 15},
+  {"op": "export", "node": "now", "external_id": 16},
+  {"op": "export", "node": "kind_of", "external_id": 17}
+ ]}
