@@ -40,13 +40,21 @@ error, and a shift count outside 0-63 raises `numeric_range`.
 ## Read a program
 
 ```text
+gubid outline PROGRAM                       # types, imports and function signatures
+gubid find PROGRAM "total price"            # intentions and texts that mention something
+gubid uses PROGRAM f1000027                 # where a function, type, field or variable is used
 gubid functions PROGRAM                     # one line per function
 gubid function-show PROGRAM                 # all exports and what they call
 gubid function-show PROGRAM --export 3      # one export
-gubid function-show PROGRAM 1000027 --ids   # one function with every node ID
+gubid function-show PROGRAM f1000027 --ids  # one function with every node ID
 gubid inspect PROGRAM 1000027               # one node: its value and edges, with edge IDs
 gubid check PROGRAM                         # verify the whole database
 ```
+
+A program stores no names, so start with `find` (words of an intention) or
+`outline`, then show only the functions you need. `outline` also gives each
+record type with its fields and the functions that call each function. `uses`
+takes `f`, `type`, `p`, `v` and field node numbers, and `Lnn:n` for an import.
 
 In the output, `fN` is function node `N`, `pN` the parameter definition `N`,
 `vN` the variable `N`, `L5:3` an imported library function, and `[N]` the node
@@ -517,7 +525,7 @@ gubid function-show PROGRAM 1000027 > f.gub
 gubid text-apply PROGRAM f.gub
 ```
 
-A header `fN` (or `replace fN`) is followed by the parameters, the result and the
+A header `fN` (`fn fN` and `replace fN` mean the same) is followed by the parameters, the result and the
 new body; existing nodes are named `fN`, `pN`, `vN`, `typeN` and `L7212:1`, and
 imported operations keep the `Lnn:n` form unless the file declares a `std` name.
 The function keeps its ID and callers. Its body is replaced, so statements and
@@ -525,6 +533,16 @@ variables get new IDs; inner functions that read its variables are rewritten
 with it. `delete fN` removes a function that nothing else calls (delete its inner
 functions too if they read variables the new code drops). A function with owned
 lists shows them as `scope:` and `cleanup:` blocks, which change the same way.
+
+To add fields to a record, declare it again with its old fields followed by the
+new ones, and include every function that makes one with `new typeN`:
+
+```text
+type type1000012 = record  # A point.
+    x: int64  # Across.
+    y: int64  # Down.
+    z: int64  # Height.
+```
 
 To read a whole program as text, render it:
 

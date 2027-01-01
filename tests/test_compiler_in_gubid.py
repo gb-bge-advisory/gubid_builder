@@ -1171,7 +1171,7 @@ class CompilerInGubidTests(unittest.TestCase):
             done = subprocess.run([program, "function-show", "app", "main"], cwd=directory,
                                   capture_output=True, text=True)
             self.assertEqual((done.returncode, done.stderr.split(",")[0]),
-                             (2, "Error: NODE must be a node number"))
+                             (2, "Error: NODE must be a node number or a name such as f12"))
             # Child type by name, a type the program never names by its parent, and a normal call.
             self.assertEqual(subprocess.run([str(Path(directory, executable))], capture_output=True,
                                             text=True, check=True).stdout, "303\n")

@@ -145,6 +145,36 @@ class TextFormTests(unittest.TestCase):
         self.assertEqual(self.run_built(), "7")
         self.assertNotIn("# Double.", self.workspace.gubid("functions", "program").stdout)
 
+    def test_outline_find_and_uses(self):
+        self.text_apply(PROGRAM)
+        main, twice = self.function("Run."), self.function("Double.")
+        outline = self.workspace.gubid("outline", "program").stdout
+        self.assertIn(f"{twice}  # Double.", outline)
+        self.assertIn(f"entry {main}", outline)
+        self.assertIn("# Adder.", self.workspace.gubid("find", "program", "adder").stdout)
+        self.assertIn(main, self.workspace.gubid("uses", "program", "L84:3").stdout)
+        self.assertEqual(self.workspace.gubid("function-show", "program", twice).stdout,
+                         self.shown(twice))
+
+    def test_replace_function_and_add_record_field(self):
+        self.text_apply("program\nstd say = 84:3\nstd show = 84:6 (\"Number.\") -> \"Text.\"\n"
+                        "type point = record  # A point.\n    x: int64  # Across.\n\n"
+                        "fn main  # Run.\n    out int64  # Status.\n"
+                        "    let p: point = new point(3)  # Origin.\n"
+                        "    say(show(p.x))\n    return 0\n\nentry main\n")
+        main = self.function("Run.")
+        listing = self.workspace.gubid("outline", "program").stdout
+        name = listing.split()[1]
+        extended = (f"type {name} = record  # A point.\n    x: int64  # Across.\n"
+                    "    y: int64  # Down.\n")
+        failed = self.text_apply(extended, check=False)
+        self.assertIn(f"{main} makes a {name}", failed.stderr)
+        self.text_apply(extended + f"\nfn {main}  # Run.\n    out int64  # Status.\n"
+                        f"    let p: {name} = new {name}(3, 4)  # Origin.\n"
+                        "    L84:3(L84:6(add(p.x, p.y)))\n    return 0\n")
+        self.assertEqual(self.run_built(), "7")
+        self.assertEqual(self.workspace.gubid("functions", "program").stdout.count("# Run."), 1)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -130,7 +130,8 @@ shared or static GUBID libraries. Registry versions and exact grammar:
 
 ## Authoring libraries
 
-Follow the size rules in `Human-AI/CodingInGubid.md`. `gubid text-render`
+Read a database with `gubid find`, `gubid outline` and `gubid uses`, then
+`gubid function-show` only what you need. Follow the size rules in `Human-AI/CodingInGubid.md`. `gubid text-render`
 writes a whole program as text (to read or review it). The libraries and
 programs in `libraries/` and `applications/` are committed as that `.gub` text:
 build a database with `gubid store-init` and `gubid text-apply`, change it with
