@@ -1,0 +1,83 @@
+{
+ "format": "gubid-graph-batch",
+ "version": 1,
+ "profile": "library",
+ "semantic": true,
+ "operations": [
+  {"op": "library_id", "value": 7215},
+  {"op": "ensure_builtins", "ids": [1, 5, 15, 128]},
+
+  {"op": "function", "as": "list", "result_type": 5, "intention": "List a folder: one name per line, folders first and ending with /, each group in byte order. A path that is not a folder raises other_io.", "result_intention": "Listing.", "arguments": [
+   {"as": "ls_path", "type": 5, "intention": "Folder."}
+  ], "body": [
+   {"op": "c_call", "as": "ls_scanned", "type": 1, "intention": "Read the folder.", "args": [{"text": "gubid_files.h"}, {"text": ""}, {"text": "gfiles_scan"}, {"text": "status"}, {"text": "text"}, {"arg": "ls_path"}]},
+   {"op": "local", "as": "ls_done", "type": 1, "initial": "ls_scanned", "intention": "Read."},
+   {"op": "c_call", "as": "ls_read", "type": 5, "intention": "The names.", "args": [{"text": "gubid_files.h"}, {"text": ""}, {"text": "gfiles_listing"}, {"text": "text"}]},
+   {"op": "return", "value": "ls_read"}
+  ]},
+
+  {"op": "function", "as": "kind", "result_type": 1, "intention": "Tell what a path names.", "result_intention": "0 nothing, 1 file, 2 folder, 3 something else.", "arguments": [
+   {"as": "kd_path", "type": 5, "intention": "Path."}
+  ], "body": [
+   {"op": "c_call", "as": "kd_read", "type": 1, "intention": "Ask the system.", "args": [{"text": "gubid_files.h"}, {"text": ""}, {"text": "gfiles_kind"}, {"text": "value"}, {"text": "text"}, {"arg": "kd_path"}]},
+   {"op": "return", "value": "kd_read"}
+  ]},
+
+  {"op": "function", "as": "size", "result_type": 1, "intention": "Bytes of a file.", "result_intention": "Bytes, or -1 when the path is not a file.", "arguments": [
+   {"as": "sz_path", "type": 5, "intention": "Path."}
+  ], "body": [
+   {"op": "c_call", "as": "sz_read", "type": 1, "intention": "Ask the system.", "args": [{"text": "gubid_files.h"}, {"text": ""}, {"text": "gfiles_size"}, {"text": "value"}, {"text": "text"}, {"arg": "sz_path"}]},
+   {"op": "return", "value": "sz_read"}
+  ]},
+
+  {"op": "function", "as": "make_folder", "result_type": 1, "intention": "Create a folder; its parent must exist and the path must not.", "result_intention": "0.", "arguments": [
+   {"as": "mk_path", "type": 5, "intention": "Folder."}
+  ], "body": [
+   {"op": "c_call", "as": "mk_done", "type": 1, "intention": "Create.", "args": [{"text": "gubid_files.h"}, {"text": ""}, {"text": "gfiles_make_folder"}, {"text": "status"}, {"text": "text"}, {"arg": "mk_path"}]},
+   {"op": "return", "value": "mk_done"}
+  ]},
+
+  {"op": "function", "as": "remove", "result_type": 1, "intention": "Remove a file or an empty folder.", "result_intention": "0.", "arguments": [
+   {"as": "rm_path", "type": 5, "intention": "Path."}
+  ], "body": [
+   {"op": "c_call", "as": "rm_done", "type": 1, "intention": "Remove.", "args": [{"text": "gubid_files.h"}, {"text": ""}, {"text": "gfiles_remove"}, {"text": "status"}, {"text": "text"}, {"arg": "rm_path"}]},
+   {"op": "return", "value": "rm_done"}
+  ]},
+
+  {"op": "function", "as": "rename", "result_type": 1, "intention": "Rename or move a file or folder; an existing destination is never replaced.", "result_intention": "0.", "arguments": [
+   {"as": "rn_from", "type": 5, "intention": "Old path."}, {"as": "rn_to", "type": 5, "intention": "New path."}
+  ], "body": [
+   {"op": "c_call", "as": "rn_done", "type": 1, "intention": "Rename.", "args": [{"text": "gubid_files.h"}, {"text": ""}, {"text": "gfiles_rename"}, {"text": "status"}, {"text": "text"}, {"arg": "rn_from"}, {"text": "text"}, {"arg": "rn_to"}]},
+   {"op": "return", "value": "rn_done"}
+  ]},
+
+  {"op": "function", "as": "current_folder", "result_type": 5, "intention": "The folder the program runs in, with / separators.", "result_intention": "Path.", "arguments": [], "body": [
+   {"op": "c_call", "as": "cur_read", "type": 5, "intention": "Ask the system.", "args": [{"text": "gubid_files.h"}, {"text": ""}, {"text": "gfiles_current"}, {"text": "text"}]},
+   {"op": "return", "value": "cur_read"}
+  ]},
+
+  {"op": "function", "as": "join", "result_type": 5, "intention": "The path of a name inside a folder; a rooted name stands for itself.", "result_intention": "Path.", "arguments": [
+   {"as": "jn_folder", "type": 5, "intention": "Folder."}, {"as": "jn_name", "type": 5, "intention": "Name."}
+  ], "body": [
+   {"op": "c_call", "as": "jn_made", "type": 5, "intention": "Put them together.", "args": [{"text": "gubid_files.h"}, {"text": ""}, {"text": "gfiles_join"}, {"text": "text"}, {"text": "text"}, {"arg": "jn_folder"}, {"text": "text"}, {"arg": "jn_name"}]},
+   {"op": "return", "value": "jn_made"}
+  ]},
+
+  {"op": "function", "as": "parent", "result_type": 5, "intention": "The folder holding a path; a root is its own parent and a bare name is in \".\".", "result_intention": "Path.", "arguments": [
+   {"as": "pa_path", "type": 5, "intention": "Path."}
+  ], "body": [
+   {"op": "c_call", "as": "pa_made", "type": 5, "intention": "Drop the last part.", "args": [{"text": "gubid_files.h"}, {"text": ""}, {"text": "gfiles_parent"}, {"text": "text"}, {"text": "text"}, {"arg": "pa_path"}]},
+   {"op": "return", "value": "pa_made"}
+  ]},
+
+  {"op": "export", "node": "list", "external_id": 1},
+  {"op": "export", "node": "kind", "external_id": 2},
+  {"op": "export", "node": "size", "external_id": 3},
+  {"op": "export", "node": "make_folder", "external_id": 4},
+  {"op": "export", "node": "remove", "external_id": 5},
+  {"op": "export", "node": "rename", "external_id": 6},
+  {"op": "export", "node": "current_folder", "external_id": 7},
+  {"op": "export", "node": "join", "external_id": 8},
+  {"op": "export", "node": "parent", "external_id": 9}
+ ]
+}

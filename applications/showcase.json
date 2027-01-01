@@ -46,6 +46,9 @@
   {"op": "library_function", "as": "add_slider", "manifest": "build/compiled-data/widgets.library.json", "external_id": 51, "parameter_types_as": [null, null, null, null, null, "action"]},
   {"op": "library_function", "as": "add_tabs", "manifest": "build/compiled-data/widgets.library.json", "external_id": 52, "parameter_types_as": [null, null, "action"]},
   {"op": "library_function", "as": "add_tab", "manifest": "build/compiled-data/widgets.library.json", "external_id": 53},
+  {"op": "library_function", "as": "file_dialog", "manifest": "build/compiled-data/picker.library.json", "external_id": 1, "parameter_types_as": [null, null, null, "action"]},
+  {"op": "library_function", "as": "show_folder", "manifest": "build/compiled-data/picker.library.json", "external_id": 2},
+  {"op": "library_function", "as": "chosen_path", "manifest": "build/compiled-data/picker.library.json", "external_id": 3},
   {"op": "library_function", "as": "chart", "manifest": "build/compiled-data/charts.library.json", "external_id": 1},
 
   {"op": "function", "as": "main", "body_as": "body", "return_as": "ghost", "return_argument_as": "returned", "result_type": 1, "arguments": [], "intention": "Show every widget of the toolkit, one page per family; with --shot PATH..., only save a picture of page 1, 2, ... to each path.", "result_intention": "Status.", "return_argument_intention": "Status."},
@@ -151,28 +154,36 @@
   {"op": "function_value", "as": "dismiss_value", "function": "dismiss", "type": "action"},
   {"op": "local", "as": "dismisser", "type": 1, "initial": {"call": "add_button", "args": [{"var": "screen"}, {"var": "about"}, {"text": "Close"}, "dismiss_value"]}, "intention": "Close button.", "block": "body", "position": 47},
 
-  {"op": "list", "as": "menu_new", "do": "new", "type": "words", "args": [], "block": "body", "position": 48},
-  {"op": "local", "as": "menu_rows", "type": "words", "initial": "menu_new", "intention": "Commands.", "block": "body", "position": 49},
-  {"op": "list", "as": "menu_about", "do": "push", "type": "words", "args": [{"var": "menu_rows"}, {"text": "About\tF1"}], "block": "body", "position": 50},
-  {"op": "list", "as": "menu_quit", "do": "push", "type": "words", "args": [{"var": "menu_rows"}, {"text": "Quit\tCtrl+Q"}], "block": "body", "position": 51},
+  {"op": "function", "as": "opened", "result_type": 1, "intention": "Report the chosen file.", "result_intention": "0.", "arguments": [{"as": "op_id", "type": 1, "intention": "File dialog."}], "body": [
+   {"op": "return", "value": {"call": "tell", "args": [{"var": "screen"}, {"var": "status"}, {"text": "Opened "}, {"call": "chosen_path", "args": [{"var": "screen"}, {"arg": "op_id"}]}]}}]},
+  {"op": "function_value", "as": "opened_value", "function": "opened", "type": "action"},
+  {"op": "local", "as": "opener", "type": 1, "initial": {"call": "file_dialog", "args": [{"var": "screen"}, {"text": "Open a file"}, {"text": "Open"}, "opened_value"]}, "intention": "File dialog.", "block": "body", "position": 48},
+
+  {"op": "list", "as": "menu_new", "do": "new", "type": "words", "args": [], "block": "body", "position": 49},
+  {"op": "local", "as": "menu_rows", "type": "words", "initial": "menu_new", "intention": "Commands.", "block": "body", "position": 50},
+  {"op": "list", "as": "menu_open", "do": "push", "type": "words", "args": [{"var": "menu_rows"}, {"text": "Open...\tCtrl+O"}], "block": "body", "position": 51},
+  {"op": "list", "as": "menu_about", "do": "push", "type": "words", "args": [{"var": "menu_rows"}, {"text": "About\tF1"}], "block": "body", "position": 52},
+  {"op": "list", "as": "menu_quit", "do": "push", "type": "words", "args": [{"var": "menu_rows"}, {"text": "Quit\tCtrl+Q"}], "block": "body", "position": 53},
   {"op": "function", "as": "commanded", "result_type": 1, "intention": "Do the chosen command.", "result_intention": "0.", "arguments": [{"as": "cm_id", "type": 1, "intention": "Menu."}], "body": [
-   {"op": "if", "condition": {"equal": [{"call": "get_value", "args": [{"var": "screen"}, {"arg": "cm_id"}]}, {"int": 0}]}, "then": [{"op": "return", "value": {"call": "open_dialog", "args": [{"var": "screen"}, {"var": "about"}]}}]},
+   {"op": "local", "as": "cm_row", "type": 1, "initial": {"call": "get_value", "args": [{"var": "screen"}, {"arg": "cm_id"}]}, "intention": "Command."},
+   {"op": "if", "condition": {"equal": [{"var": "cm_row"}, {"int": 0}]}, "then": [{"op": "return", "value": {"call": "show_folder", "args": [{"var": "screen"}, {"var": "opener"}, {"text": ""}]}}]},
+   {"op": "if", "condition": {"equal": [{"var": "cm_row"}, {"int": 1}]}, "then": [{"op": "return", "value": {"call": "open_dialog", "args": [{"var": "screen"}, {"var": "about"}]}}]},
    {"op": "return", "value": {"call": "quit", "args": [{"var": "screen"}]}}]},
   {"op": "function_value", "as": "commanded_value", "function": "commanded", "type": "action"},
-  {"op": "local", "as": "file_menu", "type": 1, "initial": {"call": "add_menu", "args": [{"var": "screen"}, {"var": "bar"}, {"text": "File"}, {"var": "menu_rows"}, "commanded_value"]}, "intention": "File menu.", "block": "body", "position": 52},
+  {"op": "local", "as": "file_menu", "type": 1, "initial": {"call": "add_menu", "args": [{"var": "screen"}, {"var": "bar"}, {"text": "File"}, {"var": "menu_rows"}, "commanded_value"]}, "intention": "File menu.", "block": "body", "position": 54},
 
-  {"op": "local", "as": "count", "type": 1, "initial": {"call": "argument_count", "args": []}, "intention": "Arguments.", "block": "body", "position": 53},
-  {"op": "local", "as": "at", "type": 1, "initial": {"int": 1}, "intention": "Path argument.", "block": "body", "position": 54},
-  {"op": "local", "as": "last", "type": 1, "initial": {"int": 0}, "intention": "Last result.", "block": "body", "position": 55},
+  {"op": "local", "as": "count", "type": 1, "initial": {"call": "argument_count", "args": []}, "intention": "Arguments.", "block": "body", "position": 55},
+  {"op": "local", "as": "at", "type": 1, "initial": {"int": 1}, "intention": "Path argument.", "block": "body", "position": 56},
+  {"op": "local", "as": "last", "type": 1, "initial": {"int": 0}, "intention": "Last result.", "block": "body", "position": 57},
   {"op": "if", "as": "mode", "condition": {"greater": [{"var": "count"}, {"int": 1}]}, "then": [
     {"op": "while", "condition": {"less": [{"var": "at"}, {"var": "count"}]}, "body": [
      {"op": "assign", "variable": "last", "value": {"call": "set_value", "args": [{"var": "screen"}, {"var": "pages"}, {"subtract": [{"var": "at"}, {"int": 1}]}]}},
      {"op": "assign", "variable": "last", "value": {"call": "save_picture", "args": [{"var": "screen"}, {"call": "argument", "args": [{"var": "at"}]}]}},
      {"op": "assign", "variable": "at", "value": {"add": [{"var": "at"}, {"int": 1}]}}]}],
    "else": [
-    {"op": "assign", "variable": "last", "value": {"call": "run_ui", "args": [{"var": "screen"}]}}], "block": "body", "position": 56},
-  {"op": "assign", "as": "closed", "variable": "last", "value": {"call": "close_ui", "args": [{"var": "screen"}]}, "block": "body", "position": 57},
-  {"op": "return", "as": "done", "ghost": "ghost", "block": "body", "position": 58, "definition": "returned", "value": {"int": 0}},
+    {"op": "assign", "variable": "last", "value": {"call": "run_ui", "args": [{"var": "screen"}]}}], "block": "body", "position": 58},
+  {"op": "assign", "as": "closed", "variable": "last", "value": {"call": "close_ui", "args": [{"var": "screen"}]}, "block": "body", "position": 59},
+  {"op": "return", "as": "done", "ghost": "ghost", "block": "body", "position": 60, "definition": "returned", "value": {"int": 0}},
   {"op": "entry", "node": "main"}
  ]
 }

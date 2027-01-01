@@ -101,7 +101,13 @@
   {"op": "function", "as": "parent_of", "result_type": 1, "intention": "Container of a widget.", "result_intention": "Widget.", "arguments": [{"as": "pa_u", "type": "ui", "intention": "User interface."}, {"as": "pa_i", "type": 1, "intention": "Widget."}], "body": [
    {"op": "aggregate_get", "as": "pa_r", "value": {"call": "record", "args": [{"arg": "pa_u"}, {"arg": "pa_i"}]}, "index": "w_parent"},
    {"op": "return", "value": "pa_r"}]},
-  {"op": "function", "as": "get_text", "result_type": 5, "intention": "Caption or content of a widget.", "result_intention": "Text.", "arguments": [{"as": "gt_u", "type": "ui", "intention": "User interface."}, {"as": "gt_i", "type": 1, "intention": "Widget."}], "body": [
+  {"op": "function", "as": "get_text", "result_type": 5, "intention": "Caption or content of a widget; the chosen row of a list box or drop-down list.", "result_intention": "Text.", "arguments": [{"as": "gt_u", "type": "ui", "intention": "User interface."}, {"as": "gt_i", "type": 1, "intention": "Widget."}], "body": [
+   {"op": "local", "as": "gt_kind", "type": 1, "initial": {"call": "kind", "args": [{"arg": "gt_u"}, {"arg": "gt_i"}]}, "intention": "Kind."},
+   {"op": "if", "condition": {"or": [{"equal": [{"var": "gt_kind"}, {"int": 8}]}, {"equal": [{"var": "gt_kind"}, {"int": 10}]}]}, "then": [
+     {"op": "aggregate_get", "as": "gt_row", "value": {"call": "record", "args": [{"arg": "gt_u"}, {"arg": "gt_i"}]}, "index": "w_value"},
+     {"op": "if", "condition": {"less": ["gt_row", {"int": 0}]}, "then": [{"op": "return", "value": {"text": ""}}]},
+     {"op": "aggregate_get", "as": "gt_list", "value": {"call": "record", "args": [{"arg": "gt_u"}, {"arg": "gt_i"}]}, "index": "w_items"},
+     {"op": "return", "value": {"list": "words", "do": "get", "args": ["gt_list", "gt_row"]}}]},
    {"op": "aggregate_get", "as": "gt_r", "value": {"call": "record", "args": [{"arg": "gt_u"}, {"arg": "gt_i"}]}, "index": "w_text"},
    {"op": "return", "value": "gt_r"}]},
   {"op": "function", "as": "get_value", "result_type": 1, "intention": "Checked state, selected row or cursor.", "result_intention": "Value.", "arguments": [{"as": "gv_u", "type": "ui", "intention": "User interface."}, {"as": "gv_i", "type": 1, "intention": "Widget."}], "body": [

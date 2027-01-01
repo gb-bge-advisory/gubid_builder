@@ -1358,7 +1358,7 @@ A program names both libraries when it builds:
 | 8 | `field(ui, parent, text, action)` one line; the action runs on Enter |
 | 9 | `checkbox(ui, parent, text, checked, action)` |
 | 10 | `listbox(ui, parent, items, action)` the rows are a list of texts, copied |
-| 11, 12 | `get_text(ui, id)`, `set_text(ui, id, text)`; setting a table replaces its data and keeps the sorting |
+| 11, 12 | `get_text(ui, id)` (the chosen row of a list box or drop-down list, else empty), `set_text(ui, id, text)`; setting a table replaces its data and keeps the sorting |
 | 13, 14 | `get_value`, `set_value(ui, id, value)` checked (0, 1) or selected row (-1 none); the action is not run |
 | 15 | `set_items(ui, id, items)` replace the rows of a list box, drop-down list or table; nothing is selected afterwards |
 | 16, 17, 18 | `set_enabled`, `set_visible`, `set_stretch(ui, id, on)` |
@@ -1400,7 +1400,8 @@ The tab bar shows one page at a time by showing and hiding the pages, so
 changes page with Left, Right, Home and End.
 
 [applications/showcase.json](../applications/showcase.json) uses every widget,
-one page per family (it also needs the `text` and `charts` libraries).
+one page per family, and opens the file dialog from its File menu (it also needs
+the `text`, `charts`, `files` and `picker` libraries).
 
 A canvas takes no input and no focus. Its action runs at every redraw, clipped
 to the canvas: draw with graphics operations on `win(ui)` inside the rectangle
@@ -1494,6 +1495,38 @@ program (`notes --shot picture.png` saves the window without waiting for input).
 To test without a screen, set the SDL dummy drivers as above, post events with
 graphics `post_event`, and pass each one from `next_event` to `handle`; events
 are the graphics `event` record.
+
+## Work with files and choose one
+
+[libraries/files.json](../libraries/files.json) (ID 7215) reads folders. It has
+no dependency: put `libraries` on `CPATH` and build it like `charts`.
+
+| Operation | Function |
+|---|---|
+| 1 | `list(folder) -> text` one name per line, folders first with a final `/` |
+| 2 | `kind(path)` 0 missing, 1 file, 2 folder, 3 something else |
+| 3 | `size(path)` bytes of a file, -1 when it is not one |
+| 4, 5 | `make_folder(path)`, `remove(path)` a file or an empty folder |
+| 6 | `rename(from, to)` never replaces an existing path |
+| 7 | `current_folder() -> text` |
+| 8 | `join(folder, name) -> text` a full `name` stands for itself |
+| 9 | `parent(path) -> text` the folder holding it |
+
+Paths are UTF-8 and may use `/` on every system. A call that cannot be done
+raises `other_io`. Names that are not UTF-8 or hold a line break are not listed.
+
+[libraries/picker.json](../libraries/picker.json) (ID 7216) is a file dialog of
+the widget toolkit. It needs the `graphics`, `widgets`, `text` and `files`
+libraries.
+
+| Operation | Function |
+|---|---|
+| 1 | `file_dialog(ui, title, button, action) -> int64` make the hidden dialog once; `button` is a caption such as `Open` or `Save` |
+| 2 | `show_folder(ui, dialog, folder)` open it there; an empty text is the current folder |
+| 3 | `chosen_path(ui, dialog) -> text` the chosen file, for use in the action |
+
+The action receives the dialog. The chosen file need not exist, so the same
+dialog serves to save; ask before replacing one (`kind`).
 
 ## Draw charts
 

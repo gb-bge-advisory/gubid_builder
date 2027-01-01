@@ -66,7 +66,9 @@ file or per-widget styles are not built.
 
 Stage 4 has started with a table view that sorts by its titles and edits its
 cells ([applications/table_view.json](../applications/table_view.json)) and a
-tree view; rich text and drag and drop are not built.
+tree view; a file dialog ([libraries/picker.json](../libraries/picker.json), with
+[libraries/files.json](../libraries/files.json) under it). Rich text and drag and
+drop are not built.
 
 Stage 5 has started with bar, line and pie charts
 ([libraries/charts.json](../libraries/charts.json), ID 7214) and a `canvas`
