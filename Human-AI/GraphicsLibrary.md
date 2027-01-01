@@ -67,6 +67,12 @@ Stage 4 has started with a table view that sorts by its titles and edits its
 cells ([applications/table_view.json](../applications/table_view.json)) and a
 tree view; rich text and drag and drop are not built.
 
+Stage 5 has started with bar, line and pie charts
+([libraries/charts.json](../libraries/charts.json), ID 7214) and a `canvas`
+widget for a program's own drawing
+([applications/chart.json](../applications/chart.json)); a 2D graphics scene,
+animations, printing and accessibility are not built.
+
 To see the demo on Windows, run
 `Windows-Validation\20261231-try-widgets\validate.ps1` from the project folder.
 It needs the MSYS2 UCRT64 compiler, downloads SDL3 into `build\sdl3` when the

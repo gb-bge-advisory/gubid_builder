@@ -1,0 +1,362 @@
+{
+ "format": "gubid-graph-batch",
+ "version": 1,
+ "profile": "library",
+ "semantic": true,
+ "operations": [
+  {"op": "library_id", "value": 7214},
+  {"op": "ensure_builtins", "ids": [1, 5, 15, 16, 128]},
+  {"op": "standard_function", "as": "format_int", "library_id": 84, "external_id": 6, "parameters": ["Number."], "result": "Text."},
+  {"op": "standard_function", "as": "format_float", "library_id": 84, "external_id": 13, "parameters": ["Number."], "result": "Text."},
+  {"op": "standard_function", "as": "parse_float", "library_id": 84, "external_id": 14, "parameters": ["Decimal text."], "result": "Number."},
+  {"op": "standard_function", "as": "length_of", "library_id": 3, "external_id": 3, "parameters": ["Bytes."], "result": "Length."},
+  {"op": "standard_function", "as": "slice_of", "library_id": 3, "external_id": 5, "parameters": ["Bytes.", "Offset.", "Length."], "result": "Part."},
+  {"op": "standard_function", "as": "concat", "library_id": 3, "external_id": 6, "parameters": ["First.", "Second."], "result": "Both."},
+  {"op": "standard_function", "as": "as_bytes", "library_id": 3, "external_id": 10, "parameters": ["Text."], "result": "Bytes."},
+  {"op": "standard_function", "as": "as_text", "library_id": 3, "external_id": 11, "parameters": ["UTF-8 bytes."], "result": "Text."},
+  {"op": "standard_function", "as": "floor_of", "library_id": 85, "external_id": 2, "parameters": ["Number."], "result": "Whole."},
+  {"op": "standard_function", "as": "ceil_of", "library_id": 85, "external_id": 3, "parameters": ["Number."], "result": "Whole."},
+  {"op": "standard_function", "as": "round_of", "library_id": 85, "external_id": 4, "parameters": ["Number."], "result": "Whole."},
+  {"op": "standard_function", "as": "atan2_of", "library_id": 85, "external_id": 12, "parameters": ["Y.", "X."], "result": "Radians."},
+  {"op": "standard_function", "as": "log10_of", "library_id": 85, "external_id": 15, "parameters": ["Number."], "result": "Logarithm."},
+  {"op": "standard_function", "as": "power_of", "library_id": 85, "external_id": 16, "parameters": ["Base.", "Exponent."], "result": "Power."},
+
+  {"op": "library_function", "as": "g_fill", "manifest": "build/compiled-data/graphics.library.json", "external_id": 6},
+  {"op": "library_function", "as": "g_line", "manifest": "build/compiled-data/graphics.library.json", "external_id": 8},
+  {"op": "library_function", "as": "g_circle", "manifest": "build/compiled-data/graphics.library.json", "external_id": 9},
+  {"op": "library_function", "as": "g_text", "manifest": "build/compiled-data/graphics.library.json", "external_id": 10},
+  {"op": "library_function", "as": "g_text_width", "manifest": "build/compiled-data/graphics.library.json", "external_id": 22},
+  {"op": "library_function", "as": "g_span_index", "manifest": "build/compiled-data/graphics.library.json", "external_id": 30},
+
+  {"op": "list_type", "as": "words", "element": 5, "intention": "Texts."},
+  {"op": "list_type", "as": "numbers", "element": 1, "intention": "Integers."},
+
+  {"op": "function", "as": "ink", "result_type": 1, "intention": "A color of the chart.", "result_intention": "0xRRGGBB.", "arguments": [{"as": "ink_role", "type": 1, "intention": "0 background, 1 grid, 2 text."}, {"as": "ink_dark", "type": 1, "intention": "1 for the dark theme."}], "body": [
+   {"op": "if", "condition": {"equal": [{"arg": "ink_role"}, {"int": 0}]}, "then": [
+     {"op": "if", "condition": {"arg": "ink_dark"}, "then": [{"op": "return", "value": {"int": 2105636}}]},
+     {"op": "return", "value": {"int": 16777215}}]},
+   {"op": "if", "condition": {"equal": [{"arg": "ink_role"}, {"int": 1}]}, "then": [
+     {"op": "if", "condition": {"arg": "ink_dark"}, "then": [{"op": "return", "value": {"int": 3948611}}]},
+     {"op": "return", "value": {"int": 14737632}}]},
+   {"op": "if", "condition": {"arg": "ink_dark"}, "then": [{"op": "return", "value": {"int": 15264493}}]},
+   {"op": "return", "value": {"int": 2105636}}]},
+
+  {"op": "function", "as": "series_color", "result_type": 1, "intention": "The color of a series or slice; six colors repeat.", "result_intention": "0xRRGGBB.", "arguments": [{"as": "sc_n", "type": 1, "intention": "Series from 0."}], "body": [
+   {"op": "local", "as": "sc_k", "type": 1, "initial": {"subtract": [{"arg": "sc_n"}, {"multiply": [{"divide": [{"arg": "sc_n"}, {"int": 6}]}, {"int": 6}]}]}, "intention": "Place among six."},
+   {"op": "if", "condition": {"equal": [{"var": "sc_k"}, {"int": 0}]}, "then": [{"op": "return", "value": {"int": 3108836}}]},
+   {"op": "if", "condition": {"equal": [{"var": "sc_k"}, {"int": 1}]}, "then": [{"op": "return", "value": {"int": 15238970}}]},
+   {"op": "if", "condition": {"equal": [{"var": "sc_k"}, {"int": 2}]}, "then": [{"op": "return", "value": {"int": 3055210}}]},
+   {"op": "if", "condition": {"equal": [{"var": "sc_k"}, {"int": 3}]}, "then": [{"op": "return", "value": {"int": 12732300}}]},
+   {"op": "if", "condition": {"equal": [{"var": "sc_k"}, {"int": 4}]}, "then": [{"op": "return", "value": {"int": 9069522}}]},
+   {"op": "return", "value": {"int": 12100124}}]},
+
+  {"op": "function", "as": "join_text", "result_type": 5, "intention": "Two texts one after the other.", "result_intention": "Text.", "arguments": [{"as": "jt_a", "type": 5, "intention": "First."}, {"as": "jt_b", "type": 5, "intention": "Second."}], "body": [
+   {"op": "return", "value": {"call": "as_text", "args": [{"call": "concat", "args": [{"call": "as_bytes", "args": [{"arg": "jt_a"}]}, {"call": "as_bytes", "args": [{"arg": "jt_b"}]}]}]}}]},
+
+  {"op": "function", "as": "cell", "result_type": 5, "intention": "One cell of a tab-separated line.", "result_intention": "Text, empty when the line has fewer cells.", "arguments": [{"as": "cl_line", "type": 5, "intention": "Line."}, {"as": "cl_col", "type": 1, "intention": "Column from 0."}], "body": [
+   {"op": "list", "as": "cl_cut", "do": "split", "type": "words", "args": [{"arg": "cl_line"}, {"text": "\t"}]},
+   {"op": "local", "as": "cl_parts", "type": "words", "initial": "cl_cut", "intention": "Cells."},
+   {"op": "if", "condition": {"less": [{"arg": "cl_col"}, {"list": "words", "do": "length", "args": [{"var": "cl_parts"}]}]}, "then": [
+     {"op": "return", "value": {"list": "words", "do": "get", "args": [{"var": "cl_parts"}, {"arg": "cl_col"}]}}]},
+   {"op": "return", "value": {"text": ""}}]},
+
+  {"op": "function", "as": "is_number", "result_type": 1, "intention": "Tell whether a text reads as a number.", "result_intention": "1 or 0.", "arguments": [{"as": "isn_text", "type": 5, "intention": "Text."}], "body": [
+   {"op": "local", "as": "isn_value", "type": 128, "initial": {"float": "0.0"}, "intention": "Read value."},
+   {"op": "local", "as": "isn_ok", "type": 1, "initial": {"int": 0}, "intention": "Read."},
+   {"op": "try_statement", "body": [
+     {"op": "assign", "variable": "isn_value", "value": {"call": "parse_float", "args": [{"arg": "isn_text"}]}},
+     {"op": "assign", "variable": "isn_ok", "value": {"int": 1}}],
+    "catches": [{"type": 6, "block": [{"op": "assign", "variable": "isn_ok", "value": {"int": 0}}]}]},
+   {"op": "return", "value": {"var": "isn_ok"}}]},
+
+  {"op": "function", "as": "short_text", "result_type": 5, "intention": "Cut a text to fit a width.", "result_intention": "The text or its start.", "arguments": [{"as": "st_text", "type": 5, "intention": "Text."}, {"as": "st_wide", "type": 1, "intention": "Pixels."}], "body": [
+   {"op": "if", "condition": {"less_equal": [{"call": "g_text_width", "args": [{"arg": "st_text"}, {"int": 13}]}, {"arg": "st_wide"}]}, "then": [{"op": "return", "value": {"arg": "st_text"}}]},
+   {"op": "local", "as": "st_cut", "type": 1, "initial": {"call": "g_span_index", "args": [{"arg": "st_text"}, {"int": 0}, {"call": "length_of", "args": [{"call": "as_bytes", "args": [{"arg": "st_text"}]}]}, {"int": 13}, {"arg": "st_wide"}]}, "intention": "Bytes kept."},
+   {"op": "return", "value": {"call": "as_text", "args": [{"call": "slice_of", "args": [{"call": "as_bytes", "args": [{"arg": "st_text"}]}, {"int": 0}, {"var": "st_cut"}]}]}}]},
+
+  {"op": "function", "as": "tick_text", "result_type": 5, "intention": "Write a tick value n times ten to the e without rounding noise.", "result_intention": "Text.", "arguments": [{"as": "tk_n", "type": 1, "intention": "Whole multiple."}, {"as": "tk_e", "type": 1, "intention": "Power of ten."}], "body": [
+   {"op": "if", "condition": {"or": [{"greater": [{"arg": "tk_e"}, {"int": 12}]}, {"less": [{"arg": "tk_e"}, {"int": -12}]}]}, "then": [
+     {"op": "return", "value": {"call": "format_float", "args": [{"multiply_float64": [{"int64_to_float64": {"arg": "tk_n"}}, {"call": "power_of", "args": [{"float": "10.0"}, {"int64_to_float64": {"arg": "tk_e"}}]}]}]}}]},
+   {"op": "local", "as": "tk_whole", "type": 1, "initial": {"arg": "tk_n"}, "intention": "Digits."},
+   {"op": "local", "as": "tk_k", "type": 1, "initial": {"int": 0}, "intention": "Counter."},
+   {"op": "if", "condition": {"greater_equal": [{"arg": "tk_e"}, {"int": 0}]}, "then": [
+     {"op": "while", "condition": {"less": [{"var": "tk_k"}, {"arg": "tk_e"}]}, "body": [
+       {"op": "assign", "variable": "tk_whole", "value": {"multiply": [{"var": "tk_whole"}, {"int": 10}]}},
+       {"op": "assign", "variable": "tk_k", "value": {"add": [{"var": "tk_k"}, {"int": 1}]}}]},
+     {"op": "return", "value": {"call": "format_int", "args": [{"var": "tk_whole"}]}}]},
+   {"op": "local", "as": "tk_places", "type": 1, "initial": {"subtract": [{"int": 0}, {"arg": "tk_e"}]}, "intention": "Decimals."},
+   {"op": "local", "as": "tk_sign", "type": 5, "initial": {"text": ""}, "intention": "Sign."},
+   {"op": "if", "condition": {"less": [{"var": "tk_whole"}, {"int": 0}]}, "then": [
+     {"op": "assign", "variable": "tk_sign", "value": {"text": "-"}},
+     {"op": "assign", "variable": "tk_whole", "value": {"subtract": [{"int": 0}, {"var": "tk_whole"}]}}]},
+   {"op": "local", "as": "tk_digits", "type": 5, "initial": {"call": "format_int", "args": [{"var": "tk_whole"}]}, "intention": "Digits."},
+   {"op": "while", "condition": {"less_equal": [{"call": "length_of", "args": [{"call": "as_bytes", "args": [{"var": "tk_digits"}]}]}, {"var": "tk_places"}]}, "body": [
+     {"op": "assign", "variable": "tk_digits", "value": {"call": "join_text", "args": [{"text": "0"}, {"var": "tk_digits"}]}}]},
+   {"op": "local", "as": "tk_cut", "type": 1, "initial": {"subtract": [{"call": "length_of", "args": [{"call": "as_bytes", "args": [{"var": "tk_digits"}]}]}, {"var": "tk_places"}]}, "intention": "Where the point goes."},
+   {"op": "local", "as": "tk_left", "type": 5, "initial": {"call": "as_text", "args": [{"call": "slice_of", "args": [{"call": "as_bytes", "args": [{"var": "tk_digits"}]}, {"int": 0}, {"var": "tk_cut"}]}]}, "intention": "Before the point."},
+   {"op": "local", "as": "tk_right", "type": 5, "initial": {"call": "as_text", "args": [{"call": "slice_of", "args": [{"call": "as_bytes", "args": [{"var": "tk_digits"}]}, {"var": "tk_cut"}, {"var": "tk_places"}]}]}, "intention": "After the point."},
+   {"op": "return", "value": {"call": "join_text", "args": [{"call": "join_text", "args": [{"var": "tk_sign"}, {"var": "tk_left"}]}, {"call": "join_text", "args": [{"text": "."}, {"var": "tk_right"}]}]}}]},
+
+  {"op": "function", "as": "data_lines", "result_type": "words", "intention": "The lines of the data, without empty ones at the end.", "result_intention": "Title line, then rows.", "arguments": [{"as": "dl_data", "type": 5, "intention": "Tab-separated text."}], "body": [
+   {"op": "list", "as": "dl_cut", "do": "split", "type": "words", "args": [{"arg": "dl_data"}, {"text": "\n"}]},
+   {"op": "local", "as": "dl_lines", "type": "words", "initial": "dl_cut", "intention": "Lines."},
+   {"op": "local", "as": "dl_n", "type": 1, "initial": {"list": "words", "do": "length", "args": [{"var": "dl_lines"}]}, "intention": "Lines."},
+   {"op": "local", "as": "dl_more", "type": 1, "initial": {"int": 1}, "intention": "Trimming."},
+   {"op": "while", "condition": {"and": [{"var": "dl_more"}, {"greater": [{"var": "dl_n"}, {"int": 0}]}]}, "body": [
+     {"op": "if", "condition": {"equal": [{"call": "length_of", "args": [{"call": "as_bytes", "args": [{"list": "words", "do": "get", "args": [{"var": "dl_lines"}, {"subtract": [{"var": "dl_n"}, {"int": 1}]}]}]}]}, {"int": 0}]}, "then": [
+       {"op": "list", "do": "remove", "type": "words", "args": [{"var": "dl_lines"}, {"subtract": [{"var": "dl_n"}, {"int": 1}]}]},
+       {"op": "assign", "variable": "dl_n", "value": {"subtract": [{"var": "dl_n"}, {"int": 1}]}}],
+      "else": [{"op": "assign", "variable": "dl_more", "value": {"int": 0}}]}]},
+   {"op": "return", "value": {"var": "dl_lines"}}]},
+
+  {"op": "function", "as": "numbers_only", "result_type": "words", "intention": "Keep the row names and the columns that hold at least one number; leave the lines alone when none does.", "result_intention": "The same list.", "arguments": [{"as": "no_lines", "type": "words", "intention": "Title line and rows."}], "body": [
+   {"op": "list", "as": "no_new", "do": "new", "type": "numbers", "args": []},
+   {"op": "local", "as": "no_keep", "type": "numbers", "initial": "no_new", "intention": "Columns with numbers."},
+   {"op": "local", "as": "no_count", "type": 1, "initial": {"list": "words", "do": "length", "args": [{"arg": "no_lines"}]}, "intention": "Lines."},
+   {"op": "if", "condition": {"less": [{"var": "no_count"}, {"int": 2}]}, "then": [{"op": "return", "value": {"arg": "no_lines"}}]},
+   {"op": "list", "as": "no_cut", "do": "split", "type": "words", "args": [{"list": "words", "do": "get", "args": [{"arg": "no_lines"}, {"int": 0}]}, {"text": "\t"}]},
+   {"op": "local", "as": "no_cols", "type": 1, "initial": {"list": "words", "do": "length", "args": ["no_cut"]}, "intention": "Columns."},
+   {"op": "local", "as": "no_c", "type": 1, "initial": {"int": 1}, "intention": "Column."},
+   {"op": "local", "as": "no_r", "type": 1, "initial": {"int": 1}, "intention": "Row."},
+   {"op": "while", "condition": {"less": [{"var": "no_c"}, {"var": "no_cols"}]}, "body": [
+     {"op": "assign", "variable": "no_r", "value": {"int": 1}},
+     {"op": "while", "condition": {"less": [{"var": "no_r"}, {"var": "no_count"}]}, "body": [
+       {"op": "if", "condition": {"call": "is_number", "args": [{"call": "cell", "args": [{"list": "words", "do": "get", "args": [{"arg": "no_lines"}, {"var": "no_r"}]}, {"var": "no_c"}]}]}, "then": [
+         {"op": "list", "do": "push", "type": "numbers", "args": [{"var": "no_keep"}, {"var": "no_c"}]},
+         {"op": "assign", "variable": "no_r", "value": {"var": "no_count"}}],
+        "else": [{"op": "assign", "variable": "no_r", "value": {"add": [{"var": "no_r"}, {"int": 1}]}}]}]},
+     {"op": "assign", "variable": "no_c", "value": {"add": [{"var": "no_c"}, {"int": 1}]}}]},
+   {"op": "local", "as": "no_n", "type": 1, "initial": {"list": "numbers", "do": "length", "args": [{"var": "no_keep"}]}, "intention": "Columns kept."},
+   {"op": "if", "condition": {"equal": [{"var": "no_n"}, {"int": 0}]}, "then": [{"op": "return", "value": {"arg": "no_lines"}}]},
+   {"op": "local", "as": "no_out", "type": 5, "initial": {"text": ""}, "intention": "New line."},
+   {"op": "assign", "variable": "no_r", "value": {"int": 0}},
+   {"op": "while", "condition": {"less": [{"var": "no_r"}, {"var": "no_count"}]}, "body": [
+     {"op": "local", "as": "no_line", "type": 5, "initial": {"list": "words", "do": "get", "args": [{"arg": "no_lines"}, {"var": "no_r"}]}, "intention": "Old line."},
+     {"op": "assign", "variable": "no_out", "value": {"call": "cell", "args": [{"var": "no_line"}, {"int": 0}]}},
+     {"op": "assign", "variable": "no_c", "value": {"int": 0}},
+     {"op": "while", "condition": {"less": [{"var": "no_c"}, {"var": "no_n"}]}, "body": [
+       {"op": "assign", "variable": "no_out", "value": {"call": "join_text", "args": [{"var": "no_out"}, {"call": "join_text", "args": [{"text": "\t"}, {"call": "cell", "args": [{"var": "no_line"}, {"list": "numbers", "do": "get", "args": [{"var": "no_keep"}, {"var": "no_c"}]}]}]}]}},
+       {"op": "assign", "variable": "no_c", "value": {"add": [{"var": "no_c"}, {"int": 1}]}}]},
+     {"op": "list", "do": "set", "type": "words", "args": [{"arg": "no_lines"}, {"var": "no_r"}, {"var": "no_out"}]},
+     {"op": "assign", "variable": "no_r", "value": {"add": [{"var": "no_r"}, {"int": 1}]}}]},
+   {"op": "return", "value": {"arg": "no_lines"}}]},
+
+  {"op": "function", "as": "legend", "result_type": 1, "intention": "Draw the names of the series above the plot, on as many lines as needed.", "result_intention": "Height used.", "arguments": [{"as": "lg_w", "type": 1, "intention": "Window."}, {"as": "lg_x", "type": 1, "intention": "Left."}, {"as": "lg_y", "type": 1, "intention": "Top."}, {"as": "lg_wide", "type": 1, "intention": "Width."}, {"as": "lg_titles", "type": 5, "intention": "Title line."}, {"as": "lg_first", "type": 1, "intention": "Column of the first series."}, {"as": "lg_count", "type": 1, "intention": "Series."}, {"as": "lg_dark", "type": 1, "intention": "Theme."}], "body": [
+   {"op": "local", "as": "lg_k", "type": 1, "initial": {"int": 0}, "intention": "Series."},
+   {"op": "local", "as": "lg_at", "type": 1, "initial": {"int": 0}, "intention": "Used width."},
+   {"op": "local", "as": "lg_line", "type": 1, "initial": {"int": 0}, "intention": "Line."},
+   {"op": "local", "as": "lg_z", "type": 1, "initial": {"int": 0}, "intention": "Done."},
+   {"op": "while", "condition": {"less": [{"var": "lg_k"}, {"arg": "lg_count"}]}, "body": [
+     {"op": "local", "as": "lg_name", "type": 5, "initial": {"call": "short_text", "args": [{"call": "cell", "args": [{"arg": "lg_titles"}, {"add": [{"arg": "lg_first"}, {"var": "lg_k"}]}]}, {"subtract": [{"arg": "lg_wide"}, {"int": 16}]}]}, "intention": "Name."},
+     {"op": "local", "as": "lg_need", "type": 1, "initial": {"add": [{"call": "g_text_width", "args": [{"var": "lg_name"}, {"int": 13}]}, {"int": 30}]}, "intention": "Width of this entry."},
+     {"op": "if", "condition": {"and": [{"greater": [{"var": "lg_at"}, {"int": 0}]}, {"greater": [{"add": [{"var": "lg_at"}, {"var": "lg_need"}]}, {"arg": "lg_wide"}]}]}, "then": [
+       {"op": "assign", "variable": "lg_at", "value": {"int": 0}},
+       {"op": "assign", "variable": "lg_line", "value": {"add": [{"var": "lg_line"}, {"int": 1}]}}]},
+     {"op": "local", "as": "lg_top", "type": 1, "initial": {"add": [{"arg": "lg_y"}, {"multiply": [{"var": "lg_line"}, {"int": 18}]}]}, "intention": "Line top."},
+     {"op": "assign", "variable": "lg_z", "value": {"call": "g_fill", "args": [{"arg": "lg_w"}, {"add": [{"arg": "lg_x"}, {"var": "lg_at"}]}, {"add": [{"var": "lg_top"}, {"int": 4}]}, {"int": 10}, {"int": 10}, {"call": "series_color", "args": [{"var": "lg_k"}]}]}},
+     {"op": "assign", "variable": "lg_z", "value": {"call": "g_text", "args": [{"arg": "lg_w"}, {"add": [{"arg": "lg_x"}, {"add": [{"var": "lg_at"}, {"int": 14}]}]}, {"add": [{"var": "lg_top"}, {"int": 1}]}, {"var": "lg_name"}, {"call": "ink", "args": [{"int": 2}, {"arg": "lg_dark"}]}, {"int": 13}]}},
+     {"op": "assign", "variable": "lg_at", "value": {"add": [{"var": "lg_at"}, {"var": "lg_need"}]}},
+     {"op": "assign", "variable": "lg_k", "value": {"add": [{"var": "lg_k"}, {"int": 1}]}}]},
+   {"op": "return", "value": {"add": [{"multiply": [{"var": "lg_line"}, {"int": 18}]}, {"int": 24}]}}]},
+
+  {"op": "function", "as": "pie", "result_type": 1, "intention": "Draw the shares of the first series as a circle, with their names and percentages.", "result_intention": "1, or 0 without a positive value.", "arguments": [{"as": "pi_w", "type": 1, "intention": "Window."}, {"as": "pi_x", "type": 1, "intention": "Left."}, {"as": "pi_y", "type": 1, "intention": "Top."}, {"as": "pi_wide", "type": 1, "intention": "Width."}, {"as": "pi_high", "type": 1, "intention": "Height."}, {"as": "pi_lines", "type": "words", "intention": "Title line and rows."}, {"as": "pi_col", "type": 1, "intention": "Column of the values."}, {"as": "pi_dark", "type": 1, "intention": "Theme."}], "body": [
+   {"op": "local", "as": "pi_n", "type": 1, "initial": {"subtract": [{"list": "words", "do": "length", "args": [{"arg": "pi_lines"}]}, {"int": 1}]}, "intention": "Rows."},
+   {"op": "local", "as": "pi_total", "type": 128, "initial": {"float": "0.0"}, "intention": "Sum of the positive values."},
+   {"op": "local", "as": "pi_i", "type": 1, "initial": {"int": 0}, "intention": "Row."},
+   {"op": "local", "as": "pi_value", "type": 128, "initial": {"float": "0.0"}, "intention": "Value."},
+   {"op": "local", "as": "pi_cell", "type": 5, "initial": {"text": ""}, "intention": "Cell."},
+   {"op": "local", "as": "pi_z", "type": 1, "initial": {"int": 0}, "intention": "Done."},
+   {"op": "while", "condition": {"less": [{"var": "pi_i"}, {"var": "pi_n"}]}, "body": [
+     {"op": "assign", "variable": "pi_cell", "value": {"call": "cell", "args": [{"list": "words", "do": "get", "args": [{"arg": "pi_lines"}, {"add": [{"var": "pi_i"}, {"int": 1}]}]}, {"arg": "pi_col"}]}},
+     {"op": "if", "condition": {"call": "is_number", "args": [{"var": "pi_cell"}]}, "then": [
+       {"op": "assign", "variable": "pi_value", "value": {"call": "parse_float", "args": [{"var": "pi_cell"}]}},
+       {"op": "if", "condition": {"greater_float64": [{"var": "pi_value"}, {"float": "0.0"}]}, "then": [
+         {"op": "assign", "variable": "pi_total", "value": {"add_float64": [{"var": "pi_total"}, {"var": "pi_value"}]}}]}]},
+     {"op": "assign", "variable": "pi_i", "value": {"add": [{"var": "pi_i"}, {"int": 1}]}}]},
+   {"op": "if", "condition": {"less_equal_float64": [{"var": "pi_total"}, {"float": "0.0"}]}, "then": [{"op": "return", "value": {"int": 0}}]},
+   {"op": "local", "as": "pi_r", "type": 1, "initial": {"divide": [{"arg": "pi_high"}, {"int": 2}]}, "intention": "Radius."},
+   {"op": "if", "condition": {"greater": [{"var": "pi_r"}, {"divide": [{"multiply": [{"arg": "pi_wide"}, {"int": 3}]}, {"int": 10}]}]}, "then": [
+     {"op": "assign", "variable": "pi_r", "value": {"divide": [{"multiply": [{"arg": "pi_wide"}, {"int": 3}]}, {"int": 10}]}}]},
+   {"op": "local", "as": "pi_cx", "type": 1, "initial": {"add": [{"arg": "pi_x"}, {"var": "pi_r"}]}, "intention": "Center."},
+   {"op": "local", "as": "pi_cy", "type": 1, "initial": {"add": [{"arg": "pi_y"}, {"divide": [{"arg": "pi_high"}, {"int": 2}]}]}, "intention": "Center."},
+   {"op": "list", "as": "pi_ends_new", "do": "new", "type": "numbers", "args": []},
+   {"op": "local", "as": "pi_ends", "type": "numbers", "initial": "pi_ends_new", "intention": "Where each slice ends, in millionths of a turn."},
+   {"op": "local", "as": "pi_sum", "type": 128, "initial": {"float": "0.0"}, "intention": "Sum so far."},
+   {"op": "local", "as": "pi_row", "type": 1, "initial": {"int": 0}, "intention": "Legend line."},
+   {"op": "local", "as": "pi_lx", "type": 1, "initial": {"add": [{"var": "pi_cx"}, {"add": [{"var": "pi_r"}, {"int": 16}]}]}, "intention": "Legend left."},
+   {"op": "assign", "variable": "pi_i", "value": {"int": 0}},
+   {"op": "while", "condition": {"less": [{"var": "pi_i"}, {"var": "pi_n"}]}, "body": [
+     {"op": "local", "as": "pi_line", "type": 5, "initial": {"list": "words", "do": "get", "args": [{"arg": "pi_lines"}, {"add": [{"var": "pi_i"}, {"int": 1}]}]}, "intention": "Row text."},
+     {"op": "assign", "variable": "pi_cell", "value": {"call": "cell", "args": [{"var": "pi_line"}, {"arg": "pi_col"}]}},
+     {"op": "assign", "variable": "pi_value", "value": {"float": "0.0"}},
+     {"op": "if", "condition": {"call": "is_number", "args": [{"var": "pi_cell"}]}, "then": [
+       {"op": "assign", "variable": "pi_value", "value": {"call": "parse_float", "args": [{"var": "pi_cell"}]}},
+       {"op": "if", "condition": {"less_float64": [{"var": "pi_value"}, {"float": "0.0"}]}, "then": [{"op": "assign", "variable": "pi_value", "value": {"float": "0.0"}}]}]},
+     {"op": "assign", "variable": "pi_sum", "value": {"add_float64": [{"var": "pi_sum"}, {"var": "pi_value"}]}},
+     {"op": "list", "do": "push", "type": "numbers", "args": [{"var": "pi_ends"}, {"float64_to_int64": {"call": "round_of", "args": [{"divide_float64": [{"multiply_float64": [{"var": "pi_sum"}, {"float": "1000000.0"}]}, {"var": "pi_total"}]}]}}]},
+     {"op": "local", "as": "pi_ly", "type": 1, "initial": {"add": [{"arg": "pi_y"}, {"multiply": [{"var": "pi_row"}, {"int": 18}]}]}, "intention": "Legend top."},
+     {"op": "if", "condition": {"and": [{"greater_float64": [{"var": "pi_value"}, {"float": "0.0"}]}, {"less_equal": [{"add": [{"var": "pi_ly"}, {"int": 18}]}, {"add": [{"arg": "pi_y"}, {"arg": "pi_high"}]}]}]}, "then": [
+       {"op": "local", "as": "pi_percent", "type": 5, "initial": {"call": "format_int", "args": [{"float64_to_int64": {"call": "round_of", "args": [{"divide_float64": [{"multiply_float64": [{"var": "pi_value"}, {"float": "100.0"}]}, {"var": "pi_total"}]}]}}]}, "intention": "Share."},
+       {"op": "local", "as": "pi_label", "type": 5, "initial": {"call": "join_text", "args": [{"call": "cell", "args": [{"var": "pi_line"}, {"int": 0}]}, {"call": "join_text", "args": [{"text": "  "}, {"call": "join_text", "args": [{"var": "pi_percent"}, {"text": "%"}]}]}]}, "intention": "Name and share."},
+       {"op": "assign", "variable": "pi_z", "value": {"call": "g_fill", "args": [{"arg": "pi_w"}, {"var": "pi_lx"}, {"add": [{"var": "pi_ly"}, {"int": 4}]}, {"int": 10}, {"int": 10}, {"call": "series_color", "args": [{"var": "pi_i"}]}]}},
+       {"op": "assign", "variable": "pi_z", "value": {"call": "g_text", "args": [{"arg": "pi_w"}, {"add": [{"var": "pi_lx"}, {"int": 14}]}, {"add": [{"var": "pi_ly"}, {"int": 1}]}, {"call": "short_text", "args": [{"var": "pi_label"}, {"subtract": [{"add": [{"arg": "pi_x"}, {"arg": "pi_wide"}]}, {"add": [{"var": "pi_lx"}, {"int": 14}]}]}]}, {"call": "ink", "args": [{"int": 2}, {"arg": "pi_dark"}]}, {"int": 13}]}},
+       {"op": "assign", "variable": "pi_row", "value": {"add": [{"var": "pi_row"}, {"int": 1}]}}]},
+     {"op": "assign", "variable": "pi_i", "value": {"add": [{"var": "pi_i"}, {"int": 1}]}}]},
+   {"op": "local", "as": "pi_dy", "type": 1, "initial": {"subtract": [{"int": 0}, {"var": "pi_r"}]}, "intention": "Line from the center."},
+   {"op": "while", "condition": {"less_equal": [{"var": "pi_dy"}, {"var": "pi_r"}]}, "body": [
+     {"op": "local", "as": "pi_dx", "type": 1, "initial": {"subtract": [{"int": 0}, {"var": "pi_r"}]}, "intention": "Column from the center."},
+     {"op": "local", "as": "pi_start", "type": 1, "initial": {"int": 0}, "intention": "Start of the run."},
+     {"op": "local", "as": "pi_run", "type": 1, "initial": {"int": -1}, "intention": "Slice of the run, -1 none."},
+     {"op": "while", "condition": {"less_equal": [{"var": "pi_dx"}, {"add": [{"var": "pi_r"}, {"int": 1}]}]}, "body": [
+       {"op": "local", "as": "pi_slice", "type": 1, "initial": {"int": -1}, "intention": "Slice of this pixel."},
+       {"op": "if", "condition": {"less_equal": [{"add": [{"multiply": [{"var": "pi_dx"}, {"var": "pi_dx"}]}, {"multiply": [{"var": "pi_dy"}, {"var": "pi_dy"}]}]}, {"multiply": [{"var": "pi_r"}, {"var": "pi_r"}]}]}, "then": [
+         {"op": "local", "as": "pi_turn", "type": 128, "initial": {"divide_float64": [{"call": "atan2_of", "args": [{"int64_to_float64": {"var": "pi_dx"}}, {"int64_to_float64": {"subtract": [{"int": 0}, {"var": "pi_dy"}]}}]}, {"float": "6.283185307179586"}]}, "intention": "Clockwise from the top."},
+         {"op": "if", "condition": {"less_float64": [{"var": "pi_turn"}, {"float": "0.0"}]}, "then": [{"op": "assign", "variable": "pi_turn", "value": {"add_float64": [{"var": "pi_turn"}, {"float": "1.0"}]}}]},
+         {"op": "local", "as": "pi_at", "type": 1, "initial": {"float64_to_int64": {"multiply_float64": [{"var": "pi_turn"}, {"float": "1000000.0"}]}}, "intention": "Millionths."},
+         {"op": "assign", "variable": "pi_slice", "value": {"int": 0}},
+         {"op": "while", "condition": {"and": [{"less": [{"var": "pi_slice"}, {"subtract": [{"var": "pi_n"}, {"int": 1}]}]}, {"greater_equal": [{"var": "pi_at"}, {"list": "numbers", "do": "get", "args": [{"var": "pi_ends"}, {"var": "pi_slice"}]}]}]}, "body": [
+           {"op": "assign", "variable": "pi_slice", "value": {"add": [{"var": "pi_slice"}, {"int": 1}]}}]}]},
+       {"op": "if", "condition": {"not_equal": [{"var": "pi_slice"}, {"var": "pi_run"}]}, "then": [
+         {"op": "if", "condition": {"greater_equal": [{"var": "pi_run"}, {"int": 0}]}, "then": [
+           {"op": "assign", "variable": "pi_z", "value": {"call": "g_fill", "args": [{"arg": "pi_w"}, {"add": [{"var": "pi_cx"}, {"var": "pi_start"}]}, {"add": [{"var": "pi_cy"}, {"var": "pi_dy"}]}, {"subtract": [{"var": "pi_dx"}, {"var": "pi_start"}]}, {"int": 1}, {"call": "series_color", "args": [{"var": "pi_run"}]}]}}]},
+         {"op": "assign", "variable": "pi_run", "value": {"var": "pi_slice"}},
+         {"op": "assign", "variable": "pi_start", "value": {"var": "pi_dx"}}]},
+       {"op": "assign", "variable": "pi_dx", "value": {"add": [{"var": "pi_dx"}, {"int": 1}]}}]},
+     {"op": "assign", "variable": "pi_dy", "value": {"add": [{"var": "pi_dy"}, {"int": 1}]}}]},
+   {"op": "return", "value": {"int": 1}}]},
+
+  {"op": "function", "as": "height_of", "result_type": 1, "intention": "Screen line of a value.", "result_intention": "Pixel.", "arguments": [{"as": "ho_v", "type": 128, "intention": "Value."}, {"as": "ho_low", "type": 128, "intention": "Value at the bottom."}, {"as": "ho_span", "type": 128, "intention": "Values over the whole height."}, {"as": "ho_bottom", "type": 1, "intention": "Bottom line."}, {"as": "ho_high", "type": 1, "intention": "Height."}], "body": [
+   {"op": "return", "value": {"subtract": [{"arg": "ho_bottom"}, {"float64_to_int64": {"call": "round_of", "args": [{"multiply_float64": [{"divide_float64": [{"subtract_float64": [{"arg": "ho_v"}, {"arg": "ho_low"}]}, {"arg": "ho_span"}]}, {"int64_to_float64": {"arg": "ho_high"}}]}]}}]}}]},
+
+  {"op": "function", "as": "chart", "result_type": 1, "intention": "Draw a chart of a table of text in a rectangle of a window: the first column names the rows, each other column holding numbers is a series.", "result_intention": "Number of series drawn, 0 without data.", "arguments": [{"as": "ch_w", "type": 1, "intention": "Window of the graphics library."}, {"as": "ch_x", "type": 1, "intention": "Left."}, {"as": "ch_y", "type": 1, "intention": "Top."}, {"as": "ch_wide", "type": 1, "intention": "Width, at least 120."}, {"as": "ch_high", "type": 1, "intention": "Height, at least 80."}, {"as": "ch_data", "type": 5, "intention": "Title line then one line per row, cells separated by tabs."}, {"as": "ch_kind", "type": 1, "intention": "0 bars, 1 lines, 2 pie of the first series."}, {"as": "ch_dark", "type": 1, "intention": "1 for the dark theme."}], "body": [
+   {"op": "require", "condition": {"and": [{"greater_equal": [{"arg": "ch_kind"}, {"int": 0}]}, {"less_equal": [{"arg": "ch_kind"}, {"int": 2}]}]}, "exception": 16},
+   {"op": "require", "condition": {"and": [{"greater_equal": [{"arg": "ch_wide"}, {"int": 120}]}, {"greater_equal": [{"arg": "ch_high"}, {"int": 80}]}]}, "exception": 16},
+   {"op": "local", "as": "ch_z", "type": 1, "initial": {"call": "g_fill", "args": [{"arg": "ch_w"}, {"arg": "ch_x"}, {"arg": "ch_y"}, {"arg": "ch_wide"}, {"arg": "ch_high"}, {"call": "ink", "args": [{"int": 0}, {"arg": "ch_dark"}]}]}, "intention": "Background."},
+   {"op": "local", "as": "ch_lines", "type": "words", "initial": {"call": "numbers_only", "args": [{"call": "data_lines", "args": [{"arg": "ch_data"}]}]}, "intention": "Lines."},
+   {"op": "local", "as": "ch_n", "type": 1, "initial": {"subtract": [{"list": "words", "do": "length", "args": [{"var": "ch_lines"}]}, {"int": 1}]}, "intention": "Rows."},
+   {"op": "local", "as": "ch_titles", "type": 5, "initial": {"text": ""}, "intention": "Title line."},
+   {"op": "local", "as": "ch_series", "type": 1, "initial": {"int": 0}, "intention": "Series."},
+   {"op": "local", "as": "ch_first", "type": 1, "initial": {"int": 1}, "intention": "Column of the first series."},
+   {"op": "if", "condition": {"greater": [{"var": "ch_n"}, {"int": 0}]}, "then": [
+     {"op": "assign", "variable": "ch_titles", "value": {"list": "words", "do": "get", "args": [{"var": "ch_lines"}, {"int": 0}]}},
+     {"op": "list", "as": "ch_heads", "do": "split", "type": "words", "args": [{"var": "ch_titles"}, {"text": "\t"}]},
+     {"op": "assign", "variable": "ch_series", "value": {"subtract": [{"list": "words", "do": "length", "args": ["ch_heads"]}, {"int": 1}]}},
+     {"op": "if", "condition": {"equal": [{"var": "ch_series"}, {"int": 0}]}, "then": [
+       {"op": "assign", "variable": "ch_series", "value": {"int": 1}},
+       {"op": "assign", "variable": "ch_first", "value": {"int": 0}}]}]},
+   {"op": "local", "as": "ch_low", "type": 128, "initial": {"float": "0.0"}, "intention": "Smallest value, or 0."},
+   {"op": "local", "as": "ch_top", "type": 128, "initial": {"float": "0.0"}, "intention": "Largest value, or 0."},
+   {"op": "local", "as": "ch_found", "type": 1, "initial": {"int": 0}, "intention": "Numbers seen."},
+   {"op": "local", "as": "ch_i", "type": 1, "initial": {"int": 0}, "intention": "Row."},
+   {"op": "local", "as": "ch_k", "type": 1, "initial": {"int": 0}, "intention": "Series or tick."},
+   {"op": "local", "as": "ch_cell", "type": 5, "initial": {"text": ""}, "intention": "Cell."},
+   {"op": "local", "as": "ch_v", "type": 128, "initial": {"float": "0.0"}, "intention": "Value."},
+   {"op": "local", "as": "ch_widest", "type": 1, "initial": {"int": 0}, "intention": "Widest label."},
+   {"op": "local", "as": "ch_name", "type": 1, "initial": {"int": 0}, "intention": "A width."},
+   {"op": "while", "condition": {"less": [{"var": "ch_i"}, {"var": "ch_n"}]}, "body": [
+     {"op": "assign", "variable": "ch_k", "value": {"int": 0}},
+     {"op": "while", "condition": {"less": [{"var": "ch_k"}, {"var": "ch_series"}]}, "body": [
+       {"op": "assign", "variable": "ch_cell", "value": {"call": "cell", "args": [{"list": "words", "do": "get", "args": [{"var": "ch_lines"}, {"add": [{"var": "ch_i"}, {"int": 1}]}]}, {"add": [{"var": "ch_first"}, {"var": "ch_k"}]}]}},
+       {"op": "if", "condition": {"call": "is_number", "args": [{"var": "ch_cell"}]}, "then": [
+         {"op": "assign", "variable": "ch_v", "value": {"call": "parse_float", "args": [{"var": "ch_cell"}]}},
+         {"op": "assign", "variable": "ch_found", "value": {"add": [{"var": "ch_found"}, {"int": 1}]}},
+         {"op": "if", "condition": {"less_float64": [{"var": "ch_v"}, {"var": "ch_low"}]}, "then": [{"op": "assign", "variable": "ch_low", "value": {"var": "ch_v"}}]},
+         {"op": "if", "condition": {"greater_float64": [{"var": "ch_v"}, {"var": "ch_top"}]}, "then": [{"op": "assign", "variable": "ch_top", "value": {"var": "ch_v"}}]}]},
+       {"op": "assign", "variable": "ch_k", "value": {"add": [{"var": "ch_k"}, {"int": 1}]}}]},
+     {"op": "assign", "variable": "ch_i", "value": {"add": [{"var": "ch_i"}, {"int": 1}]}}]},
+   {"op": "if", "condition": {"equal": [{"var": "ch_found"}, {"int": 0}]}, "then": [
+     {"op": "assign", "variable": "ch_z", "value": {"call": "g_text", "args": [{"arg": "ch_w"}, {"add": [{"arg": "ch_x"}, {"int": 8}]}, {"add": [{"arg": "ch_y"}, {"int": 8}]}, {"text": "No data"}, {"call": "ink", "args": [{"int": 2}, {"arg": "ch_dark"}]}, {"int": 13}]}},
+     {"op": "return", "value": {"int": 0}}]},
+   {"op": "if", "condition": {"equal": [{"arg": "ch_kind"}, {"int": 2}]}, "then": [
+     {"op": "return", "value": {"call": "pie", "args": [{"arg": "ch_w"}, {"add": [{"arg": "ch_x"}, {"int": 8}]}, {"add": [{"arg": "ch_y"}, {"int": 8}]}, {"subtract": [{"arg": "ch_wide"}, {"int": 16}]}, {"subtract": [{"arg": "ch_high"}, {"int": 16}]}, {"var": "ch_lines"}, {"var": "ch_first"}, {"arg": "ch_dark"}]}}]},
+   {"op": "local", "as": "ch_up", "type": 1, "initial": {"add": [{"arg": "ch_y"}, {"int": 10}]}, "intention": "Top of the plot."},
+   {"op": "if", "condition": {"greater": [{"var": "ch_series"}, {"int": 1}]}, "then": [
+     {"op": "assign", "variable": "ch_up", "value": {"add": [{"var": "ch_up"}, {"call": "legend", "args": [{"arg": "ch_w"}, {"add": [{"arg": "ch_x"}, {"int": 8}]}, {"add": [{"arg": "ch_y"}, {"int": 4}]}, {"subtract": [{"arg": "ch_wide"}, {"int": 16}]}, {"var": "ch_titles"}, {"var": "ch_first"}, {"var": "ch_series"}, {"arg": "ch_dark"}]}]}}]},
+   {"op": "local", "as": "ch_bottom", "type": 1, "initial": {"subtract": [{"add": [{"arg": "ch_y"}, {"arg": "ch_high"}]}, {"int": 24}]}, "intention": "Bottom of the plot."},
+   {"op": "local", "as": "ch_ph", "type": 1, "initial": {"subtract": [{"var": "ch_bottom"}, {"var": "ch_up"}]}, "intention": "Plot height."},
+   {"op": "if", "condition": {"less": [{"var": "ch_ph"}, {"int": 10}]}, "then": [{"op": "assign", "variable": "ch_ph", "value": {"int": 10}}]},
+   {"op": "if", "condition": {"equal_float64": [{"var": "ch_low"}, {"var": "ch_top"}]}, "then": [{"op": "assign", "variable": "ch_top", "value": {"float": "1.0"}}]},
+   {"op": "local", "as": "ch_parts", "type": 128, "initial": {"int64_to_float64": {"divide": [{"var": "ch_ph"}, {"int": 30}]}}, "intention": "Wanted intervals."},
+   {"op": "if", "condition": {"greater_float64": [{"var": "ch_parts"}, {"float": "6.0"}]}, "then": [{"op": "assign", "variable": "ch_parts", "value": {"float": "6.0"}}]},
+   {"op": "if", "condition": {"less_float64": [{"var": "ch_parts"}, {"float": "2.0"}]}, "then": [{"op": "assign", "variable": "ch_parts", "value": {"float": "2.0"}}]},
+   {"op": "local", "as": "ch_raw", "type": 128, "initial": {"divide_float64": [{"subtract_float64": [{"var": "ch_top"}, {"var": "ch_low"}]}, {"var": "ch_parts"}]}, "intention": "Unrounded step."},
+   {"op": "local", "as": "ch_e", "type": 1, "initial": {"float64_to_int64": {"call": "floor_of", "args": [{"call": "log10_of", "args": [{"var": "ch_raw"}]}]}}, "intention": "Power of ten of the step."},
+   {"op": "local", "as": "ch_ten", "type": 128, "initial": {"call": "power_of", "args": [{"float": "10.0"}, {"int64_to_float64": {"var": "ch_e"}}]}, "intention": "That power."},
+   {"op": "local", "as": "ch_m", "type": 1, "initial": {"int": 10}, "intention": "Step digit: 1, 2, 5 or 10."},
+   {"op": "if", "condition": {"less_equal_float64": [{"var": "ch_raw"}, {"multiply_float64": [{"var": "ch_ten"}, {"float": "5.0"}]}]}, "then": [{"op": "assign", "variable": "ch_m", "value": {"int": 5}}]},
+   {"op": "if", "condition": {"less_equal_float64": [{"var": "ch_raw"}, {"multiply_float64": [{"var": "ch_ten"}, {"float": "2.0"}]}]}, "then": [{"op": "assign", "variable": "ch_m", "value": {"int": 2}}]},
+   {"op": "if", "condition": {"less_equal_float64": [{"var": "ch_raw"}, {"var": "ch_ten"}]}, "then": [{"op": "assign", "variable": "ch_m", "value": {"int": 1}}]},
+   {"op": "if", "condition": {"equal": [{"var": "ch_m"}, {"int": 10}]}, "then": [
+     {"op": "assign", "variable": "ch_m", "value": {"int": 1}},
+     {"op": "assign", "variable": "ch_e", "value": {"add": [{"var": "ch_e"}, {"int": 1}]}},
+     {"op": "assign", "variable": "ch_ten", "value": {"multiply_float64": [{"var": "ch_ten"}, {"float": "10.0"}]}}]},
+   {"op": "local", "as": "ch_step", "type": 128, "initial": {"multiply_float64": [{"int64_to_float64": {"var": "ch_m"}}, {"var": "ch_ten"}]}, "intention": "Step."},
+   {"op": "local", "as": "ch_from", "type": 1, "initial": {"float64_to_int64": {"call": "floor_of", "args": [{"divide_float64": [{"var": "ch_low"}, {"var": "ch_step"}]}]}}, "intention": "First tick."},
+   {"op": "local", "as": "ch_to", "type": 1, "initial": {"float64_to_int64": {"call": "ceil_of", "args": [{"divide_float64": [{"var": "ch_top"}, {"var": "ch_step"}]}]}}, "intention": "Last tick."},
+   {"op": "local", "as": "ch_base", "type": 128, "initial": {"multiply_float64": [{"int64_to_float64": {"var": "ch_from"}}, {"var": "ch_step"}]}, "intention": "Value at the bottom."},
+   {"op": "local", "as": "ch_span", "type": 128, "initial": {"multiply_float64": [{"int64_to_float64": {"subtract": [{"var": "ch_to"}, {"var": "ch_from"}]}}, {"var": "ch_step"}]}, "intention": "Values shown."},
+   {"op": "assign", "variable": "ch_k", "value": {"var": "ch_from"}},
+   {"op": "while", "condition": {"less_equal": [{"var": "ch_k"}, {"var": "ch_to"}]}, "body": [
+     {"op": "assign", "variable": "ch_name", "value": {"call": "g_text_width", "args": [{"call": "tick_text", "args": [{"multiply": [{"var": "ch_k"}, {"var": "ch_m"}]}, {"var": "ch_e"}]}, {"int": 13}]}},
+     {"op": "if", "condition": {"greater": [{"var": "ch_name"}, {"var": "ch_widest"}]}, "then": [{"op": "assign", "variable": "ch_widest", "value": {"var": "ch_name"}}]},
+     {"op": "assign", "variable": "ch_k", "value": {"add": [{"var": "ch_k"}, {"int": 1}]}}]},
+   {"op": "local", "as": "ch_left", "type": 1, "initial": {"add": [{"arg": "ch_x"}, {"add": [{"var": "ch_widest"}, {"int": 14}]}]}, "intention": "Left of the plot."},
+   {"op": "local", "as": "ch_pw", "type": 1, "initial": {"subtract": [{"add": [{"arg": "ch_x"}, {"subtract": [{"arg": "ch_wide"}, {"int": 8}]}]}, {"var": "ch_left"}]}, "intention": "Plot width."},
+   {"op": "assign", "variable": "ch_k", "value": {"var": "ch_from"}},
+   {"op": "while", "condition": {"less_equal": [{"var": "ch_k"}, {"var": "ch_to"}]}, "body": [
+     {"op": "local", "as": "ch_label", "type": 5, "initial": {"call": "tick_text", "args": [{"multiply": [{"var": "ch_k"}, {"var": "ch_m"}]}, {"var": "ch_e"}]}, "intention": "Tick value."},
+     {"op": "local", "as": "ch_ty", "type": 1, "initial": {"call": "height_of", "args": [{"multiply_float64": [{"int64_to_float64": {"var": "ch_k"}}, {"var": "ch_step"}]}, {"var": "ch_base"}, {"var": "ch_span"}, {"var": "ch_bottom"}, {"var": "ch_ph"}]}, "intention": "Its line."},
+     {"op": "assign", "variable": "ch_z", "value": {"call": "g_line", "args": [{"arg": "ch_w"}, {"var": "ch_left"}, {"var": "ch_ty"}, {"add": [{"var": "ch_left"}, {"var": "ch_pw"}]}, {"var": "ch_ty"}, {"call": "ink", "args": [{"int": 1}, {"arg": "ch_dark"}]}]}},
+     {"op": "assign", "variable": "ch_z", "value": {"call": "g_text", "args": [{"arg": "ch_w"}, {"subtract": [{"var": "ch_left"}, {"add": [{"call": "g_text_width", "args": [{"var": "ch_label"}, {"int": 13}]}, {"int": 6}]}]}, {"subtract": [{"var": "ch_ty"}, {"int": 8}]}, {"var": "ch_label"}, {"call": "ink", "args": [{"int": 2}, {"arg": "ch_dark"}]}, {"int": 13}]}},
+     {"op": "assign", "variable": "ch_k", "value": {"add": [{"var": "ch_k"}, {"int": 1}]}}]},
+   {"op": "assign", "variable": "ch_widest", "value": {"int": 1}},
+   {"op": "assign", "variable": "ch_i", "value": {"int": 0}},
+   {"op": "while", "condition": {"less": [{"var": "ch_i"}, {"var": "ch_n"}]}, "body": [
+     {"op": "assign", "variable": "ch_name", "value": {"call": "g_text_width", "args": [{"call": "cell", "args": [{"list": "words", "do": "get", "args": [{"var": "ch_lines"}, {"add": [{"var": "ch_i"}, {"int": 1}]}]}, {"int": 0}]}, {"int": 13}]}},
+     {"op": "if", "condition": {"greater": [{"var": "ch_name"}, {"var": "ch_widest"}]}, "then": [{"op": "assign", "variable": "ch_widest", "value": {"var": "ch_name"}}]},
+     {"op": "assign", "variable": "ch_i", "value": {"add": [{"var": "ch_i"}, {"int": 1}]}}]},
+   {"op": "local", "as": "ch_every", "type": 1, "initial": {"divide": [{"add": [{"multiply": [{"add": [{"var": "ch_widest"}, {"int": 8}]}, {"var": "ch_n"}]}, {"subtract": [{"var": "ch_pw"}, {"int": 1}]}]}, {"var": "ch_pw"}]}, "intention": "Show every such label."},
+   {"op": "if", "condition": {"greater": [{"var": "ch_every"}, {"int": 4}]}, "then": [{"op": "assign", "variable": "ch_every", "value": {"divide": [{"add": [{"multiply": [{"int": 48}, {"var": "ch_n"}]}, {"subtract": [{"var": "ch_pw"}, {"int": 1}]}]}, {"var": "ch_pw"}]}}]},
+   {"op": "if", "condition": {"less": [{"var": "ch_every"}, {"int": 1}]}, "then": [{"op": "assign", "variable": "ch_every", "value": {"int": 1}}]},
+   {"op": "local", "as": "ch_zero", "type": 1, "initial": {"call": "height_of", "args": [{"float": "0.0"}, {"var": "ch_base"}, {"var": "ch_span"}, {"var": "ch_bottom"}, {"var": "ch_ph"}]}, "intention": "Line of 0."},
+   {"op": "assign", "variable": "ch_i", "value": {"int": 0}},
+   {"op": "while", "condition": {"less": [{"var": "ch_i"}, {"var": "ch_n"}]}, "body": [
+     {"op": "local", "as": "ch_row", "type": 5, "initial": {"list": "words", "do": "get", "args": [{"var": "ch_lines"}, {"add": [{"var": "ch_i"}, {"int": 1}]}]}, "intention": "Row text."},
+     {"op": "local", "as": "ch_gx", "type": 1, "initial": {"add": [{"var": "ch_left"}, {"divide": [{"multiply": [{"var": "ch_pw"}, {"var": "ch_i"}]}, {"var": "ch_n"}]}]}, "intention": "Left of the group."},
+     {"op": "local", "as": "ch_gw", "type": 1, "initial": {"subtract": [{"add": [{"var": "ch_left"}, {"divide": [{"multiply": [{"var": "ch_pw"}, {"add": [{"var": "ch_i"}, {"int": 1}]}]}, {"var": "ch_n"}]}]}, {"var": "ch_gx"}]}, "intention": "Group width."},
+     {"op": "local", "as": "ch_mid", "type": 1, "initial": {"add": [{"var": "ch_gx"}, {"divide": [{"var": "ch_gw"}, {"int": 2}]}]}, "intention": "Middle."},
+     {"op": "if", "condition": {"equal": [{"multiply": [{"divide": [{"var": "ch_i"}, {"var": "ch_every"}]}, {"var": "ch_every"}]}, {"var": "ch_i"}]}, "then": [
+       {"op": "local", "as": "ch_axis", "type": 5, "initial": {"call": "short_text", "args": [{"call": "cell", "args": [{"var": "ch_row"}, {"int": 0}]}, {"subtract": [{"divide": [{"multiply": [{"var": "ch_pw"}, {"var": "ch_every"}]}, {"var": "ch_n"}]}, {"int": 4}]}]}, "intention": "Row name."},
+       {"op": "assign", "variable": "ch_z", "value": {"call": "g_text", "args": [{"arg": "ch_w"}, {"subtract": [{"var": "ch_mid"}, {"divide": [{"call": "g_text_width", "args": [{"var": "ch_axis"}, {"int": 13}]}, {"int": 2}]}]}, {"add": [{"var": "ch_bottom"}, {"int": 5}]}, {"var": "ch_axis"}, {"call": "ink", "args": [{"int": 2}, {"arg": "ch_dark"}]}, {"int": 13}]}}]},
+     {"op": "assign", "variable": "ch_k", "value": {"int": 0}},
+     {"op": "while", "condition": {"less": [{"var": "ch_k"}, {"var": "ch_series"}]}, "body": [
+       {"op": "assign", "variable": "ch_cell", "value": {"call": "cell", "args": [{"var": "ch_row"}, {"add": [{"var": "ch_first"}, {"var": "ch_k"}]}]}},
+       {"op": "if", "condition": {"call": "is_number", "args": [{"var": "ch_cell"}]}, "then": [
+         {"op": "local", "as": "ch_py", "type": 1, "initial": {"call": "height_of", "args": [{"call": "parse_float", "args": [{"var": "ch_cell"}]}, {"var": "ch_base"}, {"var": "ch_span"}, {"var": "ch_bottom"}, {"var": "ch_ph"}]}, "intention": "Line of the value."},
+         {"op": "if", "condition": {"equal": [{"arg": "ch_kind"}, {"int": 0}]}, "then": [
+           {"op": "local", "as": "ch_room", "type": 1, "initial": {"divide": [{"multiply": [{"var": "ch_gw"}, {"int": 4}]}, {"int": 5}]}, "intention": "Room for the bars."},
+           {"op": "local", "as": "ch_bx", "type": 1, "initial": {"add": [{"var": "ch_gx"}, {"add": [{"divide": [{"subtract": [{"var": "ch_gw"}, {"var": "ch_room"}]}, {"int": 2}]}, {"divide": [{"multiply": [{"var": "ch_room"}, {"var": "ch_k"}]}, {"var": "ch_series"}]}]}]}, "intention": "Left of the bar."},
+           {"op": "local", "as": "ch_bw", "type": 1, "initial": {"divide": [{"var": "ch_room"}, {"var": "ch_series"}]}, "intention": "Bar width."},
+           {"op": "if", "condition": {"less": [{"var": "ch_bw"}, {"int": 1}]}, "then": [{"op": "assign", "variable": "ch_bw", "value": {"int": 1}}]},
+           {"op": "local", "as": "ch_by", "type": 1, "initial": {"var": "ch_py"}, "intention": "Top of the bar."},
+           {"op": "local", "as": "ch_bh", "type": 1, "initial": {"subtract": [{"var": "ch_zero"}, {"var": "ch_py"}]}, "intention": "Bar height."},
+           {"op": "if", "condition": {"less": [{"var": "ch_bh"}, {"int": 0}]}, "then": [
+             {"op": "assign", "variable": "ch_by", "value": {"var": "ch_zero"}},
+             {"op": "assign", "variable": "ch_bh", "value": {"subtract": [{"var": "ch_py"}, {"var": "ch_zero"}]}}]},
+           {"op": "assign", "variable": "ch_z", "value": {"call": "g_fill", "args": [{"arg": "ch_w"}, {"var": "ch_bx"}, {"var": "ch_by"}, {"var": "ch_bw"}, {"var": "ch_bh"}, {"call": "series_color", "args": [{"var": "ch_k"}]}]}}],
+          "else": [
+           {"op": "assign", "variable": "ch_z", "value": {"call": "g_circle", "args": [{"arg": "ch_w"}, {"var": "ch_mid"}, {"var": "ch_py"}, {"int": 3}, {"call": "series_color", "args": [{"var": "ch_k"}]}]}},
+           {"op": "if", "condition": {"greater": [{"var": "ch_i"}, {"int": 0}]}, "then": [
+             {"op": "local", "as": "ch_before", "type": 5, "initial": {"call": "cell", "args": [{"list": "words", "do": "get", "args": [{"var": "ch_lines"}, {"var": "ch_i"}]}, {"add": [{"var": "ch_first"}, {"var": "ch_k"}]}]}, "intention": "Previous value."},
+             {"op": "if", "condition": {"call": "is_number", "args": [{"var": "ch_before"}]}, "then": [
+               {"op": "local", "as": "ch_qx", "type": 1, "initial": {"divide": [{"add": [{"add": [{"var": "ch_left"}, {"divide": [{"multiply": [{"var": "ch_pw"}, {"subtract": [{"var": "ch_i"}, {"int": 1}]}]}, {"var": "ch_n"}]}]}, {"var": "ch_gx"}]}, {"int": 2}]}, "intention": "Previous middle."},
+               {"op": "local", "as": "ch_qy", "type": 1, "initial": {"call": "height_of", "args": [{"call": "parse_float", "args": [{"var": "ch_before"}]}, {"var": "ch_base"}, {"var": "ch_span"}, {"var": "ch_bottom"}, {"var": "ch_ph"}]}, "intention": "Previous line."},
+               {"op": "assign", "variable": "ch_z", "value": {"call": "g_line", "args": [{"arg": "ch_w"}, {"var": "ch_qx"}, {"var": "ch_qy"}, {"var": "ch_mid"}, {"var": "ch_py"}, {"call": "series_color", "args": [{"var": "ch_k"}]}]}},
+               {"op": "assign", "variable": "ch_z", "value": {"call": "g_line", "args": [{"arg": "ch_w"}, {"var": "ch_qx"}, {"add": [{"var": "ch_qy"}, {"int": 1}]}, {"var": "ch_mid"}, {"add": [{"var": "ch_py"}, {"int": 1}]}, {"call": "series_color", "args": [{"var": "ch_k"}]}]}}]}]}]}]},
+       {"op": "assign", "variable": "ch_k", "value": {"add": [{"var": "ch_k"}, {"int": 1}]}}]},
+     {"op": "assign", "variable": "ch_i", "value": {"add": [{"var": "ch_i"}, {"int": 1}]}}]},
+   {"op": "return", "value": {"var": "ch_series"}}]},
+
+  {"op": "export", "node": "chart", "external_id": 1}
+ ]
+}

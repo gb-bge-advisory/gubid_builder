@@ -27,6 +27,12 @@ Every function body ends with `return`, after any `if`, `while` or `match`. A
 `return` inside one of those leaves the function at once, but it does not replace
 the final one.
 
+An alias names an expression, not a stored value. An operation without `block`
+(a `list`, `call` or other value named with `as`) runs again **each time** its
+alias is referenced: two references to a `split` or `new` give two different
+lists, and two references to a call make two calls. To use the result more than
+once, store it in a `local` and refer to the variable.
+
 `bit_shift_right` fills with zero bits (`bit_shift_right_arithmetic` keeps the
 sign), bits shifted out by `bit_shift_left` are dropped without an overflow
 error, and a shift count outside 0-63 raises `numeric_range`.
@@ -1383,6 +1389,14 @@ A program names both libraries when it builds:
 | 46 | `table_column(ui, id) -> int64` the current column of an editable table |
 | 47 | `set_cell(ui, id, row, column, text)` |
 | 48 | `table_data(ui, id) -> text` titles and rows as shown, in the format `table` takes |
+| 49 | `canvas(ui, parent, paint)` an area the program draws itself |
+
+A canvas takes no input and no focus. Its action runs at every redraw, clipped
+to the canvas: draw with graphics operations on `win(ui)` inside the rectangle
+that `bounds(ui, id, 0..3)` gives. The window is redrawn after every event, so
+the canvas follows the data the action reads. It starts at 320 by 200 pixels and
+grows with the window. The action must not add widgets or turn clipping off and
+then draw outside.
 
 The color roles are 0 window, 1 control, 2 border, 3 text, 4 faint text,
 5 accent, 6 text on the accent, 7 pointed at and 8 pressed. A program sets its
@@ -1469,6 +1483,36 @@ program (`notes --shot picture.png` saves the window without waiting for input).
 To test without a screen, set the SDL dummy drivers as above, post events with
 graphics `post_event`, and pass each one from `next_event` to `handle`; events
 are the graphics `event` record.
+
+## Draw charts
+
+[libraries/charts.json](../libraries/charts.json) draws bar, line and pie charts
+in a window of the graphics library. Build it after `graphics`:
+
+```text
+export CPATH="$PWD/libraries"
+gubid store-init charts-source
+gubid graph-apply charts-source libraries/charts.json
+gubid library-build charts-source --name charts --library build/compiled-data/graphics.library.json
+```
+
+| Operation | Function |
+|---|---|
+| 1 | `chart(window, x, y, width, height, data, kind, dark) -> int64` draw in that rectangle and return the number of series |
+
+`data` is the text `table` takes: a title line, then one line per row, cells
+separated by tabs (the output of the table library). The first column names the
+rows; every other column holding at least one number is a series. Cells that are
+not numbers are left out. A table of one column is one series, and its cells also
+name the rows. `kind` is 0 for grouped bars, 1 for lines, 2 for a pie of the
+positive values of the first series; `dark` is 1 for a dark background. Names too
+long for their room are cut, and with many rows only some are named. Width must
+be at least 120 and height at least 80, or `bounds` is raised.
+
+[applications/chart.json](../applications/chart.json) shows a CSV file or a
+sample in a canvas of the widget library, with a choice of chart
+(`chart data.csv`, `chart data.csv --shot picture.png`); it needs the `graphics`,
+`widgets`, `charts`, `text` and `table` libraries.
 
 ## A complete application: the data shell
 

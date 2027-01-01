@@ -1,0 +1,52 @@
+{
+ "format": "gubid-graph-batch",
+ "version": 1,
+ "profile": "executable",
+ "semantic": true,
+ "operations": [
+  {"op": "ensure_builtins", "ids": [1, 5, 15, 128]},
+  {"op": "standard_function", "as": "argument_count", "library_id": 84, "external_id": 1, "result": "Count."},
+  {"op": "standard_function", "as": "argument", "library_id": 84, "external_id": 2, "parameters": ["Index."], "result": "Argument."},
+  {"op": "library_function", "as": "read", "manifest": "build/compiled-data/text.library.json", "external_id": 13},
+  {"op": "library_function", "as": "from_csv", "manifest": "build/compiled-data/table.library.json", "external_id": 1},
+  {"op": "library_function", "as": "new_ui", "manifest": "build/compiled-data/widgets.library.json", "external_id": 1, "result_type_as": "ui"},
+  {"op": "library_function", "as": "close_ui", "manifest": "build/compiled-data/widgets.library.json", "external_id": 2},
+  {"op": "library_function", "as": "add_row", "manifest": "build/compiled-data/widgets.library.json", "external_id": 4},
+  {"op": "library_function", "as": "get_value", "manifest": "build/compiled-data/widgets.library.json", "external_id": 13},
+  {"op": "library_function", "as": "run_ui", "manifest": "build/compiled-data/widgets.library.json", "external_id": 21},
+  {"op": "library_function", "as": "bounds", "manifest": "build/compiled-data/widgets.library.json", "external_id": 23},
+  {"op": "library_function", "as": "window_of", "manifest": "build/compiled-data/widgets.library.json", "external_id": 25},
+  {"op": "library_function", "as": "save_picture", "manifest": "build/compiled-data/widgets.library.json", "external_id": 28},
+  {"op": "library_function", "as": "add_radio", "manifest": "build/compiled-data/widgets.library.json", "external_id": 29, "parameter_types_as": [null, null, null, null, "action"]},
+  {"op": "library_function", "as": "add_canvas", "manifest": "build/compiled-data/widgets.library.json", "external_id": 49, "parameter_types_as": [null, null, "action"]},
+  {"op": "library_function", "as": "chart", "manifest": "build/compiled-data/charts.library.json", "external_id": 1},
+
+  {"op": "function", "as": "main", "body_as": "body", "return_as": "ghost", "return_argument_as": "returned", "result_type": 1, "arguments": [], "intention": "Show a CSV file (first argument) or sample data as a bar, line or pie chart; with --shot PATH, only save a picture of the window.", "result_intention": "Status.", "return_argument_intention": "Status."},
+
+  {"op": "local", "as": "count", "type": 1, "initial": {"call": "argument_count", "args": []}, "intention": "Arguments.", "block": "body", "position": 0},
+  {"op": "local", "as": "data", "type": 5, "initial": {"text": "month\tsales\tcosts\nJan\t120\t90\nFeb\t135\t98\nMar\t150\t102\nApr\t142\t111\nMay\t171\t108\nJun\t188\t117\n"}, "intention": "Data shown: a header line then tab-separated cells.", "block": "body", "position": 1},
+  {"op": "if", "as": "file_given", "condition": {"or": [{"equal": [{"var": "count"}, {"int": 1}]}, {"equal": [{"var": "count"}, {"int": 3}]}]}, "then": [
+    {"op": "assign", "variable": "data", "value": {"call": "from_csv", "args": [{"call": "read", "args": [{"call": "argument", "args": [{"int": 0}]}]}, {"text": ""}]}}], "block": "body", "position": 2},
+  {"op": "local", "as": "screen", "type": "ui", "initial": {"call": "new_ui", "args": [{"text": "GUBID chart"}, {"int": 640}, {"int": 400}]}, "intention": "Window.", "block": "body", "position": 3},
+  {"op": "local", "as": "kinds", "type": 1, "initial": {"call": "add_row", "args": [{"var": "screen"}, {"int": 0}]}, "intention": "Choice of chart.", "block": "body", "position": 4},
+
+  {"op": "function", "as": "chosen", "result_type": 1, "intention": "Nothing to do: the window is redrawn after every choice.", "result_intention": "0.", "arguments": [{"as": "cs_id", "type": 1, "intention": "Button."}], "body": [
+   {"op": "return", "value": {"int": 0}}]},
+  {"op": "function_value", "as": "chosen_value", "function": "chosen", "type": "action"},
+  {"op": "local", "as": "as_bars", "type": 1, "initial": {"call": "add_radio", "args": [{"var": "screen"}, {"var": "kinds"}, {"text": "Bars"}, {"int": 1}, "chosen_value"]}, "intention": "Bars.", "block": "body", "position": 5},
+  {"op": "local", "as": "as_lines", "type": 1, "initial": {"call": "add_radio", "args": [{"var": "screen"}, {"var": "kinds"}, {"text": "Lines"}, {"int": 0}, "chosen_value"]}, "intention": "Lines.", "block": "body", "position": 6},
+  {"op": "local", "as": "as_pie", "type": 1, "initial": {"call": "add_radio", "args": [{"var": "screen"}, {"var": "kinds"}, {"text": "Pie"}, {"int": 0}, "chosen_value"]}, "intention": "Pie.", "block": "body", "position": 7},
+
+  {"op": "function", "as": "paint", "result_type": 1, "intention": "Draw the chosen chart over the canvas.", "result_intention": "Series drawn.", "arguments": [{"as": "pt_id", "type": 1, "intention": "Canvas."}], "body": [
+   {"op": "return", "value": {"call": "chart", "args": [{"call": "window_of", "args": [{"var": "screen"}]}, {"call": "bounds", "args": [{"var": "screen"}, {"arg": "pt_id"}, {"int": 0}]}, {"call": "bounds", "args": [{"var": "screen"}, {"arg": "pt_id"}, {"int": 1}]}, {"call": "bounds", "args": [{"var": "screen"}, {"arg": "pt_id"}, {"int": 2}]}, {"call": "bounds", "args": [{"var": "screen"}, {"arg": "pt_id"}, {"int": 3}]}, {"var": "data"}, {"add": [{"call": "get_value", "args": [{"var": "screen"}, {"var": "as_lines"}]}, {"multiply": [{"int": 2}, {"call": "get_value", "args": [{"var": "screen"}, {"var": "as_pie"}]}]}]}, {"int": 0}]}}]},
+  {"op": "function_value", "as": "paint_value", "function": "paint", "type": "action"},
+  {"op": "local", "as": "area", "type": 1, "initial": {"call": "add_canvas", "args": [{"var": "screen"}, {"int": 0}, "paint_value"]}, "intention": "Chart.", "block": "body", "position": 8},
+
+  {"op": "if", "as": "shot", "condition": {"greater": [{"var": "count"}, {"int": 1}]}, "then": [
+    {"op": "local", "as": "saved", "type": 1, "initial": {"call": "save_picture", "args": [{"var": "screen"}, {"call": "argument", "args": [{"subtract": [{"var": "count"}, {"int": 1}]}]}]}, "intention": "Picture."}],
+   "else": [{"op": "local", "as": "shown", "type": 1, "initial": {"call": "run_ui", "args": [{"var": "screen"}]}, "intention": "Until closed."}], "block": "body", "position": 9},
+  {"op": "local", "as": "closed", "type": 1, "initial": {"call": "close_ui", "args": [{"var": "screen"}]}, "intention": "Closed.", "block": "body", "position": 10},
+  {"op": "return", "as": "done", "ghost": "ghost", "block": "body", "position": 11, "definition": "returned", "value": {"int": 0}},
+  {"op": "entry", "node": "main"}
+ ]
+}
