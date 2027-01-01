@@ -15,6 +15,9 @@ typedef struct { const unsigned char *data; size_t length; } gubid_bytes;
 static GUBID_LOCAL const char *gubid_trace[8];
 static GUBID_LOCAL int gubid_trace_count;
 static GUBID_LOCAL const char *gubid_failed;
+#if defined(__GNUC__)
+__attribute__((unused))
+#endif
 static inline int gubid_note(int64_t error, const char *call) {
     if (error && !gubid_trace_count) gubid_failed = call;
     return error != 0;
