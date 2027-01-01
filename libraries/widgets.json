@@ -57,13 +57,16 @@
    {"as": "w_enabled", "name": "enabled", "type": 1, "intention": "Takes input when not 0."},
    {"as": "w_action", "name": "action", "type": "action", "intention": "Callback."},
    {"as": "w_left", "name": "left", "type": 1, "intention": "First shown column of a table."},
-   {"as": "w_sort", "name": "sort", "type": 1, "intention": "Sorted column + 1 of a table, negative when descending, 0 when unsorted."}
+   {"as": "w_sort", "name": "sort", "type": 1, "intention": "Sorted column + 1 of a table, negative when descending, 0 when unsorted."},
+   {"as": "w_nodes", "name": "nodes", "type": "words", "intention": "Lines of a tree, one node each, indented by tabs."},
+   {"as": "w_open", "name": "open", "type": "numbers", "intention": "1 for each open node of a tree."},
+   {"as": "w_map", "name": "map", "type": "numbers", "intention": "Node of each shown row of a tree."}
   ]},
   {"op": "list_type", "as": "widgets", "element": "widget", "intention": "Widgets; a parent comes before its children."},
   {"op": "aggregate_type", "as": "ui", "intention": "A window and its widgets.", "fields": [
    {"as": "u_window", "name": "window", "type": 1, "intention": "Window handle."},
    {"as": "u_widgets", "name": "widgets", "type": "widgets", "intention": "Widgets; 0 is the window itself."},
-   {"as": "u_state", "name": "state", "type": "numbers", "intention": "0 focus, 1 pointer over, 2 pressed, 3 running, 4 shift held, 5 dark, 6 open drop-down list or menu, 7 its highlighted row, 8 selection anchor, 9 the widget it belongs to, 10 column kept by Up and Down, 11 widget whose scroll bar is dragged, 12 open dialog, 13 focus before it."}
+   {"as": "u_state", "name": "state", "type": "numbers", "intention": "0 focus, 1 pointer over, 2 pressed, 3 running, 4 shift held, 5 dark, 6 open drop-down list or menu, 7 its highlighted row, 8 selection anchor, 9 the widget it belongs to, 10 column kept by Up and Down, 11 widget whose scroll bar is dragged, 12 open dialog, 13 focus before it, 14 to 31 replaced colors (light then dark for each role)."}
   ]},
 
   {"op": "function", "as": "nothing", "result_type": 1, "intention": "The callback of widgets that have none.", "result_intention": "0.", "arguments": [{"as": "no_id", "type": 1, "intention": "Widget."}], "body": [
@@ -157,7 +160,10 @@
     {"as": "ad_u", "type": "ui", "intention": "User interface."}, {"as": "ad_parent", "type": 1, "intention": "Container."}, {"as": "ad_kind", "type": 1, "intention": "Kind."}, {"as": "ad_text", "type": 5, "intention": "Caption."}, {"as": "ad_value", "type": 1, "intention": "Initial value."}, {"as": "ad_stretch", "type": 1, "intention": "Stretch."}, {"as": "ad_action", "type": "action", "intention": "Callback."}], "body": [
    {"op": "require", "condition": {"less_equal": [{"call": "kind", "args": [{"arg": "ad_u"}, {"arg": "ad_parent"}]}, {"int": 3}]}, "exception": 16},
    {"op": "list", "as": "ad_items", "do": "new", "type": "words", "args": []},
-   {"op": "aggregate_value", "as": "ad_w", "type": "widget", "values": [{"arg": "ad_kind"}, {"arg": "ad_parent"}, {"arg": "ad_text"}, "ad_items", {"arg": "ad_value"}, {"int": 0}, {"int": 0}, {"int": 0}, {"int": 0}, {"int": 0}, {"arg": "ad_stretch"}, {"int": 0}, {"int": 1}, {"int": 1}, {"arg": "ad_action"}, {"int": 0}, {"int": 0}]},
+   {"op": "list", "as": "ad_nodes", "do": "new", "type": "words", "args": []},
+   {"op": "list", "as": "ad_opens", "do": "new", "type": "numbers", "args": []},
+   {"op": "list", "as": "ad_map", "do": "new", "type": "numbers", "args": []},
+   {"op": "aggregate_value", "as": "ad_w", "type": "widget", "values": [{"arg": "ad_kind"}, {"arg": "ad_parent"}, {"arg": "ad_text"}, "ad_items", {"arg": "ad_value"}, {"int": 0}, {"int": 0}, {"int": 0}, {"int": 0}, {"int": 0}, {"arg": "ad_stretch"}, {"int": 0}, {"int": 1}, {"int": 1}, {"arg": "ad_action"}, {"int": 0}, {"int": 0}, "ad_nodes", "ad_opens", "ad_map"]},
    {"op": "aggregate_get", "as": "ad_list", "value": {"arg": "ad_u"}, "index": "u_widgets"},
    {"op": "list", "do": "push", "type": "widgets", "args": ["ad_list", "ad_w"]},
    {"op": "return", "value": {"subtract": [{"call": "count", "args": [{"arg": "ad_u"}]}, {"int": 1}]}}]},
@@ -180,10 +186,17 @@
    {"op": "list", "do": "push", "type": "numbers", "args": [{"var": "nu_state"}, {"int": -1}]},
    {"op": "list", "do": "push", "type": "numbers", "args": [{"var": "nu_state"}, {"int": -1}]},
    {"op": "list", "do": "push", "type": "numbers", "args": [{"var": "nu_state"}, {"int": -1}]},
+   {"op": "local", "as": "nu_color", "type": 1, "initial": {"int": 0}, "intention": "Replaced colors: light then dark, by role; -1 none."},
+   {"op": "while", "condition": {"less": [{"var": "nu_color"}, {"int": 18}]}, "body": [
+     {"op": "list", "do": "push", "type": "numbers", "args": [{"var": "nu_state"}, {"int": -1}]},
+     {"op": "assign", "variable": "nu_color", "value": {"add": [{"var": "nu_color"}, {"int": 1}]}}]},
    {"op": "list", "as": "nu_widgets_new", "do": "new", "type": "widgets", "args": []},
    {"op": "local", "as": "nu_widgets", "type": "widgets", "initial": "nu_widgets_new", "intention": "Widgets."},
    {"op": "list", "as": "nu_items", "do": "new", "type": "words", "args": []},
-   {"op": "aggregate_value", "as": "nu_root", "type": "widget", "values": [{"int": 0}, {"int": -1}, {"arg": "nu_title"}, "nu_items", {"int": 0}, {"int": 0}, {"int": 0}, {"int": 0}, {"int": 0}, {"int": 0}, {"int": 0}, {"int": 0}, {"int": 1}, {"int": 1}, "no_action", {"int": 0}, {"int": 0}]},
+   {"op": "list", "as": "nu_nodes", "do": "new", "type": "words", "args": []},
+   {"op": "list", "as": "nu_opens", "do": "new", "type": "numbers", "args": []},
+   {"op": "list", "as": "nu_map", "do": "new", "type": "numbers", "args": []},
+   {"op": "aggregate_value", "as": "nu_root", "type": "widget", "values": [{"int": 0}, {"int": -1}, {"arg": "nu_title"}, "nu_items", {"int": 0}, {"int": 0}, {"int": 0}, {"int": 0}, {"int": 0}, {"int": 0}, {"int": 0}, {"int": 0}, {"int": 1}, {"int": 1}, "no_action", {"int": 0}, {"int": 0}, "nu_nodes", "nu_opens", "nu_map"]},
    {"op": "list", "do": "push", "type": "widgets", "args": [{"var": "nu_widgets"}, "nu_root"]},
    {"op": "aggregate_value", "as": "nu_made", "type": "ui", "values": [{"var": "nu_window"}, {"var": "nu_widgets"}, {"var": "nu_state"}]},
    {"op": "return", "value": "nu_made"}]},
@@ -193,6 +206,12 @@
    {"op": "while", "condition": {"less": [{"var": "cl_i"}, {"call": "count", "args": [{"arg": "cl_u"}]}]}, "body": [
      {"op": "aggregate_get", "as": "cl_item_list", "value": {"call": "record", "args": [{"arg": "cl_u"}, {"var": "cl_i"}]}, "index": "w_items"},
      {"op": "list", "do": "release", "type": "words", "args": ["cl_item_list"]},
+     {"op": "aggregate_get", "as": "cl_node_list", "value": {"call": "record", "args": [{"arg": "cl_u"}, {"var": "cl_i"}]}, "index": "w_nodes"},
+     {"op": "list", "do": "release", "type": "words", "args": ["cl_node_list"]},
+     {"op": "aggregate_get", "as": "cl_open_list", "value": {"call": "record", "args": [{"arg": "cl_u"}, {"var": "cl_i"}]}, "index": "w_open"},
+     {"op": "list", "do": "release", "type": "numbers", "args": ["cl_open_list"]},
+     {"op": "aggregate_get", "as": "cl_map_list", "value": {"call": "record", "args": [{"arg": "cl_u"}, {"var": "cl_i"}]}, "index": "w_map"},
+     {"op": "list", "do": "release", "type": "numbers", "args": ["cl_map_list"]},
      {"op": "assign", "variable": "cl_i", "value": {"add": [{"var": "cl_i"}, {"int": 1}]}}]},
    {"op": "aggregate_get", "as": "cl_widgets", "value": {"arg": "cl_u"}, "index": "u_widgets"},
    {"op": "list", "do": "release", "type": "widgets", "args": ["cl_widgets"]},
@@ -523,6 +542,107 @@
    {"op": "assign", "variable": "dt_z", "value": {"call": "g_clip", "args": [{"var": "dt_w"}, {"int": 0}, {"int": 0}, {"int": -1}, {"int": 0}]}},
    {"op": "return", "value": {"call": "draw_bar", "args": [{"arg": "dt_u"}, {"subtract": [{"add": [{"var": "dt_x"}, {"var": "dt_wd"}]}, {"int": 7}]}, {"var": "dt_top"}, {"subtract": [{"subtract": [{"var": "dt_ht"}, {"int": 8}]}, {"var": "dt_rh"}]}, {"var": "dt_first"}, {"var": "dt_total"}, {"var": "dt_rows"}]}}]},
 
+  {"op": "function", "as": "tab_depth", "result_type": 1, "intention": "Leading tabs of a tree line.", "result_intention": "Number.", "arguments": [{"as": "tdp_text", "type": 5, "intention": "Line."}], "body": [
+   {"op": "local", "as": "tdp_n", "type": 1, "initial": {"int": 0}, "intention": "Tabs."},
+   {"op": "while", "condition": {"less": [{"var": "tdp_n"}, {"call": "size_of", "args": [{"arg": "tdp_text"}]}]}, "body": [
+     {"op": "if", "condition": {"not_equal": [{"call": "byte_of", "args": [{"call": "as_bytes", "args": [{"arg": "tdp_text"}]}, {"var": "tdp_n"}]}, {"int": 9}]}, "then": [{"op": "return", "value": {"var": "tdp_n"}}]},
+     {"op": "assign", "variable": "tdp_n", "value": {"add": [{"var": "tdp_n"}, {"int": 1}]}}]},
+   {"op": "return", "value": {"var": "tdp_n"}}]},
+  {"op": "function", "as": "node_count", "result_type": 1, "intention": "Nodes of a tree.", "result_intention": "Number.", "arguments": [{"as": "tnc_u", "type": "ui", "intention": "User interface."}, {"as": "tnc_i", "type": 1, "intention": "Tree."}], "body": [
+   {"op": "require", "condition": {"equal": [{"call": "kind", "args": [{"arg": "tnc_u"}, {"arg": "tnc_i"}]}, {"int": 14}]}, "exception": 16},
+   {"op": "aggregate_get", "as": "tnc_list", "value": {"call": "record", "args": [{"arg": "tnc_u"}, {"arg": "tnc_i"}]}, "index": "w_nodes"},
+   {"op": "return", "value": {"list": "words", "do": "length", "args": ["tnc_list"]}}]},
+  {"op": "function", "as": "node_line", "result_type": 5, "intention": "The line of a tree node, with its tabs.", "result_intention": "Line.", "arguments": [{"as": "tnl_u", "type": "ui", "intention": "User interface."}, {"as": "tnl_i", "type": 1, "intention": "Tree."}, {"as": "tnl_n", "type": 1, "intention": "Node."}], "body": [
+   {"op": "aggregate_get", "as": "tnl_list", "value": {"call": "record", "args": [{"arg": "tnl_u"}, {"arg": "tnl_i"}]}, "index": "w_nodes"},
+   {"op": "return", "value": {"list": "words", "do": "get", "args": ["tnl_list", {"arg": "tnl_n"}]}}]},
+  {"op": "function", "as": "node_depth", "result_type": 1, "intention": "Depth of a tree node.", "result_intention": "0 at the top.", "arguments": [{"as": "tnd_u", "type": "ui", "intention": "User interface."}, {"as": "tnd_i", "type": 1, "intention": "Tree."}, {"as": "tnd_n", "type": 1, "intention": "Node."}], "body": [
+   {"op": "return", "value": {"call": "tab_depth", "args": [{"call": "node_line", "args": [{"arg": "tnd_u"}, {"arg": "tnd_i"}, {"arg": "tnd_n"}]}]}}]},
+  {"op": "function", "as": "tree_label", "result_type": 5, "intention": "The label of a tree node.", "result_intention": "Label.", "arguments": [{"as": "tlb_u", "type": "ui", "intention": "User interface."}, {"as": "tlb_i", "type": 1, "intention": "Tree."}, {"as": "tlb_n", "type": 1, "intention": "Node: its line in the text, from 0."}], "body": [
+   {"op": "require", "condition": {"and": [{"greater_equal": [{"arg": "tlb_n"}, {"int": 0}]}, {"less": [{"arg": "tlb_n"}, {"call": "node_count", "args": [{"arg": "tlb_u"}, {"arg": "tlb_i"}]}]}]}, "exception": 16},
+   {"op": "local", "as": "tlb_line", "type": 5, "initial": {"call": "node_line", "args": [{"arg": "tlb_u"}, {"arg": "tlb_i"}, {"arg": "tlb_n"}]}, "intention": "Line."},
+   {"op": "local", "as": "tlb_d", "type": 1, "initial": {"call": "tab_depth", "args": [{"var": "tlb_line"}]}, "intention": "Tabs."},
+   {"op": "return", "value": {"call": "as_text", "args": [{"call": "slice_of", "args": [{"call": "as_bytes", "args": [{"var": "tlb_line"}]}, {"var": "tlb_d"}, {"subtract": [{"call": "size_of", "args": [{"var": "tlb_line"}]}, {"var": "tlb_d"}]}]}]}}]},
+  {"op": "function", "as": "has_kids", "result_type": 1, "intention": "Tell whether a tree node has children.", "result_intention": "0 or 1.", "arguments": [{"as": "thk_u", "type": "ui", "intention": "User interface."}, {"as": "thk_i", "type": 1, "intention": "Tree."}, {"as": "thk_n", "type": 1, "intention": "Node."}], "body": [
+   {"op": "if", "condition": {"greater_equal": [{"add": [{"arg": "thk_n"}, {"int": 1}]}, {"call": "node_count", "args": [{"arg": "thk_u"}, {"arg": "thk_i"}]}]}, "then": [{"op": "return", "value": {"int": 0}}]},
+   {"op": "return", "value": {"greater": [{"call": "node_depth", "args": [{"arg": "thk_u"}, {"arg": "thk_i"}, {"add": [{"arg": "thk_n"}, {"int": 1}]}]}, {"call": "node_depth", "args": [{"arg": "thk_u"}, {"arg": "thk_i"}, {"arg": "thk_n"}]}]}}]},
+  {"op": "function", "as": "node_parent", "result_type": 1, "intention": "The node above a tree node.", "result_intention": "Node, or -1 at the top.", "arguments": [{"as": "tpa_u", "type": "ui", "intention": "User interface."}, {"as": "tpa_i", "type": 1, "intention": "Tree."}, {"as": "tpa_n", "type": 1, "intention": "Node."}], "body": [
+   {"op": "local", "as": "tpa_d", "type": 1, "initial": {"call": "node_depth", "args": [{"arg": "tpa_u"}, {"arg": "tpa_i"}, {"arg": "tpa_n"}]}, "intention": "Depth."},
+   {"op": "local", "as": "tpa_k", "type": 1, "initial": {"subtract": [{"arg": "tpa_n"}, {"int": 1}]}, "intention": "Searched."},
+   {"op": "while", "condition": {"greater_equal": [{"var": "tpa_k"}, {"int": 0}]}, "body": [
+     {"op": "if", "condition": {"less": [{"call": "node_depth", "args": [{"arg": "tpa_u"}, {"arg": "tpa_i"}, {"var": "tpa_k"}]}, {"var": "tpa_d"}]}, "then": [{"op": "return", "value": {"var": "tpa_k"}}]},
+     {"op": "assign", "variable": "tpa_k", "value": {"subtract": [{"var": "tpa_k"}, {"int": 1}]}}]},
+   {"op": "return", "value": {"int": -1}}]},
+  {"op": "function", "as": "is_open", "result_type": 1, "intention": "The open flag of a tree node.", "result_intention": "0 or 1.", "arguments": [{"as": "tio_u", "type": "ui", "intention": "User interface."}, {"as": "tio_i", "type": 1, "intention": "Tree."}, {"as": "tio_n", "type": 1, "intention": "Node."}], "body": [
+   {"op": "aggregate_get", "as": "tio_list", "value": {"call": "record", "args": [{"arg": "tio_u"}, {"arg": "tio_i"}]}, "index": "w_open"},
+   {"op": "return", "value": {"list": "numbers", "do": "get", "args": ["tio_list", {"arg": "tio_n"}]}}]},
+  {"op": "function", "as": "put_open", "result_type": 1, "intention": "Store the open flag of a tree node.", "result_intention": "0.", "arguments": [{"as": "tpo_u", "type": "ui", "intention": "User interface."}, {"as": "tpo_i", "type": 1, "intention": "Tree."}, {"as": "tpo_n", "type": 1, "intention": "Node."}, {"as": "tpo_v", "type": 1, "intention": "0 or 1."}], "body": [
+   {"op": "aggregate_get", "as": "tpo_list", "value": {"call": "record", "args": [{"arg": "tpo_u"}, {"arg": "tpo_i"}]}, "index": "w_open"},
+   {"op": "list", "do": "set", "type": "numbers", "args": ["tpo_list", {"arg": "tpo_n"}, {"arg": "tpo_v"}]},
+   {"op": "return", "value": {"int": 0}}]},
+  {"op": "function", "as": "row_node", "result_type": 1, "intention": "The node shown on a row of a tree.", "result_intention": "Node.", "arguments": [{"as": "trn_u", "type": "ui", "intention": "User interface."}, {"as": "trn_i", "type": 1, "intention": "Tree."}, {"as": "trn_row", "type": 1, "intention": "Shown row."}], "body": [
+   {"op": "aggregate_get", "as": "trn_list", "value": {"call": "record", "args": [{"arg": "trn_u"}, {"arg": "trn_i"}]}, "index": "w_map"},
+   {"op": "return", "value": {"list": "numbers", "do": "get", "args": ["trn_list", {"arg": "trn_row"}]}}]},
+  {"op": "function", "as": "node_row", "result_type": 1, "intention": "The row showing a tree node.", "result_intention": "Row, or -1 when hidden.", "arguments": [{"as": "tnr_u", "type": "ui", "intention": "User interface."}, {"as": "tnr_i", "type": 1, "intention": "Tree."}, {"as": "tnr_n", "type": 1, "intention": "Node."}], "body": [
+   {"op": "aggregate_get", "as": "tnr_list", "value": {"call": "record", "args": [{"arg": "tnr_u"}, {"arg": "tnr_i"}]}, "index": "w_map"},
+   {"op": "local", "as": "tnr_k", "type": 1, "initial": {"int": 0}, "intention": "Row."},
+   {"op": "while", "condition": {"less": [{"var": "tnr_k"}, {"list": "numbers", "do": "length", "args": ["tnr_list"]}]}, "body": [
+     {"op": "if", "condition": {"equal": [{"list": "numbers", "do": "get", "args": ["tnr_list", {"var": "tnr_k"}]}, {"arg": "tnr_n"}]}, "then": [{"op": "return", "value": {"var": "tnr_k"}}]},
+     {"op": "assign", "variable": "tnr_k", "value": {"add": [{"var": "tnr_k"}, {"int": 1}]}}]},
+   {"op": "return", "value": {"int": -1}}]},
+  {"op": "function", "as": "tree_selected", "result_type": 1, "intention": "The selected node of a tree.", "result_intention": "Node, or -1.", "arguments": [{"as": "tsl_u", "type": "ui", "intention": "User interface."}, {"as": "tsl_i", "type": 1, "intention": "Tree."}], "body": [
+   {"op": "require", "condition": {"equal": [{"call": "kind", "args": [{"arg": "tsl_u"}, {"arg": "tsl_i"}]}, {"int": 14}]}, "exception": 16},
+   {"op": "if", "condition": {"less": [{"call": "get_value", "args": [{"arg": "tsl_u"}, {"arg": "tsl_i"}]}, {"int": 0}]}, "then": [{"op": "return", "value": {"int": -1}}]},
+   {"op": "return", "value": {"call": "row_node", "args": [{"arg": "tsl_u"}, {"arg": "tsl_i"}, {"call": "get_value", "args": [{"arg": "tsl_u"}, {"arg": "tsl_i"}]}]}}]},
+  {"op": "function", "as": "tree_rows", "result_type": 1, "intention": "Rebuild the shown rows of a tree and select a node or its nearest shown ancestor.", "result_intention": "0.", "arguments": [{"as": "tfr_u", "type": "ui", "intention": "User interface."}, {"as": "tfr_i", "type": 1, "intention": "Tree."}, {"as": "tfr_want", "type": 1, "intention": "Node to select, or -1."}], "body": [
+   {"op": "aggregate_get", "as": "tfr_items", "value": {"call": "record", "args": [{"arg": "tfr_u"}, {"arg": "tfr_i"}]}, "index": "w_items"},
+   {"op": "aggregate_get", "as": "tfr_map", "value": {"call": "record", "args": [{"arg": "tfr_u"}, {"arg": "tfr_i"}]}, "index": "w_map"},
+   {"op": "local", "as": "tfr_k", "type": 1, "initial": {"list": "words", "do": "length", "args": ["tfr_items"]}, "intention": "Old rows."},
+   {"op": "while", "condition": {"greater": [{"var": "tfr_k"}, {"int": 0}]}, "body": [
+     {"op": "assign", "variable": "tfr_k", "value": {"subtract": [{"var": "tfr_k"}, {"int": 1}]}},
+     {"op": "list", "do": "remove", "type": "words", "args": ["tfr_items", {"var": "tfr_k"}]},
+     {"op": "list", "do": "remove", "type": "numbers", "args": ["tfr_map", {"var": "tfr_k"}]}]},
+   {"op": "local", "as": "tfr_n", "type": 1, "initial": {"call": "node_count", "args": [{"arg": "tfr_u"}, {"arg": "tfr_i"}]}, "intention": "Nodes."},
+   {"op": "local", "as": "tfr_hide", "type": 1, "initial": {"int": -1}, "intention": "Depth of the closed node above, or -1."},
+   {"op": "local", "as": "tfr_d", "type": 1, "initial": {"int": 0}, "intention": "Depth."},
+   {"op": "while", "condition": {"less": [{"var": "tfr_k"}, {"var": "tfr_n"}]}, "body": [
+     {"op": "assign", "variable": "tfr_d", "value": {"call": "node_depth", "args": [{"arg": "tfr_u"}, {"arg": "tfr_i"}, {"var": "tfr_k"}]}},
+     {"op": "if", "condition": {"or": [{"less": [{"var": "tfr_hide"}, {"int": 0}]}, {"less_equal": [{"var": "tfr_d"}, {"var": "tfr_hide"}]}]}, "then": [
+       {"op": "assign", "variable": "tfr_hide", "value": {"int": -1}},
+       {"op": "list", "do": "push", "type": "words", "args": ["tfr_items", {"call": "tree_label", "args": [{"arg": "tfr_u"}, {"arg": "tfr_i"}, {"var": "tfr_k"}]}]},
+       {"op": "list", "do": "push", "type": "numbers", "args": ["tfr_map", {"var": "tfr_k"}]},
+       {"op": "if", "condition": {"equal": [{"call": "is_open", "args": [{"arg": "tfr_u"}, {"arg": "tfr_i"}, {"var": "tfr_k"}]}, {"int": 0}]}, "then": [{"op": "assign", "variable": "tfr_hide", "value": {"var": "tfr_d"}}]}]},
+     {"op": "assign", "variable": "tfr_k", "value": {"add": [{"var": "tfr_k"}, {"int": 1}]}}]},
+   {"op": "local", "as": "tfr_at", "type": 1, "initial": {"arg": "tfr_want"}, "intention": "Node to select."},
+   {"op": "local", "as": "tfr_row", "type": 1, "initial": {"int": -1}, "intention": "Its row."},
+   {"op": "while", "condition": {"and": [{"greater_equal": [{"var": "tfr_at"}, {"int": 0}]}, {"less": [{"var": "tfr_row"}, {"int": 0}]}]}, "body": [
+     {"op": "assign", "variable": "tfr_row", "value": {"call": "node_row", "args": [{"arg": "tfr_u"}, {"arg": "tfr_i"}, {"var": "tfr_at"}]}},
+     {"op": "if", "condition": {"less": [{"var": "tfr_row"}, {"int": 0}]}, "then": [{"op": "assign", "variable": "tfr_at", "value": {"call": "node_parent", "args": [{"arg": "tfr_u"}, {"arg": "tfr_i"}, {"var": "tfr_at"}]}}]}]},
+   {"op": "return", "value": {"call": "put_value", "args": [{"arg": "tfr_u"}, {"arg": "tfr_i"}, {"var": "tfr_row"}]}}]},
+  {"op": "function", "as": "set_nodes", "result_type": 1, "intention": "Fill a tree from text: one node per line, indented by one tab per level; all nodes closed.", "result_intention": "0.", "arguments": [{"as": "tsn_u", "type": "ui", "intention": "User interface."}, {"as": "tsn_i", "type": 1, "intention": "Tree."}, {"as": "tsn_text", "type": 5, "intention": "Lines."}], "body": [
+   {"op": "list", "as": "tsn_cut", "do": "split", "type": "words", "args": [{"arg": "tsn_text"}, {"text": "\n"}]},
+   {"op": "local", "as": "tsn_lines", "type": "words", "initial": "tsn_cut", "intention": "Lines."},
+   {"op": "local", "as": "tsn_count", "type": 1, "initial": {"list": "words", "do": "length", "args": [{"var": "tsn_lines"}]}, "intention": "Lines."},
+   {"op": "if", "condition": {"greater": [{"var": "tsn_count"}, {"int": 0}]}, "then": [
+     {"op": "if", "condition": {"equal": [{"call": "size_of", "args": [{"list": "words", "do": "get", "args": [{"var": "tsn_lines"}, {"subtract": [{"var": "tsn_count"}, {"int": 1}]}]}]}, {"int": 0}]}, "then": [{"op": "assign", "variable": "tsn_count", "value": {"subtract": [{"var": "tsn_count"}, {"int": 1}]}}]}]},
+   {"op": "aggregate_get", "as": "tsn_nodes", "value": {"call": "record", "args": [{"arg": "tsn_u"}, {"arg": "tsn_i"}]}, "index": "w_nodes"},
+   {"op": "aggregate_get", "as": "tsn_open", "value": {"call": "record", "args": [{"arg": "tsn_u"}, {"arg": "tsn_i"}]}, "index": "w_open"},
+   {"op": "local", "as": "tsn_k", "type": 1, "initial": {"list": "words", "do": "length", "args": ["tsn_nodes"]}, "intention": "Old nodes."},
+   {"op": "while", "condition": {"greater": [{"var": "tsn_k"}, {"int": 0}]}, "body": [
+     {"op": "assign", "variable": "tsn_k", "value": {"subtract": [{"var": "tsn_k"}, {"int": 1}]}},
+     {"op": "list", "do": "remove", "type": "words", "args": ["tsn_nodes", {"var": "tsn_k"}]},
+     {"op": "list", "do": "remove", "type": "numbers", "args": ["tsn_open", {"var": "tsn_k"}]}]},
+   {"op": "while", "condition": {"less": [{"var": "tsn_k"}, {"var": "tsn_count"}]}, "body": [
+     {"op": "list", "do": "push", "type": "words", "args": ["tsn_nodes", {"list": "words", "do": "get", "args": [{"var": "tsn_lines"}, {"var": "tsn_k"}]}]},
+     {"op": "list", "do": "push", "type": "numbers", "args": ["tsn_open", {"int": 0}]},
+     {"op": "assign", "variable": "tsn_k", "value": {"add": [{"var": "tsn_k"}, {"int": 1}]}}]},
+   {"op": "list", "do": "release", "type": "words", "args": [{"var": "tsn_lines"}]},
+   {"op": "local", "as": "tsn_z", "type": 1, "initial": {"call": "put_scroll", "args": [{"arg": "tsn_u"}, {"arg": "tsn_i"}, {"int": 0}]}, "intention": "Top."},
+   {"op": "return", "value": {"call": "tree_rows", "args": [{"arg": "tsn_u"}, {"arg": "tsn_i"}, {"int": -1}]}}]},
+  {"op": "function", "as": "tree", "result_type": 1, "intention": "Add a tree of nodes that open and close; choosing a node runs its action.", "result_intention": "The tree.", "arguments": [{"as": "tad_u", "type": "ui", "intention": "User interface."}, {"as": "tad_parent", "type": 1, "intention": "Container."}, {"as": "tad_text", "type": 5, "intention": "One node per line, indented by one tab per level."}, {"as": "tad_action", "type": "action", "intention": "Called when the selection changes or on Return."}], "body": [
+   {"op": "local", "as": "tad_id", "type": 1, "initial": {"call": "add", "args": [{"arg": "tad_u"}, {"arg": "tad_parent"}, {"int": 14}, {"text": ""}, {"int": -1}, {"int": 1}, {"arg": "tad_action"}]}, "intention": "New."},
+   {"op": "local", "as": "tad_z", "type": 1, "initial": {"call": "set_nodes", "args": [{"arg": "tad_u"}, {"var": "tad_id"}, {"arg": "tad_text"}]}, "intention": "Filled."},
+   {"op": "return", "value": {"var": "tad_id"}}]},
+
   {"op": "function", "as": "set_items", "result_type": 1, "intention": "Replace the rows of a list box, drop-down list or table; nothing is selected afterwards.", "result_intention": "0.", "arguments": [{"as": "si_u", "type": "ui", "intention": "User interface."}, {"as": "si_id", "type": 1, "intention": "List box or drop-down list."}, {"as": "si_new", "type": "words", "intention": "Rows; copied."}], "body": [
    {"op": "require", "condition": {"or": [{"equal": [{"call": "kind", "args": [{"arg": "si_u"}, {"arg": "si_id"}]}, {"int": 8}]}, {"or": [{"equal": [{"call": "kind", "args": [{"arg": "si_u"}, {"arg": "si_id"}]}, {"int": 10}]}, {"or": [{"equal": [{"call": "kind", "args": [{"arg": "si_u"}, {"arg": "si_id"}]}, {"int": 12}]}, {"equal": [{"call": "kind", "args": [{"arg": "si_u"}, {"arg": "si_id"}]}, {"int": 13}]}]}]}]}, "exception": 16},
    {"op": "if", "condition": {"equal": [{"call": "st", "args": [{"arg": "si_u"}, {"int": 6}]}, {"arg": "si_id"}]}, "then": [
@@ -582,6 +702,8 @@
        {"op": "assign", "variable": "stx_z", "value": {"call": "st_set", "args": [{"arg": "stx_u"}, {"int": 9}, {"int": -1}]}}]}]},
    {"op": "if", "condition": {"equal": [{"var": "stx_k"}, {"int": 13}]}, "then": [
      {"op": "return", "value": {"call": "set_data", "args": [{"arg": "stx_u"}, {"arg": "stx_id"}, {"arg": "stx_text"}]}}]},
+   {"op": "if", "condition": {"equal": [{"var": "stx_k"}, {"int": 14}]}, "then": [
+     {"op": "return", "value": {"call": "set_nodes", "args": [{"arg": "stx_u"}, {"arg": "stx_id"}, {"arg": "stx_text"}]}}]},
    {"op": "return", "value": {"call": "put_text", "args": [{"arg": "stx_u"}, {"arg": "stx_id"}, {"arg": "stx_text"}]}}]},
   {"op": "function", "as": "set_value", "result_type": 1, "intention": "Check or uncheck a check box or radio button, or select a row of a list (-1 none). The action is not run.", "result_intention": "0.", "arguments": [{"as": "svl_u", "type": "ui", "intention": "User interface."}, {"as": "svl_id", "type": 1, "intention": "Widget."}, {"as": "svl_v", "type": 1, "intention": "Value."}], "body": [
    {"op": "local", "as": "svl_k", "type": 1, "initial": {"call": "kind", "args": [{"arg": "svl_u"}, {"arg": "svl_id"}]}, "intention": "Kind."},
@@ -603,6 +725,12 @@
    {"op": "return", "value": {"call": "save", "args": [{"arg": "sr_u"}, {"arg": "sr_id"}, "sr_w"]}}]},
   {"op": "function", "as": "quit", "result_type": 1, "intention": "Make run return.", "result_intention": "0.", "arguments": [{"as": "qu_u", "type": "ui", "intention": "User interface."}], "body": [
    {"op": "return", "value": {"call": "st_set", "args": [{"arg": "qu_u"}, {"int": 3}, {"int": 0}]}}]},
+  {"op": "function", "as": "set_color", "result_type": 1, "intention": "Replace one color of the look, in the light and in the dark theme.", "result_intention": "0.", "arguments": [{"as": "scl_u", "type": "ui", "intention": "User interface."}, {"as": "scl_role", "type": 1, "intention": "0 window, 1 control, 2 border, 3 text, 4 faint text, 5 accent, 6 text on accent, 7 pointed at, 8 pressed."}, {"as": "scl_light", "type": 1, "intention": "0xRRGGBB, or -1 for the usual one."}, {"as": "scl_dark", "type": 1, "intention": "Same for the dark theme."}], "body": [
+   {"op": "require", "condition": {"and": [{"greater_equal": [{"arg": "scl_role"}, {"int": 0}]}, {"less_equal": [{"arg": "scl_role"}, {"int": 8}]}]}, "exception": 16},
+   {"op": "require", "condition": {"and": [{"and": [{"greater_equal": [{"arg": "scl_light"}, {"int": -1}]}, {"less_equal": [{"arg": "scl_light"}, {"int": 16777215}]}]}, {"and": [{"greater_equal": [{"arg": "scl_dark"}, {"int": -1}]}, {"less_equal": [{"arg": "scl_dark"}, {"int": 16777215}]}]}]}, "exception": 16},
+   {"op": "local", "as": "scl_at", "type": 1, "initial": {"add": [{"int": 14}, {"multiply": [{"arg": "scl_role"}, {"int": 2}]}]}, "intention": "State of the light color."},
+   {"op": "local", "as": "scl_z", "type": 1, "initial": {"call": "st_set", "args": [{"arg": "scl_u"}, {"var": "scl_at"}, {"arg": "scl_light"}]}, "intention": "Light."},
+   {"op": "return", "value": {"call": "st_set", "args": [{"arg": "scl_u"}, {"add": [{"var": "scl_at"}, {"int": 1}]}, {"arg": "scl_dark"}]}}]},
   {"op": "function", "as": "set_theme", "result_type": 1, "intention": "Choose the dark or the light look.", "result_intention": "0.", "arguments": [{"as": "th_u", "type": "ui", "intention": "User interface."}, {"as": "th_dark", "type": 1, "intention": "Dark when not 0."}], "body": [
    {"op": "return", "value": {"call": "st_set", "args": [{"arg": "th_u"}, {"int": 5}, {"not_equal": [{"arg": "th_dark"}, {"int": 0}]}]}}]},
   {"op": "function", "as": "get_focus", "result_type": 1, "intention": "The widget taking keys.", "result_intention": "Widget, or -1.", "arguments": [{"as": "gf_u", "type": "ui", "intention": "User interface."}], "body": [
@@ -719,7 +847,7 @@
    {"op": "if", "condition": {"equal": [{"var": "me_k"}, {"int": 7}]}, "then": [
      {"op": "assign", "variable": "me_wd", "value": {"add": [{"add": [{"var": "me_lh"}, {"int": 8}]}, {"var": "me_tw"}]}},
      {"op": "assign", "variable": "me_ht", "value": {"var": "me_lh"}}]},
-   {"op": "if", "condition": {"equal": [{"var": "me_k"}, {"int": 8}]}, "then": [
+   {"op": "if", "condition": {"or": [{"equal": [{"var": "me_k"}, {"int": 8}]}, {"equal": [{"var": "me_k"}, {"int": 14}]}]}, "then": [
      {"op": "assign", "variable": "me_wd", "value": {"int": 160}},
      {"op": "while", "condition": {"less": [{"var": "me_n"}, {"call": "item_count", "args": [{"arg": "me_u"}, {"arg": "me_i"}]}]}, "body": [
        {"op": "assign", "variable": "me_t", "value": {"add": [{"call": "g_text_width", "args": [{"call": "item", "args": [{"arg": "me_u"}, {"arg": "me_i"}, {"var": "me_n"}]}, {"int": 16}]}, {"int": 24}]}},
@@ -730,6 +858,8 @@
        {"op": "assign", "variable": "me_n", "value": {"int": 6}}]},
      {"op": "if", "condition": {"less": [{"var": "me_n"}, {"int": 1}]}, "then": [
        {"op": "assign", "variable": "me_n", "value": {"int": 1}}]},
+     {"op": "if", "condition": {"equal": [{"var": "me_k"}, {"int": 14}]}, "then": [
+       {"op": "assign", "variable": "me_n", "value": {"int": 8}}]},
      {"op": "assign", "variable": "me_ht", "value": {"add": [{"multiply": [{"var": "me_n"}, {"add": [{"var": "me_lh"}, {"int": 4}]}]}, {"int": 8}]}}]},
    {"op": "if", "condition": {"equal": [{"var": "me_k"}, {"int": 9}]}, "then": [
      {"op": "assign", "variable": "me_wd", "value": {"add": [{"add": [{"var": "me_lh"}, {"int": 8}]}, {"var": "me_tw"}]}},
@@ -858,6 +988,9 @@
      {"op": "assign", "variable": "sn_j", "value": {"call": "parent_of", "args": [{"arg": "sn_u"}, {"var": "sn_j"}]}}]},
    {"op": "return", "value": {"int": 1}}]},
   {"op": "function", "as": "tint", "result_type": 1, "intention": "A color of the look: 0 window, 1 control, 2 border, 3 text, 4 faint text, 5 accent, 6 text on accent, 7 pointed at, 8 pressed.", "result_intention": "0xRRGGBB.", "arguments": [{"as": "tn_u", "type": "ui", "intention": "User interface."}, {"as": "tn_role", "type": 1, "intention": "Role."}], "body": [
+   {"op": "local", "as": "tn_own", "type": 1, "initial": {"call": "st", "args": [{"arg": "tn_u"}, {"add": [{"add": [{"int": 14}, {"multiply": [{"arg": "tn_role"}, {"int": 2}]}]}, {"call": "st", "args": [{"arg": "tn_u"}, {"int": 5}]}]}]}, "intention": "Replacement."},
+   {"op": "if", "condition": {"greater_equal": [{"var": "tn_own"}, {"int": 0}]}, "then": [
+     {"op": "return", "value": {"var": "tn_own"}}]},
    {"op": "if", "condition": {"equal": [{"arg": "tn_role"}, {"int": 5}]}, "then": [
      {"op": "return", "value": {"int": 2450411}}]},
    {"op": "if", "condition": {"equal": [{"arg": "tn_role"}, {"int": 6}]}, "then": [
@@ -904,6 +1037,83 @@
    {"op": "if", "condition": {"greater_equal": [{"var": "rv_sel"}, {"add": [{"var": "rv_top"}, {"var": "rv_fit"}]}]}, "then": [
      {"op": "assign", "variable": "rv_top", "value": {"add": [{"subtract": [{"var": "rv_sel"}, {"var": "rv_fit"}]}, {"int": 1}]}}]},
    {"op": "return", "value": {"call": "put_scroll", "args": [{"arg": "rv_u"}, {"arg": "rv_i"}, {"var": "rv_top"}]}}]},
+  {"op": "function", "as": "tree_open", "result_type": 1, "intention": "Open or close a node of a tree.", "result_intention": "0.", "arguments": [{"as": "tco_u", "type": "ui", "intention": "User interface."}, {"as": "tco_i", "type": 1, "intention": "Tree."}, {"as": "tco_n", "type": 1, "intention": "Node."}, {"as": "tco_on", "type": 1, "intention": "Not 0 to open."}], "body": [
+   {"op": "require", "condition": {"and": [{"greater_equal": [{"arg": "tco_n"}, {"int": 0}]}, {"less": [{"arg": "tco_n"}, {"call": "node_count", "args": [{"arg": "tco_u"}, {"arg": "tco_i"}]}]}]}, "exception": 16},
+   {"op": "local", "as": "tco_sel", "type": 1, "initial": {"call": "tree_selected", "args": [{"arg": "tco_u"}, {"arg": "tco_i"}]}, "intention": "Selected node."},
+   {"op": "local", "as": "tco_z", "type": 1, "initial": {"call": "put_open", "args": [{"arg": "tco_u"}, {"arg": "tco_i"}, {"arg": "tco_n"}, {"not_equal": [{"arg": "tco_on"}, {"int": 0}]}]}, "intention": "Stored."},
+   {"op": "assign", "variable": "tco_z", "value": {"call": "tree_rows", "args": [{"arg": "tco_u"}, {"arg": "tco_i"}, {"var": "tco_sel"}]}},
+   {"op": "return", "value": {"call": "scroll_to", "args": [{"arg": "tco_u"}, {"arg": "tco_i"}, {"call": "get_scroll", "args": [{"arg": "tco_u"}, {"arg": "tco_i"}]}]}}]},
+  {"op": "function", "as": "tree_select", "result_type": 1, "intention": "Select a node of a tree (-1 none), opening the nodes above it. The action is not run.", "result_intention": "0.", "arguments": [{"as": "tsc_u", "type": "ui", "intention": "User interface."}, {"as": "tsc_i", "type": 1, "intention": "Tree."}, {"as": "tsc_n", "type": 1, "intention": "Node."}], "body": [
+   {"op": "require", "condition": {"and": [{"greater_equal": [{"arg": "tsc_n"}, {"int": -1}]}, {"less": [{"arg": "tsc_n"}, {"call": "node_count", "args": [{"arg": "tsc_u"}, {"arg": "tsc_i"}]}]}]}, "exception": 16},
+   {"op": "local", "as": "tsc_p", "type": 1, "initial": {"int": -1}, "intention": "Ancestor."},
+   {"op": "if", "condition": {"greater_equal": [{"arg": "tsc_n"}, {"int": 0}]}, "then": [{"op": "assign", "variable": "tsc_p", "value": {"call": "node_parent", "args": [{"arg": "tsc_u"}, {"arg": "tsc_i"}, {"arg": "tsc_n"}]}}]},
+   {"op": "local", "as": "tsc_z", "type": 1, "initial": {"int": 0}, "intention": "Done."},
+   {"op": "while", "condition": {"greater_equal": [{"var": "tsc_p"}, {"int": 0}]}, "body": [
+     {"op": "assign", "variable": "tsc_z", "value": {"call": "put_open", "args": [{"arg": "tsc_u"}, {"arg": "tsc_i"}, {"var": "tsc_p"}, {"int": 1}]}},
+     {"op": "assign", "variable": "tsc_p", "value": {"call": "node_parent", "args": [{"arg": "tsc_u"}, {"arg": "tsc_i"}, {"var": "tsc_p"}]}}]},
+   {"op": "assign", "variable": "tsc_z", "value": {"call": "tree_rows", "args": [{"arg": "tsc_u"}, {"arg": "tsc_i"}, {"arg": "tsc_n"}]}},
+   {"op": "return", "value": {"call": "reveal", "args": [{"arg": "tsc_u"}, {"arg": "tsc_i"}]}}]},
+  {"op": "function", "as": "flip_node", "result_type": 1, "intention": "Open a closed node, or close an open one.", "result_intention": "0.", "arguments": [{"as": "tfl_u", "type": "ui", "intention": "User interface."}, {"as": "tfl_i", "type": 1, "intention": "Tree."}, {"as": "tfl_n", "type": 1, "intention": "Node."}], "body": [
+   {"op": "return", "value": {"call": "tree_open", "args": [{"arg": "tfl_u"}, {"arg": "tfl_i"}, {"arg": "tfl_n"}, {"equal": [{"call": "is_open", "args": [{"arg": "tfl_u"}, {"arg": "tfl_i"}, {"arg": "tfl_n"}]}, {"int": 0}]}]}}]},
+  {"op": "function", "as": "tree_click", "result_type": 1, "intention": "Open or close the node whose arrow was clicked.", "result_intention": "1 when the arrow was hit.", "arguments": [{"as": "tcl_u", "type": "ui", "intention": "User interface."}, {"as": "tcl_i", "type": 1, "intention": "Tree."}, {"as": "tcl_row", "type": 1, "intention": "Shown row."}, {"as": "tcl_x", "type": 1, "intention": "Pointer column."}], "body": [
+   {"op": "local", "as": "tcl_n", "type": 1, "initial": {"call": "row_node", "args": [{"arg": "tcl_u"}, {"arg": "tcl_i"}, {"arg": "tcl_row"}]}, "intention": "Node."},
+   {"op": "local", "as": "tcl_at", "type": 1, "initial": {"add": [{"add": [{"call": "get_x", "args": [{"arg": "tcl_u"}, {"arg": "tcl_i"}]}, {"int": 10}]}, {"multiply": [{"int": 16}, {"call": "node_depth", "args": [{"arg": "tcl_u"}, {"arg": "tcl_i"}, {"var": "tcl_n"}]}]}]}, "intention": "Left of the arrow."},
+   {"op": "if", "condition": {"and": [{"and": [{"greater_equal": [{"arg": "tcl_x"}, {"subtract": [{"var": "tcl_at"}, {"int": 4}]}]}, {"less": [{"arg": "tcl_x"}, {"add": [{"var": "tcl_at"}, {"int": 12}]}]}]}, {"call": "has_kids", "args": [{"arg": "tcl_u"}, {"arg": "tcl_i"}, {"var": "tcl_n"}]}]}, "then": [
+     {"op": "local", "as": "tcl_z", "type": 1, "initial": {"call": "flip_node", "args": [{"arg": "tcl_u"}, {"arg": "tcl_i"}, {"var": "tcl_n"}]}, "intention": "Flipped."},
+     {"op": "return", "value": {"int": 1}}]},
+   {"op": "return", "value": {"int": 0}}]},
+  {"op": "function", "as": "draw_tree", "result_type": 1, "intention": "Draw a tree: shown rows indented by depth, with arrows, and the scroll bar.", "result_intention": "0.", "arguments": [{"as": "tdr_u", "type": "ui", "intention": "User interface."}, {"as": "tdr_i", "type": 1, "intention": "Tree."}, {"as": "tdr_ink", "type": 1, "intention": "Text color."}], "body": [
+   {"op": "local", "as": "tdr_w", "type": 1, "initial": {"call": "win", "args": [{"arg": "tdr_u"}]}, "intention": "Window."},
+   {"op": "local", "as": "tdr_x", "type": 1, "initial": {"call": "get_x", "args": [{"arg": "tdr_u"}, {"arg": "tdr_i"}]}, "intention": "Left."},
+   {"op": "local", "as": "tdr_y", "type": 1, "initial": {"call": "get_y", "args": [{"arg": "tdr_u"}, {"arg": "tdr_i"}]}, "intention": "Top."},
+   {"op": "local", "as": "tdr_wd", "type": 1, "initial": {"call": "get_w", "args": [{"arg": "tdr_u"}, {"arg": "tdr_i"}]}, "intention": "Width."},
+   {"op": "local", "as": "tdr_ht", "type": 1, "initial": {"call": "get_h", "args": [{"arg": "tdr_u"}, {"arg": "tdr_i"}]}, "intention": "Height."},
+   {"op": "local", "as": "tdr_z", "type": 1, "initial": {"call": "frame", "args": [{"arg": "tdr_u"}, {"arg": "tdr_i"}, {"int": 1}]}, "intention": "Drawn."},
+   {"op": "assign", "variable": "tdr_z", "value": {"call": "g_clip", "args": [{"var": "tdr_w"}, {"add": [{"var": "tdr_x"}, {"int": 1}]}, {"add": [{"var": "tdr_y"}, {"int": 4}]}, {"subtract": [{"var": "tdr_wd"}, {"int": 2}]}, {"subtract": [{"var": "tdr_ht"}, {"int": 8}]}]}},
+   {"op": "local", "as": "tdr_rh", "type": 1, "initial": {"add": [{"call": "g_line_height", "args": [{"int": 16}]}, {"int": 4}]}, "intention": "Row height."},
+   {"op": "local", "as": "tdr_sel", "type": 1, "initial": {"call": "get_value", "args": [{"arg": "tdr_u"}, {"arg": "tdr_i"}]}, "intention": "Selected row."},
+   {"op": "local", "as": "tdr_row", "type": 1, "initial": {"call": "get_scroll", "args": [{"arg": "tdr_u"}, {"arg": "tdr_i"}]}, "intention": "Row."},
+   {"op": "local", "as": "tdr_total", "type": 1, "initial": {"call": "item_count", "args": [{"arg": "tdr_u"}, {"arg": "tdr_i"}]}, "intention": "Rows."},
+   {"op": "local", "as": "tdr_cy", "type": 1, "initial": {"add": [{"var": "tdr_y"}, {"int": 4}]}, "intention": "Top of the row."},
+   {"op": "local", "as": "tdr_n", "type": 1, "initial": {"int": 0}, "intention": "Node."},
+   {"op": "local", "as": "tdr_px", "type": 1, "initial": {"int": 0}, "intention": "Left of the arrow."},
+   {"op": "local", "as": "tdr_mid", "type": 1, "initial": {"int": 0}, "intention": "Middle of the row."},
+   {"op": "local", "as": "tdr_color", "type": 1, "initial": {"int": 0}, "intention": "Row color."},
+   {"op": "while", "condition": {"and": [{"less": [{"var": "tdr_row"}, {"var": "tdr_total"}]}, {"less": [{"var": "tdr_cy"}, {"subtract": [{"add": [{"var": "tdr_y"}, {"var": "tdr_ht"}]}, {"int": 4}]}]}]}, "body": [
+     {"op": "assign", "variable": "tdr_n", "value": {"call": "row_node", "args": [{"arg": "tdr_u"}, {"arg": "tdr_i"}, {"var": "tdr_row"}]}},
+     {"op": "assign", "variable": "tdr_px", "value": {"add": [{"add": [{"var": "tdr_x"}, {"int": 10}]}, {"multiply": [{"int": 16}, {"call": "node_depth", "args": [{"arg": "tdr_u"}, {"arg": "tdr_i"}, {"var": "tdr_n"}]}]}]}},
+     {"op": "assign", "variable": "tdr_mid", "value": {"add": [{"var": "tdr_cy"}, {"divide": [{"var": "tdr_rh"}, {"int": 2}]}]}},
+     {"op": "assign", "variable": "tdr_color", "value": {"arg": "tdr_ink"}},
+     {"op": "if", "condition": {"equal": [{"var": "tdr_row"}, {"var": "tdr_sel"}]}, "then": [
+       {"op": "assign", "variable": "tdr_z", "value": {"call": "g_fill", "args": [{"var": "tdr_w"}, {"add": [{"var": "tdr_x"}, {"int": 4}]}, {"var": "tdr_cy"}, {"subtract": [{"var": "tdr_wd"}, {"int": 12}]}, {"var": "tdr_rh"}, {"call": "tint", "args": [{"arg": "tdr_u"}, {"int": 5}]}]}},
+       {"op": "assign", "variable": "tdr_color", "value": {"call": "tint", "args": [{"arg": "tdr_u"}, {"int": 6}]}}]},
+     {"op": "if", "condition": {"call": "has_kids", "args": [{"arg": "tdr_u"}, {"arg": "tdr_i"}, {"var": "tdr_n"}]}, "then": [
+       {"op": "if", "condition": {"call": "is_open", "args": [{"arg": "tdr_u"}, {"arg": "tdr_i"}, {"var": "tdr_n"}]}, "then": [
+         {"op": "assign", "variable": "tdr_z", "value": {"call": "g_line", "args": [{"var": "tdr_w"}, {"var": "tdr_px"}, {"subtract": [{"var": "tdr_mid"}, {"int": 2}]}, {"add": [{"var": "tdr_px"}, {"int": 4}]}, {"add": [{"var": "tdr_mid"}, {"int": 2}]}, {"var": "tdr_color"}]}},
+         {"op": "assign", "variable": "tdr_z", "value": {"call": "g_line", "args": [{"var": "tdr_w"}, {"add": [{"var": "tdr_px"}, {"int": 4}]}, {"add": [{"var": "tdr_mid"}, {"int": 2}]}, {"add": [{"var": "tdr_px"}, {"int": 8}]}, {"subtract": [{"var": "tdr_mid"}, {"int": 2}]}, {"var": "tdr_color"}]}}], "else": [
+         {"op": "assign", "variable": "tdr_z", "value": {"call": "g_line", "args": [{"var": "tdr_w"}, {"add": [{"var": "tdr_px"}, {"int": 2}]}, {"subtract": [{"var": "tdr_mid"}, {"int": 4}]}, {"add": [{"var": "tdr_px"}, {"int": 6}]}, {"var": "tdr_mid"}, {"var": "tdr_color"}]}},
+         {"op": "assign", "variable": "tdr_z", "value": {"call": "g_line", "args": [{"var": "tdr_w"}, {"add": [{"var": "tdr_px"}, {"int": 6}]}, {"var": "tdr_mid"}, {"add": [{"var": "tdr_px"}, {"int": 2}]}, {"add": [{"var": "tdr_mid"}, {"int": 4}]}, {"var": "tdr_color"}]}}]}]},
+     {"op": "assign", "variable": "tdr_z", "value": {"call": "g_text", "args": [{"var": "tdr_w"}, {"add": [{"var": "tdr_px"}, {"int": 14}]}, {"add": [{"var": "tdr_cy"}, {"int": 2}]}, {"call": "item", "args": [{"arg": "tdr_u"}, {"arg": "tdr_i"}, {"var": "tdr_row"}]}, {"var": "tdr_color"}, {"int": 16}]}},
+     {"op": "assign", "variable": "tdr_cy", "value": {"add": [{"var": "tdr_cy"}, {"var": "tdr_rh"}]}},
+     {"op": "assign", "variable": "tdr_row", "value": {"add": [{"var": "tdr_row"}, {"int": 1}]}}]},
+   {"op": "assign", "variable": "tdr_z", "value": {"call": "g_clip", "args": [{"var": "tdr_w"}, {"int": 0}, {"int": 0}, {"int": -1}, {"int": 0}]}},
+   {"op": "return", "value": {"call": "draw_bar", "args": [{"arg": "tdr_u"}, {"subtract": [{"add": [{"var": "tdr_x"}, {"var": "tdr_wd"}]}, {"int": 7}]}, {"add": [{"var": "tdr_y"}, {"int": 4}]}, {"subtract": [{"var": "tdr_ht"}, {"int": 8}]}, {"call": "get_scroll", "args": [{"arg": "tdr_u"}, {"arg": "tdr_i"}]}, {"var": "tdr_total"}, {"call": "rows_shown", "args": [{"arg": "tdr_u"}, {"arg": "tdr_i"}]}]}}]},
+  {"op": "function", "as": "tree_key", "result_type": 1, "intention": "Handle Left, Right and Space on a tree.", "result_intention": "0.", "arguments": [{"as": "tky_u", "type": "ui", "intention": "User interface."}, {"as": "tky_i", "type": 1, "intention": "Tree."}, {"as": "tky_key", "type": 5, "intention": "Left, Right or Space."}], "body": [
+   {"op": "local", "as": "tky_n", "type": 1, "initial": {"call": "tree_selected", "args": [{"arg": "tky_u"}, {"arg": "tky_i"}]}, "intention": "Selected node."},
+   {"op": "if", "condition": {"less": [{"var": "tky_n"}, {"int": 0}]}, "then": [{"op": "return", "value": {"int": 0}}]},
+   {"op": "local", "as": "tky_kids", "type": 1, "initial": {"call": "has_kids", "args": [{"arg": "tky_u"}, {"arg": "tky_i"}, {"var": "tky_n"}]}, "intention": "Has children."},
+   {"op": "local", "as": "tky_open", "type": 1, "initial": {"call": "is_open", "args": [{"arg": "tky_u"}, {"arg": "tky_i"}, {"var": "tky_n"}]}, "intention": "Is open."},
+   {"op": "if", "condition": {"call": "is", "args": [{"arg": "tky_key"}, {"text": "Right"}]}, "then": [
+     {"op": "if", "condition": {"equal": [{"var": "tky_kids"}, {"int": 0}]}, "then": [{"op": "return", "value": {"int": 0}}]},
+     {"op": "if", "condition": {"equal": [{"var": "tky_open"}, {"int": 0}]}, "then": [{"op": "return", "value": {"call": "flip_node", "args": [{"arg": "tky_u"}, {"arg": "tky_i"}, {"var": "tky_n"}]}}]},
+     {"op": "return", "value": {"call": "select_row", "args": [{"arg": "tky_u"}, {"arg": "tky_i"}, {"add": [{"call": "get_value", "args": [{"arg": "tky_u"}, {"arg": "tky_i"}]}, {"int": 1}]}]}}]},
+   {"op": "if", "condition": {"call": "is", "args": [{"arg": "tky_key"}, {"text": "Left"}]}, "then": [
+     {"op": "if", "condition": {"and": [{"var": "tky_kids"}, {"var": "tky_open"}]}, "then": [{"op": "return", "value": {"call": "flip_node", "args": [{"arg": "tky_u"}, {"arg": "tky_i"}, {"var": "tky_n"}]}}]},
+     {"op": "local", "as": "tky_p", "type": 1, "initial": {"call": "node_parent", "args": [{"arg": "tky_u"}, {"arg": "tky_i"}, {"var": "tky_n"}]}, "intention": "Above."},
+     {"op": "if", "condition": {"less": [{"var": "tky_p"}, {"int": 0}]}, "then": [{"op": "return", "value": {"int": 0}}]},
+     {"op": "return", "value": {"call": "select_row", "args": [{"arg": "tky_u"}, {"arg": "tky_i"}, {"call": "node_row", "args": [{"arg": "tky_u"}, {"arg": "tky_i"}, {"var": "tky_p"}]}]}}]},
+   {"op": "if", "condition": {"var": "tky_kids"}, "then": [{"op": "return", "value": {"call": "flip_node", "args": [{"arg": "tky_u"}, {"arg": "tky_i"}, {"var": "tky_n"}]}}]},
+   {"op": "return", "value": {"int": 0}}]},
   {"op": "function", "as": "drop_rows", "result_type": 1, "intention": "Rows the open popup of a drop-down list shows: at most 8, fewer when the window has no room.", "result_intention": "At least 1.", "arguments": [{"as": "dpr_u", "type": "ui", "intention": "User interface."}, {"as": "dpr_i", "type": 1, "intention": "Drop-down list."}], "body": [
    {"op": "local", "as": "dpr_n", "type": 1, "initial": {"call": "item_count", "args": [{"arg": "dpr_u"}, {"arg": "dpr_i"}]}, "intention": "Rows wanted."},
    {"op": "local", "as": "dpr_y", "type": 1, "initial": {"call": "get_y", "args": [{"arg": "dpr_u"}, {"arg": "dpr_i"}]}, "intention": "Top of the box."},
@@ -1236,6 +1446,8 @@
      {"op": "return", "value": {"call": "g_clip", "args": [{"var": "dw_w"}, {"int": 0}, {"int": 0}, {"int": -1}, {"int": 0}]}}]},
    {"op": "if", "condition": {"equal": [{"var": "dw_k"}, {"int": 13}]}, "then": [
      {"op": "return", "value": {"call": "draw_table", "args": [{"arg": "dw_u"}, {"arg": "dw_i"}, {"var": "dw_ink"}]}}]},
+   {"op": "if", "condition": {"equal": [{"var": "dw_k"}, {"int": 14}]}, "then": [
+     {"op": "return", "value": {"call": "draw_tree", "args": [{"arg": "dw_u"}, {"arg": "dw_i"}, {"var": "dw_ink"}]}}]},
    {"op": "assign", "variable": "dw_z", "value": {"call": "frame", "args": [{"arg": "dw_u"}, {"arg": "dw_i"}, {"int": 1}]}},
    {"op": "assign", "variable": "dw_z", "value": {"call": "g_clip", "args": [{"var": "dw_w"}, {"add": [{"var": "dw_x"}, {"int": 1}]}, {"add": [{"var": "dw_y"}, {"int": 4}]}, {"subtract": [{"var": "dw_wd"}, {"int": 2}]}, {"subtract": [{"var": "dw_ht"}, {"int": 8}]}]}},
    {"op": "assign", "variable": "dw_s", "value": {"add": [{"var": "dw_lh"}, {"int": 4}]}},
@@ -1746,7 +1958,9 @@
      {"op": "if", "condition": {"call": "is", "args": [{"arg": "kd_key"}, {"text": "End"}]}, "then": [{"op": "return", "value": {"call": "select_row", "args": [{"arg": "kd_u"}, {"var": "kd_f"}, {"call": "item_count", "args": [{"arg": "kd_u"}, {"var": "kd_f"}]}]}}]},
      {"op": "if", "condition": {"var": "kd_press"}, "then": [{"op": "assign", "variable": "kd_z", "value": {"call": "open_popup", "args": [{"arg": "kd_u"}, {"var": "kd_f"}]}}]},
      {"op": "return", "value": {"int": 0}}]},
-   {"op": "if", "condition": {"or": [{"equal": [{"var": "kd_k"}, {"int": 8}]}, {"equal": [{"var": "kd_k"}, {"int": 13}]}]}, "then": [
+   {"op": "if", "condition": {"and": [{"equal": [{"var": "kd_k"}, {"int": 14}]}, {"or": [{"call": "is", "args": [{"arg": "kd_key"}, {"text": "Space"}]}, {"or": [{"call": "is", "args": [{"arg": "kd_key"}, {"text": "Left"}]}, {"call": "is", "args": [{"arg": "kd_key"}, {"text": "Right"}]}]}]}]}, "then": [
+     {"op": "return", "value": {"call": "tree_key", "args": [{"arg": "kd_u"}, {"var": "kd_f"}, {"arg": "kd_key"}]}}]},
+   {"op": "if", "condition": {"or": [{"equal": [{"var": "kd_k"}, {"int": 8}]}, {"or": [{"equal": [{"var": "kd_k"}, {"int": 13}]}, {"equal": [{"var": "kd_k"}, {"int": 14}]}]}]}, "then": [
      {"op": "if", "condition": {"and": [{"equal": [{"var": "kd_k"}, {"int": 13}]}, {"call": "is", "args": [{"arg": "kd_key"}, {"text": "Left"}]}]}, "then": [{"op": "return", "value": {"call": "put_left", "args": [{"arg": "kd_u"}, {"var": "kd_f"}, {"subtract": [{"call": "get_left", "args": [{"arg": "kd_u"}, {"var": "kd_f"}]}, {"int": 1}]}]}}]},
      {"op": "if", "condition": {"and": [{"equal": [{"var": "kd_k"}, {"int": 13}]}, {"call": "is", "args": [{"arg": "kd_key"}, {"text": "Right"}]}]}, "then": [{"op": "return", "value": {"call": "put_left", "args": [{"arg": "kd_u"}, {"var": "kd_f"}, {"add": [{"call": "get_left", "args": [{"arg": "kd_u"}, {"var": "kd_f"}]}, {"int": 1}]}]}}]},
      {"op": "if", "condition": {"call": "is", "args": [{"arg": "kd_key"}, {"text": "Up"}]}, "then": [{"op": "return", "value": {"call": "select_row", "args": [{"arg": "kd_u"}, {"var": "kd_f"}, {"subtract": [{"var": "kd_value"}, {"int": 1}]}]}}]},
@@ -1819,21 +2033,25 @@
      {"op": "if", "condition": {"or": [{"equal": [{"var": "hd_k"}, {"int": 10}]}, {"equal": [{"var": "hd_k"}, {"int": 12}]}]}, "then": [
        {"op": "assign", "variable": "hd_z", "value": {"call": "open_popup", "args": [{"arg": "hd_u"}, {"var": "hd_h"}]}}]},
      {"op": "local", "as": "hd_bar", "type": 1, "initial": {"int": 0}, "intention": "On a scroll bar."},
-     {"op": "if", "condition": {"or": [{"equal": [{"var": "hd_k"}, {"int": 8}]}, {"or": [{"equal": [{"var": "hd_k"}, {"int": 11}]}, {"equal": [{"var": "hd_k"}, {"int": 13}]}]}]}, "then": [
+     {"op": "if", "condition": {"or": [{"or": [{"equal": [{"var": "hd_k"}, {"int": 8}]}, {"equal": [{"var": "hd_k"}, {"int": 14}]}]}, {"or": [{"equal": [{"var": "hd_k"}, {"int": 11}]}, {"equal": [{"var": "hd_k"}, {"int": 13}]}]}]}, "then": [
        {"op": "if", "condition": {"and": [{"greater_equal": ["hd_x", {"subtract": [{"add": [{"call": "get_x", "args": [{"arg": "hd_u"}, {"var": "hd_h"}]}, {"call": "get_w", "args": [{"arg": "hd_u"}, {"var": "hd_h"}]}]}, {"int": 12}]}]}, {"greater": [{"call": "scroll_total", "args": [{"arg": "hd_u"}, {"var": "hd_h"}]}, {"call": "scroll_shown", "args": [{"arg": "hd_u"}, {"var": "hd_h"}]}]}]}, "then": [
          {"op": "assign", "variable": "hd_bar", "value": {"int": 1}},
          {"op": "assign", "variable": "hd_z", "value": {"call": "st_set", "args": [{"arg": "hd_u"}, {"int": 11}, {"var": "hd_h"}]}},
          {"op": "assign", "variable": "hd_z", "value": {"call": "drag_bar", "args": [{"arg": "hd_u"}, {"var": "hd_h"}, "hd_y"]}}]}]},
      {"op": "if", "condition": {"and": [{"equal": [{"var": "hd_k"}, {"int": 11}]}, {"equal": [{"var": "hd_bar"}, {"int": 0}]}]}, "then": [
        {"op": "assign", "variable": "hd_z", "value": {"call": "click_area", "args": [{"arg": "hd_u"}, {"var": "hd_h"}, "hd_x", "hd_y", {"call": "st", "args": [{"arg": "hd_u"}, {"int": 4}]}]}}]},
-     {"op": "if", "condition": {"and": [{"or": [{"equal": [{"var": "hd_k"}, {"int": 8}]}, {"equal": [{"var": "hd_k"}, {"int": 13}]}]}, {"equal": [{"var": "hd_bar"}, {"int": 0}]}]}, "then": [
+     {"op": "if", "condition": {"and": [{"or": [{"or": [{"equal": [{"var": "hd_k"}, {"int": 8}]}, {"equal": [{"var": "hd_k"}, {"int": 14}]}]}, {"equal": [{"var": "hd_k"}, {"int": 13}]}]}, {"equal": [{"var": "hd_bar"}, {"int": 0}]}]}, "then": [
        {"op": "assign", "variable": "hd_t", "value": {"subtract": ["hd_y", {"add": [{"call": "get_y", "args": [{"arg": "hd_u"}, {"var": "hd_h"}]}, {"add": [{"int": 4}, {"call": "head_height", "args": [{"arg": "hd_u"}, {"var": "hd_h"}]}]}]}]}},
        {"op": "if", "condition": {"and": [{"equal": [{"var": "hd_k"}, {"int": 13}]}, {"less": [{"var": "hd_t"}, {"int": 0}]}]}, "then": [
          {"op": "assign", "variable": "hd_z", "value": {"call": "header_click", "args": [{"arg": "hd_u"}, {"var": "hd_h"}, "hd_x"]}}]},
        {"op": "if", "condition": {"greater_equal": [{"var": "hd_t"}, {"int": 0}]}, "then": [
          {"op": "assign", "variable": "hd_t", "value": {"add": [{"call": "get_scroll", "args": [{"arg": "hd_u"}, {"var": "hd_h"}]}, {"divide": [{"var": "hd_t"}, {"add": [{"call": "g_line_height", "args": [{"int": 16}]}, {"int": 4}]}]}]}},
          {"op": "if", "condition": {"less": [{"var": "hd_t"}, {"call": "item_count", "args": [{"arg": "hd_u"}, {"var": "hd_h"}]}]}, "then": [
-           {"op": "assign", "variable": "hd_z", "value": {"call": "select_row", "args": [{"arg": "hd_u"}, {"var": "hd_h"}, {"var": "hd_t"}]}}]}]}]}]},
+           {"op": "local", "as": "hd_arrow", "type": 1, "initial": {"int": 0}, "intention": "On a tree arrow."},
+           {"op": "if", "condition": {"equal": [{"var": "hd_k"}, {"int": 14}]}, "then": [
+             {"op": "assign", "variable": "hd_arrow", "value": {"call": "tree_click", "args": [{"arg": "hd_u"}, {"var": "hd_h"}, {"var": "hd_t"}, "hd_x"]}}]},
+           {"op": "if", "condition": {"equal": [{"var": "hd_arrow"}, {"int": 0}]}, "then": [
+             {"op": "assign", "variable": "hd_z", "value": {"call": "select_row", "args": [{"arg": "hd_u"}, {"var": "hd_h"}, {"var": "hd_t"}]}}]}]}]}]}]},
    {"op": "if", "condition": {"and": [{"equal": [{"var": "hd_kind"}, {"int": 7}]}, {"equal": ["hd_button", {"int": 1}]}]}, "then": [
      {"op": "assign", "variable": "hd_t", "value": {"call": "st", "args": [{"arg": "hd_u"}, {"int": 2}]}},
      {"op": "assign", "variable": "hd_z", "value": {"call": "st_set", "args": [{"arg": "hd_u"}, {"int": 2}, {"int": -1}]}},
@@ -1845,7 +2063,7 @@
          {"op": "assign", "variable": "hd_z", "value": {"call": "toggle", "args": [{"arg": "hd_u"}, {"var": "hd_h"}]}}]},
        {"op": "if", "condition": {"equal": [{"var": "hd_k"}, {"int": 9}]}, "then": [
          {"op": "assign", "variable": "hd_z", "value": {"call": "choose_radio", "args": [{"arg": "hd_u"}, {"var": "hd_h"}]}}]}]}]},
-   {"op": "if", "condition": {"and": [{"equal": [{"var": "hd_kind"}, {"int": 8}]}, {"or": [{"equal": [{"var": "hd_k"}, {"int": 8}]}, {"or": [{"equal": [{"var": "hd_k"}, {"int": 11}]}, {"equal": [{"var": "hd_k"}, {"int": 13}]}]}]}]}, "then": [
+   {"op": "if", "condition": {"and": [{"equal": [{"var": "hd_kind"}, {"int": 8}]}, {"or": [{"or": [{"equal": [{"var": "hd_k"}, {"int": 8}]}, {"equal": [{"var": "hd_k"}, {"int": 14}]}]}, {"or": [{"equal": [{"var": "hd_k"}, {"int": 11}]}, {"equal": [{"var": "hd_k"}, {"int": 13}]}]}]}]}, "then": [
      {"op": "assign", "variable": "hd_z", "value": {"call": "scroll_to", "args": [{"arg": "hd_u"}, {"var": "hd_h"}, {"subtract": [{"call": "get_scroll", "args": [{"arg": "hd_u"}, {"var": "hd_h"}]}, "hd_button"]}]}}]},
    {"op": "return", "value": {"call": "st", "args": [{"arg": "hd_u"}, {"int": 3}]}}]},
   {"op": "function", "as": "pump", "result_type": 1, "intention": "Wait for an event and handle it.", "result_intention": "Its kind, 0 when none came.", "arguments": [{"as": "pm_u", "type": "ui", "intention": "User interface."}, {"as": "pm_wait", "type": 1, "intention": "Milliseconds, -1 without limit."}], "body": [
@@ -1910,6 +2128,12 @@
   {"op": "export", "node": "close_dialog", "external_id": 35},
   {"op": "export", "node": "table", "external_id": 36},
   {"op": "export", "node": "table_cell", "external_id": 37},
-  {"op": "export", "node": "sort_table", "external_id": 38}
+  {"op": "export", "node": "sort_table", "external_id": 38},
+  {"op": "export", "node": "set_color", "external_id": 39},
+  {"op": "export", "node": "tree", "external_id": 40},
+  {"op": "export", "node": "tree_selected", "external_id": 41},
+  {"op": "export", "node": "tree_select", "external_id": 42},
+  {"op": "export", "node": "tree_open", "external_id": 43},
+  {"op": "export", "node": "tree_label", "external_id": 44}
  ]
 }

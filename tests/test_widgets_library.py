@@ -18,7 +18,8 @@ EXPORTS = ("new_ui", "close_ui", "column", "row", "grid", "label", "button", "fi
            "listbox", "get_text", "set_text", "get_value", "set_value", "set_items", "set_enabled",
            "set_visible", "set_stretch", "draw", "handle", "run", "quit", "bounds", "set_theme", "win",
            "get_focus", "set_focus", "save_picture", "radio", "combobox", "textarea", "menu", "dialog",
-           "open_dialog", "close_dialog", "table", "table_cell", "sort_table")
+           "open_dialog", "close_dialog", "table", "table_cell", "sort_table", "set_color", "tree",
+           "tree_selected", "tree_select", "tree_open", "tree_label")
 TYPED = {"new_ui": {"result_type_as": "ui"}, "handle": {"parameter_types_as": [None, "event"]},
          "button": {"parameter_types_as": [None, None, None, "action"]},
          "listbox": {"parameter_types_as": [None, None, "words", None]},
@@ -26,6 +27,7 @@ TYPED = {"new_ui": {"result_type_as": "ui"}, "handle": {"parameter_types_as": [N
          "combobox": {"parameter_types_as": [None, None, "words", None, "action"]},
          "textarea": {"parameter_types_as": [None, None, None, "action"]},
          "table": {"parameter_types_as": [None, None, None, "action"]},
+         "tree": {"parameter_types_as": [None, None, None, "action"]},
          "menu": {"parameter_types_as": [None, None, None, "words", "action"]}}
 
 
@@ -597,6 +599,14 @@ def client():
     order()
     program.show(call("get_value", sheet, grid))
     program.do(call("save_picture", sheet, {"text": "table.png"}))
+    # A replaced color applies to its theme only, and -1 brings the usual one back.
+    program.do(call("set_color", sheet, number(0), number(0x123456), number(-1)))
+    program.do(call("save_picture", sheet, {"text": "colored.png"}))
+    program.do(call("set_theme", sheet, number(1)))
+    program.do(call("save_picture", sheet, {"text": "colored_dark.png"}))
+    program.do(call("set_theme", sheet, number(0)))
+    program.do(call("set_color", sheet, number(0), number(-1), number(-1)))
+    program.do(call("save_picture", sheet, {"text": "restored.png"}))
     key("Down")
     key("Home")
     # One column to the right (no further than the last): its title is now at the left edge.
@@ -617,6 +627,59 @@ def client():
     send(8, middle(grid, 0), middle(grid, 1), number(2))
     line_of(0)
     program.do(call("close_ui", sheet))
+
+    # A tree: arrows open and close nodes, hidden selections move to the shown ancestor.
+    program.say({"text": "trees"})
+    forest = program.local("trees", call("new_ui", {"text": "Tree"}, number(320), number(260)), "ui")
+    shown[0] = "trees"
+    chosen = callback("on_node", said("on_node", "node ", call(
+        "tree_label", forest, arg("on_node_id"), call("tree_selected", forest, arg("on_node_id")))))
+    oak = program.local("w_tree", call(
+        "tree", forest, number(0), {"text": "Fruit\n\tApple\n\t\tCox\n\tPear\nVeg\n\tKale\n"}, chosen))
+    program.do(call("draw", forest))
+
+    def picked_node():
+        program.show(call("tree_selected", forest, oak))
+
+    def arrow(depth, row):
+        at = add(call("bounds", forest, oak, number(1)), number(4 + 12 + 24 * row))
+        x = add(call("bounds", forest, oak, number(0)), number(14 + 16 * depth))
+        send(6, x, at, number(1))
+        send(7, x, at, number(1))
+
+    key("Tab")
+    key("Down")
+    picked_node()
+    key("Right")
+    key("Right")
+    picked_node()
+    key("Space")
+    key("Down")
+    picked_node()
+    key("Left")
+    picked_node()
+    key("Left")
+    picked_node()
+    key("Left")
+    picked_node()
+    key("Left")
+    picked_node()
+    # Rows now: Fruit, Veg. The arrow of Veg opens it without choosing it.
+    arrow(0, 1)
+    picked_node()
+    program.do(call("tree_select", forest, oak, number(2)))
+    picked_node()
+    program.do(call("draw", forest))
+    program.do(call("save_picture", forest, {"text": "tree.png"}))
+    program.do(call("tree_open", forest, oak, number(0), number(0)))
+    picked_node()
+    program.do(call("set_text", forest, oak, {"text": "solo"}))
+    picked_node()
+    key("Down")
+    program.do(call("set_text", forest, oak, {"text": ""}))
+    picked_node()
+    program.do(call("draw", forest))
+    program.do(call("close_ui", forest))
     return program.finish(), list(ids)
 
 
@@ -646,10 +709,20 @@ class WidgetsLibraryTests(unittest.TestCase):
             editing, noting = editing[:editing.index("area")], editing[editing.index("area") + 1:]
             noting, menus = noting[:noting.index("menus")], noting[noting.index("menus") + 1:]
             menus, tables = menus[:menus.index("tables")], menus[menus.index("tables") + 1:]
+            tables, trees = tables[:tables.index("trees")], tables[tables.index("trees") + 1:]
+            # Down chooses the first row; Right and Left open, move or close; Space opens Apple.
+            self.assertEqual(trees, [
+                "node Fruit", "0", "node Apple", "1", "node Cox", "2", "node Apple", "1",
+                "1", "node Fruit", "0", "0", "0", "2", "0", "-1", "node solo", "-1"])
             self.assertEqual(tables, [
                 "Pear apple fig kiwi Banana", "fig apple Pear Banana kiwi", "Banana Pear apple fig kiwi",
                 "row Pear", "Banana Pear apple fig kiwi", "1", "kiwi fig apple Pear Banana", "3",
                 "row Banana", "row kiwi", "fig apple Pear Banana kiwi", "2 1", "-1", "z b", "row 30", "row 23"])
+            corners = {name: png_pixels(Path(directory, f"{name}.png"))[1][1]
+                       for name in ("table", "colored", "colored_dark", "restored")}
+            self.assertEqual(corners["colored"], 0x123456)
+            self.assertNotEqual(corners["colored_dark"], 0x123456)
+            self.assertEqual(corners["restored"], corners["table"])
             # Rows chosen by pointer (again too), the bar followed by the pointer, the keyboard past a
             # separator and from menu to menu, then shortcuts. The field (4) keeps the keys; in the
             # dialog only its field (6) and button (7) take them, and closing gives them back.

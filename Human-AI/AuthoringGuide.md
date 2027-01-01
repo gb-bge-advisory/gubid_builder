@@ -1374,6 +1374,15 @@ A program names both libraries when it builds:
 | 36 | `table(ui, parent, data, action)` rows under column titles; `data` is text, a title line then one line per row, cells separated by tabs (the output of the table library); the action runs when a row is chosen |
 | 37 | `table_cell(ui, id, row, column) -> text` as shown; row -1 is the titles, a missing cell is empty |
 | 38 | `sort_table(ui, id, column, descending)` |
+| 39 | `set_color(ui, role, light, dark)` replace a color of the look (`0xRRGGBB`, or -1 for the usual one) in each theme |
+| 40 | `tree(ui, parent, text, action)` one node per line of `text`, indented by one tab per level; all closed at first; the action runs when a node is chosen |
+| 41, 42 | `tree_selected(ui, id) -> int64` (-1 none), `tree_select(ui, id, node)` opening the nodes above it (-1 none) |
+| 43 | `tree_open(ui, id, node, open)` |
+| 44 | `tree_label(ui, id, node) -> text` without its tabs |
+
+The color roles are 0 window, 1 control, 2 border, 3 text, 4 faint text,
+5 accent, 6 text on the accent, 7 pointed at and 8 pressed. A program sets its
+own look by calling `set_color` after `new_ui`.
 
 A table is sorted by clicking a title (again to reverse): numbers before texts,
 texts by bytes (capitals first), empty cells last, and the selected row stays
@@ -1381,6 +1390,13 @@ selected. Numbers align right. Row numbers, as in `get_value` and `table_cell`,
 follow the order shown. Left and Right scroll by columns, Up, Down, Home and End
 move the selection. [applications/table_view.json](../applications/table_view.json)
 shows a CSV file this way (it also needs the `text` and `table` libraries).
+
+A tree node is named by its line in the text, counted from 0, whether it is
+shown or not; `set_text` replaces all the nodes. Clicking the arrow of a node
+opens or closes it without choosing it. Up, Down, Home and End move the
+selection, Right opens a node or goes to its first child, Left closes it or goes
+to its parent, and Space opens or closes. When a closing node hides the
+selected one, the closed node becomes selected. A tree shows eight rows.
 
 A menu bar is a row of menus. An item `-` is a separator, and `Save\tCtrl+S` (a
 tab before the shortcut) shows the shortcut and also chooses the item when the
