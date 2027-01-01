@@ -106,6 +106,9 @@ The items above are done. Next, one verified step at a time, each challenged by
    from 35 s to 23 s, `compile` from 14 s to 8 s, `export` from 9 s to 4 s and
    `check` from 1.4 s to 0.8 s (Linux, best of 3). What is left is mostly the
    number of checked buffer accesses made by the GUBID code of the store.
+   Second step done: loading large libraries (`graph-apply`) is about 7 times
+   faster (the page write set scanned its staged pages on every read).
+   `library-build` of `widgets` (22 s, 1 GB of memory, 22 MB of C) is next.
 8. The [graphics library](GraphicsLibrary.md), stage by stage. Stage 1
    (window, drawing, events: library `graphics`, ID 7212) is built and passed
    its fresh-agent trial. Widgets with menus and dialogs, sorted and editable
