@@ -132,7 +132,9 @@ shared or static GUBID libraries. Registry versions and exact grammar:
 
 Follow the size rules in `Human-AI/CodingInGubid.md`. The committed JSON
 programs (`gubid/data/stdlib`, `gubid/data/tools`) are the source: `gubid import`,
-`gubid graph-apply` (`replace_body` rewrites a function), `gubid export`, then
+`gubid text-apply` (write and change functions as text) or `gubid graph-apply`
+(`replace_body` rewrites a function, `delete_body` empties one before
+`remove_node`), `gubid export`, then
 `python3 scripts/make_bootstrap.py` (`Human-AI/SessionGuide.md`). After
 changing a library, also run `scripts/generate_library_reference.py`.
 

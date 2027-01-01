@@ -243,20 +243,6 @@ def main(argv=None):
                       help="Function node IDs (default: every exported function and the entry)")
     show.add_argument("--export", type=int, action="append", default=[], help="Exported function by external ID")
     show.add_argument("--ids", action="store_true", help="Append @node_id to every expression, for editing")
-    text_batch = commands.add_parser(
-        "text-batch", help="Turn code in the compact text form into a graph batch")
-    text_batch.add_argument("source", help="Text file, or - for standard input")
-    text_batch.add_argument("--directory", help="GUBID directory that the text changes")
-    text_batch.add_argument("--gubid", help="Native gubid program, needed with --directory "
-                                            "(default: GUBID_TOOL or PATH)")
-    text_apply = commands.add_parser(
-        "text-apply", help="Change a GUBID directory with code in the compact text form")
-    text_apply.add_argument("directory", help="GUBID directory")
-    text_apply.add_argument("source", help="Text file, or - for standard input")
-    text_apply.add_argument("--gubid", help="Native gubid program (default: GUBID_TOOL or PATH)")
-    text_apply.add_argument("--preview", action="store_true", help="Check the change without writing it")
-    text_render = commands.add_parser("text-render", help="Write a graph batch in the compact text form")
-    text_render.add_argument("batch", help="Graph batch JSON file, or - for standard input")
     for name in ("init", "migrate", "validate", "edges", "edges-batch", "graph-query-batch", "export", "import", "example",
                  "compile-c", "build", "library-id", "library-export", "library-bind",
                  "library-info", "library-build", "example-library", "example-consumer",
@@ -453,29 +439,6 @@ def _write_store(store, args):
     return 0
 
 
-def _text_command(args):
-    from . import textchange, textconvert, textform
-
-    name = args.batch if args.command == "text-render" else args.source
-    if name == "-":
-        source = sys.stdin.read()
-    else:
-        with open(name, encoding="utf-8") as stream:
-            source = stream.read()
-    if args.command == "text-render":
-        sys.stdout.write(textconvert.render(json.loads(source)))
-    elif args.command == "text-apply":
-        sys.stdout.write(textchange.apply(args.directory, source, tool=args.gubid, preview=args.preview))
-    else:
-        try:
-            batch = (textchange.change(textchange.find_tool(args.gubid), args.directory, source)
-                     if args.directory else textform.parse(source))
-        except textform.TextError as error:
-            raise ValueError(str(error)) from error
-        print(json.dumps(batch, indent=1))
-    return 0
-
-
 def _dispatch(args):
     try:
         if args.command == "store-init":
@@ -516,8 +479,6 @@ def _dispatch(args):
             _print_batch_result(apply_batch(args.path, document, preview=args.preview,
                                             max_operations=args.max_operations), args.brief)
             return 0
-        if args.command in ("text-batch", "text-apply", "text-render"):
-            return _text_command(args)
         if args.command == "function-show":
             sys.stdout.write(show_functions(args.path, args.node_ids, export_ids=args.export, show_ids=args.ids))
             return 0

@@ -139,11 +139,11 @@ the helper, and the database as the source, changed one function in place
 instead of rebuilt from files. First measured step: convert one library's
 functions and compare size, errors and tool calls.
 
-Done: `python3 -m gubid text-batch`, `text-apply` and `text-render` (see
-[AuthoringGuide.md](AuthoringGuide.md)). All libraries converted to text give
-identical functions and are 20-47% of the JSON size; changing a function in
-place works by editing its `function-show` text. Not yet: signature changes and
-functions with owned lists.
+Done: `gubid text-apply` and `text-batch`, written in GUBID (see
+[AuthoringGuide.md](AuthoringGuide.md)); signature changes and `delete fN`
+included. All libraries converted to text give identical functions and are
+20-47% of the JSON size. Not yet: changing functions with owned lists, and
+turning `libraries/` and `applications/` into helper-exported database programs.
 
 3D shaders (user's answer): a fixed set (flat color, lit mesh, textured),
 compiled by us and shipped inside the library header.

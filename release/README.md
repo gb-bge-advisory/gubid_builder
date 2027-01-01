@@ -1,9 +1,9 @@
 # GUBID
 
-GUBID is an experimental language written by machines. A program is not text: it
-is a database of numbered nodes, each with its intention, that an AI changes with
-JSON batches. The `gubid` program checks the database, shows it as pseudocode and
-compiles it to native code through C.
+GUBID is an experimental language written by machines. A program is not a source
+file: it is a database of numbered nodes, each with its intention, that an AI
+changes in a compact text form or with JSON batches. The `gubid` program checks
+the database, shows it as pseudocode and compiles it to native code through C.
 
 ## In this archive
 

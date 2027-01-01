@@ -1,11 +1,7 @@
-import json
 from pathlib import Path
 import shutil
-import sys
 import tempfile
 import unittest
-
-from gubid import textchange, textconvert, textform
 
 from tests.seed import build_gubid
 from tests.test_c_bindings import AR, CC, Workspace
@@ -25,6 +21,11 @@ fn main  # Run.
     say(show(invoke(act)))
     return 0
 
+fn twice  # Double.
+    in x: int64  # Value.
+    out int64  # Twice.
+    return add(x, x)
+
 entry main
 """
 
@@ -37,37 +38,54 @@ class TextFormTests(unittest.TestCase):
         cls.addClassCleanup(temporary.cleanup)
         cls.program = build_gubid(Path(temporary.name, "tool"), cc=CC, ar=AR)
 
-    def run_built(self, workspace):
-        output = Path(workspace.directory, "out")
-        if output.exists():
-            shutil.rmtree(output)
-        return workspace.run_program("program", [])
+    def setUp(self):
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        self.workspace = Workspace(temporary.name, self.program)
+        self.workspace.gubid("store-init", "program")
+
+    def text_apply(self, source, *options, check=True):
+        Path(self.workspace.directory, "source.gub").write_text(source, encoding="utf-8")
+        return self.workspace.gubid("text-apply", "program", "source.gub", *options, check=check)
+
+    def run_built(self):
+        shutil.rmtree(Path(self.workspace.directory, "out"), ignore_errors=True)
+        return self.workspace.run_program("program", [])
+
+    def function(self, intention):
+        listing = self.workspace.gubid("functions", "program").stdout
+        line = next(line for line in listing.splitlines() if line.endswith(f"# {intention}"))
+        return line.split()[0]
+
+    def shown(self, function):
+        return self.workspace.gubid("function-show", "program", function[1:]).stdout
 
     def test_program_written_as_text_then_changed_in_place(self):
-        with tempfile.TemporaryDirectory() as directory:
-            workspace = Workspace(directory, self.program)
-            workspace.gubid("store-init", "program")
-            batch = textform.parse(PROGRAM)
-            workspace.apply("program", batch)
-            self.assertEqual(self.run_built(workspace), "11")
+        self.text_apply(PROGRAM)
+        self.assertEqual(self.run_built(), "11")
 
-            # The converter writes the batch back as a text with the same meaning.
-            workspace.gubid("store-init", "copy")
-            workspace.apply("copy", textform.parse(textconvert.render(batch)))
-            self.assertEqual(workspace.run_program("copy", []), "11")
+        main = self.function("Run.")
+        changed = self.shown(main).replace("int64 = 10", "int64 = 40")
+        self.text_apply(changed, "--preview")
+        self.assertIn("int64 = 10", self.shown(main))
+        # The inner function reads `base`, so it is rewritten with its maker.
+        self.text_apply(changed)
+        self.assertEqual(self.run_built(), "41")
+        self.assertIn("int64 = 40", self.shown(main))
 
-            store = Path(directory, "program")
-            program = textchange.Program.read(self.program, store)
-            main = next(node for node, text in program.intentions.items()
-                        if text == "Run." and program.is_function(node))
-            shown = textchange.shown(self.program, store, main)
-            self.assertIn("int64 = 10", shown)
-            # The inner function reads `base`, so it is rewritten with its maker.
-            textchange.apply(store, shown.replace("int64 = 10", "int64 = 40"), tool=self.program)
-            self.assertEqual(self.run_built(workspace), "41")
-            self.assertIn("int64 = 40", textchange.shown(self.program, store, main))
-            with self.assertRaisesRegex(ValueError, "line 2: unknown"):
-                textchange.apply(store, f"f{main}\n    nothing(1)\n", tool=self.program)
+        failed = self.text_apply(f"{main}\n    nothing(1)\n", check=False)
+        self.assertEqual(failed.returncode, 2)
+        self.assertIn("line 2: unknown function 'nothing'", failed.stderr)
+
+    def test_signature_change_and_deletion(self):
+        self.text_apply(PROGRAM)
+        main, twice = self.function("Run."), self.function("Double.")
+        inner = self.function("Add one to the base.")
+        # The new body no longer declares `base`, so the function reading it goes too.
+        self.text_apply(f"{main}\n    out int64  # Status.\n    L84:3(L84:6(7))\n    return 0\n\n"
+                        f"delete {inner}\ndelete {twice}\n")
+        self.assertEqual(self.run_built(), "7")
+        self.assertNotIn("# Double.", self.workspace.gubid("functions", "program").stdout)
 
 
 if __name__ == "__main__":

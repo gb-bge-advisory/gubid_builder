@@ -440,20 +440,19 @@ and returns 1 when a case fails.
 
 ## Write and change code as text
 
-Writing batches by hand is long. The helper also accepts a compact text form
-close to what `function-show` prints, and turns it into a batch. The database
-stays the source: the text is only a way to say what to change.
+Writing batches by hand is long. `gubid` also accepts a compact text form close
+to what `function-show` prints, and turns it into a batch. The database stays
+the source: the text is only a way to say what to change.
 
 ```text
-python3 -m gubid text-batch program.gt                   # print the batch
-python3 -m gubid text-apply PROGRAM change.gt --preview  # check a change
-python3 -m gubid text-apply PROGRAM change.gt            # apply it
-python3 -m gubid text-render batch.json                  # a batch as text
+gubid text-apply PROGRAM change.gub --preview   # check a change
+gubid text-apply PROGRAM change.gub             # apply it
+gubid text-batch program.gub                    # print the batch of a new program
+gubid text-batch PROGRAM change.gub             # print the batch of a change
 ```
 
-`text-apply` runs the native tool: give `--gubid PATH` or set `GUBID_TOOL`.
-
-A new program:
+`-` instead of a file reads standard input. A new program, applied to a directory
+made by `gubid store-init PROGRAM`:
 
 ```text
 program
@@ -474,22 +473,57 @@ fn main  # Run.
 entry main
 ```
 
-Each line is a declaration or a statement, indentation makes blocks, there are
-no operators, and a `# comment` is the intention of what the line defines. The
-forms are listed at the top of `gubid/textform.py`.
-
-To change one function, take its `function-show` text (without the functions
-printed after it), edit it and apply it:
+Each line is a declaration or a statement, indentation makes blocks, everything
+is a call (there are no operators), names are local to their function, an inner
+function also sees the names of the functions around it, and a `# comment` is
+the intention of what the line defines.
 
 ```text
-gubid function-show PROGRAM 1000027 > f.gt
-python3 -m gubid text-apply PROGRAM f.gt
+library 7300
+use "out/compiled-data/widgets.library.json"
+    import add_label = 6
+    import add_button = 7 (_, _, _, action)
+std format = 84:6 ("Number.") -> "Text."
+type words = list[text]  # Captions.
+
+fn greet  # Add one label per name.
+    in u: ui  # User interface.
+    in names: words  # Names.
+    out int64  # Count.
+    let at: int64 = 0  # Name.
+    while less(at, words.length(names)):
+        add_label(u, 0, words.get(names, at))
+        at = add(at, 1)
+    return at
+
+export 1 greet
 ```
 
-The function keeps its ID, parameters and callers. Its body is replaced, so
-statements and variables get new IDs; inner functions that read its variables
-are rewritten with it. The signature cannot be changed this way, nor can a
-function with owned lists (`scope:`); use a batch for those.
+- Expressions: numbers, `"texts"` (JSON escapes), names, `f(a, b)`, operations
+  such as `add` and `less`, `T.push(x, v)` for a list or map type `T`,
+  `new T(a, b)` for a record and `new T()` for an empty list or map, `x.field`,
+  `set(x, T.field, v)`, `&f:T` for a function value, `invoke(f, a)` to call one
+  and `c_call<type>(...)`.
+- Statements: `let`, `x = e`, `owned x: T` (optionally with a `:` body),
+  `if`/`elif`/`else`, `while`, `break`, `continue`, `return`,
+  `require e else bounds`, `try`/`catch name`/`finally`, and `json {op}` for any
+  other batch operation.
+
+To change functions, take the `function-show` text, edit it and apply it:
+
+```text
+gubid function-show PROGRAM 1000027 > f.gub
+gubid text-apply PROGRAM f.gub
+```
+
+A header `fN` (or `replace fN`) is followed by the parameters, the result and the
+new body; existing nodes are named `fN`, `pN`, `vN`, `typeN` and `L7212:1`, and
+imported operations keep the `Lnn:n` form unless the file declares a `std` name.
+The function keeps its ID and callers. Its body is replaced, so statements and
+variables get new IDs; inner functions that read its variables are rewritten
+with it. `delete fN` removes a function that nothing else calls (delete its inner
+functions too if they read variables the new code drops). Functions with owned
+lists (`scope:`) cannot be changed this way yet; use a batch for those.
 
 ## Handle an error
 

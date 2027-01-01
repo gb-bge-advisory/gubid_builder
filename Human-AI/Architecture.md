@@ -331,6 +331,10 @@ Positions are not renumbered densely; other edge fields and IDs do not change,
 and moving to the same position is a no-op. Existing ties anywhere on that
 source reject the batch. The operation includes all edge kinds, remains atomic
 with the batch, and does not define general language semantics for ties.
+`{"op":"delete_body","function":ID}` (native tool only) removes everything a
+function contains, with its edges, in the same pass as `replace_body`; follow it
+with `remove_node` to delete the function. `text-apply` writes both for
+`delete fN`.
 `{"op":"remove_node","node":ID}` deletes an existing non-reserved node and
 its owned integer, text or byte constant row. It does not delete edges,
 metadata, exports or imports: the completed batch must remove or redirect all

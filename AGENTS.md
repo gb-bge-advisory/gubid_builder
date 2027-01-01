@@ -17,10 +17,9 @@ decision records before changing language semantics.
    or its toolchain itself, and only when there is no other way. Say so in
    `Human-AI/Progress.md`.
 
-Current gap (2027-01-01): the text form is still a Python bootstrap
-(`gubid/textform.py`) and libraries and applications are still hand-written
-batches. Closing this gap comes before new features; see
-`Human-AI/AutopilotRoadmap.md`.
+Current gap (2027-01-01): libraries and applications are still hand-written
+batches (`libraries/`, `applications/`). Closing this gap comes before new
+features; see `Human-AI/AutopilotRoadmap.md`.
 
 **Development resumed on 2026-12-28.** The user authorized the accepted plan of
 the enhancement review (runtime and test speed, benchmarks, variant

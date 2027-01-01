@@ -38,6 +38,7 @@ def _dependencies(document):
 def tool_libraries():
     """Return (library ID, JSON source, dependencies) of each library of the program, dependencies first."""
     sources = {library: STDLIB / name for library, name in SOURCE_LIBRARIES.items()}
+    sources |= {1000: PROGRAM.parent / "json.json", 7230: PROGRAM.parent / "textform.json"}
     order = []
 
     def visit(library):

@@ -1,4 +1,5 @@
 bootstrap/gubid-10.c
+bootstrap/gubid-1000.c
 bootstrap/gubid-11.c
 bootstrap/gubid-12.c
 bootstrap/gubid-13.c
@@ -7,6 +8,7 @@ bootstrap/gubid-18.c
 bootstrap/gubid-25.c
 bootstrap/gubid-26.c
 bootstrap/gubid-7.c
+bootstrap/gubid-7230.c
 bootstrap/gubid-81.c
 bootstrap/gubid-82.c
 bootstrap/gubid-83.c
