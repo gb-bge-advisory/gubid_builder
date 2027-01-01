@@ -1415,8 +1415,12 @@ A program names both libraries when it builds:
 | 60 | `drop_text(ui) -> text` in a drop action, the dragged row or the file path |
 | 61 | `drop_info(ui, which) -> int64` in a drop action: 0 source list (0 for a file), 1 source row, 2 row under the pointer in the target list (-1 none), 3 column, 4 line |
 | 62 | `set_pointer(ui, id, action)` tell a widget, usually a canvas, about presses and the wheel |
-| 63 | `pointer(ui, which) -> int64` in a pointer action: 0 column, 1 line, 2 button (0 for the wheel), 3 wheel steps (positive away from you) |
+| 63 | `pointer(ui, which) -> int64` in a pointer action: 0 column, 1 line, 2 button (0 for the wheel), 3 wheel steps (positive away from you), 4 phase (0 press or wheel, 1 move, 2 release) |
 | 64 | `tint(ui, role) -> int64` a color of the current theme, for a canvas (3 text, 5 accent, 7 pointed at) |
+| 65 | `add_timer(ui, interval, action) -> int64` run the action every `interval` milliseconds while `run` or `pump` runs; 0 stops it |
+| 66 | `set_timer(ui, timer, interval)` change or stop (0) a timer |
+| 67 | `set_follow(ui, id, on)` after a press, also tell the widget's pointer action when the pointer moves and when the left button is released |
+| 68 | `pump(ui, wait) -> bool` handle pending input and due timers, then redraw; waits up to `wait` milliseconds; false once the window is closed |
 
 The tab bar shows one page at a time by showing and hiding the pages, so
 `set_visible` on a page is overridden at the next choice. A focused tab bar
@@ -1573,6 +1577,43 @@ square brackets followed by an address in parentheses). It needs the
 | 1 | `richtext(ui, parent, markup, action) -> int64` add it; a click on a link runs the action, which receives the rich text |
 | 2 | `richtext_set(ui, richtext, markup)` show another text, from its start |
 | 3 | `richtext_link(ui, richtext) -> text` the address of the clicked link |
+
+## Draw a scene that moves
+
+[libraries/scene.json](../libraries/scene.json) (ID 7219) is a canvas of items
+that can be clicked, dragged and animated. Build it after `graphics` and
+`widgets`:
+
+```text
+gubid store-init scene-source
+gubid graph-apply scene-source libraries/scene.json
+gubid library-build scene-source --name scene --library build/compiled-data/widgets.library.json \
+    --library build/compiled-data/graphics.library.json
+```
+
+| Operation | Function |
+|---|---|
+| 1 | `new_scene(ui, parent, action) -> scene` add a scene to a container; the action runs after a click or a drop, with the item |
+| 2 | `add_rect(scene, x, y, width, height, color) -> int64` add a rectangle and return the item |
+| 3 | `add_circle(scene, x, y, radius, color) -> int64` centered at `x`, `y` |
+| 4 | `add_line(scene, x1, y1, x2, y2, color) -> int64` |
+| 5 | `add_text(scene, x, y, text, color) -> int64` |
+| 6 | `move_item(scene, item, x, y)` |
+| 7 | `item_get(scene, item, which) -> int64` 0 x, 1 y, 2 width or radius, 3 height, 4 color |
+| 8 | `set_item_color(scene, item, color)` |
+| 9 | `remove_item(scene, item)` |
+| 10 | `item_at(scene, x, y) -> int64` the topmost item there, 0 for none |
+| 11 | `set_item_draggable(scene, item, on)` let the user drag it |
+| 12 | `animate(scene, item, x, y, milliseconds)` glide there, starting and ending slowly |
+| 13 | `moving(scene, item) -> bool` still gliding |
+| 14 | `scene_canvas(scene) -> int64` its widget, for sizing |
+| 15 | `set_item_text(scene, item, text)` |
+| 16 | `scene_step(scene)` move gliding items now (a timer already does) |
+| 17 | `scene_info(scene, which) -> int64` about the last click or drop: 0 kind (1 click, 2 drop), 1 column, 2 line |
+
+Coordinates are pixels inside the canvas, colors `0xRRGGBB`. Items are drawn in
+the order they were added, and stay where they are put until moved. Animations
+run while `run` or `pump` runs.
 
 ## Draw charts
 

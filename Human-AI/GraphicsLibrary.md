@@ -75,8 +75,10 @@ lists, and files from the desktop) and a rich text view with links
 Stage 5 has started with bar, line and pie charts
 ([libraries/charts.json](../libraries/charts.json), ID 7214) and a `canvas`
 widget for a program's own drawing
-([applications/chart.json](../applications/chart.json)); a 2D graphics scene,
-animations, printing and accessibility are not built.
+([applications/chart.json](../applications/chart.json)) and a 2D scene of items
+that can be clicked, dragged and animated
+([libraries/scene.json](../libraries/scene.json), ID 7219, on the timers of
+`widgets`); printing and accessibility are not built.
 
 To see the demo on Windows, run
 `Windows-Validation\20261231-try-widgets\validate.ps1` from the project folder,
