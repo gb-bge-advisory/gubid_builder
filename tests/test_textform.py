@@ -175,6 +175,21 @@ class TextFormTests(unittest.TestCase):
         self.assertEqual(self.run_built(), "7")
         self.assertEqual(self.workspace.gubid("functions", "program").stdout.count("# Run."), 1)
 
+    def test_nested_closure_stored_list_type_and_owned_value(self):
+        self.text_apply("program\nstd say = 84:3\nstd show = 84:6 (\"Number.\") -> \"Text.\"\n"
+                        "type words = list[text]  # Words.\ntype getter = fn() -> int64  # Number.\n\n"
+                        "fn main  # Run.\n    out int64  # Status.\n    if 1:\n"
+                        "        fn seven  # Seven.\n            out int64  # Seven.\n"
+                        "            return 7\n"
+                        "        say(show(invoke(&seven:getter)))\n    return 0\n\nentry main\n")
+        main = self.function("Run.")
+        self.assertIn("# Seven.", self.workspace.gubid("function-show", "program").stdout)
+        words = self.workspace.gubid("outline", "program").stdout.split()[1]
+        self.text_apply(f"{main}\n    out int64  # Status.\n"
+                        f"    owned w: {words} = {words}.split(\"a,b\", \",\"):  # Words.\n"
+                        f"        L84:3(L84:6({words}.length(w)))\n    return 0\n")
+        self.assertEqual(self.run_built(), "2")
+
 
 if __name__ == "__main__":
     unittest.main()

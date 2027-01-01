@@ -517,6 +517,17 @@ export 1 greet
   `try`/`catch name`/`finally`, and `json {op}` for any other batch operation.
   `owned x: T` covers the rest of its block, and `owned x: T:` an indented body;
   use the body form in a function's top block, which must end with `return`.
+  `owned x: T = value` starts with an existing list or map, such as the result
+  of `T.split`.
+- Types: `int64`, `text`, `float64`, `list[T]`, `map[K, V]` and
+  `fn(T, ...) -> T`, named with `type name = ...`.
+- `catch` takes an exception name: `exception` (any), `overflow`, `io`,
+  `invalid_utf8`, `not_found`, `already_exists`, `other_io`, `allocation`,
+  `invalid_path`, `bounds`, `binary_format`, `numeric_range`,
+  `division_by_zero`, or one the program declares. A `try` needs at least one
+  `catch`, also when it has a `finally:`.
+- `function-show` lists the functions and closures used as `&f` apart from the
+  calls.
 
 To change functions, take the `function-show` text, edit it and apply it:
 
