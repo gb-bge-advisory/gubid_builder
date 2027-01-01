@@ -19,6 +19,8 @@
   {"op": "library_function", "as": "save_picture", "manifest": "build/compiled-data/widgets.library.json", "external_id": 28},
   {"op": "library_function", "as": "add_table", "manifest": "build/compiled-data/widgets.library.json", "external_id": 36, "parameter_types_as": [null, null, null, "action"]},
   {"op": "library_function", "as": "table_cell", "manifest": "build/compiled-data/widgets.library.json", "external_id": 37},
+  {"op": "library_function", "as": "edit_table", "manifest": "build/compiled-data/widgets.library.json", "external_id": 45, "parameter_types_as": [null, null, "action"]},
+  {"op": "library_function", "as": "table_column", "manifest": "build/compiled-data/widgets.library.json", "external_id": 46},
 
   {"op": "function", "as": "main", "body_as": "body", "return_as": "ghost", "return_argument_as": "returned", "result_type": 1, "arguments": [], "intention": "Show a CSV file (first argument) or a sample as a sortable table; with --shot PATH, only save a picture of the window.", "result_intention": "Status.", "return_argument_intention": "Status."},
 
@@ -27,7 +29,7 @@
   {"op": "if", "as": "file_given", "condition": {"or": [{"equal": [{"var": "count"}, {"int": 1}]}, {"equal": [{"var": "count"}, {"int": 3}]}]}, "then": [
     {"op": "assign", "variable": "data", "value": {"call": "from_csv", "args": [{"call": "read", "args": [{"call": "argument", "args": [{"int": 0}]}]}, {"text": ""}]}}], "block": "body", "position": 2},
   {"op": "local", "as": "screen", "type": "ui", "initial": {"call": "new_ui", "args": [{"text": "GUBID table"}, {"int": 520}, {"int": 340}]}, "intention": "Window.", "block": "body", "position": 3},
-  {"op": "local", "as": "status", "type": 1, "initial": {"call": "add_label", "args": [{"var": "screen"}, {"int": 0}, {"text": "Click a title to sort, a row to read it."}]}, "intention": "Line above the table.", "block": "body", "position": 4},
+  {"op": "local", "as": "status", "type": 1, "initial": {"call": "add_label", "args": [{"var": "screen"}, {"int": 0}, {"text": "Click a title to sort, a cell twice to change it."}]}, "intention": "Line above the table.", "block": "body", "position": 4},
 
   {"op": "function", "as": "picked", "result_type": 1, "intention": "Show the first two cells of the chosen row.", "result_intention": "0.", "arguments": [{"as": "pk_id", "type": 1, "intention": "Table."}], "body": [
    {"op": "local", "as": "pk_row", "type": 1, "initial": {"call": "table_row", "args": [{"var": "screen"}, {"arg": "pk_id"}]}, "intention": "Chosen."},
@@ -35,13 +37,20 @@
   {"op": "function_value", "as": "picked_value", "function": "picked", "type": "action"},
   {"op": "local", "as": "grid", "type": 1, "initial": {"call": "add_table", "args": [{"var": "screen"}, {"int": 0}, {"var": "data"}, "picked_value"]}, "intention": "Table.", "block": "body", "position": 5},
 
-  {"op": "local", "as": "done_with", "type": 1, "initial": {"int": 0}, "intention": "Last result.", "block": "body", "position": 6},
+  {"op": "function", "as": "changed", "result_type": 1, "intention": "Show the new text of the changed cell.", "result_intention": "0.", "arguments": [{"as": "ch_id", "type": 1, "intention": "Table."}], "body": [
+   {"op": "local", "as": "ch_row", "type": 1, "initial": {"call": "table_row", "args": [{"var": "screen"}, {"arg": "ch_id"}]}, "intention": "Changed row."},
+   {"op": "local", "as": "ch_col", "type": 1, "initial": {"call": "table_column", "args": [{"var": "screen"}, {"arg": "ch_id"}]}, "intention": "Changed column."},
+   {"op": "return", "value": {"call": "set_text", "args": [{"var": "screen"}, {"var": "status"}, {"call": "concat", "args": [{"text": "Changed to "}, {"call": "table_cell", "args": [{"var": "screen"}, {"arg": "ch_id"}, {"var": "ch_row"}, {"var": "ch_col"}]}]}]}}]},
+  {"op": "function_value", "as": "changed_value", "function": "changed", "type": "action"},
+  {"op": "local", "as": "editable", "type": 1, "initial": {"call": "edit_table", "args": [{"var": "screen"}, {"var": "grid"}, "changed_value"]}, "intention": "Cells can be changed.", "block": "body", "position": 6},
+
+  {"op": "local", "as": "done_with", "type": 1, "initial": {"int": 0}, "intention": "Last result.", "block": "body", "position": 7},
   {"op": "if", "as": "mode", "condition": {"greater_equal": [{"var": "count"}, {"int": 2}]}, "then": [
      {"op": "assign", "variable": "done_with", "value": {"call": "save_picture", "args": [{"var": "screen"}, {"call": "argument", "args": [{"subtract": [{"var": "count"}, {"int": 1}]}]}]}}],
    "else": [
-     {"op": "assign", "variable": "done_with", "value": {"call": "run_ui", "args": [{"var": "screen"}]}}], "block": "body", "position": 7},
-  {"op": "assign", "as": "closed", "variable": "done_with", "value": {"call": "close_ui", "args": [{"var": "screen"}]}, "block": "body", "position": 8},
-  {"op": "return", "as": "done", "ghost": "ghost", "block": "body", "position": 9, "definition": "returned", "value": {"int": 0}},
+     {"op": "assign", "variable": "done_with", "value": {"call": "run_ui", "args": [{"var": "screen"}]}}], "block": "body", "position": 8},
+  {"op": "assign", "as": "closed", "variable": "done_with", "value": {"call": "close_ui", "args": [{"var": "screen"}]}, "block": "body", "position": 9},
+  {"op": "return", "as": "done", "ghost": "ghost", "block": "body", "position": 10, "definition": "returned", "value": {"int": 0}},
   {"op": "entry", "node": "main"}
  ]
 }

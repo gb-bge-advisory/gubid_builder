@@ -1379,6 +1379,10 @@ A program names both libraries when it builds:
 | 41, 42 | `tree_selected(ui, id) -> int64` (-1 none), `tree_select(ui, id, node)` opening the nodes above it (-1 none) |
 | 43 | `tree_open(ui, id, node, open)` |
 | 44 | `tree_label(ui, id, node) -> text` without its tabs |
+| 45 | `edit_table(ui, id, action)` let the user change the cells of a table; the action runs after a cell changed |
+| 46 | `table_column(ui, id) -> int64` the current column of an editable table |
+| 47 | `set_cell(ui, id, row, column, text)` |
+| 48 | `table_data(ui, id) -> text` titles and rows as shown, in the format `table` takes |
 
 The color roles are 0 window, 1 control, 2 border, 3 text, 4 faint text,
 5 accent, 6 text on the accent, 7 pointed at and 8 pressed. A program sets its
@@ -1390,6 +1394,16 @@ selected. Numbers align right. Row numbers, as in `get_value` and `table_cell`,
 follow the order shown. Left and Right scroll by columns, Up, Down, Home and End
 move the selection. [applications/table_view.json](../applications/table_view.json)
 shows a CSV file this way (it also needs the `text` and `table` libraries).
+
+In an editable table one cell of the selected row is current. A second click on
+it, F2, Enter or typing edits it (typing replaces the text). Enter and Down keep
+the text and move down, Up moves up, Tab and Shift+Tab move to the next or
+previous column, Escape drops the change, and clicking elsewhere keeps it. Delete
+empties the cell; Left and Right change the current column. Enter therefore does
+not run the table's own action, and changing a cell does not sort the rows
+again. Tabs and line breaks typed or passed to `set_cell` become spaces. In the
+edit action, `get_value` and `table_column` give the changed cell. `set_cell`
+does not run it.
 
 A tree node is named by its line in the text, counted from 0, whether it is
 shown or not; `set_text` replaces all the nodes. Clicking the arrow of a node

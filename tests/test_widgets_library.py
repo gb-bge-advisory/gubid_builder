@@ -19,7 +19,8 @@ EXPORTS = ("new_ui", "close_ui", "column", "row", "grid", "label", "button", "fi
            "set_visible", "set_stretch", "draw", "handle", "run", "quit", "bounds", "set_theme", "win",
            "get_focus", "set_focus", "save_picture", "radio", "combobox", "textarea", "menu", "dialog",
            "open_dialog", "close_dialog", "table", "table_cell", "sort_table", "set_color", "tree",
-           "tree_selected", "tree_select", "tree_open", "tree_label")
+           "tree_selected", "tree_select", "tree_open", "tree_label", "edit_table", "table_column", "set_cell",
+           "table_data")
 TYPED = {"new_ui": {"result_type_as": "ui"}, "handle": {"parameter_types_as": [None, "event"]},
          "button": {"parameter_types_as": [None, None, None, "action"]},
          "listbox": {"parameter_types_as": [None, None, "words", None]},
@@ -28,6 +29,7 @@ TYPED = {"new_ui": {"result_type_as": "ui"}, "handle": {"parameter_types_as": [N
          "textarea": {"parameter_types_as": [None, None, None, "action"]},
          "table": {"parameter_types_as": [None, None, None, "action"]},
          "tree": {"parameter_types_as": [None, None, None, "action"]},
+         "edit_table": {"parameter_types_as": [None, None, "action"]},
          "menu": {"parameter_types_as": [None, None, None, "words", "action"]}}
 
 
@@ -680,6 +682,66 @@ def client():
     picked_node()
     program.do(call("draw", forest))
     program.do(call("close_ui", forest))
+
+    # Editing cells: a second click, F2, Enter or typing start it; leaving keeps the text, Escape drops it.
+    program.say({"text": "cells"})
+    book = program.local("cells", call("new_ui", {"text": "Cells"}, number(360), number(220)), "ui")
+    shown[0] = "cells"
+    moved = callback("on_line", said("on_line", "row ", call(
+        "table_cell", book, arg("on_line_id"), call("get_value", book, arg("on_line_id")), number(0))))
+    changed = callback("on_cell", said("on_cell", "edit ", concat(
+        concat(call("format", call("table_column", book, arg("on_cell_id"))), {"text": " "}),
+        call("table_cell", book, arg("on_cell_id"), call("get_value", book, arg("on_cell_id")),
+             call("table_column", book, arg("on_cell_id"))))))
+    cells = program.local("w_cells", call(
+        "table", book, number(0), {"text": "name\tqty\nfig\t3\nkiwi\t5\npear\n"}, moved))
+    program.do(call("edit_table", book, cells, changed))
+    program.do(call("draw", book))
+
+    def focused():
+        program.show(call("get_focus", book))
+
+    def cell(row, column):
+        program.say(call("table_cell", book, cells, number(row), number(column)))
+
+    def tap(row):
+        x = add(call("bounds", book, cells, number(0)), number(20))
+        y = add(call("bounds", book, cells, number(1)), number(4 + 24 + 12 + 24 * row))
+        send(6, x, y, number(1))
+        send(7, x, y, number(1))
+
+    tap(0)
+    focused()
+    tap(0)
+    focused()
+    program.do(call("draw", book))
+    program.do(call("save_picture", book, {"text": "cell.png"}))
+    send(4, key="Fig")
+    key("Return")
+    focused()
+    key("Right")
+    key("F2")
+    send(4, key="7")
+    key("Escape")
+    cell(1, 1)
+    send(4, key="8")
+    key("Tab")
+    key("Up")
+    key("Delete")
+    program.do(call("set_cell", book, cells, number(2), number(1), {"text": "a\tb"}))
+    program.say(call("table_data", book, cells))
+    key("Down")
+    key("Return")
+    send(4, key="9")
+    tap(2)
+    focused()
+    key("Return")
+    send(4, key="lost")
+    program.do(call("set_text", book, cells, {"text": "n\n1\n"}))
+    cell(0, 0)
+    focused()
+    program.do(call("draw", book))
+    program.do(call("close_ui", book))
     return program.finish(), list(ids)
 
 
@@ -710,6 +772,15 @@ class WidgetsLibraryTests(unittest.TestCase):
             noting, menus = noting[:noting.index("menus")], noting[noting.index("menus") + 1:]
             menus, tables = menus[:menus.index("tables")], menus[menus.index("tables") + 1:]
             tables, trees = tables[:tables.index("trees")], tables[tables.index("trees") + 1:]
+            trees, cells = trees[:trees.index("cells")], trees[trees.index("cells") + 1:]
+            # A click selects (focus 1, the table) and a second one edits (2, the editor). Escape keeps 5,
+            # typing starts an edit, set_cell pads short rows, and replaced data drops the edit.
+            self.assertEqual(cells, [
+                "row fig", "1", "2", "edit 0 Fig", "row kiwi", "1", "5", "edit 1 8", "row Fig", "edit 1 ",
+                "name\tqty", "Fig\t", "kiwi\t8", "pear\ta b", "", "row kiwi", "edit 1 9", "row pear", "1",
+                "1", "1"])
+            editor = png_pixels(Path(directory, "cell.png"))
+            self.assertGreater(sum(row.count(14542062) for row in editor), 100)
             # Down chooses the first row; Right and Left open, move or close; Space opens Apple.
             self.assertEqual(trees, [
                 "node Fruit", "0", "node Apple", "1", "node Cox", "2", "node Apple", "1",

@@ -441,12 +441,14 @@
      {"op": "assign", "variable": "hc_col", "value": {"add": [{"var": "hc_col"}, {"int": 1}]}}]},
    {"op": "return", "value": {"int": 0}}]},
   {"op": "function", "as": "set_data", "result_type": 1, "intention": "Fill a table from text: tab-separated cells, one row per line, the first row titles the columns.", "result_intention": "0.", "arguments": [{"as": "sd_u", "type": "ui", "intention": "User interface."}, {"as": "sd_i", "type": 1, "intention": "Table."}, {"as": "sd_data", "type": 5, "intention": "Data."}], "body": [
+   {"op": "local", "as": "sd_end", "type": 1, "initial": {"call": "finish_edit", "args": [{"arg": "sd_u"}, {"arg": "sd_i"}, {"int": 0}]}, "intention": "An edit of old data is dropped."},
    {"op": "list", "as": "sd_cut", "do": "split", "type": "words", "args": [{"arg": "sd_data"}, {"text": "\n"}]},
    {"op": "local", "as": "sd_lines", "type": "words", "initial": "sd_cut", "intention": "Lines."},
    {"op": "local", "as": "sd_count", "type": 1, "initial": {"list": "words", "do": "length", "args": [{"var": "sd_lines"}]}, "intention": "Lines."},
    {"op": "if", "condition": {"greater": [{"var": "sd_count"}, {"int": 1}]}, "then": [
      {"op": "if", "condition": {"equal": [{"call": "size_of", "args": [{"list": "words", "do": "get", "args": [{"var": "sd_lines"}, {"subtract": [{"var": "sd_count"}, {"int": 1}]}]}]}, {"int": 0}]}, "then": [{"op": "assign", "variable": "sd_count", "value": {"subtract": [{"var": "sd_count"}, {"int": 1}]}}]}]},
    {"op": "local", "as": "sd_z", "type": 1, "initial": {"call": "put_text", "args": [{"arg": "sd_u"}, {"arg": "sd_i"}, {"list": "words", "do": "get", "args": [{"var": "sd_lines"}, {"int": 0}]}]}, "intention": "Titles."},
+   {"op": "if", "condition": {"greater_equal": [{"call": "editor_of", "args": [{"arg": "sd_u"}, {"arg": "sd_i"}]}, {"int": 0}]}, "then": [{"op": "assign", "variable": "sd_z", "value": {"call": "move_column", "args": [{"arg": "sd_u"}, {"arg": "sd_i"}, {"call": "edit_col", "args": [{"arg": "sd_u"}, {"arg": "sd_i"}]}]}}]},
    {"op": "aggregate_get", "as": "sd_items", "value": {"call": "record", "args": [{"arg": "sd_u"}, {"arg": "sd_i"}]}, "index": "w_items"},
    {"op": "local", "as": "sd_n", "type": 1, "initial": {"list": "words", "do": "length", "args": ["sd_items"]}, "intention": "Old rows."},
    {"op": "while", "condition": {"greater": [{"var": "sd_n"}, {"int": 0}]}, "body": [
@@ -474,9 +476,219 @@
    {"op": "return", "value": {"call": "as_text", "args": [{"call": "slice_of", "args": [{"call": "as_bytes", "args": [{"var": "cel_text"}]}, {"var": "cel_from"}, {"subtract": [{"call": "cell_to", "args": [{"var": "cel_text"}, {"var": "cel_from"}]}, {"var": "cel_from"}]}]}]}}]},
   {"op": "function", "as": "sort_table", "result_type": 1, "intention": "Sort a table by one of its columns, or keep the rows as they are with column -1.", "result_intention": "0.", "arguments": [{"as": "stb_u", "type": "ui", "intention": "User interface."}, {"as": "stb_i", "type": 1, "intention": "Table."}, {"as": "stb_col", "type": 1, "intention": "Column, from 0."}, {"as": "stb_down", "type": 1, "intention": "Not 0 for descending."}], "body": [
    {"op": "require", "condition": {"and": [{"equal": [{"call": "kind", "args": [{"arg": "stb_u"}, {"arg": "stb_i"}]}, {"int": 13}]}, {"and": [{"greater_equal": [{"arg": "stb_col"}, {"int": -1}]}, {"less": [{"arg": "stb_col"}, {"call": "columns_in", "args": [{"arg": "stb_u"}, {"arg": "stb_i"}]}]}]}]}, "exception": 16},
+   {"op": "local", "as": "stb_end", "type": 1, "initial": {"call": "finish_edit", "args": [{"arg": "stb_u"}, {"arg": "stb_i"}, {"int": 1}]}, "intention": "Edited cell kept."},
    {"op": "local", "as": "stb_sort", "type": 1, "initial": {"add": [{"arg": "stb_col"}, {"int": 1}]}, "intention": "Stored sort."},
    {"op": "if", "condition": {"not_equal": [{"arg": "stb_down"}, {"int": 0}]}, "then": [{"op": "assign", "variable": "stb_sort", "value": {"subtract": [{"int": 0}, {"var": "stb_sort"}]}}]},
    {"op": "return", "value": {"call": "order_by", "args": [{"arg": "stb_u"}, {"arg": "stb_i"}, {"var": "stb_sort"}]}}]},
+  {"op": "function", "as": "editor_of", "result_type": 1, "intention": "The field editing the cells of a table: a hidden child of it.", "result_intention": "Widget, or -1 when the cells cannot be edited.", "arguments": [{"as": "edo_u", "type": "ui", "intention": "User interface."}, {"as": "edo_i", "type": 1, "intention": "Widget."}], "body": [
+   {"op": "if", "condition": {"not_equal": [{"call": "kind", "args": [{"arg": "edo_u"}, {"arg": "edo_i"}]}, {"int": 13}]}, "then": [{"op": "return", "value": {"int": -1}}]},
+   {"op": "aggregate_get", "as": "edo_map", "value": {"call": "record", "args": [{"arg": "edo_u"}, {"arg": "edo_i"}]}, "index": "w_map"},
+   {"op": "if", "condition": {"equal": [{"list": "numbers", "do": "length", "args": ["edo_map"]}, {"int": 0}]}, "then": [{"op": "return", "value": {"int": -1}}]},
+   {"op": "list", "as": "edo_id", "do": "get", "type": "numbers", "args": ["edo_map", {"int": 0}]},
+   {"op": "return", "value": "edo_id"}]},
+  {"op": "function", "as": "is_editor", "result_type": 1, "intention": "Tell whether a widget is a cell editor.", "result_intention": "0 or 1.", "arguments": [{"as": "ise_u", "type": "ui", "intention": "User interface."}, {"as": "ise_i", "type": 1, "intention": "Widget, or -1."}], "body": [
+   {"op": "if", "condition": {"less": [{"arg": "ise_i"}, {"int": 1}]}, "then": [{"op": "return", "value": {"int": 0}}]},
+   {"op": "if", "condition": {"less": [{"call": "parent_of", "args": [{"arg": "ise_u"}, {"arg": "ise_i"}]}, {"int": 1}]}, "then": [{"op": "return", "value": {"int": 0}}]},
+   {"op": "return", "value": {"equal": [{"call": "kind", "args": [{"arg": "ise_u"}, {"call": "parent_of", "args": [{"arg": "ise_u"}, {"arg": "ise_i"}]}]}, {"int": 13}]}}]},
+  {"op": "function", "as": "edit_row", "result_type": 1, "intention": "The row of a table being edited.", "result_intention": "Row, or -1.", "arguments": [{"as": "erw_u", "type": "ui", "intention": "User interface."}, {"as": "erw_i", "type": 1, "intention": "Widget."}], "body": [
+   {"op": "if", "condition": {"less": [{"call": "editor_of", "args": [{"arg": "erw_u"}, {"arg": "erw_i"}]}, {"int": 0}]}, "then": [{"op": "return", "value": {"int": -1}}]},
+   {"op": "aggregate_get", "as": "erw_map", "value": {"call": "record", "args": [{"arg": "erw_u"}, {"arg": "erw_i"}]}, "index": "w_map"},
+   {"op": "list", "as": "erw_row", "do": "get", "type": "numbers", "args": ["erw_map", {"int": 2}]},
+   {"op": "return", "value": "erw_row"}]},
+  {"op": "function", "as": "edit_col", "result_type": 1, "intention": "The current column of an editable table.", "result_intention": "Column.", "arguments": [{"as": "ecl_u", "type": "ui", "intention": "User interface."}, {"as": "ecl_i", "type": 1, "intention": "Table."}], "body": [
+   {"op": "if", "condition": {"less": [{"call": "editor_of", "args": [{"arg": "ecl_u"}, {"arg": "ecl_i"}]}, {"int": 0}]}, "then": [{"op": "return", "value": {"int": 0}}]},
+   {"op": "aggregate_get", "as": "ecl_map", "value": {"call": "record", "args": [{"arg": "ecl_u"}, {"arg": "ecl_i"}]}, "index": "w_map"},
+   {"op": "list", "as": "ecl_col", "do": "get", "type": "numbers", "args": ["ecl_map", {"int": 1}]},
+   {"op": "return", "value": "ecl_col"}]},
+  {"op": "function", "as": "put_map", "result_type": 1, "intention": "Store a number of an editable table.", "result_intention": "0.", "arguments": [{"as": "pmp_u", "type": "ui", "intention": "User interface."}, {"as": "pmp_i", "type": 1, "intention": "Table."}, {"as": "pmp_k", "type": 1, "intention": "1 column, 2 edited row."}, {"as": "pmp_v", "type": 1, "intention": "Value."}], "body": [
+   {"op": "aggregate_get", "as": "pmp_map", "value": {"call": "record", "args": [{"arg": "pmp_u"}, {"arg": "pmp_i"}]}, "index": "w_map"},
+   {"op": "list", "do": "set", "type": "numbers", "args": ["pmp_map", {"arg": "pmp_k"}, {"arg": "pmp_v"}]},
+   {"op": "return", "value": {"int": 0}}]},
+  {"op": "function", "as": "column_end", "result_type": 1, "intention": "Where a column ends on screen, counting from the first shown column.", "result_intention": "Pixel.", "arguments": [{"as": "cne_u", "type": "ui", "intention": "User interface."}, {"as": "cne_i", "type": 1, "intention": "Table."}, {"as": "cne_col", "type": 1, "intention": "Column."}], "body": [
+   {"op": "local", "as": "cne_x", "type": 1, "initial": {"add": [{"call": "get_x", "args": [{"arg": "cne_u"}, {"arg": "cne_i"}]}, {"int": 4}]}, "intention": "Right edge."},
+   {"op": "local", "as": "cne_c", "type": 1, "initial": {"call": "get_left", "args": [{"arg": "cne_u"}, {"arg": "cne_i"}]}, "intention": "Column."},
+   {"op": "while", "condition": {"less_equal": [{"var": "cne_c"}, {"arg": "cne_col"}]}, "body": [
+    {"op": "assign", "variable": "cne_x", "value": {"add": [{"var": "cne_x"}, {"call": "column_width", "args": [{"arg": "cne_u"}, {"arg": "cne_i"}, {"var": "cne_c"}]}]}},
+    {"op": "assign", "variable": "cne_c", "value": {"add": [{"var": "cne_c"}, {"int": 1}]}}]},
+   {"op": "return", "value": {"var": "cne_x"}}]},
+  {"op": "function", "as": "move_column", "result_type": 1, "intention": "Make a column current, within the columns, and scroll to show it.", "result_intention": "0.", "arguments": [{"as": "mvc_u", "type": "ui", "intention": "User interface."}, {"as": "mvc_i", "type": 1, "intention": "Editable table."}, {"as": "mvc_col", "type": 1, "intention": "Column."}], "body": [
+   {"op": "local", "as": "mvc_c", "type": 1, "initial": {"arg": "mvc_col"}, "intention": "Column."},
+   {"op": "local", "as": "mvc_n", "type": 1, "initial": {"call": "columns_in", "args": [{"arg": "mvc_u"}, {"arg": "mvc_i"}]}, "intention": "Columns."},
+   {"op": "if", "condition": {"greater_equal": [{"var": "mvc_c"}, {"var": "mvc_n"}]}, "then": [{"op": "assign", "variable": "mvc_c", "value": {"subtract": [{"var": "mvc_n"}, {"int": 1}]}}]},
+   {"op": "if", "condition": {"less": [{"var": "mvc_c"}, {"int": 0}]}, "then": [{"op": "assign", "variable": "mvc_c", "value": {"int": 0}}]},
+   {"op": "local", "as": "mvc_z", "type": 1, "initial": {"call": "put_map", "args": [{"arg": "mvc_u"}, {"arg": "mvc_i"}, {"int": 1}, {"var": "mvc_c"}]}, "intention": "Stored."},
+   {"op": "if", "condition": {"less": [{"var": "mvc_c"}, {"call": "get_left", "args": [{"arg": "mvc_u"}, {"arg": "mvc_i"}]}]}, "then": [{"op": "return", "value": {"call": "put_left", "args": [{"arg": "mvc_u"}, {"arg": "mvc_i"}, {"var": "mvc_c"}]}}]},
+   {"op": "while", "condition": {"and": [{"greater": [{"var": "mvc_c"}, {"call": "get_left", "args": [{"arg": "mvc_u"}, {"arg": "mvc_i"}]}]}, {"greater": [{"call": "column_end", "args": [{"arg": "mvc_u"}, {"arg": "mvc_i"}, {"var": "mvc_c"}]}, {"subtract": [{"add": [{"call": "get_x", "args": [{"arg": "mvc_u"}, {"arg": "mvc_i"}]}, {"call": "get_w", "args": [{"arg": "mvc_u"}, {"arg": "mvc_i"}]}]}, {"int": 8}]}]}]}, "body": [
+    {"op": "assign", "variable": "mvc_z", "value": {"call": "put_left", "args": [{"arg": "mvc_u"}, {"arg": "mvc_i"}, {"add": [{"call": "get_left", "args": [{"arg": "mvc_u"}, {"arg": "mvc_i"}]}, {"int": 1}]}]}}]},
+   {"op": "return", "value": {"int": 0}}]},
+  {"op": "function", "as": "place_editor", "result_type": 1, "intention": "Put the editor over the cell being edited.", "result_intention": "0.", "arguments": [{"as": "ped_u", "type": "ui", "intention": "User interface."}, {"as": "ped_i", "type": 1, "intention": "Table."}], "body": [
+   {"op": "local", "as": "ped_row", "type": 1, "initial": {"call": "edit_row", "args": [{"arg": "ped_u"}, {"arg": "ped_i"}]}, "intention": "Row."},
+   {"op": "if", "condition": {"less": [{"var": "ped_row"}, {"int": 0}]}, "then": [{"op": "return", "value": {"int": 0}}]},
+   {"op": "local", "as": "ped_col", "type": 1, "initial": {"call": "edit_col", "args": [{"arg": "ped_u"}, {"arg": "ped_i"}]}, "intention": "Column."},
+   {"op": "local", "as": "ped_wd", "type": 1, "initial": {"call": "column_width", "args": [{"arg": "ped_u"}, {"arg": "ped_i"}, {"var": "ped_col"}]}, "intention": "Width."},
+   {"op": "local", "as": "ped_x", "type": 1, "initial": {"subtract": [{"call": "column_end", "args": [{"arg": "ped_u"}, {"arg": "ped_i"}, {"var": "ped_col"}]}, {"var": "ped_wd"}]}, "intention": "Left."},
+   {"op": "local", "as": "ped_edge", "type": 1, "initial": {"subtract": [{"add": [{"call": "get_x", "args": [{"arg": "ped_u"}, {"arg": "ped_i"}]}, {"call": "get_w", "args": [{"arg": "ped_u"}, {"arg": "ped_i"}]}]}, {"int": 8}]}, "intention": "Right edge of the cells."},
+   {"op": "if", "condition": {"greater": [{"add": [{"var": "ped_x"}, {"var": "ped_wd"}]}, {"var": "ped_edge"}]}, "then": [{"op": "assign", "variable": "ped_wd", "value": {"subtract": [{"var": "ped_edge"}, {"var": "ped_x"}]}}]},
+   {"op": "local", "as": "ped_rh", "type": 1, "initial": {"call": "head_height", "args": [{"arg": "ped_u"}, {"arg": "ped_i"}]}, "intention": "Row height."},
+   {"op": "local", "as": "ped_y", "type": 1, "initial": {"add": [{"add": [{"add": [{"call": "get_y", "args": [{"arg": "ped_u"}, {"arg": "ped_i"}]}, {"int": 2}]}, {"var": "ped_rh"}]}, {"multiply": [{"subtract": [{"var": "ped_row"}, {"call": "get_scroll", "args": [{"arg": "ped_u"}, {"arg": "ped_i"}]}]}, {"var": "ped_rh"}]}]}, "intention": "Top."},
+   {"op": "return", "value": {"call": "put_rect", "args": [{"arg": "ped_u"}, {"call": "editor_of", "args": [{"arg": "ped_u"}, {"arg": "ped_i"}]}, {"var": "ped_x"}, {"var": "ped_y"}, {"var": "ped_wd"}, {"add": [{"var": "ped_rh"}, {"int": 4}]}]}}]},
+  {"op": "function", "as": "begin_edit", "result_type": 1, "intention": "Edit the current cell of the selected row, with its text selected.", "result_intention": "0.", "arguments": [{"as": "bgn_u", "type": "ui", "intention": "User interface."}, {"as": "bgn_i", "type": 1, "intention": "Editable table."}], "body": [
+   {"op": "local", "as": "bgn_ed", "type": 1, "initial": {"call": "editor_of", "args": [{"arg": "bgn_u"}, {"arg": "bgn_i"}]}, "intention": "Editor."},
+   {"op": "local", "as": "bgn_row", "type": 1, "initial": {"call": "get_value", "args": [{"arg": "bgn_u"}, {"arg": "bgn_i"}]}, "intention": "Selected row."},
+   {"op": "if", "condition": {"or": [{"less": [{"var": "bgn_ed"}, {"int": 0}]}, {"less": [{"var": "bgn_row"}, {"int": 0}]}]}, "then": [{"op": "return", "value": {"int": 0}}]},
+   {"op": "local", "as": "bgn_col", "type": 1, "initial": {"call": "edit_col", "args": [{"arg": "bgn_u"}, {"arg": "bgn_i"}]}, "intention": "Column."},
+   {"op": "local", "as": "bgn_z", "type": 1, "initial": {"call": "move_column", "args": [{"arg": "bgn_u"}, {"arg": "bgn_i"}, {"var": "bgn_col"}]}, "intention": "Shown."},
+   {"op": "assign", "variable": "bgn_z", "value": {"call": "reveal", "args": [{"arg": "bgn_u"}, {"arg": "bgn_i"}]}},
+   {"op": "local", "as": "bgn_text", "type": 5, "initial": {"call": "table_cell", "args": [{"arg": "bgn_u"}, {"arg": "bgn_i"}, {"var": "bgn_row"}, {"var": "bgn_col"}]}, "intention": "Cell."},
+   {"op": "assign", "variable": "bgn_z", "value": {"call": "set_text", "args": [{"arg": "bgn_u"}, {"var": "bgn_ed"}, {"var": "bgn_text"}]}},
+   {"op": "assign", "variable": "bgn_z", "value": {"call": "put_map", "args": [{"arg": "bgn_u"}, {"arg": "bgn_i"}, {"int": 2}, {"var": "bgn_row"}]}},
+   {"op": "assign", "variable": "bgn_z", "value": {"call": "set_visible", "args": [{"arg": "bgn_u"}, {"var": "bgn_ed"}, {"int": 1}]}},
+   {"op": "assign", "variable": "bgn_z", "value": {"call": "st_set", "args": [{"arg": "bgn_u"}, {"int": 0}, {"var": "bgn_ed"}]}},
+   {"op": "assign", "variable": "bgn_z", "value": {"call": "move_cursor", "args": [{"arg": "bgn_u"}, {"var": "bgn_ed"}, {"int": 0}, {"int": 0}]}},
+   {"op": "assign", "variable": "bgn_z", "value": {"call": "move_cursor", "args": [{"arg": "bgn_u"}, {"var": "bgn_ed"}, {"call": "size_of", "args": [{"var": "bgn_text"}]}, {"int": 1}]}},
+   {"op": "return", "value": {"call": "place_editor", "args": [{"arg": "bgn_u"}, {"arg": "bgn_i"}]}}]},
+  {"op": "function", "as": "finish_edit", "result_type": 1, "intention": "Stop editing a table cell, keeping or dropping the typed text.", "result_intention": "0.", "arguments": [{"as": "fin_u", "type": "ui", "intention": "User interface."}, {"as": "fin_i", "type": 1, "intention": "Widget; nothing happens unless it is a table being edited."}, {"as": "fin_keep", "type": 1, "intention": "Not 0 to keep the text."}], "body": [
+   {"op": "local", "as": "fin_row", "type": 1, "initial": {"call": "edit_row", "args": [{"arg": "fin_u"}, {"arg": "fin_i"}]}, "intention": "Edited row."},
+   {"op": "if", "condition": {"less": [{"var": "fin_row"}, {"int": 0}]}, "then": [{"op": "return", "value": {"int": 0}}]},
+   {"op": "local", "as": "fin_ed", "type": 1, "initial": {"call": "editor_of", "args": [{"arg": "fin_u"}, {"arg": "fin_i"}]}, "intention": "Editor."},
+   {"op": "local", "as": "fin_z", "type": 1, "initial": {"call": "put_map", "args": [{"arg": "fin_u"}, {"arg": "fin_i"}, {"int": 2}, {"int": -1}]}, "intention": "Done."},
+   {"op": "assign", "variable": "fin_z", "value": {"call": "set_visible", "args": [{"arg": "fin_u"}, {"var": "fin_ed"}, {"int": 0}]}},
+   {"op": "if", "condition": {"equal": [{"call": "st", "args": [{"arg": "fin_u"}, {"int": 0}]}, {"var": "fin_ed"}]}, "then": [{"op": "assign", "variable": "fin_z", "value": {"call": "st_set", "args": [{"arg": "fin_u"}, {"int": 0}, {"arg": "fin_i"}]}}]},
+   {"op": "if", "condition": {"equal": [{"call": "st", "args": [{"arg": "fin_u"}, {"int": 2}]}, {"var": "fin_ed"}]}, "then": [{"op": "assign", "variable": "fin_z", "value": {"call": "st_set", "args": [{"arg": "fin_u"}, {"int": 2}, {"int": -1}]}}]},
+   {"op": "if", "condition": {"or": [{"equal": [{"arg": "fin_keep"}, {"int": 0}]}, {"greater_equal": [{"var": "fin_row"}, {"call": "item_count", "args": [{"arg": "fin_u"}, {"arg": "fin_i"}]}]}]}, "then": [{"op": "return", "value": {"int": 0}}]},
+   {"op": "local", "as": "fin_col", "type": 1, "initial": {"call": "edit_col", "args": [{"arg": "fin_u"}, {"arg": "fin_i"}]}, "intention": "Column."},
+   {"op": "local", "as": "fin_text", "type": 5, "initial": {"call": "one_line", "args": [{"call": "get_text", "args": [{"arg": "fin_u"}, {"var": "fin_ed"}]}]}, "intention": "Typed."},
+   {"op": "if", "condition": {"call": "is", "args": [{"var": "fin_text"}, {"call": "table_cell", "args": [{"arg": "fin_u"}, {"arg": "fin_i"}, {"var": "fin_row"}, {"var": "fin_col"}]}]}, "then": [{"op": "return", "value": {"int": 0}}]},
+   {"op": "assign", "variable": "fin_z", "value": {"call": "put_cell", "args": [{"arg": "fin_u"}, {"arg": "fin_i"}, {"var": "fin_row"}, {"var": "fin_col"}, {"var": "fin_text"}]}},
+   {"op": "return", "value": {"call": "edited", "args": [{"arg": "fin_u"}, {"arg": "fin_i"}]}}]},
+  {"op": "function", "as": "put_cell", "result_type": 1, "intention": "Store the text of one cell, adding the empty cells before it.", "result_intention": "0.", "arguments": [{"as": "pc_u", "type": "ui", "intention": "User interface."}, {"as": "pc_i", "type": 1, "intention": "Table."}, {"as": "pc_row", "type": 1, "intention": "Row."}, {"as": "pc_col", "type": 1, "intention": "Column."}, {"as": "pc_text", "type": 5, "intention": "Text; tabs and line breaks become spaces."}], "body": [
+   {"op": "local", "as": "pc_line", "type": 5, "initial": {"call": "item", "args": [{"arg": "pc_u"}, {"arg": "pc_i"}, {"arg": "pc_row"}]}, "intention": "Row."},
+   {"op": "local", "as": "pc_tabs", "type": 1, "initial": {"int": 0}, "intention": "Tabs in the row."},
+   {"op": "local", "as": "pc_k", "type": 1, "initial": {"int": 0}, "intention": "Byte."},
+   {"op": "while", "condition": {"less": [{"var": "pc_k"}, {"call": "size_of", "args": [{"var": "pc_line"}]}]}, "body": [
+    {"op": "if", "condition": {"equal": [{"call": "byte_of", "args": [{"call": "as_bytes", "args": [{"var": "pc_line"}]}, {"var": "pc_k"}]}, {"int": 9}]}, "then": [{"op": "assign", "variable": "pc_tabs", "value": {"add": [{"var": "pc_tabs"}, {"int": 1}]}}]},
+    {"op": "assign", "variable": "pc_k", "value": {"add": [{"var": "pc_k"}, {"int": 1}]}}]},
+   {"op": "while", "condition": {"less": [{"var": "pc_tabs"}, {"arg": "pc_col"}]}, "body": [
+    {"op": "assign", "variable": "pc_line", "value": {"call": "splice", "args": [{"var": "pc_line"}, {"call": "size_of", "args": [{"var": "pc_line"}]}, {"call": "size_of", "args": [{"var": "pc_line"}]}, {"text": "\t"}]}},
+    {"op": "assign", "variable": "pc_tabs", "value": {"add": [{"var": "pc_tabs"}, {"int": 1}]}}]},
+   {"op": "local", "as": "pc_from", "type": 1, "initial": {"call": "cell_from", "args": [{"var": "pc_line"}, {"arg": "pc_col"}]}, "intention": "Cell start."},
+   {"op": "local", "as": "pc_new", "type": 5, "initial": {"call": "splice", "args": [{"var": "pc_line"}, {"var": "pc_from"}, {"call": "cell_to", "args": [{"var": "pc_line"}, {"var": "pc_from"}]}, {"call": "one_line", "args": [{"arg": "pc_text"}]}]}, "intention": "New row."},
+   {"op": "aggregate_get", "as": "pc_items", "value": {"call": "record", "args": [{"arg": "pc_u"}, {"arg": "pc_i"}]}, "index": "w_items"},
+   {"op": "list", "do": "set", "type": "words", "args": ["pc_items", {"arg": "pc_row"}, {"var": "pc_new"}]},
+   {"op": "return", "value": {"int": 0}}]},
+  {"op": "function", "as": "edited", "result_type": 1, "intention": "Run the action of an editable table after the user changed a cell.", "result_intention": "Its result.", "arguments": [{"as": "edt_u", "type": "ui", "intention": "User interface."}, {"as": "edt_i", "type": 1, "intention": "Editable table."}], "body": [
+   {"op": "aggregate_get", "as": "edt_f", "value": {"call": "record", "args": [{"arg": "edt_u"}, {"call": "editor_of", "args": [{"arg": "edt_u"}, {"arg": "edt_i"}]}]}, "index": "w_action"},
+   {"op": "local", "as": "edt_fn", "type": "action", "initial": "edt_f", "intention": "Callback."},
+   {"op": "call_value", "as": "edt_done", "value": {"var": "edt_fn"}, "args": [{"arg": "edt_i"}]},
+   {"op": "return", "value": "edt_done"}]},
+  {"op": "function", "as": "commit_focus", "result_type": 1, "intention": "Keep the cell being edited before the keys go elsewhere.", "result_intention": "0.", "arguments": [{"as": "cmf_u", "type": "ui", "intention": "User interface."}], "body": [
+   {"op": "local", "as": "cmf_f", "type": 1, "initial": {"call": "st", "args": [{"arg": "cmf_u"}, {"int": 0}]}, "intention": "Focus."},
+   {"op": "if", "condition": {"call": "is_editor", "args": [{"arg": "cmf_u"}, {"var": "cmf_f"}]}, "then": [{"op": "return", "value": {"call": "finish_edit", "args": [{"arg": "cmf_u"}, {"call": "parent_of", "args": [{"arg": "cmf_u"}, {"var": "cmf_f"}]}, {"int": 1}]}}]},
+   {"op": "return", "value": {"int": 0}}]},
+  {"op": "function", "as": "editor_key", "result_type": 1, "intention": "Handle a key that ends or moves the editing of a cell.", "result_intention": "1 when handled.", "arguments": [{"as": "ek_u", "type": "ui", "intention": "User interface."}, {"as": "ek_key", "type": 5, "intention": "Key name."}, {"as": "ek_mods", "type": 1, "intention": "Held modifiers."}], "body": [
+   {"op": "local", "as": "ek_f", "type": 1, "initial": {"call": "st", "args": [{"arg": "ek_u"}, {"int": 0}]}, "intention": "Focus."},
+   {"op": "if", "condition": {"equal": [{"call": "is_editor", "args": [{"arg": "ek_u"}, {"var": "ek_f"}]}, {"int": 0}]}, "then": [{"op": "return", "value": {"int": 0}}]},
+   {"op": "local", "as": "ek_t", "type": 1, "initial": {"call": "parent_of", "args": [{"arg": "ek_u"}, {"var": "ek_f"}]}, "intention": "Table."},
+   {"op": "local", "as": "ek_row", "type": 1, "initial": {"call": "get_value", "args": [{"arg": "ek_u"}, {"var": "ek_t"}]}, "intention": "Row."},
+   {"op": "local", "as": "ek_col", "type": 1, "initial": {"call": "edit_col", "args": [{"arg": "ek_u"}, {"var": "ek_t"}]}, "intention": "Column."},
+   {"op": "local", "as": "ek_z", "type": 1, "initial": {"int": 0}, "intention": "Done."},
+   {"op": "if", "condition": {"call": "is", "args": [{"arg": "ek_key"}, {"text": "Escape"}]}, "then": [
+    {"op": "assign", "variable": "ek_z", "value": {"call": "finish_edit", "args": [{"arg": "ek_u"}, {"var": "ek_t"}, {"int": 0}]}},
+    {"op": "return", "value": {"int": 1}}]},
+   {"op": "local", "as": "ek_next", "type": 1, "initial": {"int": 0}, "intention": "Rows to move."},
+   {"op": "if", "condition": {"or": [{"call": "is", "args": [{"arg": "ek_key"}, {"text": "Return"}]}, {"or": [{"call": "is", "args": [{"arg": "ek_key"}, {"text": "Keypad Enter"}]}, {"call": "is", "args": [{"arg": "ek_key"}, {"text": "Down"}]}]}]}, "then": [{"op": "assign", "variable": "ek_next", "value": {"int": 1}}]},
+   {"op": "if", "condition": {"call": "is", "args": [{"arg": "ek_key"}, {"text": "Up"}]}, "then": [{"op": "assign", "variable": "ek_next", "value": {"int": -1}}]},
+   {"op": "if", "condition": {"not_equal": [{"var": "ek_next"}, {"int": 0}]}, "then": [
+    {"op": "assign", "variable": "ek_z", "value": {"call": "finish_edit", "args": [{"arg": "ek_u"}, {"var": "ek_t"}, {"int": 1}]}},
+    {"op": "assign", "variable": "ek_z", "value": {"call": "select_row", "args": [{"arg": "ek_u"}, {"var": "ek_t"}, {"add": [{"var": "ek_row"}, {"var": "ek_next"}]}]}},
+    {"op": "return", "value": {"int": 1}}]},
+   {"op": "if", "condition": {"call": "is", "args": [{"arg": "ek_key"}, {"text": "Tab"}]}, "then": [
+    {"op": "local", "as": "ek_step", "type": 1, "initial": {"int": 1}, "intention": "Direction."},
+    {"op": "if", "condition": {"call": "st", "args": [{"arg": "ek_u"}, {"int": 4}]}, "then": [{"op": "assign", "variable": "ek_step", "value": {"int": -1}}]},
+    {"op": "assign", "variable": "ek_z", "value": {"call": "finish_edit", "args": [{"arg": "ek_u"}, {"var": "ek_t"}, {"int": 1}]}},
+    {"op": "assign", "variable": "ek_z", "value": {"call": "move_column", "args": [{"arg": "ek_u"}, {"var": "ek_t"}, {"add": [{"var": "ek_col"}, {"var": "ek_step"}]}]}},
+    {"op": "return", "value": {"int": 1}}]},
+   {"op": "local", "as": "ek_size", "type": 1, "initial": {"call": "size_of", "args": [{"arg": "ek_key"}]}, "intention": "Name length."},
+   {"op": "local", "as": "ek_out", "type": 1, "initial": {"int": 0}, "intention": "A shortcut of the window."},
+   {"op": "if", "condition": {"and": [{"equal": [{"bit_and": [{"arg": "ek_mods"}, {"int": 6}]}, {"int": 2}]}, {"equal": [{"var": "ek_size"}, {"int": 1}]}]}, "then": [
+    {"op": "assign", "variable": "ek_out", "value": {"equal": [{"or": [{"or": [{"call": "is", "args": [{"arg": "ek_key"}, {"text": "A"}]}, {"call": "is", "args": [{"arg": "ek_key"}, {"text": "C"}]}]}, {"or": [{"call": "is", "args": [{"arg": "ek_key"}, {"text": "X"}]}, {"call": "is", "args": [{"arg": "ek_key"}, {"text": "V"}]}]}]}, {"int": 0}]}}]},
+   {"op": "if", "condition": {"greater": [{"var": "ek_size"}, {"int": 1}]}, "then": [
+    {"op": "if", "condition": {"equal": [{"call": "byte_of", "args": [{"call": "as_bytes", "args": [{"arg": "ek_key"}]}, {"int": 0}]}, {"int": 70}]}, "then": [{"op": "assign", "variable": "ek_out", "value": {"int": 1}}]}]},
+   {"op": "if", "condition": {"var": "ek_out"}, "then": [{"op": "assign", "variable": "ek_z", "value": {"call": "finish_edit", "args": [{"arg": "ek_u"}, {"var": "ek_t"}, {"int": 1}]}}]},
+   {"op": "return", "value": {"int": 0}}]},
+  {"op": "function", "as": "table_key", "result_type": 1, "intention": "Handle a key of an editable table: columns, editing and clearing.", "result_intention": "1 when handled.", "arguments": [{"as": "tk_u", "type": "ui", "intention": "User interface."}, {"as": "tk_i", "type": 1, "intention": "Table."}, {"as": "tk_key", "type": 5, "intention": "Key name."}], "body": [
+   {"op": "if", "condition": {"less": [{"call": "editor_of", "args": [{"arg": "tk_u"}, {"arg": "tk_i"}]}, {"int": 0}]}, "then": [{"op": "return", "value": {"int": 0}}]},
+   {"op": "local", "as": "tk_col", "type": 1, "initial": {"call": "edit_col", "args": [{"arg": "tk_u"}, {"arg": "tk_i"}]}, "intention": "Column."},
+   {"op": "local", "as": "tk_z", "type": 1, "initial": {"int": 0}, "intention": "Done."},
+   {"op": "if", "condition": {"call": "is", "args": [{"arg": "tk_key"}, {"text": "Left"}]}, "then": [
+    {"op": "assign", "variable": "tk_z", "value": {"call": "move_column", "args": [{"arg": "tk_u"}, {"arg": "tk_i"}, {"subtract": [{"var": "tk_col"}, {"int": 1}]}]}},
+    {"op": "return", "value": {"int": 1}}]},
+   {"op": "if", "condition": {"call": "is", "args": [{"arg": "tk_key"}, {"text": "Right"}]}, "then": [
+    {"op": "assign", "variable": "tk_z", "value": {"call": "move_column", "args": [{"arg": "tk_u"}, {"arg": "tk_i"}, {"add": [{"var": "tk_col"}, {"int": 1}]}]}},
+    {"op": "return", "value": {"int": 1}}]},
+   {"op": "if", "condition": {"or": [{"call": "is", "args": [{"arg": "tk_key"}, {"text": "F2"}]}, {"or": [{"call": "is", "args": [{"arg": "tk_key"}, {"text": "Return"}]}, {"call": "is", "args": [{"arg": "tk_key"}, {"text": "Keypad Enter"}]}]}]}, "then": [
+    {"op": "assign", "variable": "tk_z", "value": {"call": "begin_edit", "args": [{"arg": "tk_u"}, {"arg": "tk_i"}]}},
+    {"op": "return", "value": {"int": 1}}]},
+   {"op": "if", "condition": {"call": "is", "args": [{"arg": "tk_key"}, {"text": "Delete"}]}, "then": [
+    {"op": "local", "as": "tk_row", "type": 1, "initial": {"call": "get_value", "args": [{"arg": "tk_u"}, {"arg": "tk_i"}]}, "intention": "Row."},
+    {"op": "if", "condition": {"greater_equal": [{"var": "tk_row"}, {"int": 0}]}, "then": [
+     {"op": "if", "condition": {"greater": [{"call": "size_of", "args": [{"call": "table_cell", "args": [{"arg": "tk_u"}, {"arg": "tk_i"}, {"var": "tk_row"}, {"var": "tk_col"}]}]}, {"int": 0}]}, "then": [
+      {"op": "assign", "variable": "tk_z", "value": {"call": "put_cell", "args": [{"arg": "tk_u"}, {"arg": "tk_i"}, {"var": "tk_row"}, {"var": "tk_col"}, {"text": ""}]}},
+      {"op": "assign", "variable": "tk_z", "value": {"call": "edited", "args": [{"arg": "tk_u"}, {"arg": "tk_i"}]}}]}]},
+    {"op": "return", "value": {"int": 1}}]},
+   {"op": "return", "value": {"int": 0}}]},
+  {"op": "function", "as": "table_press", "result_type": 1, "intention": "Make the clicked column current; a click on the current cell edits it.", "result_intention": "1 when editing started.", "arguments": [{"as": "tbk_u", "type": "ui", "intention": "User interface."}, {"as": "tbk_i", "type": 1, "intention": "Table."}, {"as": "tbk_row", "type": 1, "intention": "Clicked row."}, {"as": "tbk_x", "type": 1, "intention": "Pointer column."}, {"as": "tbk_had", "type": 1, "intention": "Not 0 when the table had the keys."}], "body": [
+   {"op": "if", "condition": {"less": [{"call": "editor_of", "args": [{"arg": "tbk_u"}, {"arg": "tbk_i"}]}, {"int": 0}]}, "then": [{"op": "return", "value": {"int": 0}}]},
+   {"op": "local", "as": "tbk_c", "type": 1, "initial": {"call": "get_left", "args": [{"arg": "tbk_u"}, {"arg": "tbk_i"}]}, "intention": "Column."},
+   {"op": "local", "as": "tbk_last", "type": 1, "initial": {"subtract": [{"call": "columns_in", "args": [{"arg": "tbk_u"}, {"arg": "tbk_i"}]}, {"int": 1}]}, "intention": "Last column."},
+   {"op": "local", "as": "tbk_more", "type": 1, "initial": {"int": 1}, "intention": "Searching."},
+   {"op": "while", "condition": {"and": [{"var": "tbk_more"}, {"less": [{"var": "tbk_c"}, {"var": "tbk_last"}]}]}, "body": [
+    {"op": "if", "condition": {"less": [{"arg": "tbk_x"}, {"call": "column_end", "args": [{"arg": "tbk_u"}, {"arg": "tbk_i"}, {"var": "tbk_c"}]}]}, "then": [{"op": "assign", "variable": "tbk_more", "value": {"int": 0}}], "else": [{"op": "assign", "variable": "tbk_c", "value": {"add": [{"var": "tbk_c"}, {"int": 1}]}}]}]},
+   {"op": "local", "as": "tbk_again", "type": 1, "initial": {"and": [{"arg": "tbk_had"}, {"and": [{"equal": [{"arg": "tbk_row"}, {"call": "get_value", "args": [{"arg": "tbk_u"}, {"arg": "tbk_i"}]}]}, {"equal": [{"var": "tbk_c"}, {"call": "edit_col", "args": [{"arg": "tbk_u"}, {"arg": "tbk_i"}]}]}]}]}, "intention": "The current cell again."},
+   {"op": "local", "as": "tbk_z", "type": 1, "initial": {"call": "put_map", "args": [{"arg": "tbk_u"}, {"arg": "tbk_i"}, {"int": 1}, {"var": "tbk_c"}]}, "intention": "Column kept."},
+   {"op": "if", "condition": {"var": "tbk_again"}, "then": [
+    {"op": "assign", "variable": "tbk_z", "value": {"call": "begin_edit", "args": [{"arg": "tbk_u"}, {"arg": "tbk_i"}]}},
+    {"op": "return", "value": {"int": 1}}]},
+   {"op": "return", "value": {"int": 0}}]},
+  {"op": "function", "as": "edit_table", "result_type": 1, "intention": "Let the user edit the cells of a table; the action runs after a cell changed.", "result_intention": "0.", "arguments": [{"as": "etb_u", "type": "ui", "intention": "User interface."}, {"as": "etb_i", "type": 1, "intention": "Table."}, {"as": "etb_action", "type": "action", "intention": "Called with the table."}], "body": [
+   {"op": "require", "condition": {"equal": [{"call": "kind", "args": [{"arg": "etb_u"}, {"arg": "etb_i"}]}, {"int": 13}]}, "exception": 16},
+   {"op": "local", "as": "etb_ed", "type": 1, "initial": {"call": "editor_of", "args": [{"arg": "etb_u"}, {"arg": "etb_i"}]}, "intention": "Editor."},
+   {"op": "if", "condition": {"greater_equal": [{"var": "etb_ed"}, {"int": 0}]}, "then": [
+    {"op": "aggregate_set", "as": "etb_old", "value": {"call": "record", "args": [{"arg": "etb_u"}, {"var": "etb_ed"}]}, "index": "w_action", "field": {"arg": "etb_action"}},
+    {"op": "return", "value": {"call": "save", "args": [{"arg": "etb_u"}, {"var": "etb_ed"}, "etb_old"]}}]},
+   {"op": "assign", "variable": "etb_ed", "value": {"call": "add", "args": [{"arg": "etb_u"}, {"int": 0}, {"int": 6}, {"text": ""}, {"int": 0}, {"int": 0}, {"arg": "etb_action"}]}},
+   {"op": "aggregate_set", "as": "etb_w", "value": {"call": "record", "args": [{"arg": "etb_u"}, {"var": "etb_ed"}]}, "index": "w_parent", "field": {"arg": "etb_i"}},
+   {"op": "local", "as": "etb_z", "type": 1, "initial": {"call": "save", "args": [{"arg": "etb_u"}, {"var": "etb_ed"}, "etb_w"]}, "intention": "Moved into the table."},
+   {"op": "assign", "variable": "etb_z", "value": {"call": "set_visible", "args": [{"arg": "etb_u"}, {"var": "etb_ed"}, {"int": 0}]}},
+   {"op": "aggregate_get", "as": "etb_map", "value": {"call": "record", "args": [{"arg": "etb_u"}, {"arg": "etb_i"}]}, "index": "w_map"},
+   {"op": "list", "do": "push", "type": "numbers", "args": ["etb_map", {"var": "etb_ed"}]},
+   {"op": "list", "do": "push", "type": "numbers", "args": ["etb_map", {"int": 0}]},
+   {"op": "list", "do": "push", "type": "numbers", "args": ["etb_map", {"int": -1}]},
+   {"op": "return", "value": {"int": 0}}]},
+  {"op": "function", "as": "table_column", "result_type": 1, "intention": "The current column of an editable table.", "result_intention": "Column, from 0.", "arguments": [{"as": "tcu_u", "type": "ui", "intention": "User interface."}, {"as": "tcu_i", "type": 1, "intention": "Table."}], "body": [
+   {"op": "require", "condition": {"equal": [{"call": "kind", "args": [{"arg": "tcu_u"}, {"arg": "tcu_i"}]}, {"int": 13}]}, "exception": 16},
+   {"op": "return", "value": {"call": "edit_col", "args": [{"arg": "tcu_u"}, {"arg": "tcu_i"}]}}]},
+  {"op": "function", "as": "set_cell", "result_type": 1, "intention": "Replace one cell of a table; the action is not run and the rows keep their order.", "result_intention": "0.", "arguments": [{"as": "stc_u", "type": "ui", "intention": "User interface."}, {"as": "stc_i", "type": 1, "intention": "Table."}, {"as": "stc_row", "type": 1, "intention": "Row, from 0, as shown."}, {"as": "stc_col", "type": 1, "intention": "Column, from 0."}, {"as": "stc_text", "type": 5, "intention": "Text."}], "body": [
+   {"op": "require", "condition": {"equal": [{"call": "kind", "args": [{"arg": "stc_u"}, {"arg": "stc_i"}]}, {"int": 13}]}, "exception": 16},
+   {"op": "require", "condition": {"and": [{"greater_equal": [{"arg": "stc_row"}, {"int": 0}]}, {"less": [{"arg": "stc_row"}, {"call": "item_count", "args": [{"arg": "stc_u"}, {"arg": "stc_i"}]}]}]}, "exception": 16},
+   {"op": "require", "condition": {"and": [{"greater_equal": [{"arg": "stc_col"}, {"int": 0}]}, {"less": [{"arg": "stc_col"}, {"call": "columns_in", "args": [{"arg": "stc_u"}, {"arg": "stc_i"}]}]}]}, "exception": 16},
+   {"op": "if", "condition": {"and": [{"equal": [{"arg": "stc_row"}, {"call": "edit_row", "args": [{"arg": "stc_u"}, {"arg": "stc_i"}]}]}, {"equal": [{"arg": "stc_col"}, {"call": "edit_col", "args": [{"arg": "stc_u"}, {"arg": "stc_i"}]}]}]}, "then": [{"op": "local", "as": "stc_z", "type": 1, "initial": {"call": "finish_edit", "args": [{"arg": "stc_u"}, {"arg": "stc_i"}, {"int": 0}]}, "intention": "Dropped."}]},
+   {"op": "return", "value": {"call": "put_cell", "args": [{"arg": "stc_u"}, {"arg": "stc_i"}, {"arg": "stc_row"}, {"arg": "stc_col"}, {"arg": "stc_text"}]}}]},
+  {"op": "function", "as": "table_data", "result_type": 5, "intention": "The whole table as text: titles, then the rows as shown, one per line.", "result_intention": "Text.", "arguments": [{"as": "tdt_u", "type": "ui", "intention": "User interface."}, {"as": "tdt_i", "type": 1, "intention": "Table."}], "body": [
+   {"op": "require", "condition": {"equal": [{"call": "kind", "args": [{"arg": "tdt_u"}, {"arg": "tdt_i"}]}, {"int": 13}]}, "exception": 16},
+   {"op": "local", "as": "tdt_head", "type": 5, "initial": {"call": "get_text", "args": [{"arg": "tdt_u"}, {"arg": "tdt_i"}]}, "intention": "Titles."},
+   {"op": "local", "as": "tdt_line", "type": 5, "initial": {"call": "splice", "args": [{"var": "tdt_head"}, {"call": "size_of", "args": [{"var": "tdt_head"}]}, {"call": "size_of", "args": [{"var": "tdt_head"}]}, {"text": "\n"}]}, "intention": "Title line."},
+   {"op": "local", "as": "tdt_rows", "type": 5, "initial": {"call": "join_rows", "args": [{"arg": "tdt_u"}, {"arg": "tdt_i"}, {"int": 0}, {"call": "item_count", "args": [{"arg": "tdt_u"}, {"arg": "tdt_i"}]}]}, "intention": "Rows."},
+   {"op": "return", "value": {"call": "as_text", "args": [{"call": "concat", "args": [{"call": "as_bytes", "args": [{"var": "tdt_line"}]}, {"call": "as_bytes", "args": [{"var": "tdt_rows"}]}]}]}}]},
+  {"op": "function", "as": "join_rows", "result_type": 5, "intention": "Rows of a table from one index up to another, each ending with a line break; halved so that long tables stay fast.", "result_intention": "Text.", "arguments": [{"as": "jr_u", "type": "ui", "intention": "User interface."}, {"as": "jr_i", "type": 1, "intention": "Table."}, {"as": "jr_from", "type": 1, "intention": "First row."}, {"as": "jr_to", "type": 1, "intention": "Row after the last."}], "body": [
+   {"op": "if", "condition": {"greater_equal": [{"arg": "jr_from"}, {"arg": "jr_to"}]}, "then": [{"op": "return", "value": {"text": ""}}]},
+   {"op": "if", "condition": {"equal": [{"subtract": [{"arg": "jr_to"}, {"arg": "jr_from"}]}, {"int": 1}]}, "then": [
+    {"op": "local", "as": "jr_row", "type": 5, "initial": {"call": "item", "args": [{"arg": "jr_u"}, {"arg": "jr_i"}, {"arg": "jr_from"}]}, "intention": "Row."},
+    {"op": "return", "value": {"call": "splice", "args": [{"var": "jr_row"}, {"call": "size_of", "args": [{"var": "jr_row"}]}, {"call": "size_of", "args": [{"var": "jr_row"}]}, {"text": "\n"}]}}]},
+   {"op": "local", "as": "jr_mid", "type": 1, "initial": {"divide": [{"add": [{"arg": "jr_from"}, {"arg": "jr_to"}]}, {"int": 2}]}, "intention": "Middle."},
+   {"op": "local", "as": "jr_a", "type": 5, "initial": {"call": "join_rows", "args": [{"arg": "jr_u"}, {"arg": "jr_i"}, {"arg": "jr_from"}, {"var": "jr_mid"}]}, "intention": "First half."},
+   {"op": "local", "as": "jr_b", "type": 5, "initial": {"call": "join_rows", "args": [{"arg": "jr_u"}, {"arg": "jr_i"}, {"var": "jr_mid"}, {"arg": "jr_to"}]}, "intention": "Second half."},
+   {"op": "return", "value": {"call": "as_text", "args": [{"call": "concat", "args": [{"call": "as_bytes", "args": [{"var": "jr_a"}]}, {"call": "as_bytes", "args": [{"var": "jr_b"}]}]}]}}]},
   {"op": "function", "as": "draw_table", "result_type": 1, "intention": "Draw a table: column titles, shown rows and scroll bar. Numbers are aligned right.", "result_intention": "0.", "arguments": [{"as": "dt_u", "type": "ui", "intention": "User interface."}, {"as": "dt_i", "type": 1, "intention": "Table."}, {"as": "dt_ink", "type": 1, "intention": "Text color."}], "body": [
    {"op": "local", "as": "dt_w", "type": 1, "initial": {"call": "win", "args": [{"arg": "dt_u"}]}, "intention": "Window."},
    {"op": "local", "as": "dt_x", "type": 1, "initial": {"call": "get_x", "args": [{"arg": "dt_u"}, {"arg": "dt_i"}]}, "intention": "Left."},
@@ -540,6 +752,7 @@
      {"op": "assign", "variable": "dt_cx", "value": {"add": [{"var": "dt_cx"}, {"var": "dt_cw"}]}},
      {"op": "assign", "variable": "dt_col", "value": {"add": [{"var": "dt_col"}, {"int": 1}]}}]},
    {"op": "assign", "variable": "dt_z", "value": {"call": "g_clip", "args": [{"var": "dt_w"}, {"int": 0}, {"int": 0}, {"int": -1}, {"int": 0}]}},
+   {"op": "assign", "variable": "dt_z", "value": {"call": "place_editor", "args": [{"arg": "dt_u"}, {"arg": "dt_i"}]}},
    {"op": "return", "value": {"call": "draw_bar", "args": [{"arg": "dt_u"}, {"subtract": [{"add": [{"var": "dt_x"}, {"var": "dt_wd"}]}, {"int": 7}]}, {"var": "dt_top"}, {"subtract": [{"subtract": [{"var": "dt_ht"}, {"int": 8}]}, {"var": "dt_rh"}]}, {"var": "dt_first"}, {"var": "dt_total"}, {"var": "dt_rows"}]}}]},
 
   {"op": "function", "as": "tab_depth", "result_type": 1, "intention": "Leading tabs of a tree line.", "result_intention": "Number.", "arguments": [{"as": "tdp_text", "type": 5, "intention": "Line."}], "body": [
@@ -647,6 +860,7 @@
    {"op": "require", "condition": {"or": [{"equal": [{"call": "kind", "args": [{"arg": "si_u"}, {"arg": "si_id"}]}, {"int": 8}]}, {"or": [{"equal": [{"call": "kind", "args": [{"arg": "si_u"}, {"arg": "si_id"}]}, {"int": 10}]}, {"or": [{"equal": [{"call": "kind", "args": [{"arg": "si_u"}, {"arg": "si_id"}]}, {"int": 12}]}, {"equal": [{"call": "kind", "args": [{"arg": "si_u"}, {"arg": "si_id"}]}, {"int": 13}]}]}]}]}, "exception": 16},
    {"op": "if", "condition": {"equal": [{"call": "st", "args": [{"arg": "si_u"}, {"int": 6}]}, {"arg": "si_id"}]}, "then": [
      {"op": "local", "as": "si_shut", "type": 1, "initial": {"call": "st_set", "args": [{"arg": "si_u"}, {"int": 6}, {"int": -1}]}, "intention": "Closed."}]},
+   {"op": "local", "as": "si_end", "type": 1, "initial": {"call": "finish_edit", "args": [{"arg": "si_u"}, {"arg": "si_id"}, {"int": 0}]}, "intention": "An edit of old rows is dropped."},
    {"op": "aggregate_get", "as": "si_old", "value": {"call": "record", "args": [{"arg": "si_u"}, {"arg": "si_id"}]}, "index": "w_items"},
    {"op": "local", "as": "si_n", "type": 1, "initial": {"list": "words", "do": "length", "args": ["si_old"]}, "intention": "Old rows."},
    {"op": "while", "condition": {"greater": [{"var": "si_n"}, {"int": 0}]}, "body": [
@@ -706,6 +920,7 @@
      {"op": "return", "value": {"call": "set_nodes", "args": [{"arg": "stx_u"}, {"arg": "stx_id"}, {"arg": "stx_text"}]}}]},
    {"op": "return", "value": {"call": "put_text", "args": [{"arg": "stx_u"}, {"arg": "stx_id"}, {"arg": "stx_text"}]}}]},
   {"op": "function", "as": "set_value", "result_type": 1, "intention": "Check or uncheck a check box or radio button, or select a row of a list (-1 none). The action is not run.", "result_intention": "0.", "arguments": [{"as": "svl_u", "type": "ui", "intention": "User interface."}, {"as": "svl_id", "type": 1, "intention": "Widget."}, {"as": "svl_v", "type": 1, "intention": "Value."}], "body": [
+   {"op": "local", "as": "svl_end", "type": 1, "initial": {"call": "finish_edit", "args": [{"arg": "svl_u"}, {"arg": "svl_id"}, {"int": 1}]}, "intention": "Keep an edit of the row being left."},
    {"op": "local", "as": "svl_k", "type": 1, "initial": {"call": "kind", "args": [{"arg": "svl_u"}, {"arg": "svl_id"}]}, "intention": "Kind."},
    {"op": "if", "condition": {"or": [{"equal": [{"var": "svl_k"}, {"int": 7}]}, {"and": [{"equal": [{"var": "svl_k"}, {"int": 9}]}, {"equal": [{"arg": "svl_v"}, {"int": 0}]}]}]}, "then": [
      {"op": "return", "value": {"call": "put_value", "args": [{"arg": "svl_u"}, {"arg": "svl_id"}, {"not_equal": [{"arg": "svl_v"}, {"int": 0}]}]}}]},
@@ -715,9 +930,11 @@
    {"op": "local", "as": "svl_z", "type": 1, "initial": {"call": "put_value", "args": [{"arg": "svl_u"}, {"arg": "svl_id"}, {"arg": "svl_v"}]}, "intention": "Selected."},
    {"op": "return", "value": {"call": "reveal", "args": [{"arg": "svl_u"}, {"arg": "svl_id"}]}}]},
   {"op": "function", "as": "set_enabled", "result_type": 1, "intention": "Let a widget take input, or grey it out.", "result_intention": "0.", "arguments": [{"as": "se_u", "type": "ui", "intention": "User interface."}, {"as": "se_id", "type": 1, "intention": "Widget."}, {"as": "se_on", "type": 1, "intention": "0 disables."}], "body": [
+   {"op": "local", "as": "se_end", "type": 1, "initial": {"call": "finish_edit", "args": [{"arg": "se_u"}, {"arg": "se_id"}, {"int": 1}]}, "intention": "Keep what was typed in a table."},
    {"op": "aggregate_set", "as": "se_w", "value": {"call": "record", "args": [{"arg": "se_u"}, {"arg": "se_id"}]}, "index": "w_enabled", "field": {"arg": "se_on"}},
    {"op": "return", "value": {"call": "save", "args": [{"arg": "se_u"}, {"arg": "se_id"}, "se_w"]}}]},
   {"op": "function", "as": "set_visible", "result_type": 1, "intention": "Show or hide a widget and what it contains.", "result_intention": "0.", "arguments": [{"as": "sh_u", "type": "ui", "intention": "User interface."}, {"as": "sh_id", "type": 1, "intention": "Widget."}, {"as": "sh_on", "type": 1, "intention": "0 hides."}], "body": [
+   {"op": "local", "as": "sh_end", "type": 1, "initial": {"call": "finish_edit", "args": [{"arg": "sh_u"}, {"arg": "sh_id"}, {"int": 1}]}, "intention": "Keep what was typed in a table."},
    {"op": "aggregate_set", "as": "sh_w", "value": {"call": "record", "args": [{"arg": "sh_u"}, {"arg": "sh_id"}]}, "index": "w_visible", "field": {"arg": "sh_on"}},
    {"op": "return", "value": {"call": "save", "args": [{"arg": "sh_u"}, {"arg": "sh_id"}, "sh_w"]}}]},
   {"op": "function", "as": "set_stretch", "result_type": 1, "intention": "Make a widget take the room left over, or not.", "result_intention": "0.", "arguments": [{"as": "sr_u", "type": "ui", "intention": "User interface."}, {"as": "sr_id", "type": 1, "intention": "Widget."}, {"as": "sr_on", "type": 1, "intention": "0 keeps the natural size."}], "body": [
@@ -738,6 +955,7 @@
   {"op": "function", "as": "set_focus", "result_type": 1, "intention": "Choose the widget taking keys.", "result_intention": "0.", "arguments": [{"as": "sf_u", "type": "ui", "intention": "User interface."}, {"as": "sf_id", "type": 1, "intention": "Button, field, check box or list box; -1 none."}], "body": [
    {"op": "if", "condition": {"not_equal": [{"arg": "sf_id"}, {"int": -1}]}, "then": [
      {"op": "require", "condition": {"greater_equal": [{"call": "kind", "args": [{"arg": "sf_u"}, {"arg": "sf_id"}]}, {"int": 5}]}, "exception": 16}]},
+   {"op": "local", "as": "sf_end", "type": 1, "initial": {"call": "commit_focus", "args": [{"arg": "sf_u"}]}, "intention": "Edited cell kept."},
    {"op": "return", "value": {"call": "st_set", "args": [{"arg": "sf_u"}, {"int": 0}, {"arg": "sf_id"}]}}]},
   {"op": "function", "as": "kids_of", "result_type": "numbers", "intention": "The shown widgets directly in a container, in order.", "result_intention": "A new list.", "arguments": [{"as": "ko_u", "type": "ui", "intention": "User interface."}, {"as": "ko_i", "type": 1, "intention": "Container."}], "body": [
    {"op": "list", "as": "ko_new", "do": "new", "type": "numbers", "args": []},
@@ -1784,6 +2002,7 @@
    {"op": "return", "value": {"var": "nf_found"}}]},
   {"op": "function", "as": "open_dialog", "result_type": 1, "intention": "Show a dialog over the window; only its widgets take input until it closes.", "result_intention": "0.", "arguments": [{"as": "od_u", "type": "ui", "intention": "User interface."}, {"as": "od_i", "type": 1, "intention": "Dialog."}], "body": [
    {"op": "require", "condition": {"equal": [{"call": "parent_of", "args": [{"arg": "od_u"}, {"arg": "od_i"}]}, {"int": -2}]}, "exception": 16},
+   {"op": "local", "as": "od_end", "type": 1, "initial": {"call": "commit_focus", "args": [{"arg": "od_u"}]}, "intention": "Edited cell kept."},
    {"op": "local", "as": "od_z", "type": 1, "initial": {"int": 0}, "intention": "Done."},
    {"op": "if", "condition": {"less": [{"call": "st", "args": [{"arg": "od_u"}, {"int": 12}]}, {"int": 0}]}, "then": [
      {"op": "assign", "variable": "od_z", "value": {"call": "st_set", "args": [{"arg": "od_u"}, {"int": 13}, {"call": "st", "args": [{"arg": "od_u"}, {"int": 0}]}]}}]},
@@ -1922,6 +2141,7 @@
    {"op": "local", "as": "kd_z", "type": 1, "initial": {"int": 0}, "intention": "Done."},
    {"op": "if", "condition": {"or": [{"call": "is", "args": [{"arg": "kd_key"}, {"text": "Left Shift"}]}, {"call": "is", "args": [{"arg": "kd_key"}, {"text": "Right Shift"}]}]}, "then": [
      {"op": "return", "value": {"call": "st_set", "args": [{"arg": "kd_u"}, {"int": 4}, {"int": 1}]}}]},
+   {"op": "if", "condition": {"call": "editor_key", "args": [{"arg": "kd_u"}, {"arg": "kd_key"}, {"arg": "kd_mods"}]}, "then": [{"op": "return", "value": {"int": 0}}]},
    {"op": "if", "condition": {"and": [{"call": "is", "args": [{"arg": "kd_key"}, {"text": "Escape"}]}, {"greater": [{"call": "st", "args": [{"arg": "kd_u"}, {"int": 12}]}, {"int": 0}]}]}, "then": [
      {"op": "return", "value": {"call": "close_dialog", "args": [{"arg": "kd_u"}]}}]},
    {"op": "if", "condition": {"call": "is", "args": [{"arg": "kd_key"}, {"text": "F10"}]}, "then": [{"op": "return", "value": {"call": "open_bar", "args": [{"arg": "kd_u"}]}}]},
@@ -1960,6 +2180,8 @@
      {"op": "return", "value": {"int": 0}}]},
    {"op": "if", "condition": {"and": [{"equal": [{"var": "kd_k"}, {"int": 14}]}, {"or": [{"call": "is", "args": [{"arg": "kd_key"}, {"text": "Space"}]}, {"or": [{"call": "is", "args": [{"arg": "kd_key"}, {"text": "Left"}]}, {"call": "is", "args": [{"arg": "kd_key"}, {"text": "Right"}]}]}]}]}, "then": [
      {"op": "return", "value": {"call": "tree_key", "args": [{"arg": "kd_u"}, {"var": "kd_f"}, {"arg": "kd_key"}]}}]},
+   {"op": "if", "condition": {"equal": [{"var": "kd_k"}, {"int": 13}]}, "then": [
+     {"op": "if", "condition": {"call": "table_key", "args": [{"arg": "kd_u"}, {"var": "kd_f"}, {"arg": "kd_key"}]}, "then": [{"op": "return", "value": {"int": 0}}]}]},
    {"op": "if", "condition": {"or": [{"equal": [{"var": "kd_k"}, {"int": 8}]}, {"or": [{"equal": [{"var": "kd_k"}, {"int": 13}]}, {"equal": [{"var": "kd_k"}, {"int": 14}]}]}]}, "then": [
      {"op": "if", "condition": {"and": [{"equal": [{"var": "kd_k"}, {"int": 13}]}, {"call": "is", "args": [{"arg": "kd_key"}, {"text": "Left"}]}]}, "then": [{"op": "return", "value": {"call": "put_left", "args": [{"arg": "kd_u"}, {"var": "kd_f"}, {"subtract": [{"call": "get_left", "args": [{"arg": "kd_u"}, {"var": "kd_f"}]}, {"int": 1}]}]}}]},
      {"op": "if", "condition": {"and": [{"equal": [{"var": "kd_k"}, {"int": 13}]}, {"call": "is", "args": [{"arg": "kd_key"}, {"text": "Right"}]}]}, "then": [{"op": "return", "value": {"call": "put_left", "args": [{"arg": "kd_u"}, {"var": "kd_f"}, {"add": [{"call": "get_left", "args": [{"arg": "kd_u"}, {"var": "kd_f"}]}, {"int": 1}]}]}}]},
@@ -1994,8 +2216,12 @@
              {"op": "return", "value": {"call": "st", "args": [{"arg": "hd_u"}, {"int": 3}]}}]}]}]},
        {"op": "if", "condition": {"call": "popup_event", "args": [{"arg": "hd_u"}, {"arg": "hd_e"}]}, "then": [
          {"op": "return", "value": {"call": "st", "args": [{"arg": "hd_u"}, {"int": 3}]}}]}]}]},
+   {"op": "if", "condition": {"or": [{"equal": [{"var": "hd_kind"}, {"int": 1}]}, {"equal": [{"var": "hd_kind"}, {"int": 8}]}]}, "then": [
+     {"op": "assign", "variable": "hd_z", "value": {"call": "commit_focus", "args": [{"arg": "hd_u"}]}}]},
    {"op": "local", "as": "hd_h", "type": 1, "initial": {"call": "hit", "args": [{"arg": "hd_u"}, "hd_x", "hd_y"]}, "intention": "Under the pointer."},
    {"op": "local", "as": "hd_f", "type": 1, "initial": {"call": "st", "args": [{"arg": "hd_u"}, {"int": 0}]}, "intention": "Focus or pressed."},
+   {"op": "if", "condition": {"and": [{"equal": [{"var": "hd_kind"}, {"int": 6}]}, {"and": [{"equal": ["hd_button", {"int": 1}]}, {"not_equal": [{"var": "hd_h"}, {"var": "hd_f"}]}]}]}, "then": [
+     {"op": "assign", "variable": "hd_z", "value": {"call": "commit_focus", "args": [{"arg": "hd_u"}]}}]},
    {"op": "local", "as": "hd_k", "type": 1, "initial": {"int": -1}, "intention": "Kind of that widget."},
    {"op": "local", "as": "hd_t", "type": 1, "initial": {"int": 0}, "intention": "Row."},
    {"op": "if", "condition": {"greater": [{"var": "hd_h"}, {"int": 0}]}, "then": [
@@ -2011,7 +2237,11 @@
      {"op": "if", "condition": {"or": [{"equal": [{"var": "hd_t"}, {"int": 6}]}, {"equal": [{"var": "hd_t"}, {"int": 11}]}]}, "then": [
        {"op": "assign", "variable": "hd_z", "value": {"call": "replace_selection", "args": [{"arg": "hd_u"}, {"var": "hd_f"}, "hd_key"]}},
        {"op": "if", "condition": {"and": [{"equal": [{"var": "hd_t"}, {"int": 11}]}, {"greater": [{"call": "size_of", "args": ["hd_key"]}, {"int": 0}]}]}, "then": [
-         {"op": "assign", "variable": "hd_z", "value": {"call": "act", "args": [{"arg": "hd_u"}, {"var": "hd_f"}]}}]}]}]},
+         {"op": "assign", "variable": "hd_z", "value": {"call": "act", "args": [{"arg": "hd_u"}, {"var": "hd_f"}]}}]}]},
+     {"op": "if", "condition": {"and": [{"equal": [{"var": "hd_t"}, {"int": 13}]}, {"greater": [{"call": "size_of", "args": ["hd_key"]}, {"int": 0}]}]}, "then": [
+       {"op": "if", "condition": {"and": [{"greater_equal": [{"call": "editor_of", "args": [{"arg": "hd_u"}, {"var": "hd_f"}]}, {"int": 0}]}, {"greater_equal": [{"call": "get_value", "args": [{"arg": "hd_u"}, {"var": "hd_f"}]}, {"int": 0}]}]}, "then": [
+         {"op": "assign", "variable": "hd_z", "value": {"call": "begin_edit", "args": [{"arg": "hd_u"}, {"var": "hd_f"}]}},
+         {"op": "assign", "variable": "hd_z", "value": {"call": "replace_selection", "args": [{"arg": "hd_u"}, {"call": "editor_of", "args": [{"arg": "hd_u"}, {"var": "hd_f"}]}, "hd_key"]}}]}]}]},
    {"op": "if", "condition": {"equal": [{"var": "hd_kind"}, {"int": 5}]}, "then": [
      {"op": "assign", "variable": "hd_z", "value": {"call": "st_set", "args": [{"arg": "hd_u"}, {"int": 1}, {"var": "hd_h"}]}},
      {"op": "assign", "variable": "hd_t", "value": {"call": "st", "args": [{"arg": "hd_u"}, {"int": 11}]}},
@@ -2050,6 +2280,8 @@
            {"op": "local", "as": "hd_arrow", "type": 1, "initial": {"int": 0}, "intention": "On a tree arrow."},
            {"op": "if", "condition": {"equal": [{"var": "hd_k"}, {"int": 14}]}, "then": [
              {"op": "assign", "variable": "hd_arrow", "value": {"call": "tree_click", "args": [{"arg": "hd_u"}, {"var": "hd_h"}, {"var": "hd_t"}, "hd_x"]}}]},
+           {"op": "if", "condition": {"equal": [{"var": "hd_k"}, {"int": 13}]}, "then": [
+             {"op": "assign", "variable": "hd_arrow", "value": {"call": "table_press", "args": [{"arg": "hd_u"}, {"var": "hd_h"}, {"var": "hd_t"}, "hd_x", {"equal": [{"var": "hd_f"}, {"var": "hd_h"}]}]}}]},
            {"op": "if", "condition": {"equal": [{"var": "hd_arrow"}, {"int": 0}]}, "then": [
              {"op": "assign", "variable": "hd_z", "value": {"call": "select_row", "args": [{"arg": "hd_u"}, {"var": "hd_h"}, {"var": "hd_t"}]}}]}]}]}]}]},
    {"op": "if", "condition": {"and": [{"equal": [{"var": "hd_kind"}, {"int": 7}]}, {"equal": ["hd_button", {"int": 1}]}]}, "then": [
@@ -2134,6 +2366,10 @@
   {"op": "export", "node": "tree_selected", "external_id": 41},
   {"op": "export", "node": "tree_select", "external_id": 42},
   {"op": "export", "node": "tree_open", "external_id": 43},
-  {"op": "export", "node": "tree_label", "external_id": 44}
+  {"op": "export", "node": "tree_label", "external_id": 44},
+  {"op": "export", "node": "edit_table", "external_id": 45},
+  {"op": "export", "node": "table_column", "external_id": 46},
+  {"op": "export", "node": "set_cell", "external_id": 47},
+  {"op": "export", "node": "table_data", "external_id": 48}
  ]
 }
