@@ -1421,6 +1421,20 @@ A program names both libraries when it builds:
 | 66 | `set_timer(ui, timer, interval)` change or stop (0) a timer |
 | 67 | `set_follow(ui, id, on)` after a press, also tell the widget's pointer action when the pointer moves and when the left button is released |
 | 68 | `pump(ui, wait) -> bool` handle pending input and due timers, then redraw; waits up to `wait` milliseconds; false once the window is closed |
+| 69 | `set_model(ui, table, titles, count, row, action)` make a table ask `row(index) -> text` (cells separated by tabs) for its `count` rows only when they are shown; `action` runs after the user sorts |
+| 70 | `get_sort(ui, table) -> int64` the sorted column plus 1, negative when descending, 0 when unsorted |
+| 71 | `set_rows(ui, table, count)` give a model table a new row count; nothing is selected and it scrolls to the top |
+
+A model table holds no rows, so it can show millions. It does not sort by itself:
+clicking a title keeps the choice for `get_sort` and runs `action`, which orders
+the program's data. Column widths come from the titles and the first 200 rows.
+`edit_table` and `set_cell` do not apply to a model table, and `set_text` makes it
+an ordinary table again.
+[applications/explorer.json](../applications/explorer.json) explores a CSV file
+this way, with a filter, a summary page and a chart
+(`explorer [file.csv] [--filter "column op value"] [--sort [-]column]
+[--page 0|1|2] [--shot picture.png]`; it needs the `text`, `charts`, `dates` and
+`frame` libraries).
 
 The tab bar shows one page at a time by showing and hiding the pages, so
 `set_visible` on a page is overridden at the next choice. A focused tab bar

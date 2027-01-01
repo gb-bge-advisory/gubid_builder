@@ -163,6 +163,33 @@ class ChartLibraryTests(unittest.TestCase):
                 self.assertNotEqual(first, second)
             self.assertIn(SECOND, {value for row in pictures[4] for value in row})
 
+            # The explorer: a model table over a frame, filtered and sorted from the command line.
+            source = (ROOT / "libraries" / "frame.json").read_text(encoding="utf-8")
+            workspace.gubid("store-init", "frame")
+            workspace.apply("frame", json.loads(source.replace("build/compiled-data", "out/compiled-data")))
+            workspace.gubid("library-build", "frame", "--name", "frame", "--output", "out",
+                            "--library", "out/compiled-data/dates.library.json")
+            explorer = (ROOT / "applications" / "explorer.json").read_text(encoding="utf-8")
+            workspace.gubid("store-init", "explorer")
+            workspace.apply("explorer", json.loads(explorer.replace("build/compiled-data", "out/compiled-data")))
+            manifests = [GRAPHICS, CHARTS] + [f"out/compiled-data/{name}.library.json"
+                                              for name in ("widgets", "text", "dates", "frame")]
+            workspace.gubid("build", "explorer", "--name", "explorer", "--output", "out",
+                            *[part for manifest in manifests for part in ("--library", manifest)])
+            executable = next(p for p in Path(directory, "out", "test-versions").iterdir()
+                              if p.stem == "explorer" and p.suffix in ("", ".exe"))
+            for options, printed in (
+                    ([], ["Rows: 8", "Lyon"]),
+                    (["--filter", "people > 200", "--sort", "-area"], ["Rows: 6", "Bergen"]),
+                    (["--filter", "city contains or", "--page", "1"], ["Rows: 1", "Porto"]),
+                    (["--filter", "nope = 1", "--page", "2"],
+                     ["Rows: 8 (unknown column, comparison or value)", "Lyon"])):
+                result = subprocess.run([executable, *options, "--shot", "explorer.png"], cwd=directory,
+                                        check=True, timeout=60, capture_output=True, text=True)
+                self.assertEqual(result.stdout.splitlines(), printed)
+            self.assertIn(SECOND, {value for row in png_pixels(Path(directory, "explorer.png"))
+                                   for value in row})
+
 
 if __name__ == "__main__":
     unittest.main()

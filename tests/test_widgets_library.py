@@ -21,7 +21,8 @@ EXPORTS = ("new_ui", "close_ui", "column", "row", "grid", "label", "button", "fi
            "open_dialog", "close_dialog", "table", "table_cell", "sort_table", "set_color", "tree",
            "tree_selected", "tree_select", "tree_open", "tree_label", "edit_table", "table_column", "set_cell",
            "table_data", "canvas", "progress", "slider", "tabs", "tab", "spinbox", "split", "pane", "set_tip",
-           "set_draggable", "set_drop", "drop_text", "drop_info", "set_pointer", "pointer", "tint")
+           "set_draggable", "set_drop", "drop_text", "drop_info", "set_pointer", "pointer", "tint",
+           "add_timer", "set_timer", "set_follow", "pump", "set_model", "get_sort")
 TYPED = {"new_ui": {"result_type_as": "ui"}, "handle": {"parameter_types_as": [None, "event"]},
          "button": {"parameter_types_as": [None, None, None, "action"]},
          "listbox": {"parameter_types_as": [None, None, "words", None]},
@@ -37,6 +38,7 @@ TYPED = {"new_ui": {"result_type_as": "ui"}, "handle": {"parameter_types_as": [N
          "tabs": {"parameter_types_as": [None, None, "action"]},
          "set_drop": {"parameter_types_as": [None, None, "action"]},
          "set_pointer": {"parameter_types_as": [None, None, "action"]},
+         "set_model": {"parameter_types_as": [None, None, None, None, "source", "action"]},
          "menu": {"parameter_types_as": [None, None, None, "words", "action"]}}
 
 
@@ -806,6 +808,36 @@ def client():
     program.do(call("set_value", gauges, book_tabs, number(1)))
     value(book_tabs)
     program.do(call("close_ui", gauges))
+
+    # A table over 100000 rows made on demand: only shown rows are asked for; titles store the sort.
+    program.say({"text": "model"})
+    big = program.local("models", call("new_ui", {"text": "Model"}, number(360), number(220)), "ui")
+    shown[0] = "models"
+    chosen = callback("on_big", said("on_big", "row ", call(
+        "table_cell", big, arg("on_big_id"), call("get_value", big, arg("on_big_id")), number(0))))
+    rows = program.local("w_big", call("table", big, number(0), {"text": "x"}, chosen))
+    program.add(op="function", **{"as": "big_row"}, result_type=5, intention="One row.", result_intention="Cells.",
+                arguments=[{"as": "big_n", "type": 1, "intention": "Row."}],
+                body=[{"op": "return", "value": concat(concat({"text": "item"}, call("format", arg("big_n"))),
+                                                       concat({"text": "\t"}, call("format", {
+                                                           "multiply": [arg("big_n"), arg("big_n")]})))}])
+    program.add(op="function_value", **{"as": "big_source"}, function="big_row", type="source")
+    sorting = callback("on_sort", said("on_sort", "sort ", call("format", call("get_sort", big, arg("on_sort_id")))))
+    program.do(call("set_model", big, rows, {"text": "name\tsquare"}, number(100000), "big_source", sorting))
+    program.do(call("draw", big))
+    program.say(call("table_cell", big, rows, number(99999), number(1)))
+    click(rows, add(call("bounds", big, rows, number(1)), number(4 + 24 + 12)))
+    key("End")
+    program.do(call("draw", big))
+    for _ in range(2):
+        left = call("bounds", big, rows, number(0))
+        top = add(call("bounds", big, rows, number(1)), number(14))
+        send(6, add(left, number(20)), top, number(1))
+        send(7, add(left, number(20)), top, number(1))
+    program.show(call("get_value", big, rows))
+    program.do(call("set_text", big, rows, {"text": "n\n5"}))
+    program.say(call("table_cell", big, rows, number(0), number(0)))
+    program.do(call("close_ui", big))
     return program.finish(), list(ids)
 
 
@@ -1156,6 +1188,10 @@ class WidgetsLibraryTests(unittest.TestCase):
             tables, trees = tables[:tables.index("trees")], tables[tables.index("trees") + 1:]
             trees, cells = trees[:trees.index("cells")], trees[trees.index("cells") + 1:]
             cells, ranges = cells[:cells.index("ranges")], cells[cells.index("ranges") + 1:]
+            ranges, model = ranges[:ranges.index("model")], ranges[ranges.index("model") + 1:]
+            # Rows of a model table are made when asked for; a title click only stores the sort and runs
+            # the sort action, and set_text gives the table its own rows again.
+            self.assertEqual(model, ["9999800001", "row item0", "row item99999", "sort 1", "sort -1", "-1", "5"])
             # Keys move the slider within -10..10 and only changes run its action; set_value does not.
             # Right on the tabs shows page Two (its button then has a width and takes focus).
             self.assertEqual(ranges[:10], [

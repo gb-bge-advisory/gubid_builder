@@ -70,7 +70,10 @@ tree view; a file dialog ([libraries/picker.json](../libraries/picker.json), wit
 [libraries/files.json](../libraries/files.json) under it) and a calendar
 ([libraries/calendar.json](../libraries/calendar.json)), drag and drop (rows of
 lists, and files from the desktop) and a rich text view with links
-([libraries/richtext.json](../libraries/richtext.json)).
+([libraries/richtext.json](../libraries/richtext.json)). Tables can ask the
+program for only the rows they show (model/view);
+[applications/explorer.json](../applications/explorer.json) explores CSV files
+of 100,000 rows this way.
 
 Stage 5 has started with bar, line and pie charts
 ([libraries/charts.json](../libraries/charts.json), ID 7214) and a `canvas`
