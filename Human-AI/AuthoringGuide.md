@@ -1317,7 +1317,8 @@ its fields are then `event.kind` and so on. The kinds are 0 none (time ran
 out), 1 close request, 2 key down, 3 key up (`key` is a name such as `A`,
 `Return`, `Escape` or `Left`), 4 typed text (`key` holds the text), 5 mouse
 moved, 6 button down, 7 button up (`button` 1 left, 2 middle, 3 right), 8 wheel
-(`button` is the steps, up positive) and 9 resized (`x`, `y` the new size). For
+(`button` is the steps, up positive), 9 resized (`x`, `y` the new size) and 10
+file dropped (`key` is its path, `x`, `y` where). For
 key events `button` holds the modifiers held, added up: 1 Shift, 2 Ctrl or
 Command, 4 AltGr (test with `bit_and`).
 
@@ -1398,6 +1399,13 @@ A program names both libraries when it builds:
 | 55 | `split(ui, parent, side, size) -> int64` two panes with a divider to drag (or move with the arrow keys); `side` 1 puts them side by side, 0 one above the other; `size` is the pixels of the first |
 | 56 | `pane(ui, split, which) -> int64` the column of pane 0 or 1, to add widgets to |
 | 57 | `set_tip(ui, id, text)` help shown under a widget while the pointer is on it |
+| 58 | `set_draggable(ui, list, on)` let the rows of a list be dragged |
+| 59 | `set_drop(ui, id, action)` accept dragged rows and files dropped from the desktop; the action receives the target |
+| 60 | `drop_text(ui) -> text` in a drop action, the dragged row or the file path |
+| 61 | `drop_info(ui, which) -> int64` in a drop action: 0 source list (0 for a file), 1 source row, 2 row under the pointer in the target list (-1 none), 3 column, 4 line |
+| 62 | `set_pointer(ui, id, action)` tell a widget, usually a canvas, about presses and the wheel |
+| 63 | `pointer(ui, which) -> int64` in a pointer action: 0 column, 1 line, 2 button (0 for the wheel), 3 wheel steps (positive away from you) |
+| 64 | `tint(ui, role) -> int64` a color of the current theme, for a canvas (3 text, 5 accent, 7 pointed at) |
 
 The tab bar shows one page at a time by showing and hiding the pages, so
 `set_visible` on a page is overridden at the next choice. A focused tab bar
@@ -1405,7 +1413,8 @@ changes page with Left, Right, Home and End.
 
 [applications/showcase.json](../applications/showcase.json) uses every widget,
 one page per family, and opens the file dialog from its File menu (it also needs
-the `text`, `charts`, `files`, `picker`, `dates` and `calendar` libraries).
+the `text`, `charts`, `files`, `picker`, `dates`, `calendar` and `richtext`
+libraries).
 
 A canvas takes no input and no focus. Its action runs at every redraw, clipped
 to the canvas: draw with graphics operations on `win(ui)` inside the rectangle
@@ -1541,6 +1550,18 @@ dates are days since 1970-01-01.
 | 1 | `calendar(ui, parent, date, action) -> int64` add it; the arrows change the month, a click chooses a day and runs the action, which receives the calendar |
 | 2 | `calendar_date(ui, calendar) -> int64` the chosen date |
 | 3 | `calendar_show(ui, calendar, date)` choose a date and show its month, without running the action |
+
+[libraries/richtext.json](../libraries/richtext.json) (ID 7218) shows a
+scrolling text with a small Markdown subset: `# ` and `## ` headings, `- `
+bullets, `**bold**`, `` `code` `` and links written as in Markdown (a label in
+square brackets followed by an address in parentheses). It needs the
+`graphics` and `widgets` libraries.
+
+| Operation | Function |
+|---|---|
+| 1 | `richtext(ui, parent, markup, action) -> int64` add it; a click on a link runs the action, which receives the rich text |
+| 2 | `richtext_set(ui, richtext, markup)` show another text, from its start |
+| 3 | `richtext_link(ui, richtext) -> text` the address of the clicked link |
 
 ## Draw charts
 

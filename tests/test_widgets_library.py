@@ -20,7 +20,8 @@ EXPORTS = ("new_ui", "close_ui", "column", "row", "grid", "label", "button", "fi
            "get_focus", "set_focus", "save_picture", "radio", "combobox", "textarea", "menu", "dialog",
            "open_dialog", "close_dialog", "table", "table_cell", "sort_table", "set_color", "tree",
            "tree_selected", "tree_select", "tree_open", "tree_label", "edit_table", "table_column", "set_cell",
-           "table_data", "canvas", "progress", "slider", "tabs", "tab", "spinbox", "split", "pane", "set_tip")
+           "table_data", "canvas", "progress", "slider", "tabs", "tab", "spinbox", "split", "pane", "set_tip",
+           "set_draggable", "set_drop", "drop_text", "drop_info", "set_pointer", "pointer", "tint")
 TYPED = {"new_ui": {"result_type_as": "ui"}, "handle": {"parameter_types_as": [None, "event"]},
          "button": {"parameter_types_as": [None, None, None, "action"]},
          "listbox": {"parameter_types_as": [None, None, "words", None]},
@@ -34,6 +35,8 @@ TYPED = {"new_ui": {"result_type_as": "ui"}, "handle": {"parameter_types_as": [N
          "slider": {"parameter_types_as": [None, None, None, None, None, "action"]},
          "spinbox": {"parameter_types_as": [None, None, None, None, None, "action"]},
          "tabs": {"parameter_types_as": [None, None, "action"]},
+         "set_drop": {"parameter_types_as": [None, None, "action"]},
+         "set_pointer": {"parameter_types_as": [None, None, "action"]},
          "menu": {"parameter_types_as": [None, None, None, "words", "action"]}}
 
 
@@ -938,9 +941,156 @@ def extras_client():
     return program.finish()
 
 
+def drag_client():
+    """Drag and drop, pointer input on a canvas and the rich text library."""
+    program = Program()
+    for name, library, external in (("output", 84, 3), ("format", 84, 6), ("as_bytes", 3, 10),
+                                    ("as_text", 3, 11), ("concat", 3, 6)):
+        program.add(op="standard_function", **{"as": name}, library_id=library, external_id=external)
+    for name in ("new_ui", "close_ui", "label", "listbox", "canvas", "get_value", "draw", "handle", "bounds",
+                 "win", "save_picture", "set_draggable", "set_drop", "drop_text", "drop_info", "set_pointer",
+                 "pointer"):
+        program.add(op="library_function", **{"as": name}, manifest=MANIFEST,
+                    external_id=EXPORTS.index(name) + 1, **TYPED.get(name, {}))
+    for external, name in enumerate(("richtext", "richtext_set", "richtext_link"), 1):
+        program.add(op="library_function", **{"as": name}, manifest="out/compiled-data/richtext.library.json",
+                    external_id=external,
+                    **({"parameter_types_as": [None, None, None, "action"]} if name == "richtext" else {}))
+    for external, name, typed in ((3, "next_event", {"result_type_as": "event"}),
+                                  (4, "post_event", {"parameter_types_as": [None, "event"]})):
+        program.add(op="library_function", **{"as": name}, manifest=GRAPHICS, external_id=external, **typed)
+
+    ui = program.local("screen", call("new_ui", {"text": "Drag"}, number(420), number(640)), "ui")
+    add_send(program)
+
+    def send(kind, x=number(0), y=number(0), button=number(0), key=""):
+        program.do(call("send", ui, number(kind), x, y, button, {"text": key}))
+
+    def bounds(id_, which):
+        return call("bounds", ui, id_, number(which))
+
+    def middle(id_, which):
+        return add(bounds(id_, which), {"divide": [bounds(id_, which + 2), number(2)]})
+
+    def shown(text):
+        return {"call": "output", "args": [concat(text, {"text": "\n"})]}
+
+    def callback(name, parts):
+        body = []
+        for index, part in enumerate(parts(arg(f"{name}_id"))):
+            body.append({"op": "call_inferred", "as": f"{name}_{index}", "function": "output",
+                         "arguments": [{"value": concat(part, {"text": "\n"})}]})
+        program.add(op="function", **{"as": name}, result_type=1, intention="React.", result_intention="0.",
+                    arguments=[{"as": f"{name}_id", "type": 1, "intention": "Widget."}],
+                    body=body + [{"op": "return", "value": number(0)}])
+        program.add(op="function_value", **{"as": f"{name}_value"}, function=name, type="action")
+        return f"{name}_value"
+
+    dropped = callback("on_drop", lambda id_: [call("drop_text", ui)] + [
+        call("format", call("drop_info", ui, number(which))) for which in range(3)])
+    pointed = callback("on_point", lambda id_: [
+        call("format", call("pointer", ui, number(which))) for which in (2, 3)])
+    linked = callback("on_link", lambda id_: [call("richtext_link", ui, id_)])
+    ignored = callback("on_pick", lambda id_: [])
+
+    program.main(op="list", **{"as": "words_new"}, do="new", type="words", args=[])
+    words = program.local("w_words", "words_new", "words")
+    for index, word in enumerate(("red", "green", "blue")):
+        program.main(op="list", **{"as": f"push{index}"}, do="push", type="words",
+                     args=[words, {"text": word}])
+    source = program.local("w_source", call("listbox", ui, number(0), words, ignored))
+    program.do(call("set_draggable", ui, source, number(1)))
+    target = program.local("w_target", call("label", ui, number(0), {"text": "Drop here"}))
+    program.do(call("set_drop", ui, target, dropped))
+    area = program.local("w_area", call("canvas", ui, number(0), ignored))
+    program.do(call("set_pointer", ui, area, pointed))
+    rich = program.local("w_rich", call("richtext", ui, number(0), {"text": "".join(
+        ["[here](page:two) start\n# Title\n## Part\n- a **bold** `code` [more](page:more)\n"]
+        + ["- one more line of text that is long enough to be wrapped in the narrow window\n"] * 20)}, linked))
+    program.do(call("draw", ui))
+
+    def row(index):
+        return add(bounds(source, 1), number(14 + 20 * index))
+
+    def drag(from_y, to_x, to_y):
+        send(6, middle(source, 0), from_y, number(1))
+        send(5, to_x, to_y, number(1))
+        send(7, to_x, to_y, number(1))
+
+    program.say({"text": "drag"})
+    drag(row(1), middle(target, 0), middle(target, 1))
+    # A click, and a drop outside every target, deliver nothing.
+    drag(row(0), middle(source, 0), row(0))
+    drag(row(0), middle(area, 0), middle(area, 1))
+    program.say({"text": "file"})
+    send(10, middle(target, 0), middle(target, 1), key="/tmp/a.csv")
+    send(10, middle(area, 0), middle(area, 1), key="/tmp/b.csv")
+
+    program.say({"text": "pointer"})
+    send(6, middle(area, 0), middle(area, 1), number(1))
+    send(7, middle(area, 0), middle(area, 1), number(1))
+    send(8, middle(area, 0), middle(area, 1), number(-2))
+
+    program.say({"text": "rich"})
+    first_x, first_y = add(bounds(rich, 0), number(14)), add(bounds(rich, 1), number(14))
+    program.do(call("save_picture", ui, {"text": "rich.png"}))
+    send(6, first_x, first_y, number(1))
+    send(7, first_x, first_y, number(1))
+    send(8, middle(rich, 0), middle(rich, 1), number(-2))
+    program.show(call("get_value", ui, rich))
+    send(8, middle(rich, 0), middle(rich, 1), number(-100))
+    program.do(call("draw", ui))
+    program.show(call("get_value", ui, rich))
+    program.do(call("save_picture", ui, {"text": "scrolled.png"}))
+    send(8, middle(rich, 0), middle(rich, 1), number(100))
+    program.show(call("get_value", ui, rich))
+    program.do(call("richtext_set", ui, rich, {"text": "Short."}))
+    send(8, middle(rich, 0), middle(rich, 1), number(-3))
+    program.show(call("get_value", ui, rich))
+    program.show(bounds(rich, 3))
+    program.do(call("close_ui", ui))
+    return program.finish()
+
+
 @unittest.skipUnless(os.environ.get("GUBID_REQUIRE_SDL") or (CC and AR and sdl_works()),
                      "C toolchain and SDL 3.4 required")
 class WidgetsLibraryTests(unittest.TestCase):
+    def test_drag_pointer_and_rich_text(self):
+        environment = {"CPATH": os.pathsep.join(filter(None, [str(ROOT / "libraries"),
+                                                               os.environ.get("CPATH")])),
+                       "SDL_VIDEO_DRIVER": "dummy", "SDL_RENDER_DRIVER": "software"}
+        with tempfile.TemporaryDirectory() as directory, mock.patch.dict(os.environ, environment):
+            workspace = Workspace(directory, build_gubid(Path(directory, "tool"), cc=CC, ar=AR))
+            workspace.library("graphics", json.loads(
+                (ROOT / "libraries" / "graphics.json").read_text(encoding="utf-8")))
+            for name, needed in (("widgets", [GRAPHICS]), ("richtext", [MANIFEST, GRAPHICS])):
+                source = (ROOT / "libraries" / f"{name}.json").read_text(encoding="utf-8")
+                workspace.gubid("store-init", name)
+                workspace.apply(name, json.loads(source.replace("build/compiled-data", "out/compiled-data")))
+                workspace.gubid("library-build", name, "--name", name, "--output", "out",
+                                *[part for manifest in needed for part in ("--library", manifest)])
+            workspace.gubid("store-init", "app")
+            workspace.apply("app", drag_client())
+            lines = workspace.run_program("app", [
+                MANIFEST, GRAPHICS, "out/compiled-data/richtext.library.json"]).splitlines()
+            self.assertEqual(lines[:lines.index("file")], ["drag", "green", lines[2], "1", "-1"])
+            files = lines[lines.index("file") + 1:lines.index("pointer")]
+            self.assertEqual(files[0], "/tmp/a.csv")
+            self.assertEqual(files[1:], ["0", "-1", "-1"])
+            self.assertEqual(lines[lines.index("pointer") + 1:lines.index("rich")], ["1", "0", "0", "-2"])
+            link, wheel, end, back, short, height = lines[lines.index("rich") + 1:]
+            self.assertEqual(link, "page:two")
+            self.assertEqual(int(wheel), 80)
+            self.assertGreater(int(end), 100)
+            self.assertEqual((back, short), ("0", "0"))
+            self.assertGreater(int(height), 100)
+            self.assertNotEqual(png_pixels(Path(directory, "rich.png")),
+                                png_pixels(Path(directory, "scrolled.png")))
+            if os.environ.get("GUBID_SHOTS"):
+                for name in ("rich", "scrolled"):
+                    Path(os.environ["GUBID_SHOTS"], f"{name}.png").write_bytes(
+                        Path(directory, f"{name}.png").read_bytes())
+
     def test_spin_split_tip_and_calendar(self):
         environment = {"CPATH": os.pathsep.join(filter(None, [str(ROOT / "libraries"),
                                                                os.environ.get("CPATH")])),

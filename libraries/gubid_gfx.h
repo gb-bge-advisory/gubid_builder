@@ -38,14 +38,14 @@
 
 enum {
     GFX_NONE, GFX_CLOSE, GFX_KEY_DOWN, GFX_KEY_UP, GFX_TEXT, GFX_MOUSE_MOVE,
-    GFX_MOUSE_DOWN, GFX_MOUSE_UP, GFX_WHEEL, GFX_RESIZE
+    GFX_MOUSE_DOWN, GFX_MOUSE_UP, GFX_WHEEL, GFX_RESIZE, GFX_DROP
 };
 
 typedef struct gubid_window {
     SDL_Window *window;
     SDL_Renderer *renderer;
     int64_t x, y, button;
-    char key[64];
+    char key[4096]; /* Large enough for the path of a dropped file. */
 } gubid_window;
 
 typedef struct gubid_image {
@@ -141,6 +141,12 @@ static inline int gfx_translate(gubid_window *w, const SDL_Event *event) {
         w->x = event->window.data1;
         w->y = event->window.data2;
         return GFX_RESIZE;
+    case SDL_EVENT_DROP_FILE:
+        if (!event->drop.data || strlen(event->drop.data) >= sizeof(w->key)) return GFX_NONE;
+        w->x = (int64_t)event->drop.x;
+        w->y = (int64_t)event->drop.y;
+        gfx_copy_key(w, event->drop.data);
+        return GFX_DROP;
     default:
         return GFX_NONE;
     }
@@ -176,7 +182,7 @@ static inline const char *gfx_event_key(gubid_window *w) { return w->key; }
 /* Queues an event, as if the user had made it: for tests and automation. */
 static inline int gfx_post_event(gubid_window *w, int64_t kind, int64_t x, int64_t y,
                                  int64_t button, const char *key) {
-    static char text[8][64];
+    static char text[8][1024];
     static int next;
     SDL_Event event;
     SDL_WindowID id = SDL_GetWindowID(w->window);
@@ -233,6 +239,14 @@ static inline int gfx_post_event(gubid_window *w, int64_t kind, int64_t x, int64
         event.window.windowID = id;
         event.window.data1 = (Sint32)x;
         event.window.data2 = (Sint32)y;
+        break;
+    case GFX_DROP:
+        if (strlen(key) >= sizeof(text[0])) return 1;
+        event.type = SDL_EVENT_DROP_FILE;
+        event.drop.windowID = id;
+        event.drop.x = (float)x;
+        event.drop.y = (float)y;
+        event.drop.data = strcpy(text[next++ % 8], key);
         break;
     default:
         return 1;

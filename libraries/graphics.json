@@ -7,11 +7,11 @@
   {"op": "library_id", "value": 7212},
   {"op": "ensure_builtins", "ids": [1, 5, 113, 116]},
   {"op": "aggregate_type", "as": "event", "intention": "One input event of the window.", "fields": [
-   {"as": "f_kind", "name": "kind", "type": 1, "intention": "0 none, 1 close request, 2 key down, 3 key up, 4 typed text, 5 mouse moved, 6 button down, 7 button up, 8 wheel, 9 resized."},
+   {"as": "f_kind", "name": "kind", "type": 1, "intention": "0 none, 1 close request, 2 key down, 3 key up, 4 typed text, 5 mouse moved, 6 button down, 7 button up, 8 wheel, 9 resized, 10 file dropped."},
    {"as": "f_x", "name": "x", "type": 1, "intention": "Pointer column, or the new width after a resize."},
    {"as": "f_y", "name": "y", "type": 1, "intention": "Pointer line, or the new height after a resize."},
    {"as": "f_button", "name": "button", "type": 1, "intention": "Mouse button (1 left, 2 middle, 3 right), wheel steps (up positive), or for a key the held modifiers added up: 1 Shift, 2 Ctrl or Command, 4 AltGr."},
-   {"as": "f_key", "name": "key", "type": 5, "intention": "Key name such as A, Return, Escape or Left, or the typed text."}
+   {"as": "f_key", "name": "key", "type": 5, "intention": "Key name such as A, Return, Escape or Left, the typed text, or the path of a dropped file."}
   ]},
 
   {"op": "function", "as": "open", "result_type": 1, "intention": "Open the window of the program; only one at a time.", "result_intention": "Window handle.", "arguments": [

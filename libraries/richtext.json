@@ -1,0 +1,183 @@
+{
+ "format": "gubid-graph-batch",
+ "version": 1,
+ "profile": "library",
+ "semantic": true,
+ "operations": [
+  {"op": "library_id", "value": 7218},
+  {"op": "ensure_builtins", "ids": [1, 5, 15, 128]},
+  {"op": "standard_function", "as": "as_bytes", "library_id": 3, "external_id": 10, "parameters": ["Text."], "result": "Bytes."},
+  {"op": "standard_function", "as": "as_text", "library_id": 3, "external_id": 11, "parameters": ["UTF-8 bytes."], "result": "Text."},
+  {"op": "standard_function", "as": "length", "library_id": 3, "external_id": 3, "parameters": ["Bytes."], "result": "Count."},
+  {"op": "standard_function", "as": "byte_of", "library_id": 3, "external_id": 4, "parameters": ["Bytes.", "Offset."], "result": "Byte."},
+  {"op": "standard_function", "as": "slice_of", "library_id": 3, "external_id": 5, "parameters": ["Bytes.", "Offset.", "Length."], "result": "Part."},
+
+  {"op": "library_function", "as": "add_label", "manifest": "build/compiled-data/widgets.library.json", "external_id": 6, "parameter_types_as": ["ui", null, null]},
+  {"op": "library_function", "as": "get_text", "manifest": "build/compiled-data/widgets.library.json", "external_id": 11},
+  {"op": "library_function", "as": "set_text", "manifest": "build/compiled-data/widgets.library.json", "external_id": 12},
+  {"op": "library_function", "as": "get_value", "manifest": "build/compiled-data/widgets.library.json", "external_id": 13},
+  {"op": "library_function", "as": "set_value", "manifest": "build/compiled-data/widgets.library.json", "external_id": 14},
+  {"op": "library_function", "as": "set_visible", "manifest": "build/compiled-data/widgets.library.json", "external_id": 17},
+  {"op": "library_function", "as": "bounds", "manifest": "build/compiled-data/widgets.library.json", "external_id": 23},
+  {"op": "library_function", "as": "win", "manifest": "build/compiled-data/widgets.library.json", "external_id": 25},
+  {"op": "library_function", "as": "add_canvas", "manifest": "build/compiled-data/widgets.library.json", "external_id": 49, "parameter_types_as": [null, null, "action"]},
+  {"op": "library_function", "as": "set_pointer", "manifest": "build/compiled-data/widgets.library.json", "external_id": 62},
+  {"op": "library_function", "as": "pointer", "manifest": "build/compiled-data/widgets.library.json", "external_id": 63},
+  {"op": "library_function", "as": "tint", "manifest": "build/compiled-data/widgets.library.json", "external_id": 64},
+  {"op": "library_function", "as": "g_fill", "manifest": "build/compiled-data/graphics.library.json", "external_id": 6},
+  {"op": "library_function", "as": "g_text", "manifest": "build/compiled-data/graphics.library.json", "external_id": 10},
+  {"op": "library_function", "as": "g_text_width", "manifest": "build/compiled-data/graphics.library.json", "external_id": 22},
+  {"op": "library_function", "as": "g_line_height", "manifest": "build/compiled-data/graphics.library.json", "external_id": 23},
+
+  {"op": "function", "as": "piece", "result_type": 5, "intention": "Part of a text between two bytes.", "result_intention": "Text.", "arguments": [{"as": "pc_b", "type": 15, "intention": "Text bytes."}, {"as": "pc_from", "type": 1, "intention": "First byte."}, {"as": "pc_to", "type": 1, "intention": "End."}], "body": [
+   {"op": "return", "value": {"call": "as_text", "args": [{"call": "slice_of", "args": [{"arg": "pc_b"}, {"arg": "pc_from"}, {"subtract": [{"arg": "pc_to"}, {"arg": "pc_from"}]}]}]}}]},
+  {"op": "function", "as": "next_byte", "result_type": 1, "intention": "Where a byte comes next.", "result_intention": "Position, or the limit.", "arguments": [{"as": "nb_b", "type": 15, "intention": "Text bytes."}, {"as": "nb_from", "type": 1, "intention": "Start."}, {"as": "nb_to", "type": 1, "intention": "Limit."}, {"as": "nb_c", "type": 1, "intention": "Byte."}], "body": [
+   {"op": "local", "as": "nb_i", "type": 1, "initial": {"arg": "nb_from"}, "intention": "Position."},
+   {"op": "while", "condition": {"less": [{"var": "nb_i"}, {"arg": "nb_to"}]}, "body": [
+     {"op": "if", "condition": {"equal": [{"call": "byte_of", "args": [{"arg": "nb_b"}, {"var": "nb_i"}]}, {"arg": "nb_c"}]}, "then": [{"op": "return", "value": {"var": "nb_i"}}]},
+     {"op": "assign", "variable": "nb_i", "value": {"add": [{"var": "nb_i"}, {"int": 1}]}}]},
+   {"op": "return", "value": {"arg": "nb_to"}}]},
+  {"op": "function", "as": "pair_at", "result_type": 1, "intention": "Tell whether two bytes start at a position.", "result_intention": "0 or 1.", "arguments": [{"as": "pa_b", "type": 15, "intention": "Text bytes."}, {"as": "pa_i", "type": 1, "intention": "Position."}, {"as": "pa_to", "type": 1, "intention": "Limit."}, {"as": "pa_one", "type": 1, "intention": "First byte."}, {"as": "pa_two", "type": 1, "intention": "Second byte."}], "body": [
+   {"op": "if", "condition": {"greater_equal": [{"add": [{"arg": "pa_i"}, {"int": 1}]}, {"arg": "pa_to"}]}, "then": [{"op": "return", "value": {"int": 0}}]},
+   {"op": "return", "value": {"and": [{"equal": [{"call": "byte_of", "args": [{"arg": "pa_b"}, {"arg": "pa_i"}]}, {"arg": "pa_one"}]}, {"equal": [{"call": "byte_of", "args": [{"arg": "pa_b"}, {"add": [{"arg": "pa_i"}, {"int": 1}]}]}, {"arg": "pa_two"}]}]}}]},
+
+  {"op": "function", "as": "flow", "result_type": 1, "intention": "Lay out the Markdown of a rich text, drawing it or finding the link at a point.", "result_intention": "With a point, the first byte of the link address under it or -1; else the height of the text.", "arguments": [{"as": "fl_u", "type": "ui", "intention": "User interface."}, {"as": "fl_c", "type": 1, "intention": "Rich text."}, {"as": "fl_paint", "type": 1, "intention": "Draw when not 0."}, {"as": "fl_hx", "type": 1, "intention": "Point column, or -1."}, {"as": "fl_hy", "type": 1, "intention": "Point line."}], "body": [
+   {"op": "local", "as": "fl_b", "type": 15, "initial": {"call": "as_bytes", "args": [{"call": "get_text", "args": [{"arg": "fl_u"}, {"arg": "fl_c"}]}]}, "intention": "Source."},
+   {"op": "local", "as": "fl_n", "type": 1, "initial": {"call": "length", "args": [{"var": "fl_b"}]}, "intention": "Its size."},
+   {"op": "local", "as": "fl_w", "type": 1, "initial": {"call": "win", "args": [{"arg": "fl_u"}]}, "intention": "Window."},
+   {"op": "local", "as": "fl_left", "type": 1, "initial": {"add": [{"call": "bounds", "args": [{"arg": "fl_u"}, {"arg": "fl_c"}, {"int": 0}]}, {"int": 8}]}, "intention": "Left margin."},
+   {"op": "local", "as": "fl_right", "type": 1, "initial": {"add": [{"var": "fl_left"}, {"subtract": [{"call": "bounds", "args": [{"arg": "fl_u"}, {"arg": "fl_c"}, {"int": 2}]}, {"int": 16}]}]}, "intention": "Right margin."},
+   {"op": "local", "as": "fl_top", "type": 1, "initial": {"subtract": [{"add": [{"call": "bounds", "args": [{"arg": "fl_u"}, {"arg": "fl_c"}, {"int": 1}]}, {"int": 4}]}, {"call": "get_value", "args": [{"arg": "fl_u"}, {"arg": "fl_c"}]}]}, "intention": "First line."},
+   {"op": "local", "as": "fl_y", "type": 1, "initial": {"var": "fl_top"}, "intention": "Line."},
+   {"op": "local", "as": "fl_pos", "type": 1, "initial": {"int": 0}, "intention": "Start of a source line."},
+   {"op": "local", "as": "fl_found", "type": 1, "initial": {"int": -1}, "intention": "Link under the point."},
+   {"op": "while", "condition": {"less": [{"var": "fl_pos"}, {"var": "fl_n"}]}, "body": [
+     {"op": "local", "as": "fl_end", "type": 1, "initial": {"call": "next_byte", "args": [{"var": "fl_b"}, {"var": "fl_pos"}, {"var": "fl_n"}, {"int": 10}]}, "intention": "End of the line."},
+     {"op": "local", "as": "fl_i", "type": 1, "initial": {"var": "fl_pos"}, "intention": "Position."},
+     {"op": "local", "as": "fl_size", "type": 1, "initial": {"int": 16}, "intention": "Letter size."},
+     {"op": "local", "as": "fl_indent", "type": 1, "initial": {"int": 0}, "intention": "Indent."},
+     {"op": "local", "as": "fl_bullet", "type": 1, "initial": {"int": 0}, "intention": "Bulleted."},
+     {"op": "if", "condition": {"call": "pair_at", "args": [{"var": "fl_b"}, {"var": "fl_i"}, {"var": "fl_end"}, {"int": 35}, {"int": 32}]}, "then": [
+       {"op": "assign", "variable": "fl_size", "value": {"int": 26}},
+       {"op": "assign", "variable": "fl_i", "value": {"add": [{"var": "fl_i"}, {"int": 2}]}}]},
+     {"op": "if", "condition": {"call": "pair_at", "args": [{"var": "fl_b"}, {"var": "fl_i"}, {"var": "fl_end"}, {"int": 35}, {"int": 35}]}, "then": [
+       {"op": "assign", "variable": "fl_size", "value": {"int": 20}},
+       {"op": "assign", "variable": "fl_i", "value": {"add": [{"var": "fl_i"}, {"int": 3}]}}]},
+     {"op": "if", "condition": {"call": "pair_at", "args": [{"var": "fl_b"}, {"var": "fl_i"}, {"var": "fl_end"}, {"int": 45}, {"int": 32}]}, "then": [
+       {"op": "assign", "variable": "fl_indent", "value": {"int": 18}},
+       {"op": "assign", "variable": "fl_bullet", "value": {"int": 1}},
+       {"op": "assign", "variable": "fl_i", "value": {"add": [{"var": "fl_i"}, {"int": 2}]}}]},
+     {"op": "local", "as": "fl_lh", "type": 1, "initial": {"add": [{"call": "g_line_height", "args": [{"var": "fl_size"}]}, {"int": 4}]}, "intention": "Line height."},
+     {"op": "local", "as": "fl_space", "type": 1, "initial": {"call": "g_text_width", "args": [{"text": " "}, {"var": "fl_size"}]}, "intention": "Width of a space."},
+     {"op": "local", "as": "fl_start", "type": 1, "initial": {"add": [{"var": "fl_left"}, {"var": "fl_indent"}]}, "intention": "Where lines start."},
+     {"op": "local", "as": "fl_x", "type": 1, "initial": {"var": "fl_start"}, "intention": "Column."},
+     {"op": "local", "as": "fl_z", "type": 1, "initial": {"int": 0}, "intention": "Drawn."},
+     {"op": "if", "condition": {"and": [{"var": "fl_bullet"}, {"not_equal": [{"arg": "fl_paint"}, {"int": 0}]}]}, "then": [
+       {"op": "assign", "variable": "fl_z", "value": {"call": "g_text", "args": [{"var": "fl_w"}, {"add": [{"var": "fl_left"}, {"int": 4}]}, {"var": "fl_y"}, {"text": "•"}, {"call": "tint", "args": [{"arg": "fl_u"}, {"int": 3}]}, {"var": "fl_size"}]}}]},
+     {"op": "local", "as": "fl_bold", "type": 1, "initial": {"int": 0}, "intention": "Inside **."},
+     {"op": "local", "as": "fl_code", "type": 1, "initial": {"int": 0}, "intention": "Inside backquotes."},
+     {"op": "local", "as": "fl_link", "type": 1, "initial": {"int": -1}, "intention": "First byte of the address of the current link."},
+     {"op": "local", "as": "fl_label_end", "type": 1, "initial": {"int": -1}, "intention": "Closing bracket of its label."},
+     {"op": "while", "condition": {"less": [{"var": "fl_i"}, {"var": "fl_end"}]}, "body": [
+       {"op": "local", "as": "fl_c0", "type": 1, "initial": {"call": "byte_of", "args": [{"var": "fl_b"}, {"var": "fl_i"}]}, "intention": "Byte."},
+       {"op": "local", "as": "fl_skip", "type": 1, "initial": {"int": 0}, "intention": "Markup consumed."},
+       {"op": "if", "condition": {"call": "pair_at", "args": [{"var": "fl_b"}, {"var": "fl_i"}, {"var": "fl_end"}, {"int": 42}, {"int": 42}]}, "then": [
+         {"op": "assign", "variable": "fl_bold", "value": {"subtract": [{"int": 1}, {"var": "fl_bold"}]}},
+         {"op": "assign", "variable": "fl_i", "value": {"add": [{"var": "fl_i"}, {"int": 2}]}},
+         {"op": "assign", "variable": "fl_skip", "value": {"int": 1}}]},
+       {"op": "if", "condition": {"and": [{"equal": [{"var": "fl_skip"}, {"int": 0}]}, {"equal": [{"var": "fl_c0"}, {"int": 96}]}]}, "then": [
+         {"op": "assign", "variable": "fl_code", "value": {"subtract": [{"int": 1}, {"var": "fl_code"}]}},
+         {"op": "assign", "variable": "fl_i", "value": {"add": [{"var": "fl_i"}, {"int": 1}]}},
+         {"op": "assign", "variable": "fl_skip", "value": {"int": 1}}]},
+       {"op": "if", "condition": {"and": [{"equal": [{"var": "fl_skip"}, {"int": 0}]}, {"equal": [{"var": "fl_c0"}, {"int": 91}]}]}, "then": [
+         {"op": "local", "as": "fl_close", "type": 1, "initial": {"call": "next_byte", "args": [{"var": "fl_b"}, {"var": "fl_i"}, {"var": "fl_end"}, {"int": 93}]}, "intention": "Closing bracket."},
+         {"op": "if", "condition": {"call": "pair_at", "args": [{"var": "fl_b"}, {"var": "fl_close"}, {"var": "fl_end"}, {"int": 93}, {"int": 40}]}, "then": [
+           {"op": "assign", "variable": "fl_label_end", "value": {"var": "fl_close"}},
+           {"op": "assign", "variable": "fl_link", "value": {"add": [{"var": "fl_close"}, {"int": 2}]}},
+           {"op": "assign", "variable": "fl_i", "value": {"add": [{"var": "fl_i"}, {"int": 1}]}},
+           {"op": "assign", "variable": "fl_skip", "value": {"int": 1}}]}]},
+       {"op": "if", "condition": {"and": [{"equal": [{"var": "fl_skip"}, {"int": 0}]}, {"equal": [{"var": "fl_i"}, {"var": "fl_label_end"}]}]}, "then": [
+         {"op": "assign", "variable": "fl_i", "value": {"add": [{"call": "next_byte", "args": [{"var": "fl_b"}, {"var": "fl_link"}, {"var": "fl_end"}, {"int": 41}]}, {"int": 1}]}},
+         {"op": "assign", "variable": "fl_link", "value": {"int": -1}},
+         {"op": "assign", "variable": "fl_label_end", "value": {"int": -1}},
+         {"op": "assign", "variable": "fl_skip", "value": {"int": 1}}]},
+       {"op": "if", "condition": {"and": [{"equal": [{"var": "fl_skip"}, {"int": 0}]}, {"equal": [{"var": "fl_c0"}, {"int": 32}]}]}, "then": [
+         {"op": "assign", "variable": "fl_x", "value": {"add": [{"var": "fl_x"}, {"var": "fl_space"}]}},
+         {"op": "assign", "variable": "fl_i", "value": {"add": [{"var": "fl_i"}, {"int": 1}]}},
+         {"op": "assign", "variable": "fl_skip", "value": {"int": 1}}]},
+       {"op": "if", "condition": {"equal": [{"var": "fl_skip"}, {"int": 0}]}, "then": [
+         {"op": "local", "as": "fl_j", "type": 1, "initial": {"add": [{"var": "fl_i"}, {"int": 1}]}, "intention": "End of the word."},
+         {"op": "local", "as": "fl_more", "type": 1, "initial": {"int": 1}, "intention": "Word goes on."},
+         {"op": "while", "condition": {"and": [{"var": "fl_more"}, {"less": [{"var": "fl_j"}, {"var": "fl_end"}]}]}, "body": [
+           {"op": "local", "as": "fl_c1", "type": 1, "initial": {"call": "byte_of", "args": [{"var": "fl_b"}, {"var": "fl_j"}]}, "intention": "Byte."},
+           {"op": "if", "condition": {"or": [{"or": [{"equal": [{"var": "fl_c1"}, {"int": 32}]}, {"equal": [{"var": "fl_c1"}, {"int": 96}]}]}, {"or": [{"equal": [{"var": "fl_c1"}, {"int": 91}]}, {"or": [{"equal": [{"var": "fl_j"}, {"var": "fl_label_end"}]}, {"call": "pair_at", "args": [{"var": "fl_b"}, {"var": "fl_j"}, {"var": "fl_end"}, {"int": 42}, {"int": 42}]}]}]}]}, "then": [
+             {"op": "assign", "variable": "fl_more", "value": {"int": 0}}], "else": [
+             {"op": "assign", "variable": "fl_j", "value": {"add": [{"var": "fl_j"}, {"int": 1}]}}]}]},
+         {"op": "local", "as": "fl_word", "type": 5, "initial": {"call": "piece", "args": [{"var": "fl_b"}, {"var": "fl_i"}, {"var": "fl_j"}]}, "intention": "Word."},
+         {"op": "local", "as": "fl_ww", "type": 1, "initial": {"call": "g_text_width", "args": [{"var": "fl_word"}, {"var": "fl_size"}]}, "intention": "Its width."},
+         {"op": "if", "condition": {"and": [{"greater": [{"add": [{"var": "fl_x"}, {"var": "fl_ww"}]}, {"var": "fl_right"}]}, {"greater": [{"var": "fl_x"}, {"var": "fl_start"}]}]}, "then": [
+           {"op": "assign", "variable": "fl_x", "value": {"var": "fl_start"}},
+           {"op": "assign", "variable": "fl_y", "value": {"add": [{"var": "fl_y"}, {"var": "fl_lh"}]}}]},
+         {"op": "if", "condition": {"not_equal": [{"arg": "fl_paint"}, {"int": 0}]}, "then": [
+           {"op": "if", "condition": {"var": "fl_code"}, "then": [
+             {"op": "assign", "variable": "fl_z", "value": {"call": "g_fill", "args": [{"var": "fl_w"}, {"subtract": [{"var": "fl_x"}, {"int": 2}]}, {"var": "fl_y"}, {"add": [{"var": "fl_ww"}, {"int": 4}]}, {"subtract": [{"var": "fl_lh"}, {"int": 4}]}, {"call": "tint", "args": [{"arg": "fl_u"}, {"int": 7}]}]}}]},
+           {"op": "local", "as": "fl_ink", "type": 1, "initial": {"call": "tint", "args": [{"arg": "fl_u"}, {"int": 3}]}, "intention": "Color."},
+           {"op": "if", "condition": {"greater_equal": [{"var": "fl_link"}, {"int": 0}]}, "then": [
+             {"op": "assign", "variable": "fl_ink", "value": {"call": "tint", "args": [{"arg": "fl_u"}, {"int": 5}]}},
+             {"op": "assign", "variable": "fl_z", "value": {"call": "g_fill", "args": [{"var": "fl_w"}, {"var": "fl_x"}, {"subtract": [{"add": [{"var": "fl_y"}, {"var": "fl_lh"}]}, {"int": 4}]}, {"var": "fl_ww"}, {"int": 1}, {"var": "fl_ink"}]}}]},
+           {"op": "assign", "variable": "fl_z", "value": {"call": "g_text", "args": [{"var": "fl_w"}, {"var": "fl_x"}, {"var": "fl_y"}, {"var": "fl_word"}, {"var": "fl_ink"}, {"var": "fl_size"}]}},
+           {"op": "if", "condition": {"or": [{"var": "fl_bold"}, {"greater": [{"var": "fl_size"}, {"int": 16}]}]}, "then": [
+             {"op": "assign", "variable": "fl_z", "value": {"call": "g_text", "args": [{"var": "fl_w"}, {"add": [{"var": "fl_x"}, {"int": 1}]}, {"var": "fl_y"}, {"var": "fl_word"}, {"var": "fl_ink"}, {"var": "fl_size"}]}}]}]},
+         {"op": "if", "condition": {"and": [{"greater_equal": [{"var": "fl_link"}, {"int": 0}]}, {"and": [{"and": [{"greater_equal": [{"arg": "fl_hx"}, {"var": "fl_x"}]}, {"less": [{"arg": "fl_hx"}, {"add": [{"var": "fl_x"}, {"var": "fl_ww"}]}]}]}, {"and": [{"greater_equal": [{"arg": "fl_hy"}, {"var": "fl_y"}]}, {"less": [{"arg": "fl_hy"}, {"add": [{"var": "fl_y"}, {"var": "fl_lh"}]}]}]}]}]}, "then": [
+           {"op": "assign", "variable": "fl_found", "value": {"var": "fl_link"}}]},
+         {"op": "assign", "variable": "fl_x", "value": {"add": [{"var": "fl_x"}, {"var": "fl_ww"}]}},
+         {"op": "assign", "variable": "fl_i", "value": {"var": "fl_j"}}]}]},
+     {"op": "assign", "variable": "fl_y", "value": {"add": [{"var": "fl_y"}, {"var": "fl_lh"}]}},
+     {"op": "if", "condition": {"greater": [{"var": "fl_size"}, {"int": 16}]}, "then": [
+       {"op": "assign", "variable": "fl_y", "value": {"add": [{"var": "fl_y"}, {"int": 4}]}}]},
+     {"op": "assign", "variable": "fl_pos", "value": {"add": [{"var": "fl_end"}, {"int": 1}]}}]},
+   {"op": "if", "condition": {"greater_equal": [{"arg": "fl_hx"}, {"int": 0}]}, "then": [{"op": "return", "value": {"var": "fl_found"}}]},
+   {"op": "return", "value": {"add": [{"subtract": [{"var": "fl_y"}, {"var": "fl_top"}]}, {"int": 8}]}}]},
+
+  {"op": "function", "as": "clamp_scroll", "result_type": 1, "intention": "Keep the scroll of a rich text within its text.", "result_intention": "0.", "arguments": [{"as": "cs_u", "type": "ui", "intention": "User interface."}, {"as": "cs_c", "type": 1, "intention": "Rich text."}, {"as": "cs_want", "type": 1, "intention": "Wanted pixels."}], "body": [
+   {"op": "local", "as": "cs_max", "type": 1, "initial": {"subtract": [{"call": "flow", "args": [{"arg": "cs_u"}, {"arg": "cs_c"}, {"int": 0}, {"int": -1}, {"int": -1}]}, {"call": "bounds", "args": [{"arg": "cs_u"}, {"arg": "cs_c"}, {"int": 3}]}]}, "intention": "Most."},
+   {"op": "local", "as": "cs_v", "type": 1, "initial": {"arg": "cs_want"}, "intention": "Pixels."},
+   {"op": "if", "condition": {"greater": [{"var": "cs_v"}, {"var": "cs_max"}]}, "then": [{"op": "assign", "variable": "cs_v", "value": {"var": "cs_max"}}]},
+   {"op": "if", "condition": {"less": [{"var": "cs_v"}, {"int": 0}]}, "then": [{"op": "assign", "variable": "cs_v", "value": {"int": 0}}]},
+   {"op": "return", "value": {"call": "set_value", "args": [{"arg": "cs_u"}, {"arg": "cs_c"}, {"var": "cs_v"}]}}]},
+
+  {"op": "function", "as": "richtext_set", "result_type": 1, "intention": "Show another text, from its start.", "result_intention": "0.", "arguments": [{"as": "rs_u", "type": "ui", "intention": "User interface."}, {"as": "rs_c", "type": 1, "intention": "Rich text."}, {"as": "rs_markup", "type": 5, "intention": "Markdown."}], "body": [
+   {"op": "local", "as": "rs_z", "type": 1, "initial": {"call": "set_value", "args": [{"arg": "rs_u"}, {"arg": "rs_c"}, {"int": 0}]}, "intention": "Top."},
+   {"op": "return", "value": {"call": "set_text", "args": [{"arg": "rs_u"}, {"arg": "rs_c"}, {"arg": "rs_markup"}]}}]},
+  {"op": "function", "as": "richtext_link", "result_type": 5, "intention": "The address of the last clicked link.", "result_intention": "Text.", "arguments": [{"as": "rl_u", "type": "ui", "intention": "User interface."}, {"as": "rl_c", "type": 1, "intention": "Rich text."}], "body": [
+   {"op": "return", "value": {"call": "get_text", "args": [{"arg": "rl_u"}, {"add": [{"arg": "rl_c"}, {"int": 1}]}]}}]},
+
+  {"op": "function", "as": "richtext", "result_type": 1, "intention": "Add a scrolling view of a Markdown subset: # and ## headings, - bullets, **bold**, `code` and [label](address) links.", "result_intention": "The rich text.", "arguments": [{"as": "rt_u", "type": "ui", "intention": "User interface."}, {"as": "rt_parent", "type": 1, "intention": "Container."}, {"as": "rt_markup", "type": 5, "intention": "Markdown."}, {"as": "rt_action", "type": "action", "intention": "Run after a link is clicked, with the rich text."}], "body": [
+   {"op": "function", "as": "show_text", "result_type": 1, "intention": "Draw the text.", "result_intention": "0.", "arguments": [{"as": "sh_id", "type": 1, "intention": "Rich text."}], "body": [
+     {"op": "local", "as": "sh_z", "type": 1, "initial": {"call": "clamp_scroll", "args": [{"arg": "rt_u"}, {"arg": "sh_id"}, {"call": "get_value", "args": [{"arg": "rt_u"}, {"arg": "sh_id"}]}]}, "intention": "Kept inside."},
+     {"op": "assign", "variable": "sh_z", "value": {"call": "flow", "args": [{"arg": "rt_u"}, {"arg": "sh_id"}, {"int": 1}, {"int": -1}, {"int": -1}]}},
+     {"op": "return", "value": {"int": 0}}]},
+   {"op": "function_value", "as": "show_action", "function": "show_text", "type": "action"},
+   {"op": "function", "as": "press_text", "result_type": 1, "intention": "Scroll with the wheel, follow a clicked link.", "result_intention": "Result of the action.", "arguments": [{"as": "pr_id", "type": 1, "intention": "Rich text."}], "body": [
+     {"op": "if", "condition": {"equal": [{"call": "pointer", "args": [{"arg": "rt_u"}, {"int": 2}]}, {"int": 0}]}, "then": [
+       {"op": "return", "value": {"call": "clamp_scroll", "args": [{"arg": "rt_u"}, {"arg": "pr_id"}, {"subtract": [{"call": "get_value", "args": [{"arg": "rt_u"}, {"arg": "pr_id"}]}, {"multiply": [{"call": "pointer", "args": [{"arg": "rt_u"}, {"int": 3}]}, {"int": 40}]}]}]}}]},
+     {"op": "if", "condition": {"not_equal": [{"call": "pointer", "args": [{"arg": "rt_u"}, {"int": 2}]}, {"int": 1}]}, "then": [{"op": "return", "value": {"int": 0}}]},
+     {"op": "local", "as": "pr_at", "type": 1, "initial": {"call": "flow", "args": [{"arg": "rt_u"}, {"arg": "pr_id"}, {"int": 0}, {"call": "pointer", "args": [{"arg": "rt_u"}, {"int": 0}]}, {"call": "pointer", "args": [{"arg": "rt_u"}, {"int": 1}]}]}, "intention": "Link."},
+     {"op": "if", "condition": {"less": [{"var": "pr_at"}, {"int": 0}]}, "then": [{"op": "return", "value": {"int": 0}}]},
+     {"op": "local", "as": "pr_b", "type": 15, "initial": {"call": "as_bytes", "args": [{"call": "get_text", "args": [{"arg": "rt_u"}, {"arg": "pr_id"}]}]}, "intention": "Source."},
+     {"op": "local", "as": "pr_z", "type": 1, "initial": {"call": "set_text", "args": [{"arg": "rt_u"}, {"add": [{"arg": "pr_id"}, {"int": 1}]}, {"call": "piece", "args": [{"var": "pr_b"}, {"var": "pr_at"}, {"call": "next_byte", "args": [{"var": "pr_b"}, {"var": "pr_at"}, {"call": "length", "args": [{"var": "pr_b"}]}, {"int": 41}]}]}]}, "intention": "Kept."},
+     {"op": "call_value", "as": "pr_ran", "value": {"arg": "rt_action"}, "args": [{"arg": "pr_id"}]},
+     {"op": "return", "value": "pr_ran"}]},
+   {"op": "function_value", "as": "press_action", "function": "press_text", "type": "action"},
+   {"op": "local", "as": "rt_c", "type": 1, "initial": {"call": "add_canvas", "args": [{"arg": "rt_u"}, {"arg": "rt_parent"}, "show_action"]}, "intention": "Area."},
+   {"op": "local", "as": "rt_link", "type": 1, "initial": {"call": "add_label", "args": [{"arg": "rt_u"}, {"arg": "rt_parent"}, {"text": ""}]}, "intention": "Hidden: last link."},
+   {"op": "local", "as": "rt_z", "type": 1, "initial": {"call": "set_visible", "args": [{"arg": "rt_u"}, {"var": "rt_link"}, {"int": 0}]}, "intention": "Hidden."},
+   {"op": "assign", "variable": "rt_z", "value": {"call": "set_pointer", "args": [{"arg": "rt_u"}, {"var": "rt_c"}, "press_action"]}},
+   {"op": "assign", "variable": "rt_z", "value": {"call": "richtext_set", "args": [{"arg": "rt_u"}, {"var": "rt_c"}, {"arg": "rt_markup"}]}},
+   {"op": "return", "value": {"var": "rt_c"}}]},
+
+  {"op": "export", "node": "richtext", "external_id": 1},
+  {"op": "export", "node": "richtext_set", "external_id": 2},
+  {"op": "export", "node": "richtext_link", "external_id": 3}
+ ]
+}

@@ -133,7 +133,8 @@ class ChartLibraryTests(unittest.TestCase):
                                              "out/compiled-data/text.library.json",
                                              "out/compiled-data/files.library.json"]),
                                  ("calendar", [GRAPHICS, "out/compiled-data/widgets.library.json",
-                                               "out/compiled-data/dates.library.json"])):
+                                               "out/compiled-data/dates.library.json"]),
+                                 ("richtext", [GRAPHICS, "out/compiled-data/widgets.library.json"])):
                 source = (ROOT / "libraries" / f"{name}.json").read_text(encoding="utf-8")
                 workspace.gubid("store-init", name)
                 workspace.apply(name, json.loads(source.replace("build/compiled-data", "out/compiled-data")))
@@ -144,12 +145,12 @@ class ChartLibraryTests(unittest.TestCase):
             workspace.apply("showcase", json.loads(showcase.replace("build/compiled-data", "out/compiled-data")))
             manifests = [manifest for manifest in manifests if "table." not in manifest]
             manifests += [f"out/compiled-data/{name}.library.json"
-                          for name in ("files", "picker", "dates", "calendar")]
+                          for name in ("files", "picker", "dates", "calendar", "richtext")]
             workspace.gubid("build", "showcase", "--name", "showcase", "--output", "out",
                             *[part for manifest in manifests for part in ("--library", manifest)])
             executable = next(p for p in Path(directory, "out", "test-versions").iterdir()
                               if p.stem == "showcase" and p.suffix in ("", ".exe"))
-            pages = [f"page{number}.png" for number in range(1, 7)]
+            pages = [f"page{number}.png" for number in range(1, 8)]
             subprocess.run([executable, "--shot", *pages], cwd=directory, check=True, timeout=60)
             pictures = []
             for page in pages:

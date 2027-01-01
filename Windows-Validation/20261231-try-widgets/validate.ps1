@@ -106,18 +106,19 @@ try {
         "--library", "build/compiled-data/graphics.library.json")
     $libraries = @("widgets", "graphics")
     if ($App -eq "showcase") {
-        foreach ($name in "text", "charts", "files", "dates", "picker", "calendar") {
+        foreach ($name in "text", "charts", "files", "dates", "picker", "calendar", "richtext") {
             Run "Library $name (store)" $gubid @("store-init", "$name-source")
             Run "Library $name (source)" $gubid @("graph-apply", "$name-source", (Join-Path $root "libraries/$name.json"), "--brief")
             $needed = @()
             if ($name -eq "charts") { $needed = @("graphics") }
             if ($name -eq "picker") { $needed = @("graphics", "widgets", "text", "files") }
             if ($name -eq "calendar") { $needed = @("graphics", "widgets", "dates") }
+            if ($name -eq "richtext") { $needed = @("graphics", "widgets") }
             $needs = @()
             foreach ($other in $needed) { $needs += @("--library", "build/compiled-data/$other.library.json") }
             Run "Library $name (build)" $gubid (@("library-build", "$name-source", "--name", $name) + $needs)
         }
-        $libraries = @("charts", "calendar", "dates", "picker", "files", "widgets", "text", "graphics")
+        $libraries = @("charts", "richtext", "calendar", "dates", "picker", "files", "widgets", "text", "graphics")
     }
     Run "Program (store)" $gubid @("store-init", "$App-source")
     Run "Program (source)" $gubid @("graph-apply", "$App-source", (Join-Path $root "applications/$App.json"), "--brief")
@@ -165,10 +166,12 @@ try {
             $steps = "click each tab; drag the Level slider (also use its arrow keys) and watch the progress bar",
                 "press Greet, choose a size, check Dark, choose Tea or Coffee",
                 "open the tree branches, click a table header to sort, double-click a cell and change it",
-                "edit the text; on Chart choose Lines and Pie; use the File menu (About, Quit)"
+                "edit the text; on Chart choose Lines and Pie; use the File menu (About, Quit)",
+                "on Reading drag a fruit onto the line below the list, drop a file from Explorer there, click the link and scroll"
             $questions = "Did the tabs, slider and progress bar work (y/n)",
                 "Did the inputs, lists, tree, table and text work (y/n)",
-                "Did the charts and the menu work (y/n)"
+                "Did the charts and the menu work (y/n)",
+                "Did drag and drop and the rich text page work (y/n)"
         }
         Write-Host ""
         Write-Host "The window 'GUBID $App' should be open. Try this, then close it with Quit or its cross:"

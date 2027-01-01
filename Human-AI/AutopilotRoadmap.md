@@ -109,7 +109,8 @@ The items above are done. Next, one verified step at a time, each challenged by
    (window, drawing, events: library `graphics`, ID 7212) is built and passed
    its fresh-agent trial. Widgets with menus and dialogs, sorted and editable
    tables, a tree, a file dialog and a calendar (libraries `widgets`, ID 7213,
-   `files`, 7215, `picker`, 7216, and `calendar`, 7217) and charts with a canvas
+   `files`, 7215, `picker`, 7216, `calendar`, 7217, and `richtext`, 7218, with
+   drag and drop) and charts with a canvas
    (library `charts`, ID 7214) are built; the graphics document lists what
    stages 3 to 6 still lack.
 
