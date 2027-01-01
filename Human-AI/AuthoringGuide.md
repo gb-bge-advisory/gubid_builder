@@ -438,6 +438,59 @@ changes `build`; `--cc` picks the C compiler). `output` is standard output and
 standard error together, without carriage returns. It prints one line per case
 and returns 1 when a case fails.
 
+## Write and change code as text
+
+Writing batches by hand is long. The helper also accepts a compact text form
+close to what `function-show` prints, and turns it into a batch. The database
+stays the source: the text is only a way to say what to change.
+
+```text
+python3 -m gubid text-batch program.gt                   # print the batch
+python3 -m gubid text-apply PROGRAM change.gt --preview  # check a change
+python3 -m gubid text-apply PROGRAM change.gt            # apply it
+python3 -m gubid text-render batch.json                  # a batch as text
+```
+
+`text-apply` runs the native tool: give `--gubid PATH` or set `GUBID_TOOL`.
+
+A new program:
+
+```text
+program
+std say = 84:3
+std show = 84:6 ("Number.") -> "Text."
+type action = fn() -> int64  # Give a number.
+
+fn main  # Run.
+    out int64  # Status.
+    let base: int64 = 10  # Base.
+    fn add_one  # Add one to the base.
+        out int64  # Sum.
+        return add(base, 1)
+    let act: action = &add_one  # Adder.
+    say(show(invoke(act)))
+    return 0
+
+entry main
+```
+
+Each line is a declaration or a statement, indentation makes blocks, there are
+no operators, and a `# comment` is the intention of what the line defines. The
+forms are listed at the top of `gubid/textform.py`.
+
+To change one function, take its `function-show` text (without the functions
+printed after it), edit it and apply it:
+
+```text
+gubid function-show PROGRAM 1000027 > f.gt
+python3 -m gubid text-apply PROGRAM f.gt
+```
+
+The function keeps its ID, parameters and callers. Its body is replaced, so
+statements and variables get new IDs; inner functions that read its variables
+are rewritten with it. The signature cannot be changed this way, nor can a
+function with owned lists (`scope:`); use a batch for those.
+
 ## Handle an error
 
 Catch what a statement block raises with `try_statement`. It adds its own

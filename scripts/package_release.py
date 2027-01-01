@@ -45,6 +45,8 @@ def native_reference():
 def release_documents():
     """The text files of the archive, with links that point inside it."""
     guide = (ROOT / "Human-AI" / "AuthoringGuide.md").read_text(encoding="utf-8")
+    # The text form is still a Python helper, which the archive does not have.
+    guide = re.sub(r"^## Write and change code as text\n.*?(?=^## )", "", guide, flags=re.MULTILINE | re.DOTALL)
     guide = guide.replace("../tests/cases", "examples").replace("tests/cases", "examples")
     guide = guide.replace("../gubid/data/tools/json.json", "libraries/json.json")
     documents = {

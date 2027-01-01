@@ -5,6 +5,11 @@ description: Work on the GUBID machine-authored language and its code database, 
 
 # GUBID development
 
+GUBID is written by AIs only, with GUBID helpers only: read with
+`function-show`, change with the text form (`text-apply`), `graph-apply` or
+`edit`. Never hand-write a program file or script around a missing helper:
+build the helper (`AGENTS.md`, First principles).
+
 To read, write or change a GUBID *program* (not GUBID itself), read only
 `Human-AI/AuthoringGuide.md`. The rest of this skill is for developing GUBID.
 

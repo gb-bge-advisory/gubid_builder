@@ -3,6 +3,25 @@
 Read `Human-AI/SessionGuide.md`, `.github/skills/gubid/SKILL.md` and the referenced requirements and
 decision records before changing language semantics.
 
+## First principles (never drop these, including after context compaction)
+
+1. GUBID is a language for AIs to write, and **only** for AIs. Judge every
+   choice by how easily an AI writes, reads and changes large programs.
+2. The database is the source. **Read and change GUBID code with GUBID helpers,
+   and only with them**: `function-show` to read; the text form (`text-apply`),
+   `graph-apply` or `edit` to change. Never hand-write or hand-edit a program
+   file, and never use a one-off script to do it.
+3. If a helper is missing or awkward, build or improve it. Helpers belong in
+   the `gubid` tool, written in GUBID.
+4. Use something other than GUBID and its helpers only to enhance the language
+   or its toolchain itself, and only when there is no other way. Say so in
+   `Human-AI/Progress.md`.
+
+Current gap (2027-01-01): the text form is still a Python bootstrap
+(`gubid/textform.py`) and libraries and applications are still hand-written
+batches. Closing this gap comes before new features; see
+`Human-AI/AutopilotRoadmap.md`.
+
 **Development resumed on 2026-12-28.** The user authorized the accepted plan of
 the enhancement review (runtime and test speed, benchmarks, variant
 consolidation, cheaper authoring, the GUBID-database vertical slice, lighter
