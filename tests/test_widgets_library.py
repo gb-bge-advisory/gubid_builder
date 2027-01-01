@@ -18,13 +18,14 @@ EXPORTS = ("new_ui", "close_ui", "column", "row", "grid", "label", "button", "fi
            "listbox", "get_text", "set_text", "get_value", "set_value", "set_items", "set_enabled",
            "set_visible", "set_stretch", "draw", "handle", "run", "quit", "bounds", "set_theme", "win",
            "get_focus", "set_focus", "save_picture", "radio", "combobox", "textarea", "menu", "dialog",
-           "open_dialog", "close_dialog")
+           "open_dialog", "close_dialog", "table", "table_cell", "sort_table")
 TYPED = {"new_ui": {"result_type_as": "ui"}, "handle": {"parameter_types_as": [None, "event"]},
          "button": {"parameter_types_as": [None, None, None, "action"]},
          "listbox": {"parameter_types_as": [None, None, "words", None]},
          "radio": {"parameter_types_as": [None, None, None, None, "action"]},
          "combobox": {"parameter_types_as": [None, None, "words", None, "action"]},
          "textarea": {"parameter_types_as": [None, None, None, "action"]},
+         "table": {"parameter_types_as": [None, None, None, "action"]},
          "menu": {"parameter_types_as": [None, None, None, "words", "action"]}}
 
 
@@ -555,6 +556,67 @@ def client():
     click(var("w_close"))
     focus()
     program.do(call("close_ui", app))
+
+    # A table: sorting by its titles keeps the selected row, numbers before texts, empty cells last.
+    program.say({"text": "tables"})
+    sheet = program.local("tables", call("new_ui", {"text": "Table"}, number(360), number(220)), "ui")
+    shown[0] = "tables"
+    picked = callback("on_row", said("on_row", "row ", call(
+        "table_cell", sheet, arg("on_row_id"), call("get_value", sheet, arg("on_row_id")), number(0))))
+    grid = program.local("w_table", call(
+        "table", sheet, number(0), {"text": "name\tqty\nPear\t10\napple\t9\nfig\t-2.5\nkiwi\t\nBanana\t100\n"},
+        picked))
+    program.do(call("draw", sheet))
+
+    def order(count=5):
+        line = call("table_cell", sheet, grid, number(0), number(0))
+        for index in range(1, count):
+            line = concat(concat(line, {"text": " "}), call("table_cell", sheet, grid, number(index), number(0)))
+        program.say(line)
+
+    table_left = call("bounds", sheet, grid, number(0))
+    table_top = call("bounds", sheet, grid, number(1))
+
+    def title(x):
+        send(6, add(table_left, number(x)), add(table_top, number(14)), number(1))
+        send(7, add(table_left, number(x)), add(table_top, number(14)), number(1))
+
+    def line_of(at):
+        click(grid, add(table_top, number(4 + 24 + 12 + 24 * at)))
+
+    order()
+    title(100)
+    order()
+    title(100)
+    order()
+    line_of(1)
+    title(20)
+    order()
+    program.show(call("get_value", sheet, grid))
+    program.do(call("sort_table", sheet, grid, number(0), number(1)))
+    order()
+    program.show(call("get_value", sheet, grid))
+    program.do(call("save_picture", sheet, {"text": "table.png"}))
+    key("Down")
+    key("Home")
+    # One column to the right (no further than the last): its title is now at the left edge.
+    for _ in range(3):
+        key("Right")
+    title(20)
+    order()
+    program.do(call("set_text", sheet, grid, {"text": "a\tb\n2\tx\n1\ty"}))
+    order(2)
+    program.show(call("get_value", sheet, grid))
+    program.do(call("set_text", sheet, grid, {"text": "only\nz\nb\n"}))
+    order(2)
+    program.do(call("set_text", sheet, grid, {"text": ""}))
+    program.do(call("draw", sheet))
+    program.do(call("set_text", sheet, grid, {"text": "n\n" + "".join(f"{n}\n" for n in range(1, 31))}))
+    program.do(call("draw", sheet))
+    key("End")
+    send(8, middle(grid, 0), middle(grid, 1), number(2))
+    line_of(0)
+    program.do(call("close_ui", sheet))
     return program.finish(), list(ids)
 
 
@@ -583,6 +645,11 @@ class WidgetsLibraryTests(unittest.TestCase):
             choices, editing = choices[:choices.index("editing")], choices[choices.index("editing") + 1:]
             editing, noting = editing[:editing.index("area")], editing[editing.index("area") + 1:]
             noting, menus = noting[:noting.index("menus")], noting[noting.index("menus") + 1:]
+            menus, tables = menus[:menus.index("tables")], menus[menus.index("tables") + 1:]
+            self.assertEqual(tables, [
+                "Pear apple fig kiwi Banana", "fig apple Pear Banana kiwi", "Banana Pear apple fig kiwi",
+                "row Pear", "Banana Pear apple fig kiwi", "1", "kiwi fig apple Pear Banana", "3",
+                "row Banana", "row kiwi", "fig apple Pear Banana kiwi", "2 1", "-1", "z b", "row 30", "row 23"])
             # Rows chosen by pointer (again too), the bar followed by the pointer, the keyboard past a
             # separator and from menu to menu, then shortcuts. The field (4) keeps the keys; in the
             # dialog only its field (6) and button (7) take them, and closing gives them back.
@@ -657,6 +724,25 @@ class WidgetsLibraryTests(unittest.TestCase):
                               if p.stem == "notes" and p.suffix in ("", ".exe"))
             subprocess.run([executable, "--shot", "notes.png"], cwd=directory, check=True, timeout=60)
             self.assertEqual(len(png_pixels(Path(directory, "notes.png"))[0]), 420)
+
+            # The CSV viewer: a file is read into the table, or the sample is shown without one.
+            for name in ("text", "table"):
+                workspace.library(name, json.loads((ROOT / "libraries" / f"{name}.json").read_text(encoding="utf-8")))
+            viewer = (ROOT / "applications" / "table_view.json").read_text(encoding="utf-8")
+            workspace.gubid("store-init", "table_view")
+            workspace.apply("table_view", json.loads(viewer.replace("build/compiled-data", "out/compiled-data")))
+            workspace.gubid("build", "table_view", "--name", "table_view", "--output", "out", "--library", MANIFEST,
+                            "--library", GRAPHICS, "--library", "out/compiled-data/text.library.json",
+                            "--library", "out/compiled-data/table.library.json")
+            executable = next(p for p in Path(directory, "out", "test-versions").iterdir()
+                              if p.stem == "table_view" and p.suffix in ("", ".exe"))
+            Path(directory, "data.csv").write_text("name;qty\nnut;4\nbolt;12\n", encoding="utf-8")
+            pictures = []
+            for arguments in (["--shot", "sample.png"], ["data.csv", "--shot", "file.png"]):
+                subprocess.run([executable, *arguments], cwd=directory, check=True, timeout=60)
+                pictures.append(png_pixels(Path(directory, arguments[-1])))
+            self.assertEqual(len(pictures[0][0]), 520)
+            self.assertNotEqual(pictures[0], pictures[1])
 
 
 if __name__ == "__main__":

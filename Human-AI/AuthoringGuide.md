@@ -1352,9 +1352,9 @@ A program names both libraries when it builds:
 | 8 | `field(ui, parent, text, action)` one line; the action runs on Enter |
 | 9 | `checkbox(ui, parent, text, checked, action)` |
 | 10 | `listbox(ui, parent, items, action)` the rows are a list of texts, copied |
-| 11, 12 | `get_text(ui, id)`, `set_text(ui, id, text)` |
+| 11, 12 | `get_text(ui, id)`, `set_text(ui, id, text)`; setting a table replaces its data and keeps the sorting |
 | 13, 14 | `get_value`, `set_value(ui, id, value)` checked (0, 1) or selected row (-1 none); the action is not run |
-| 15 | `set_items(ui, id, items)` replace the rows of a list box or drop-down list; nothing is selected afterwards |
+| 15 | `set_items(ui, id, items)` replace the rows of a list box, drop-down list or table; nothing is selected afterwards |
 | 16, 17, 18 | `set_enabled`, `set_visible`, `set_stretch(ui, id, on)` |
 | 19 | `draw(ui)` draw and present |
 | 20 | `handle(ui, event) -> int64` react to one event; 0 after quit or close |
@@ -1371,6 +1371,16 @@ A program names both libraries when it builds:
 | 32 | `menu(ui, parent, title, items, action)` a title that opens a list of commands; the action runs when one is chosen, and `get_value` is its row |
 | 33 | `dialog(ui, title) -> int64` a container shown over the window, only while open |
 | 34, 35 | `open_dialog(ui, id)`, `close_dialog(ui)` |
+| 36 | `table(ui, parent, data, action)` rows under column titles; `data` is text, a title line then one line per row, cells separated by tabs (the output of the table library); the action runs when a row is chosen |
+| 37 | `table_cell(ui, id, row, column) -> text` as shown; row -1 is the titles, a missing cell is empty |
+| 38 | `sort_table(ui, id, column, descending)` |
+
+A table is sorted by clicking a title (again to reverse): numbers before texts,
+texts by bytes (capitals first), empty cells last, and the selected row stays
+selected. Numbers align right. Row numbers, as in `get_value` and `table_cell`,
+follow the order shown. Left and Right scroll by columns, Up, Down, Home and End
+move the selection. [applications/table_view.json](../applications/table_view.json)
+shows a CSV file this way (it also needs the `text` and `table` libraries).
 
 A menu bar is a row of menus. An item `-` is a separator, and `Save\tCtrl+S` (a
 tab before the shortcut) shows the shortcut and also chooses the item when the
