@@ -1313,6 +1313,19 @@ gubid library-build graphics-source --name graphics
 | 30 | `span_index(text, from, to, size, x) -> int64` the character boundary nearest to `x` pixels after `from`, before a line break |
 | 31 | `draw_span(window, x, y, text, from, to, color, size)` draw those bytes |
 | 32 | `shade(window, x, y, width, height, color, alpha)` lay a color over what is drawn; `alpha` 0 clear to 255 solid |
+| 33 | `path() -> int64` an empty vector path; release it with `free_path` |
+| 34, 35 | `move_to`, `line_to(path, x, y)` start a figure, add a straight line |
+| 36 | `quad_to(path, cx, cy, x, y)` a curve with one control point |
+| 37 | `cubic_to(path, x1, y1, x2, y2, x, y)` a curve with two control points |
+| 38 | `close_path(path)` join the figure back to its start |
+| 39 | `ellipse(path, x, y, rx, ry)` an ellipse around a center, as its own figure |
+| 40 | `arc(path, x, y, radius, start, sweep)` part of a circle; degrees clockwise from three o'clock |
+| 41 | `add_round_rect(path, x, y, width, height, radius)` a rectangle with round corners |
+| 42 | `fill_path(window, path, color, alpha)` fill, anti-aliased |
+| 43 | `fill_gradient(window, path, x1, y1, color1, x2, y2, color2)` fill with colors blending between two points |
+| 44 | `stroke_path(window, path, width, color, alpha)` a wide anti-aliased line with round joins and ends |
+| 45 | `free_path(path)` |
+| 46 | `limit(window, x, y, width, height)` keep all drawing, even after `clip`, inside a rectangle; width -1 removes the limit |
 
 Positions in 28 to 31 are byte positions, and no copy of the text is made.
 Tabs are four spaces wide; line breaks draw nothing.
@@ -1424,6 +1437,14 @@ A program names both libraries when it builds:
 | 69 | `set_model(ui, table, titles, count, row, action)` make a table ask `row(index) -> text` (cells separated by tabs) for its `count` rows only when they are shown; `action` runs after the user sorts |
 | 70 | `get_sort(ui, table) -> int64` the sorted column plus 1, negative when descending, 0 when unsorted |
 | 71 | `set_rows(ui, table, count)` give a model table a new row count; nothing is selected and it scrolls to the top |
+| 72 | `group(ui, parent, title) -> int64` a framed container with a title, stacking its widgets |
+| 73 | `scroll_area(ui, parent) -> int64` a container that stacks its widgets and scrolls them with the wheel, its scroll bar or Tab |
+| 74 | `image(ui, parent, path) -> int64` a picture from a PNG file, scaled to its room without distortion; an unreadable file raises `other_io` (12) |
+| 75 | `set_image(ui, id, path)` show another PNG file; a bad file raises and keeps the old picture |
+
+Widgets inside a scroll area are drawn and clicked only where they show, and Tab
+scrolls to the focused one. A wheel over a list, table, text area or other widget
+that scrolls moves that widget, not the area around it.
 
 A model table holds no rows, so it can show millions. It does not sort by itself:
 clicking a title keeps the choice for `get_sort` and runs `action`, which orders

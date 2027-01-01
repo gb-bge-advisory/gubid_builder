@@ -26,7 +26,9 @@ EXPORTS = ("open", "close", "next_event", "post_event", "clear", "fill_rect", "d
            "fill_circle", "draw_text", "present", "width", "height", "pixel", "save_png", "load_png",
            "image_width", "image_height", "draw_image", "free_image", "ticks", "text_width",
            "line_height", "fill_round_rect", "clip", "set_clipboard", "get_clipboard", "wrap_line",
-           "span_width", "span_index", "draw_span", "shade")
+           "span_width", "span_index", "draw_span", "shade", "path", "move_to", "line_to", "quad_to",
+           "cubic_to", "close_path", "ellipse", "arc", "add_round_rect", "fill_path", "fill_gradient",
+           "stroke_path", "free_path", "limit")
 FIELDS = ("kind", "x", "y", "button", "key")
 RED, GREEN, BLUE, WHITE, YELLOW = 0xFF0000, 0x00FF00, 0x0000FF, 0xFFFFFF, 0xFFFF00
 PROBE = """#include <SDL3/SDL.h>
@@ -184,6 +186,71 @@ def client():
     return batch, posted
 
 
+def paths():
+    """Fill and stroke paths, and print pixels inside and outside each shape."""
+    window, shape = {"var": "window"}, {"var": "shape"}
+    statements = []
+
+    def local(alias, value):
+        statements.append({"op": "local", "as": alias, "type": 1, "initial": value, "intention": alias})
+        return {"var": alias}
+
+    def do(value):
+        local(f"step{len(statements)}", value)
+
+    def path(name, *values):
+        do(call(name, shape, *map(number, values)))
+
+    def fill(color, alpha=255):
+        do(call("fill_path", window, shape, number(color), number(alpha)))
+        do(call("free_path", shape))
+        statements.append({"op": "assign", "as": f"next{len(statements)}", "variable": "shape",
+                           "value": call("path")})
+
+    def show(x, y):
+        statements.append(line(f"shown{len(statements)}", call("pixel", window, number(x), number(y))))
+        statements.append(say(f"newline{len(statements)}", {"text": "\n"}))
+
+    local("window", call("open", {"text": "Paths"}, number(200), number(100)))
+    do(call("clear", window, number(0)))
+    local("shape", call("path"))
+    path("move_to", 10, 10)
+    for x, y in ((30, 10), (30, 30), (10, 30)):
+        path("line_to", x, y)
+    fill(WHITE)
+    path("ellipse", 60, 30, 10, 10)
+    fill(RED)
+    path("move_to", 100, 10)
+    path("quad_to", 140, 10, 140, 50)
+    path("line_to", 100, 50)
+    path("close_path")
+    fill(GREEN)
+    path("move_to", 170, 40)
+    path("arc", 170, 40, 20, 0, 90)
+    path("close_path")
+    fill(BLUE)
+    path("add_round_rect", 110, 60, 60, 30, 10)
+    fill(YELLOW)
+    path("move_to", 10, 40)
+    path("cubic_to", 10, 55, 50, 55, 50, 40)
+    fill(WHITE, 128)
+    path("move_to", 10, 60)
+    path("line_to", 90, 60)
+    do(call("stroke_path", window, shape, number(10), number(GREEN), number(255)))
+    do(call("free_path", shape))
+    statements.append({"op": "assign", "as": "again", "variable": "shape", "value": call("path")})
+    path("add_round_rect", 0, 70, 100, 20, 0)
+    do(call("fill_gradient", window, shape, number(0), number(70), number(BLUE), number(100), number(70),
+            number(RED)))
+    do(call("free_path", shape))
+    for x, y in ((20, 20), (9, 20), (60, 30), (51, 21), (105, 45), (138, 12), (178, 48), (162, 48),
+                 (140, 75), (110, 60), (30, 45), (50, 56), (50, 66), (1, 80), (98, 80)):
+        show(x, y)
+    do(call("save_png", window, {"text": "paths.png"}))
+    do(call("close", window))
+    return program(statements, [(name, MANIFEST, key) for key, name in enumerate(EXPORTS, 1)])
+
+
 def twice():
     statements = [{"op": "local", "as": f"w{index}", "type": 1, "intention": "Window.",
                    "initial": call("open", {"text": "w"}, number(10), number(10))} for index in range(2)]
@@ -241,6 +308,21 @@ class GraphicsLibraryTests(unittest.TestCase):
             self.assertTrue(all(value & 255 == 0 and value >> 16 == value >> 8 & 255 for value in letters))
             accent = [value for row in rows[8:14] for value in row[128:150]]
             self.assertTrue(any(accent), "the accent of É is drawn above the letters")
+
+            done = run("paths", paths())
+            self.assertEqual(done.returncode, 0, done.stderr)
+            seen = [int(value) for value in done.stdout.split()]
+            self.assertEqual(seen[:10], [WHITE, 0, RED, 0, GREEN, 0, BLUE, 0, YELLOW, 0])
+            # Half-opaque white is gray; the stroke is 10 wide around its line.
+            self.assertIn(seen[10], (0x7F7F7F, 0x808080, 0x818181))
+            self.assertEqual(seen[11:13], [GREEN, 0])
+            left, right = seen[13:15]
+            self.assertGreater(left & 255, left >> 16)
+            self.assertGreater(right >> 16, right & 255)
+            # The edge of the circle is smooth.
+            shades = {value for row in png_pixels(Path(directory, "paths.png"))[18:43]
+                      for value in row[48:73]}
+            self.assertGreater(len(shades), 4)
 
             done = run("twice", twice())
             self.assertEqual(done.returncode, 1)

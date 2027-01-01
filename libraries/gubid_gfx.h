@@ -46,6 +46,8 @@ typedef struct gubid_window {
     SDL_Renderer *renderer;
     int64_t x, y, button;
     char key[4096]; /* Large enough for the path of a dropped file. */
+    int limited;
+    SDL_Rect bounds; /* Outer limit of every clip while limited. */
 } gubid_window;
 
 typedef struct gubid_image {
@@ -479,7 +481,17 @@ static inline int64_t gfx_wrap_line(const char *text, int64_t from, int64_t widt
 /* Only draws inside the rectangle until the next call; a negative width removes the limit. */
 static inline int gfx_clip(gubid_window *w, int64_t x, int64_t y, int64_t width, int64_t height) {
     SDL_Rect area = {(int)x, (int)y, (int)width, height > 0 ? (int)height : 0};
-    return !SDL_SetRenderClipRect(w->renderer, width < 0 ? NULL : &area);
+    if (w->limited) {
+        if (width < 0) area = w->bounds;
+        else if (!SDL_GetRectIntersection(&area, &w->bounds, &area)) area.w = area.h = 0;
+    }
+    return !SDL_SetRenderClipRect(w->renderer, width < 0 && !w->limited ? NULL : &area);
+}
+
+static inline int gfx_limit(gubid_window *w, int64_t x, int64_t y, int64_t width, int64_t height) {
+    w->limited = width >= 0;
+    w->bounds = (SDL_Rect){(int)x, (int)y, (int)width, height > 0 ? (int)height : 0};
+    return gfx_clip(w, 0, 0, -1, 0);
 }
 
 /* A filled rectangle with round, smooth corners. */
@@ -598,6 +610,283 @@ static inline int gfx_free_image(gubid_image *image) {
     if (gfx_open_count && image->window_number == gfx_window_number) SDL_DestroyTexture(image->texture);
     SDL_free(image);
     return 0;
+}
+
+/*
+ * Paths: curves are turned into straight pieces when added; filling and stroking
+ * are anti-aliased (nonzero winding, four scan lines per pixel line).
+ */
+enum { GFX_PATH_POINTS = 100000, GFX_SAMPLES = 4 };
+
+typedef struct gfx_point {
+    float x, y;
+    int start; /* 1 begins a figure. */
+} gfx_point;
+
+typedef struct gubid_path {
+    gfx_point *points;
+    int count, room, open, failed;
+} gubid_path;
+
+static inline gubid_path *gfx_path(void) { return SDL_calloc(1, sizeof(gubid_path)); }
+
+static inline int gfx_free_path(gubid_path *p) {
+    SDL_free(p->points);
+    SDL_free(p);
+    return 0;
+}
+
+static inline float gfx_coordinate(int64_t value) {
+    return value < -1000000 ? -1000000.0f : value > 1000000 ? 1000000.0f : (float)value;
+}
+
+static inline int gfx_add_point(gubid_path *p, float x, float y, int start) {
+    if (p->count == p->room) {
+        int room = p->room ? p->room * 2 : 64;
+        gfx_point *grown = p->count < GFX_PATH_POINTS
+                               ? SDL_realloc(p->points, (size_t)room * sizeof(*grown)) : NULL;
+        if (!grown) return p->failed = 1;
+        p->points = grown;
+        p->room = room;
+    }
+    gfx_point point = {x, y, start};
+    p->points[p->count++] = point;
+    p->open = 1;
+    return 0;
+}
+
+static inline int gfx_move_to(gubid_path *p, int64_t x, int64_t y) {
+    return gfx_add_point(p, gfx_coordinate(x), gfx_coordinate(y), 1);
+}
+
+static inline int gfx_extend(gubid_path *p, float x, float y) {
+    return gfx_add_point(p, x, y, !p->open);
+}
+
+static inline int gfx_line_to(gubid_path *p, int64_t x, int64_t y) {
+    return gfx_extend(p, gfx_coordinate(x), gfx_coordinate(y));
+}
+
+/* A cubic curve from the last point; without one it starts at the first control point. */
+static inline int gfx_curve(gubid_path *p, float x1, float y1, float x2, float y2, float x3,
+                            float y3) {
+    if (!p->open && gfx_add_point(p, x1, y1, 1)) return 1;
+    float x0 = p->points[p->count - 1].x, y0 = p->points[p->count - 1].y;
+    float length = SDL_fabsf(x1 - x0) + SDL_fabsf(y1 - y0) + SDL_fabsf(x2 - x1) +
+                   SDL_fabsf(y2 - y1) + SDL_fabsf(x3 - x2) + SDL_fabsf(y3 - y2);
+    int steps = length > 1024 ? 128 : (int)(length / 8) + 4;
+    for (int i = 1; i <= steps; i++) {
+        float t = (float)i / (float)steps, s = 1 - t;
+        float a = s * s * s, b = 3 * s * s * t, c = 3 * s * t * t, d = t * t * t;
+        if (gfx_extend(p, a * x0 + b * x1 + c * x2 + d * x3, a * y0 + b * y1 + c * y2 + d * y3))
+            return 1;
+    }
+    return 0;
+}
+
+static inline int gfx_cubic_to(gubid_path *p, int64_t x1, int64_t y1, int64_t x2, int64_t y2,
+                               int64_t x, int64_t y) {
+    return gfx_curve(p, gfx_coordinate(x1), gfx_coordinate(y1), gfx_coordinate(x2),
+                     gfx_coordinate(y2), gfx_coordinate(x), gfx_coordinate(y));
+}
+
+static inline int gfx_quad_to(gubid_path *p, int64_t cx, int64_t cy, int64_t x, int64_t y) {
+    float qx = gfx_coordinate(cx), qy = gfx_coordinate(cy);
+    float ex = gfx_coordinate(x), ey = gfx_coordinate(y);
+    float sx = p->open ? p->points[p->count - 1].x : qx;
+    float sy = p->open ? p->points[p->count - 1].y : qy;
+    return gfx_curve(p, sx + (qx - sx) * 2 / 3, sy + (qy - sy) * 2 / 3,
+                     ex + (qx - ex) * 2 / 3, ey + (qy - ey) * 2 / 3, ex, ey);
+}
+
+/* Ends the current figure with a line back to its start. */
+static inline int gfx_close_path(gubid_path *p) {
+    if (!p->open) return 0;
+    int first = p->count - 1;
+    while (first > 0 && !p->points[first].start) first--;
+    int failed = gfx_add_point(p, p->points[first].x, p->points[first].y, 0);
+    p->open = 0;
+    return failed;
+}
+
+/* Part of an ellipse; angles in radians, clockwise from three o'clock. */
+static inline int gfx_sweep(gubid_path *p, float cx, float cy, float rx, float ry, float from,
+                            float sweep) {
+    float length = SDL_fabsf(sweep) * SDL_max(rx, ry);
+    int steps = length > 1024 ? 256 : (int)(length / 4) + 4;
+    for (int i = 0; i <= steps; i++) {
+        float angle = from + sweep * (float)i / (float)steps;
+        if (gfx_extend(p, cx + rx * SDL_cosf(angle), cy + ry * SDL_sinf(angle))) return 1;
+    }
+    return 0;
+}
+
+static inline int gfx_arc(gubid_path *p, int64_t x, int64_t y, int64_t radius, int64_t start,
+                          int64_t sweep) {
+    float r = gfx_coordinate(radius < 0 ? 0 : radius);
+    sweep = sweep > 360 ? 360 : sweep < -360 ? -360 : sweep;
+    return gfx_sweep(p, gfx_coordinate(x), gfx_coordinate(y), r, r,
+                     (float)(start % 360) * SDL_PI_F / 180, (float)sweep * SDL_PI_F / 180);
+}
+
+static inline int gfx_ellipse(gubid_path *p, int64_t x, int64_t y, int64_t rx, int64_t ry) {
+    p->open = 0;
+    int failed = gfx_sweep(p, gfx_coordinate(x), gfx_coordinate(y),
+                           gfx_coordinate(rx < 0 ? 0 : rx), gfx_coordinate(ry < 0 ? 0 : ry), 0,
+                           2 * SDL_PI_F);
+    p->open = 0;
+    return failed;
+}
+
+static inline int gfx_add_round_rect(gubid_path *p, int64_t x, int64_t y, int64_t width,
+                                     int64_t height, int64_t radius) {
+    if (width <= 0 || height <= 0) return 0;
+    float left = gfx_coordinate(x), top = gfx_coordinate(y);
+    float right = left + gfx_coordinate(width), bottom = top + gfx_coordinate(height);
+    float r = gfx_coordinate(radius < 0 ? 0 : radius);
+    r = SDL_min(r, SDL_min(right - left, bottom - top) / 2);
+    float quarter = SDL_PI_F / 2;
+    p->open = 0;
+    int failed = gfx_sweep(p, right - r, top + r, r, r, -quarter, quarter) ||
+                 gfx_sweep(p, right - r, bottom - r, r, r, 0, quarter) ||
+                 gfx_sweep(p, left + r, bottom - r, r, r, quarter, quarter) ||
+                 gfx_sweep(p, left + r, top + r, r, r, 2 * quarter, quarter) ||
+                 gfx_close_path(p);
+    return failed;
+}
+
+typedef struct gfx_crossing {
+    float x;
+    int turn;
+} gfx_crossing;
+
+static inline int SDLCALL gfx_by_x(const void *a, const void *b) {
+    float left = ((const gfx_crossing *)a)->x, right = ((const gfx_crossing *)b)->x;
+    return (left > right) - (left < right);
+}
+
+/* Adds the coverage of one sample line between two columns. */
+static inline void gfx_cover(float *line, int width, float from, float to) {
+    from = SDL_max(from, 0);
+    to = SDL_min(to, (float)width);
+    for (int column = (int)from; column < width && (float)column < to; column++) {
+        float part = SDL_min(to, (float)column + 1) - SDL_max(from, (float)column);
+        line[column] += part / GFX_SAMPLES;
+    }
+}
+
+/* Fills the figures of a path, each closed, with one color or a gradient along (dx, dy). */
+static inline int gfx_paint(gubid_window *w, const gfx_point *points, int count, float x1,
+                            float y1, float dx, float dy, int64_t color1, int64_t color2,
+                            int64_t alpha) {
+    if (count < 3) return 0;
+    float low_x = points[0].x, high_x = low_x, low_y = points[0].y, high_y = low_y;
+    for (int i = 1; i < count; i++) {
+        low_x = SDL_min(low_x, points[i].x);
+        high_x = SDL_max(high_x, points[i].x);
+        low_y = SDL_min(low_y, points[i].y);
+        high_y = SDL_max(high_y, points[i].y);
+    }
+    int left = (int)SDL_max(SDL_floorf(low_x), 0), top = (int)SDL_max(SDL_floorf(low_y), 0);
+    int right = (int)SDL_min(SDL_ceilf(high_x), (float)gfx_width(w));
+    int bottom = (int)SDL_min(SDL_ceilf(high_y), (float)gfx_height(w));
+    int width = right - left, height = bottom - top;
+    if (width <= 0 || height <= 0) return 0;
+    alpha = alpha < 0 ? 0 : alpha > 255 ? 255 : alpha;
+    SDL_Surface *surface = SDL_CreateSurface(width, height, SDL_PIXELFORMAT_ARGB8888);
+    float *line = SDL_malloc((size_t)width * sizeof(*line));
+    gfx_crossing *crossings = SDL_malloc((size_t)count * sizeof(*crossings));
+    int failed = !surface || !line || !crossings;
+    float span = dx * dx + dy * dy;
+    for (int row = 0; row < height && !failed; row++) {
+        memset(line, 0, (size_t)width * sizeof(*line));
+        for (int sample = 0; sample < GFX_SAMPLES; sample++) {
+            float at = (float)(top + row) + ((float)sample + 0.5f) / GFX_SAMPLES;
+            int found = 0, first = 0;
+            for (int i = 1; i <= count; i++) {
+                int ends = i == count || points[i].start;
+                gfx_point a = points[i - 1], b = points[ends ? first : i];
+                if (ends) first = i;
+                if ((a.y <= at) != (b.y <= at)) {
+                    crossings[found].x = a.x + (at - a.y) * (b.x - a.x) / (b.y - a.y) - (float)left;
+                    crossings[found++].turn = b.y > a.y ? 1 : -1;
+                }
+            }
+            SDL_qsort(crossings, (size_t)found, sizeof(*crossings), gfx_by_x);
+            int winding = 0;
+            for (int i = 0; i + 1 < found; i++) {
+                winding += crossings[i].turn;
+                if (winding) gfx_cover(line, width, crossings[i].x, crossings[i + 1].x);
+            }
+        }
+        Uint32 *pixels = (Uint32 *)((Uint8 *)surface->pixels + row * surface->pitch);
+        for (int column = 0; column < width; column++) {
+            float t = span > 0 ? (((float)(left + column) + 0.5f - x1) * dx +
+                                  ((float)(top + row) + 0.5f - y1) * dy) / span : 0;
+            t = t < 0 ? 0 : t > 1 ? 1 : t;
+            Uint32 argb = (Uint32)(SDL_min(line[column], 1.0f) * (float)alpha + 0.5f) << 24;
+            for (int shift = 0; shift <= 16; shift += 8) {
+                float from = (float)((color1 >> shift) & 255), to = (float)((color2 >> shift) & 255);
+                argb |= (Uint32)(from + (to - from) * t + 0.5f) << shift;
+            }
+            pixels[column] = argb;
+        }
+    }
+    if (!failed) {
+        SDL_Texture *texture = SDL_CreateTextureFromSurface(w->renderer, surface);
+        SDL_FRect target = {(float)left, (float)top, (float)width, (float)height};
+        failed = !texture || !SDL_SetTextureBlendMode(texture, SDL_BLENDMODE_BLEND) ||
+                 !SDL_RenderTexture(w->renderer, texture, NULL, &target);
+        SDL_DestroyTexture(texture);
+    }
+    SDL_free(crossings);
+    SDL_free(line);
+    SDL_DestroySurface(surface);
+    return failed;
+}
+
+static inline int gfx_fill_path(gubid_window *w, gubid_path *p, int64_t color, int64_t alpha) {
+    return p->failed || gfx_paint(w, p->points, p->count, 0, 0, 0, 0, color, color, alpha);
+}
+
+/* Colors blend from `color1` at the first point to `color2` at the second. */
+static inline int gfx_fill_gradient(gubid_window *w, gubid_path *p, int64_t x1, int64_t y1,
+                                    int64_t color1, int64_t x2, int64_t y2, int64_t color2) {
+    float left = gfx_coordinate(x1), top = gfx_coordinate(y1);
+    return p->failed || gfx_paint(w, p->points, p->count, left, top, gfx_coordinate(x2) - left,
+                                  gfx_coordinate(y2) - top, color1, color2, 255);
+}
+
+/* A line of some width along the path, with round joins and ends. */
+static inline int gfx_stroke_path(gubid_window *w, gubid_path *p, int64_t width, int64_t color,
+                                  int64_t alpha) {
+    if (p->failed) return 1;
+    if (width <= 0) return 0;
+    float half = gfx_coordinate(width > 1024 ? 1024 : width) / 2;
+    int sides = half > 16 ? 48 : (int)half * 2 + 8;
+    gubid_path outline = {0};
+    for (int i = 0; i < p->count && !outline.failed; i++) {
+        gfx_point b = p->points[i];
+        for (int side = 0; side < sides; side++) {
+            /* Turning the same way as the segments, so that overlaps stay filled. */
+            float angle = -2 * SDL_PI_F * (float)side / (float)sides;
+            gfx_add_point(&outline, b.x + half * SDL_cosf(angle), b.y + half * SDL_sinf(angle),
+                          side == 0);
+        }
+        if (b.start) continue;
+        gfx_point a = p->points[i - 1];
+        float dx = b.x - a.x, dy = b.y - a.y, length = SDL_sqrtf(dx * dx + dy * dy);
+        if (length <= 0) continue;
+        float nx = -dy * half / length, ny = dx * half / length;
+        gfx_add_point(&outline, a.x + nx, a.y + ny, 1);
+        gfx_add_point(&outline, b.x + nx, b.y + ny, 0);
+        gfx_add_point(&outline, b.x - nx, b.y - ny, 0);
+        gfx_add_point(&outline, a.x - nx, a.y - ny, 0);
+    }
+    int failed = outline.failed ||
+                 gfx_paint(w, outline.points, outline.count, 0, 0, 0, 0, color, color, alpha);
+    SDL_free(outline.points);
+    return failed;
 }
 
 static inline int64_t gfx_ticks(void) { return (int64_t)SDL_GetTicks(); }

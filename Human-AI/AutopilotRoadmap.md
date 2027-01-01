@@ -120,6 +120,11 @@ The items above are done. Next, one verified step at a time, each challenged by
    (library `charts`, ID 7214) are built; the graphics document lists what
    stages 3 to 6 still lack.
 
+Order after stage 5 (user's answer): toolkit breadth toward Qt, then comfort for
+an AI writing GUBID (runtime errors that name the failing call, number formats,
+freeing temporaries), then the data side (SQL and Parquet connectors), then
+WebAssembly.
+
 Long term, after item 6: connectors to other formats and stores, such as
 Parquet and SQL databases through ODBC.
 

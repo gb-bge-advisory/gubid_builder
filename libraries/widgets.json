@@ -31,6 +31,12 @@
   {"op": "library_function", "as": "g_round", "manifest": "build/compiled-data/graphics.library.json", "external_id": 24},
   {"op": "library_function", "as": "g_shade", "manifest": "build/compiled-data/graphics.library.json", "external_id": 32},
   {"op": "library_function", "as": "g_clip", "manifest": "build/compiled-data/graphics.library.json", "external_id": 25},
+  {"op": "library_function", "as": "g_limit", "manifest": "build/compiled-data/graphics.library.json", "external_id": 46},
+  {"op": "library_function", "as": "g_load_png", "manifest": "build/compiled-data/graphics.library.json", "external_id": 16},
+  {"op": "library_function", "as": "g_image_width", "manifest": "build/compiled-data/graphics.library.json", "external_id": 17},
+  {"op": "library_function", "as": "g_image_height", "manifest": "build/compiled-data/graphics.library.json", "external_id": 18},
+  {"op": "library_function", "as": "g_draw_image", "manifest": "build/compiled-data/graphics.library.json", "external_id": 19},
+  {"op": "library_function", "as": "g_free_image", "manifest": "build/compiled-data/graphics.library.json", "external_id": 20},
   {"op": "library_function", "as": "g_copy", "manifest": "build/compiled-data/graphics.library.json", "external_id": 26},
   {"op": "library_function", "as": "g_paste", "manifest": "build/compiled-data/graphics.library.json", "external_id": 27},
   {"op": "library_function", "as": "g_wrap", "manifest": "build/compiled-data/graphics.library.json", "external_id": 28},
@@ -200,9 +206,58 @@
   {"op": "function", "as": "put_grow", "result_type": 1, "intention": "Store the directions a widget grows in.", "result_intention": "0.", "arguments": [{"as": "pg_u", "type": "ui", "intention": "User interface."}, {"as": "pg_i", "type": 1, "intention": "Widget."}, {"as": "pg_v", "type": 1, "intention": "Bits."}], "body": [
    {"op": "aggregate_set", "as": "pg_w", "value": {"call": "record", "args": [{"arg": "pg_u"}, {"arg": "pg_i"}]}, "index": "w_grow", "field": {"arg": "pg_v"}},
    {"op": "return", "value": {"call": "save", "args": [{"arg": "pg_u"}, {"arg": "pg_i"}, "pg_w"]}}]},
+  {"op": "function", "as": "is_box", "result_type": 1, "intention": "Tell whether a widget holds other widgets: window, column, row, grid, group box or scroll area.", "result_intention": "0 or 1.", "arguments": [{"as": "bx_u", "type": "ui", "intention": "User interface."}, {"as": "bx_i", "type": 1, "intention": "Widget."}], "body": [
+   {"op": "local", "as": "bx_k", "type": 1, "initial": {"call": "kind", "args": [{"arg": "bx_u"}, {"arg": "bx_i"}]}, "intention": "Kind."},
+   {"op": "return", "value": {"or": [{"less_equal": [{"var": "bx_k"}, {"int": 3}]}, {"or": [{"equal": [{"var": "bx_k"}, {"int": 21}]}, {"equal": [{"var": "bx_k"}, {"int": 22}]}]}]}}]},
+  {"op": "function", "as": "bound", "result_type": 1, "intention": "Limit drawing to the views of the scroll areas that hold a widget.", "result_intention": "0 when nothing of it can show.", "arguments": [{"as": "bn_u", "type": "ui", "intention": "User interface."}, {"as": "bn_i", "type": 1, "intention": "Widget."}], "body": [
+   {"op": "local", "as": "bn_left", "type": 1, "initial": {"int": 0}, "intention": "Left."},
+   {"op": "local", "as": "bn_top", "type": 1, "initial": {"int": 0}, "intention": "Top."},
+   {"op": "local", "as": "bn_right", "type": 1, "initial": {"int": 100000}, "intention": "Right."},
+   {"op": "local", "as": "bn_bottom", "type": 1, "initial": {"int": 100000}, "intention": "Bottom."},
+   {"op": "local", "as": "bn_held", "type": 1, "initial": {"int": 0}, "intention": "Inside a scroll area."},
+   {"op": "local", "as": "bn_e", "type": 1, "initial": {"int": 0}, "intention": "An edge."},
+   {"op": "local", "as": "bn_p", "type": 1, "initial": {"call": "parent_of", "args": [{"arg": "bn_u"}, {"arg": "bn_i"}]}, "intention": "Container."},
+   {"op": "while", "condition": {"greater": [{"var": "bn_p"}, {"int": 0}]}, "body": [
+     {"op": "if", "condition": {"equal": [{"call": "kind", "args": [{"arg": "bn_u"}, {"var": "bn_p"}]}, {"int": 22}]}, "then": [
+       {"op": "assign", "variable": "bn_held", "value": {"int": 1}},
+       {"op": "assign", "variable": "bn_e", "value": {"call": "get_x", "args": [{"arg": "bn_u"}, {"var": "bn_p"}]}},
+       {"op": "if", "condition": {"greater": [{"var": "bn_e"}, {"var": "bn_left"}]}, "then": [{"op": "assign", "variable": "bn_left", "value": {"var": "bn_e"}}]},
+       {"op": "assign", "variable": "bn_e", "value": {"add": [{"var": "bn_e"}, {"call": "get_w", "args": [{"arg": "bn_u"}, {"var": "bn_p"}]}]}},
+       {"op": "if", "condition": {"less": [{"var": "bn_e"}, {"var": "bn_right"}]}, "then": [{"op": "assign", "variable": "bn_right", "value": {"var": "bn_e"}}]},
+       {"op": "assign", "variable": "bn_e", "value": {"call": "get_y", "args": [{"arg": "bn_u"}, {"var": "bn_p"}]}},
+       {"op": "if", "condition": {"greater": [{"var": "bn_e"}, {"var": "bn_top"}]}, "then": [{"op": "assign", "variable": "bn_top", "value": {"var": "bn_e"}}]},
+       {"op": "assign", "variable": "bn_e", "value": {"add": [{"var": "bn_e"}, {"call": "get_h", "args": [{"arg": "bn_u"}, {"var": "bn_p"}]}]}},
+       {"op": "if", "condition": {"less": [{"var": "bn_e"}, {"var": "bn_bottom"}]}, "then": [{"op": "assign", "variable": "bn_bottom", "value": {"var": "bn_e"}}]}]},
+     {"op": "assign", "variable": "bn_p", "value": {"call": "parent_of", "args": [{"arg": "bn_u"}, {"var": "bn_p"}]}}]},
+   {"op": "if", "condition": {"equal": [{"var": "bn_held"}, {"int": 0}]}, "then": [
+     {"op": "local", "as": "bn_free", "type": 1, "initial": {"call": "g_limit", "args": [{"call": "win", "args": [{"arg": "bn_u"}]}, {"int": 0}, {"int": 0}, {"int": -1}, {"int": 0}]}, "intention": "No limit."},
+     {"op": "return", "value": {"int": 1}}]},
+   {"op": "if", "condition": {"or": [{"less_equal": [{"var": "bn_right"}, {"var": "bn_left"}]}, {"less_equal": [{"var": "bn_bottom"}, {"var": "bn_top"}]}]}, "then": [{"op": "return", "value": {"int": 0}}]},
+   {"op": "local", "as": "bn_set", "type": 1, "initial": {"call": "g_limit", "args": [{"call": "win", "args": [{"arg": "bn_u"}]}, {"var": "bn_left"}, {"var": "bn_top"}, {"subtract": [{"var": "bn_right"}, {"var": "bn_left"}]}, {"subtract": [{"var": "bn_bottom"}, {"var": "bn_top"}]}]}, "intention": "Limited."},
+   {"op": "return", "value": {"int": 1}}]},
+  {"op": "function", "as": "seen", "result_type": 1, "intention": "Tell whether a point of a widget is inside the views of its scroll areas.", "result_intention": "0 or 1.", "arguments": [{"as": "vis_u", "type": "ui", "intention": "User interface."}, {"as": "vis_i", "type": 1, "intention": "Widget."}, {"as": "vis_x", "type": 1, "intention": "Column."}, {"as": "vis_y", "type": 1, "intention": "Line."}], "body": [
+   {"op": "local", "as": "vis_p", "type": 1, "initial": {"call": "parent_of", "args": [{"arg": "vis_u"}, {"arg": "vis_i"}]}, "intention": "Container."},
+   {"op": "while", "condition": {"greater": [{"var": "vis_p"}, {"int": 0}]}, "body": [
+     {"op": "if", "condition": {"equal": [{"call": "kind", "args": [{"arg": "vis_u"}, {"var": "vis_p"}]}, {"int": 22}]}, "then": [
+       {"op": "local", "as": "vis_left", "type": 1, "initial": {"subtract": [{"arg": "vis_x"}, {"call": "get_x", "args": [{"arg": "vis_u"}, {"var": "vis_p"}]}]}, "intention": "Inside, sideways."},
+       {"op": "local", "as": "vis_top", "type": 1, "initial": {"subtract": [{"arg": "vis_y"}, {"call": "get_y", "args": [{"arg": "vis_u"}, {"var": "vis_p"}]}]}, "intention": "Inside, downwards."},
+       {"op": "if", "condition": {"or": [{"or": [{"less": [{"var": "vis_left"}, {"int": 0}]}, {"greater_equal": [{"var": "vis_left"}, {"call": "get_w", "args": [{"arg": "vis_u"}, {"var": "vis_p"}]}]}]}, {"or": [{"less": [{"var": "vis_top"}, {"int": 0}]}, {"greater_equal": [{"var": "vis_top"}, {"call": "get_h", "args": [{"arg": "vis_u"}, {"var": "vis_p"}]}]}]}]}, "then": [{"op": "return", "value": {"int": 0}}]}]},
+     {"op": "assign", "variable": "vis_p", "value": {"call": "parent_of", "args": [{"arg": "vis_u"}, {"var": "vis_p"}]}}]},
+   {"op": "return", "value": {"int": 1}}]},
+  {"op": "function", "as": "into_view", "result_type": 1, "intention": "Scroll the scroll areas that hold a widget so that it shows.", "result_intention": "0.", "arguments": [{"as": "iv_u", "type": "ui", "intention": "User interface."}, {"as": "iv_i", "type": 1, "intention": "Widget."}], "body": [
+   {"op": "local", "as": "iv_p", "type": 1, "initial": {"call": "parent_of", "args": [{"arg": "iv_u"}, {"arg": "iv_i"}]}, "intention": "Container."},
+   {"op": "while", "condition": {"greater": [{"var": "iv_p"}, {"int": 0}]}, "body": [
+     {"op": "if", "condition": {"equal": [{"call": "kind", "args": [{"arg": "iv_u"}, {"var": "iv_p"}]}, {"int": 22}]}, "then": [
+       {"op": "local", "as": "iv_above", "type": 1, "initial": {"subtract": [{"call": "get_y", "args": [{"arg": "iv_u"}, {"arg": "iv_i"}]}, {"call": "get_y", "args": [{"arg": "iv_u"}, {"var": "iv_p"}]}]}, "intention": "Top, within the view."},
+       {"op": "local", "as": "iv_move", "type": 1, "initial": {"subtract": [{"add": [{"var": "iv_above"}, {"call": "get_h", "args": [{"arg": "iv_u"}, {"arg": "iv_i"}]}]}, {"call": "get_h", "args": [{"arg": "iv_u"}, {"var": "iv_p"}]}]}, "intention": "Lines below the view."},
+       {"op": "if", "condition": {"less": [{"var": "iv_move"}, {"int": 0}]}, "then": [{"op": "assign", "variable": "iv_move", "value": {"int": 0}}]},
+       {"op": "if", "condition": {"less": [{"var": "iv_above"}, {"var": "iv_move"}]}, "then": [{"op": "assign", "variable": "iv_move", "value": {"var": "iv_above"}}]},
+       {"op": "local", "as": "iv_set", "type": 1, "initial": {"call": "put_scroll", "args": [{"arg": "iv_u"}, {"var": "iv_p"}, {"add": [{"call": "get_scroll", "args": [{"arg": "iv_u"}, {"var": "iv_p"}]}, {"var": "iv_move"}]}]}, "intention": "Moved; layout keeps it within the content."}]},
+     {"op": "assign", "variable": "iv_p", "value": {"call": "parent_of", "args": [{"arg": "iv_u"}, {"var": "iv_p"}]}}]},
+   {"op": "return", "value": {"int": 0}}]},
   {"op": "function", "as": "add", "result_type": 1, "intention": "Add a widget to a container.", "result_intention": "The new widget.", "arguments": [
     {"as": "ad_u", "type": "ui", "intention": "User interface."}, {"as": "ad_parent", "type": 1, "intention": "Container."}, {"as": "ad_kind", "type": 1, "intention": "Kind."}, {"as": "ad_text", "type": 5, "intention": "Caption."}, {"as": "ad_value", "type": 1, "intention": "Initial value."}, {"as": "ad_stretch", "type": 1, "intention": "Stretch."}, {"as": "ad_action", "type": "action", "intention": "Callback."}], "body": [
-   {"op": "require", "condition": {"less_equal": [{"call": "kind", "args": [{"arg": "ad_u"}, {"arg": "ad_parent"}]}, {"int": 3}]}, "exception": 16},
+   {"op": "require", "condition": {"call": "is_box", "args": [{"arg": "ad_u"}, {"arg": "ad_parent"}]}, "exception": 16},
    {"op": "list", "as": "ad_items", "do": "new", "type": "words", "args": []},
    {"op": "list", "as": "ad_nodes", "do": "new", "type": "words", "args": []},
    {"op": "list", "as": "ad_opens", "do": "new", "type": "numbers", "args": []},
@@ -261,6 +316,8 @@
      {"op": "list", "do": "release", "type": "numbers", "args": ["cl_open_list"]},
      {"op": "aggregate_get", "as": "cl_map_list", "value": {"call": "record", "args": [{"arg": "cl_u"}, {"var": "cl_i"}]}, "index": "w_map"},
      {"op": "list", "do": "release", "type": "numbers", "args": ["cl_map_list"]},
+     {"op": "if", "condition": {"and": [{"equal": [{"call": "kind", "args": [{"arg": "cl_u"}, {"var": "cl_i"}]}, {"int": 23}]}, {"greater": [{"call": "get_value", "args": [{"arg": "cl_u"}, {"var": "cl_i"}]}, {"int": 0}]}]}, "then": [
+       {"op": "local", "as": "cl_free", "type": 1, "initial": {"call": "g_free_image", "args": [{"call": "get_value", "args": [{"arg": "cl_u"}, {"var": "cl_i"}]}]}, "intention": "Image released."}]},
      {"op": "assign", "variable": "cl_i", "value": {"add": [{"var": "cl_i"}, {"int": 1}]}}]},
    {"op": "aggregate_get", "as": "cl_widgets", "value": {"arg": "cl_u"}, "index": "u_widgets"},
    {"op": "list", "do": "release", "type": "widgets", "args": ["cl_widgets"]},
@@ -275,6 +332,20 @@
   {"op": "function", "as": "grid", "result_type": 1, "intention": "Add a container that places its widgets in columns, filling rows in order.", "result_intention": "The grid.", "arguments": [{"as": "gr_u", "type": "ui", "intention": "User interface."}, {"as": "gr_parent", "type": 1, "intention": "Container; 0 is the window."}, {"as": "gr_columns", "type": 1, "intention": "Number of columns, at least 1."}], "body": [
    {"op": "require", "condition": {"greater": [{"arg": "gr_columns"}, {"int": 0}]}, "exception": 16},
    {"op": "return", "value": {"call": "add", "args": [{"arg": "gr_u"}, {"arg": "gr_parent"}, {"int": 3}, {"text": ""}, {"arg": "gr_columns"}, {"int": 0}, "no_action"]}}]},
+  {"op": "function", "as": "group", "result_type": 1, "intention": "Add a framed container with a title that stacks its widgets from top to bottom.", "result_intention": "The group box.", "arguments": [{"as": "grp_u", "type": "ui", "intention": "User interface."}, {"as": "grp_parent", "type": 1, "intention": "Container; 0 is the window."}, {"as": "grp_title", "type": 5, "intention": "Title."}], "body": [
+   {"op": "return", "value": {"call": "add", "args": [{"arg": "grp_u"}, {"arg": "grp_parent"}, {"int": 21}, {"arg": "grp_title"}, {"int": 0}, {"int": 0}, "no_action"]}}]},
+  {"op": "function", "as": "scroll_area", "result_type": 1, "intention": "Add a container that stacks its widgets and scrolls them when they do not fit.", "result_intention": "The scroll area.", "arguments": [{"as": "sa_u", "type": "ui", "intention": "User interface."}, {"as": "sa_parent", "type": 1, "intention": "Container; 0 is the window."}], "body": [
+   {"op": "return", "value": {"call": "add", "args": [{"arg": "sa_u"}, {"arg": "sa_parent"}, {"int": 22}, {"text": ""}, {"int": 0}, {"int": 0}, "no_action"]}}]},
+  {"op": "function", "as": "set_image", "result_type": 1, "intention": "Show another PNG file in an image widget.", "result_intention": "0.", "arguments": [{"as": "simg_u", "type": "ui", "intention": "User interface."}, {"as": "simg_i", "type": 1, "intention": "Image widget."}, {"as": "simg_path", "type": 5, "intention": "PNG file."}], "body": [
+   {"op": "require", "condition": {"equal": [{"call": "kind", "args": [{"arg": "simg_u"}, {"arg": "simg_i"}]}, {"int": 23}]}, "exception": 16},
+   {"op": "local", "as": "simg_new", "type": 1, "initial": {"call": "g_load_png", "args": [{"call": "win", "args": [{"arg": "simg_u"}]}, {"arg": "simg_path"}]}, "intention": "Read; a bad file raises and keeps the old image."},
+   {"op": "if", "condition": {"greater": [{"call": "get_value", "args": [{"arg": "simg_u"}, {"arg": "simg_i"}]}, {"int": 0}]}, "then": [
+     {"op": "local", "as": "simg_free", "type": 1, "initial": {"call": "g_free_image", "args": [{"call": "get_value", "args": [{"arg": "simg_u"}, {"arg": "simg_i"}]}]}, "intention": "Old one released."}]},
+   {"op": "return", "value": {"call": "put_value", "args": [{"arg": "simg_u"}, {"arg": "simg_i"}, {"var": "simg_new"}]}}]},
+  {"op": "function", "as": "image", "result_type": 1, "intention": "Add a picture from a PNG file, scaled to its room without distortion.", "result_intention": "The image widget.", "arguments": [{"as": "im_u", "type": "ui", "intention": "User interface."}, {"as": "im_parent", "type": 1, "intention": "Container."}, {"as": "im_path", "type": 5, "intention": "PNG file."}], "body": [
+   {"op": "local", "as": "im_id", "type": 1, "initial": {"call": "add", "args": [{"arg": "im_u"}, {"arg": "im_parent"}, {"int": 23}, {"text": ""}, {"int": 0}, {"int": 0}, "no_action"]}, "intention": "New."},
+   {"op": "local", "as": "im_z", "type": 1, "initial": {"call": "set_image", "args": [{"arg": "im_u"}, {"var": "im_id"}, {"arg": "im_path"}]}, "intention": "Shown."},
+   {"op": "return", "value": {"var": "im_id"}}]},
   {"op": "function", "as": "label", "result_type": 1, "intention": "Add a line of text.", "result_intention": "The label.", "arguments": [{"as": "la_u", "type": "ui", "intention": "User interface."}, {"as": "la_parent", "type": 1, "intention": "Container."}, {"as": "la_text", "type": 5, "intention": "Text."}], "body": [
    {"op": "return", "value": {"call": "add", "args": [{"arg": "la_u"}, {"arg": "la_parent"}, {"int": 4}, {"arg": "la_text"}, {"int": 0}, {"int": 0}, "no_action"]}}]},
   {"op": "function", "as": "button", "result_type": 1, "intention": "Add a button; a click, Return or Space runs its action.", "result_intention": "The button.", "arguments": [{"as": "bu_u", "type": "ui", "intention": "User interface."}, {"as": "bu_parent", "type": 1, "intention": "Container."}, {"as": "bu_text", "type": 5, "intention": "Caption."}, {"as": "bu_action", "type": "action", "intention": "Called on activation."}], "body": [
@@ -1288,7 +1359,7 @@
      {"op": "if", "condition": {"greater": [{"var": "me_t"}, {"int": 8}]}, "then": [{"op": "assign", "variable": "me_t", "value": {"int": 8}}]},
      {"op": "if", "condition": {"less": [{"var": "me_t"}, {"int": 1}]}, "then": [{"op": "assign", "variable": "me_t", "value": {"int": 1}}]},
      {"op": "assign", "variable": "me_ht", "value": {"add": [{"add": [{"multiply": [{"var": "me_t"}, {"add": [{"var": "me_lh"}, {"int": 4}]}]}, {"int": 8}]}, {"call": "head_height", "args": [{"arg": "me_u"}, {"arg": "me_i"}]}]}}]},
-   {"op": "if", "condition": {"less_equal": [{"var": "me_k"}, {"int": 3}]}, "then": [
+   {"op": "if", "condition": {"call": "is_box", "args": [{"arg": "me_u"}, {"arg": "me_i"}]}, "then": [
      {"op": "local", "as": "me_kids", "type": "numbers", "initial": {"call": "kids_of", "args": [{"arg": "me_u"}, {"arg": "me_i"}]}, "intention": "Widgets."},
      {"op": "local", "as": "me_count", "type": 1, "initial": {"list": "numbers", "do": "length", "args": [{"var": "me_kids"}]}, "intention": "How many."},
      {"op": "local", "as": "me_cols", "type": 1, "initial": {"call": "columns_of", "args": [{"arg": "me_u"}, {"arg": "me_i"}, {"var": "me_count"}]}, "intention": "Columns."},
@@ -1304,6 +1375,27 @@
      {"op": "list", "do": "release", "type": "numbers", "args": [{"var": "me_kids"}]},
      {"op": "list", "do": "release", "type": "numbers", "args": [{"var": "me_cw"}]},
      {"op": "list", "do": "release", "type": "numbers", "args": [{"var": "me_rh"}]}]},
+   {"op": "if", "condition": {"equal": [{"var": "me_k"}, {"int": 21}]}, "then": [
+     {"op": "assign", "variable": "me_wd", "value": {"add": [{"var": "me_wd"}, {"int": 16}]}},
+     {"op": "assign", "variable": "me_t", "value": {"add": [{"var": "me_tw"}, {"int": 32}]}},
+     {"op": "if", "condition": {"greater": [{"var": "me_t"}, {"var": "me_wd"}]}, "then": [{"op": "assign", "variable": "me_wd", "value": {"var": "me_t"}}]},
+     {"op": "assign", "variable": "me_ht", "value": {"add": [{"var": "me_ht"}, {"add": [{"var": "me_lh"}, {"int": 22}]}]}}]},
+   {"op": "if", "condition": {"equal": [{"var": "me_k"}, {"int": 22}]}, "then": [
+     {"op": "assign", "variable": "me_t", "value": {"add": [{"var": "me_ht"}, {"int": 6}]}},
+     {"op": "local", "as": "me_tall", "type": 1, "initial": {"call": "put_value", "args": [{"arg": "me_u"}, {"arg": "me_i"}, {"var": "me_t"}]}, "intention": "Height of the content."},
+     {"op": "assign", "variable": "me_wd", "value": {"add": [{"var": "me_wd"}, {"int": 18}]}},
+     {"op": "assign", "variable": "me_ht", "value": {"var": "me_t"}},
+     {"op": "if", "condition": {"greater": [{"var": "me_ht"}, {"int": 160}]}, "then": [{"op": "assign", "variable": "me_ht", "value": {"int": 160}}]},
+     {"op": "assign", "variable": "me_grow", "value": {"int": 3}}]},
+   {"op": "if", "condition": {"and": [{"equal": [{"var": "me_k"}, {"int": 23}]}, {"greater": [{"call": "get_value", "args": [{"arg": "me_u"}, {"arg": "me_i"}]}, {"int": 0}]}]}, "then": [
+     {"op": "assign", "variable": "me_wd", "value": {"call": "g_image_width", "args": [{"call": "get_value", "args": [{"arg": "me_u"}, {"arg": "me_i"}]}]}},
+     {"op": "assign", "variable": "me_ht", "value": {"call": "g_image_height", "args": [{"call": "get_value", "args": [{"arg": "me_u"}, {"arg": "me_i"}]}]}},
+     {"op": "if", "condition": {"greater": [{"var": "me_wd"}, {"int": 320}]}, "then": [
+       {"op": "assign", "variable": "me_ht", "value": {"divide": [{"multiply": [{"var": "me_ht"}, {"int": 320}]}, {"var": "me_wd"}]}},
+       {"op": "assign", "variable": "me_wd", "value": {"int": 320}}]},
+     {"op": "if", "condition": {"greater": [{"var": "me_ht"}, {"int": 320}]}, "then": [
+       {"op": "assign", "variable": "me_wd", "value": {"divide": [{"multiply": [{"var": "me_wd"}, {"int": 320}]}, {"var": "me_ht"}]}},
+       {"op": "assign", "variable": "me_ht", "value": {"int": 320}}]}]},
    {"op": "if", "condition": {"and": [{"greater": [{"arg": "me_i"}, {"int": 0}]}, {"less": [{"add": [{"arg": "me_i"}, {"int": 1}]}, {"call": "count", "args": [{"arg": "me_u"}]}]}]}, "then": [
      {"op": "local", "as": "me_bar", "type": 1, "initial": {"add": [{"arg": "me_i"}, {"int": 1}]}, "intention": "A divider after a first pane."},
      {"op": "if", "condition": {"equal": [{"call": "kind", "args": [{"arg": "me_u"}, {"var": "me_bar"}]}, {"int": 20}]}, "then": [
@@ -1330,11 +1422,28 @@
    {"op": "if", "condition": {"equal": [{"call": "parent_of", "args": [{"arg": "pl_u"}, {"arg": "pl_i"}]}, {"int": -2}]}, "then": [
      {"op": "assign", "variable": "pl_pad", "value": {"int": 12}},
      {"op": "assign", "variable": "pl_head", "value": {"int": 32}}]},
+   {"op": "if", "condition": {"equal": [{"call": "kind", "args": [{"arg": "pl_u"}, {"arg": "pl_i"}]}, {"int": 21}]}, "then": [
+     {"op": "assign", "variable": "pl_pad", "value": {"int": 8}},
+     {"op": "assign", "variable": "pl_head", "value": {"add": [{"call": "g_line_height", "args": [{"int": 16}]}, {"int": 6}]}}]},
+   {"op": "local", "as": "pl_scroll", "type": 1, "initial": {"int": 0}, "intention": "Lines scrolled."},
+   {"op": "local", "as": "pl_tall", "type": 1, "initial": {"int": 0}, "intention": "Height of scrolled content, 0 otherwise."},
+   {"op": "local", "as": "pl_bar", "type": 1, "initial": {"int": 0}, "intention": "Room for a scroll bar."},
+   {"op": "if", "condition": {"equal": [{"call": "kind", "args": [{"arg": "pl_u"}, {"arg": "pl_i"}]}, {"int": 22}]}, "then": [
+     {"op": "assign", "variable": "pl_pad", "value": {"int": 3}},
+     {"op": "assign", "variable": "pl_bar", "value": {"int": 12}},
+     {"op": "assign", "variable": "pl_tall", "value": {"call": "get_value", "args": [{"arg": "pl_u"}, {"arg": "pl_i"}]}},
+     {"op": "assign", "variable": "pl_scroll", "value": {"call": "get_scroll", "args": [{"arg": "pl_u"}, {"arg": "pl_i"}]}},
+     {"op": "local", "as": "pl_most", "type": 1, "initial": {"subtract": [{"var": "pl_tall"}, {"call": "get_h", "args": [{"arg": "pl_u"}, {"arg": "pl_i"}]}]}, "intention": "Last position."},
+     {"op": "if", "condition": {"greater": [{"var": "pl_scroll"}, {"var": "pl_most"}]}, "then": [{"op": "assign", "variable": "pl_scroll", "value": {"var": "pl_most"}}]},
+     {"op": "if", "condition": {"less": [{"var": "pl_scroll"}, {"int": 0}]}, "then": [{"op": "assign", "variable": "pl_scroll", "value": {"int": 0}}]},
+     {"op": "local", "as": "pl_kept", "type": 1, "initial": {"call": "put_scroll", "args": [{"arg": "pl_u"}, {"arg": "pl_i"}, {"var": "pl_scroll"}]}, "intention": "Within the content."}]},
    {"op": "local", "as": "pl_ix", "type": 1, "initial": {"add": [{"call": "get_x", "args": [{"arg": "pl_u"}, {"arg": "pl_i"}]}, {"var": "pl_pad"}]}, "intention": "Inner left."},
-   {"op": "local", "as": "pl_iy", "type": 1, "initial": {"add": [{"add": [{"call": "get_y", "args": [{"arg": "pl_u"}, {"arg": "pl_i"}]}, {"var": "pl_pad"}]}, {"var": "pl_head"}]}, "intention": "Inner top."},
-   {"op": "local", "as": "pl_iw", "type": 1, "initial": {"subtract": [{"call": "get_w", "args": [{"arg": "pl_u"}, {"arg": "pl_i"}]}, {"multiply": [{"var": "pl_pad"}, {"int": 2}]}]}, "intention": "Inner width."},
+   {"op": "local", "as": "pl_iy", "type": 1, "initial": {"subtract": [{"add": [{"add": [{"call": "get_y", "args": [{"arg": "pl_u"}, {"arg": "pl_i"}]}, {"var": "pl_pad"}]}, {"var": "pl_head"}]}, {"var": "pl_scroll"}]}, "intention": "Inner top."},
+   {"op": "local", "as": "pl_iw", "type": 1, "initial": {"subtract": [{"subtract": [{"call": "get_w", "args": [{"arg": "pl_u"}, {"arg": "pl_i"}]}, {"multiply": [{"var": "pl_pad"}, {"int": 2}]}]}, {"var": "pl_bar"}]}, "intention": "Inner width."},
    {"op": "local", "as": "pl_ih", "type": 1, "initial": {"subtract": [{"subtract": [{"call": "get_h", "args": [{"arg": "pl_u"}, {"arg": "pl_i"}]}, {"multiply": [{"var": "pl_pad"}, {"int": 2}]}]}, {"var": "pl_head"}]}, "intention": "Inner height."},
-   {"op": "if", "condition": {"and": [{"less_equal": [{"call": "kind", "args": [{"arg": "pl_u"}, {"arg": "pl_i"}]}, {"int": 1}]}, {"greater": [{"var": "pl_count"}, {"int": 0}]}]}, "then": [
+   {"op": "if", "condition": {"greater": [{"subtract": [{"var": "pl_tall"}, {"multiply": [{"var": "pl_pad"}, {"int": 2}]}]}, {"var": "pl_ih"}]}, "then": [
+     {"op": "assign", "variable": "pl_ih", "value": {"subtract": [{"var": "pl_tall"}, {"multiply": [{"var": "pl_pad"}, {"int": 2}]}]}}]},
+   {"op": "if", "condition": {"and": [{"or": [{"less_equal": [{"call": "kind", "args": [{"arg": "pl_u"}, {"arg": "pl_i"}]}, {"int": 1}]}, {"greater_equal": [{"call": "kind", "args": [{"arg": "pl_u"}, {"arg": "pl_i"}]}, {"int": 21}]}]}, {"greater": [{"var": "pl_count"}, {"int": 0}]}]}, "then": [
      {"op": "list", "do": "set", "type": "numbers", "args": [{"var": "pl_cw"}, {"int": 0}, {"var": "pl_iw"}]}]},
    {"op": "local", "as": "pl_z", "type": 1, "initial": {"call": "spread", "args": [{"var": "pl_cw"}, {"var": "pl_cf"}, {"var": "pl_iw"}]}, "intention": "Widths."},
    {"op": "assign", "variable": "pl_z", "value": {"call": "spread", "args": [{"var": "pl_rh"}, {"var": "pl_rf"}, {"var": "pl_ih"}]}},
@@ -1385,7 +1494,7 @@
    {"op": "while", "condition": {"less": [{"var": "ly_i"}, {"call": "count", "args": [{"arg": "ly_u"}]}]}, "body": [
      {"op": "if", "condition": {"equal": [{"call": "parent_of", "args": [{"arg": "ly_u"}, {"var": "ly_i"}]}, {"int": -2}]}, "then": [
        {"op": "assign", "variable": "ly_z", "value": {"call": "center_dialog", "args": [{"arg": "ly_u"}, {"var": "ly_i"}]}}]},
-     {"op": "if", "condition": {"and": [{"less_equal": [{"call": "kind", "args": [{"arg": "ly_u"}, {"var": "ly_i"}]}, {"int": 3}]}, {"call": "shown", "args": [{"arg": "ly_u"}, {"var": "ly_i"}]}]}, "then": [
+     {"op": "if", "condition": {"and": [{"call": "is_box", "args": [{"arg": "ly_u"}, {"var": "ly_i"}]}, {"call": "shown", "args": [{"arg": "ly_u"}, {"var": "ly_i"}]}]}, "then": [
        {"op": "assign", "variable": "ly_z", "value": {"call": "place", "args": [{"arg": "ly_u"}, {"var": "ly_i"}]}}]},
      {"op": "assign", "variable": "ly_i", "value": {"add": [{"var": "ly_i"}, {"int": 1}]}}]},
    {"op": "return", "value": {"int": 0}}]},
@@ -1613,6 +1722,7 @@
    {"op": "if", "condition": {"less": [{"var": "arw_n"}, {"int": 1}]}, "then": [{"op": "return", "value": {"int": 1}}]},
    {"op": "return", "value": {"var": "arw_n"}}]},
   {"op": "function", "as": "scroll_total", "result_type": 1, "intention": "Rows of a list box or shown lines of a text area.", "result_intention": "Number.", "arguments": [{"as": "tot_u", "type": "ui", "intention": "User interface."}, {"as": "tot_i", "type": 1, "intention": "Widget."}], "body": [
+   {"op": "if", "condition": {"equal": [{"call": "kind", "args": [{"arg": "tot_u"}, {"arg": "tot_i"}]}, {"int": 22}]}, "then": [{"op": "return", "value": {"call": "get_value", "args": [{"arg": "tot_u"}, {"arg": "tot_i"}]}}]},
    {"op": "if", "condition": {"equal": [{"call": "kind", "args": [{"arg": "tot_u"}, {"arg": "tot_i"}]}, {"int": 11}]}, "then": [
      {"op": "local", "as": "tot_starts", "type": "numbers", "initial": {"call": "line_starts", "args": [{"arg": "tot_u"}, {"arg": "tot_i"}]}, "intention": "Lines."},
      {"op": "local", "as": "tot_n", "type": 1, "initial": {"list": "numbers", "do": "length", "args": [{"var": "tot_starts"}]}, "intention": "How many."},
@@ -1620,6 +1730,7 @@
      {"op": "return", "value": {"var": "tot_n"}}]},
    {"op": "return", "value": {"call": "item_count", "args": [{"arg": "tot_u"}, {"arg": "tot_i"}]}}]},
   {"op": "function", "as": "scroll_shown", "result_type": 1, "intention": "Rows or lines that fit.", "result_intention": "At least 1.", "arguments": [{"as": "shw2_u", "type": "ui", "intention": "User interface."}, {"as": "shw2_i", "type": 1, "intention": "Widget."}], "body": [
+   {"op": "if", "condition": {"equal": [{"call": "kind", "args": [{"arg": "shw2_u"}, {"arg": "shw2_i"}]}, {"int": 22}]}, "then": [{"op": "return", "value": {"call": "get_h", "args": [{"arg": "shw2_u"}, {"arg": "shw2_i"}]}}]},
    {"op": "if", "condition": {"equal": [{"call": "kind", "args": [{"arg": "shw2_u"}, {"arg": "shw2_i"}]}, {"int": 11}]}, "then": [
      {"op": "return", "value": {"call": "area_rows", "args": [{"arg": "shw2_u"}, {"arg": "shw2_i"}]}}]},
    {"op": "return", "value": {"call": "rows_shown", "args": [{"arg": "shw2_u"}, {"arg": "shw2_i"}]}}]},
@@ -1849,6 +1960,25 @@
    {"op": "local", "as": "dw_color", "type": 1, "initial": {"int": 0}, "intention": "Row color."},
    {"op": "if", "condition": {"equal": [{"call": "is_enabled", "args": [{"arg": "dw_u"}, {"arg": "dw_i"}]}, {"int": 0}]}, "then": [
      {"op": "assign", "variable": "dw_ink", "value": {"call": "tint", "args": [{"arg": "dw_u"}, {"int": 4}]}}]},
+   {"op": "if", "condition": {"equal": [{"var": "dw_k"}, {"int": 21}]}, "then": [
+     {"op": "assign", "variable": "dw_t", "value": {"add": [{"var": "dw_y"}, {"divide": [{"var": "dw_lh"}, {"int": 2}]}]}},
+     {"op": "assign", "variable": "dw_s", "value": {"subtract": [{"var": "dw_ht"}, {"divide": [{"var": "dw_lh"}, {"int": 2}]}]}},
+     {"op": "assign", "variable": "dw_z", "value": {"call": "g_round", "args": [{"var": "dw_w"}, {"var": "dw_x"}, {"var": "dw_t"}, {"var": "dw_wd"}, {"var": "dw_s"}, {"int": 8}, {"call": "tint", "args": [{"arg": "dw_u"}, {"int": 2}]}]}},
+     {"op": "assign", "variable": "dw_z", "value": {"call": "g_round", "args": [{"var": "dw_w"}, {"add": [{"var": "dw_x"}, {"int": 1}]}, {"add": [{"var": "dw_t"}, {"int": 1}]}, {"subtract": [{"var": "dw_wd"}, {"int": 2}]}, {"subtract": [{"var": "dw_s"}, {"int": 2}]}, {"int": 7}, {"call": "tint", "args": [{"arg": "dw_u"}, {"int": 0}]}]}},
+     {"op": "assign", "variable": "dw_z", "value": {"call": "g_fill", "args": [{"var": "dw_w"}, {"add": [{"var": "dw_x"}, {"int": 10}]}, {"var": "dw_y"}, {"add": [{"call": "g_text_width", "args": [{"var": "dw_text"}, {"int": 16}]}, {"int": 12}]}, {"var": "dw_lh"}, {"call": "tint", "args": [{"arg": "dw_u"}, {"int": 0}]}]}},
+     {"op": "return", "value": {"call": "g_text", "args": [{"var": "dw_w"}, {"add": [{"var": "dw_x"}, {"int": 16}]}, {"var": "dw_y"}, {"var": "dw_text"}, {"var": "dw_ink"}, {"int": 16}]}}]},
+   {"op": "if", "condition": {"equal": [{"var": "dw_k"}, {"int": 22}]}, "then": [
+     {"op": "return", "value": {"call": "draw_bar", "args": [{"arg": "dw_u"}, {"subtract": [{"add": [{"var": "dw_x"}, {"var": "dw_wd"}]}, {"int": 8}]}, {"add": [{"var": "dw_y"}, {"int": 4}]}, {"subtract": [{"var": "dw_ht"}, {"int": 8}]}, {"call": "get_scroll", "args": [{"arg": "dw_u"}, {"arg": "dw_i"}]}, {"var": "dw_value"}, {"var": "dw_ht"}]}}]},
+   {"op": "if", "condition": {"equal": [{"var": "dw_k"}, {"int": 23}]}, "then": [
+     {"op": "if", "condition": {"less_equal": [{"var": "dw_value"}, {"int": 0}]}, "then": [{"op": "return", "value": {"int": 0}}]},
+     {"op": "local", "as": "dw_iw", "type": 1, "initial": {"call": "g_image_width", "args": [{"var": "dw_value"}]}, "intention": "Pixels of the file."},
+     {"op": "local", "as": "dw_ih", "type": 1, "initial": {"call": "g_image_height", "args": [{"var": "dw_value"}]}, "intention": "Lines of the file."},
+     {"op": "assign", "variable": "dw_t", "value": {"var": "dw_wd"}},
+     {"op": "assign", "variable": "dw_s", "value": {"divide": [{"multiply": [{"var": "dw_ih"}, {"var": "dw_wd"}]}, {"var": "dw_iw"}]}},
+     {"op": "if", "condition": {"greater": [{"var": "dw_s"}, {"var": "dw_ht"}]}, "then": [
+       {"op": "assign", "variable": "dw_s", "value": {"var": "dw_ht"}},
+       {"op": "assign", "variable": "dw_t", "value": {"divide": [{"multiply": [{"var": "dw_iw"}, {"var": "dw_ht"}]}, {"var": "dw_ih"}]}}]},
+     {"op": "return", "value": {"call": "g_draw_image", "args": [{"var": "dw_w"}, {"var": "dw_value"}, {"add": [{"var": "dw_x"}, {"divide": [{"subtract": [{"var": "dw_wd"}, {"var": "dw_t"}]}, {"int": 2}]}]}, {"add": [{"var": "dw_y"}, {"divide": [{"subtract": [{"var": "dw_ht"}, {"var": "dw_s"}]}, {"int": 2}]}]}, {"var": "dw_t"}, {"var": "dw_s"}]}}]},
    {"op": "if", "condition": {"equal": [{"var": "dw_k"}, {"int": 11}]}, "then": [
      {"op": "return", "value": {"call": "draw_area", "args": [{"arg": "dw_u"}, {"arg": "dw_i"}, {"var": "dw_ink"}]}}]},
    {"op": "if", "condition": {"equal": [{"var": "dw_k"}, {"int": 12}]}, "then": [
@@ -2006,7 +2136,7 @@
      {"op": "if", "condition": {"and": [{"not_equal": [{"bit_and": ["un_flags", {"arg": "un_bit"}]}, {"int": 0}]}, {"and": [{"equal": [{"call": "root_of", "args": [{"arg": "un_u"}, {"var": "un_i"}]}, {"call": "active_root", "args": [{"arg": "un_u"}]}]}, {"call": "shown", "args": [{"arg": "un_u"}, {"var": "un_i"}]}]}]}, "then": [
        {"op": "local", "as": "un_left", "type": 1, "initial": {"subtract": [{"arg": "un_x"}, {"call": "get_x", "args": [{"arg": "un_u"}, {"var": "un_i"}]}]}, "intention": "Inside, sideways."},
        {"op": "local", "as": "un_top", "type": 1, "initial": {"subtract": [{"arg": "un_y"}, {"call": "get_y", "args": [{"arg": "un_u"}, {"var": "un_i"}]}]}, "intention": "Inside, downwards."},
-       {"op": "if", "condition": {"and": [{"and": [{"greater_equal": [{"var": "un_left"}, {"int": 0}]}, {"less": [{"var": "un_left"}, {"call": "get_w", "args": [{"arg": "un_u"}, {"var": "un_i"}]}]}]}, {"and": [{"greater_equal": [{"var": "un_top"}, {"int": 0}]}, {"less": [{"var": "un_top"}, {"call": "get_h", "args": [{"arg": "un_u"}, {"var": "un_i"}]}]}]}]}, "then": [
+       {"op": "if", "condition": {"and": [{"and": [{"and": [{"greater_equal": [{"var": "un_left"}, {"int": 0}]}, {"less": [{"var": "un_left"}, {"call": "get_w", "args": [{"arg": "un_u"}, {"var": "un_i"}]}]}]}, {"and": [{"greater_equal": [{"var": "un_top"}, {"int": 0}]}, {"less": [{"var": "un_top"}, {"call": "get_h", "args": [{"arg": "un_u"}, {"var": "un_i"}]}]}]}]}, {"call": "seen", "args": [{"arg": "un_u"}, {"var": "un_i"}, {"arg": "un_x"}, {"arg": "un_y"}]}]}, "then": [
          {"op": "return", "value": {"var": "un_i"}}]}]},
      {"op": "assign", "variable": "un_i", "value": {"subtract": [{"var": "un_i"}, {"int": 1}]}}]},
    {"op": "aggregate_get", "as": "un_window", "value": {"call": "record", "args": [{"arg": "un_u"}, {"int": 0}]}, "index": "w_flags"},
@@ -2127,17 +2257,19 @@
    {"op": "local", "as": "dr_i", "type": 1, "initial": {"int": 1}, "intention": "Widget."},
    {"op": "assign", "variable": "dr_z", "value": {"call": "g_clear", "args": [{"call": "win", "args": [{"arg": "dr_u"}]}, {"call": "tint", "args": [{"arg": "dr_u"}, {"int": 0}]}]}},
    {"op": "while", "condition": {"less": [{"var": "dr_i"}, {"call": "count", "args": [{"arg": "dr_u"}]}]}, "body": [
-     {"op": "if", "condition": {"equal": [{"call": "root_of", "args": [{"arg": "dr_u"}, {"var": "dr_i"}]}, {"int": 0}]}, "then": [
+     {"op": "if", "condition": {"and": [{"equal": [{"call": "root_of", "args": [{"arg": "dr_u"}, {"var": "dr_i"}]}, {"int": 0}]}, {"call": "bound", "args": [{"arg": "dr_u"}, {"var": "dr_i"}]}]}, "then": [
        {"op": "assign", "variable": "dr_z", "value": {"call": "draw_widget", "args": [{"arg": "dr_u"}, {"var": "dr_i"}]}}]},
      {"op": "assign", "variable": "dr_i", "value": {"add": [{"var": "dr_i"}, {"int": 1}]}}]},
+   {"op": "assign", "variable": "dr_z", "value": {"call": "g_limit", "args": [{"call": "win", "args": [{"arg": "dr_u"}]}, {"int": 0}, {"int": 0}, {"int": -1}, {"int": 0}]}},
    {"op": "local", "as": "dr_dialog", "type": 1, "initial": {"call": "active_root", "args": [{"arg": "dr_u"}]}, "intention": "Open dialog."},
    {"op": "if", "condition": {"greater": [{"var": "dr_dialog"}, {"int": 0}]}, "then": [
      {"op": "assign", "variable": "dr_z", "value": {"call": "draw_dialog", "args": [{"arg": "dr_u"}, {"var": "dr_dialog"}]}},
      {"op": "assign", "variable": "dr_i", "value": {"int": 1}},
      {"op": "while", "condition": {"less": [{"var": "dr_i"}, {"call": "count", "args": [{"arg": "dr_u"}]}]}, "body": [
-       {"op": "if", "condition": {"and": [{"not_equal": [{"var": "dr_i"}, {"var": "dr_dialog"}]}, {"equal": [{"call": "root_of", "args": [{"arg": "dr_u"}, {"var": "dr_i"}]}, {"var": "dr_dialog"}]}]}, "then": [
+       {"op": "if", "condition": {"and": [{"and": [{"not_equal": [{"var": "dr_i"}, {"var": "dr_dialog"}]}, {"equal": [{"call": "root_of", "args": [{"arg": "dr_u"}, {"var": "dr_i"}]}, {"var": "dr_dialog"}]}]}, {"call": "bound", "args": [{"arg": "dr_u"}, {"var": "dr_i"}]}]}, "then": [
          {"op": "assign", "variable": "dr_z", "value": {"call": "draw_widget", "args": [{"arg": "dr_u"}, {"var": "dr_i"}]}}]},
-       {"op": "assign", "variable": "dr_i", "value": {"add": [{"var": "dr_i"}, {"int": 1}]}}]}]},
+       {"op": "assign", "variable": "dr_i", "value": {"add": [{"var": "dr_i"}, {"int": 1}]}}]},
+     {"op": "assign", "variable": "dr_z", "value": {"call": "g_limit", "args": [{"call": "win", "args": [{"arg": "dr_u"}]}, {"int": 0}, {"int": 0}, {"int": -1}, {"int": 0}]}}]},
    {"op": "local", "as": "dr_open", "type": 1, "initial": {"call": "st", "args": [{"arg": "dr_u"}, {"int": 6}]}, "intention": "Open drop-down list."},
    {"op": "if", "condition": {"greater": [{"var": "dr_open"}, {"int": 0}]}, "then": [
      {"op": "if", "condition": {"call": "shown", "args": [{"arg": "dr_u"}, {"var": "dr_open"}]}, "then": [
@@ -2456,7 +2588,7 @@
   {"op": "function", "as": "usable", "result_type": 1, "intention": "Tell whether a widget takes input now.", "result_intention": "0 or 1.", "arguments": [{"as": "ub_u", "type": "ui", "intention": "User interface."}, {"as": "ub_i", "type": 1, "intention": "Widget."}], "body": [
    {"op": "if", "condition": {"less": [{"arg": "ub_i"}, {"int": 1}]}, "then": [{"op": "return", "value": {"int": 0}}]},
    {"op": "local", "as": "ub_k", "type": 1, "initial": {"call": "kind", "args": [{"arg": "ub_u"}, {"arg": "ub_i"}]}, "intention": "Kind."},
-   {"op": "if", "condition": {"or": [{"less": [{"var": "ub_k"}, {"int": 5}]}, {"or": [{"equal": [{"var": "ub_k"}, {"int": 15}]}, {"equal": [{"var": "ub_k"}, {"int": 16}]}]}]}, "then": [{"op": "return", "value": {"int": 0}}]},
+   {"op": "if", "condition": {"or": [{"less": [{"var": "ub_k"}, {"int": 5}]}, {"or": [{"or": [{"equal": [{"var": "ub_k"}, {"int": 15}]}, {"equal": [{"var": "ub_k"}, {"int": 16}]}]}, {"or": [{"equal": [{"var": "ub_k"}, {"int": 21}]}, {"equal": [{"var": "ub_k"}, {"int": 23}]}]}]}]}, "then": [{"op": "return", "value": {"int": 0}}]},
    {"op": "return", "value": {"and": [{"not_equal": [{"call": "is_enabled", "args": [{"arg": "ub_u"}, {"arg": "ub_i"}]}, {"int": 0}]}, {"and": [{"equal": [{"call": "root_of", "args": [{"arg": "ub_u"}, {"arg": "ub_i"}]}, {"call": "active_root", "args": [{"arg": "ub_u"}]}]}, {"call": "shown", "args": [{"arg": "ub_u"}, {"arg": "ub_i"}]}]}]}}]},
   {"op": "function", "as": "hit", "result_type": 1, "intention": "The widget taking input under the pointer.", "result_intention": "Widget, or -1.", "arguments": [{"as": "ht_u", "type": "ui", "intention": "User interface."}, {"as": "ht_x", "type": 1, "intention": "Column."}, {"as": "ht_y", "type": 1, "intention": "Line."}], "body": [
    {"op": "local", "as": "ht_i", "type": 1, "initial": {"subtract": [{"call": "count", "args": [{"arg": "ht_u"}]}, {"int": 1}]}, "intention": "Widget."},
@@ -2468,7 +2600,8 @@
      {"op": "if", "condition": {"and": [{"call": "usable", "args": [{"arg": "ht_u"}, {"var": "ht_i"}]}, {"and": [
          {"and": [{"greater_equal": [{"arg": "ht_x"}, {"var": "ht_x0"}]}, {"less": [{"arg": "ht_x"}, {"add": [{"var": "ht_x0"}, {"call": "get_w", "args": [{"arg": "ht_u"}, {"var": "ht_i"}]}]}]}]},
          {"and": [{"greater_equal": [{"arg": "ht_y"}, {"var": "ht_y0"}]}, {"less": [{"arg": "ht_y"}, {"add": [{"var": "ht_y0"}, {"call": "get_h", "args": [{"arg": "ht_u"}, {"var": "ht_i"}]}]}]}]}]}]}, "then": [
-       {"op": "return", "value": {"var": "ht_i"}}]},
+       {"op": "if", "condition": {"call": "seen", "args": [{"arg": "ht_u"}, {"var": "ht_i"}, {"arg": "ht_x"}, {"arg": "ht_y"}]}, "then": [
+         {"op": "return", "value": {"var": "ht_i"}}]}]},
      {"op": "assign", "variable": "ht_i", "value": {"subtract": [{"var": "ht_i"}, {"int": 1}]}}]},
    {"op": "return", "value": {"int": -1}}]},
   {"op": "function", "as": "walk", "result_type": 1, "intention": "List what a container holds, in the order shown.", "result_intention": "0.", "arguments": [{"as": "wk_u", "type": "ui", "intention": "User interface."}, {"as": "wk_parent", "type": 1, "intention": "Container."}, {"as": "wk_out", "type": "numbers", "intention": "Receives the widgets."}], "body": [
@@ -2497,9 +2630,11 @@
    {"op": "while", "condition": {"and": [{"less": [{"var": "nf_found"}, {"int": 0}]}, {"less": [{"var": "nf_tried"}, {"var": "nf_n"}]}]}, "body": [
      {"op": "assign", "variable": "nf_at", "value": {"remainder": [{"add": [{"add": [{"var": "nf_at"}, {"arg": "nf_step"}]}, {"var": "nf_n"}]}, {"var": "nf_n"}]}},
      {"op": "assign", "variable": "nf_i", "value": {"list": "numbers", "do": "get", "args": [{"var": "nf_order"}, {"var": "nf_at"}]}},
-     {"op": "if", "condition": {"and": [{"call": "usable", "args": [{"arg": "nf_u"}, {"var": "nf_i"}]}, {"not_equal": [{"call": "kind", "args": [{"arg": "nf_u"}, {"var": "nf_i"}]}, {"int": 12}]}]}, "then": [{"op": "assign", "variable": "nf_found", "value": {"var": "nf_i"}}]},
+     {"op": "if", "condition": {"and": [{"call": "usable", "args": [{"arg": "nf_u"}, {"var": "nf_i"}]}, {"and": [{"not_equal": [{"call": "kind", "args": [{"arg": "nf_u"}, {"var": "nf_i"}]}, {"int": 12}]}, {"not_equal": [{"call": "kind", "args": [{"arg": "nf_u"}, {"var": "nf_i"}]}, {"int": 22}]}]}]}, "then": [{"op": "assign", "variable": "nf_found", "value": {"var": "nf_i"}}]},
      {"op": "assign", "variable": "nf_tried", "value": {"add": [{"var": "nf_tried"}, {"int": 1}]}}]},
    {"op": "list", "do": "release", "type": "numbers", "args": [{"var": "nf_order"}]},
+   {"op": "if", "condition": {"greater": [{"var": "nf_found"}, {"int": 0}]}, "then": [
+     {"op": "local", "as": "nf_show", "type": 1, "initial": {"call": "into_view", "args": [{"arg": "nf_u"}, {"var": "nf_found"}]}, "intention": "Scrolled into view."}]},
    {"op": "return", "value": {"var": "nf_found"}}]},
   {"op": "function", "as": "open_dialog", "result_type": 1, "intention": "Show a dialog over the window; only its widgets take input until it closes.", "result_intention": "0.", "arguments": [{"as": "od_u", "type": "ui", "intention": "User interface."}, {"as": "od_i", "type": 1, "intention": "Dialog."}], "body": [
    {"op": "require", "condition": {"equal": [{"call": "parent_of", "args": [{"arg": "od_u"}, {"arg": "od_i"}]}, {"int": -2}]}, "exception": 16},
@@ -2705,6 +2840,16 @@
      {"op": "assign", "variable": "kd_z", "value": {"call": "act", "args": [{"arg": "kd_u"}, {"var": "kd_f"}]}},
      {"op": "return", "value": {"int": 0}}]},
    {"op": "return", "value": {"call": "edit_key", "args": [{"arg": "kd_u"}, {"var": "kd_f"}, {"arg": "kd_key"}, {"arg": "kd_mods"}]}}]},
+  {"op": "function", "as": "wheel_area", "result_type": 1, "intention": "Turn the wheel over the innermost scroll area at a point.", "result_intention": "0.", "arguments": [{"as": "wa_u", "type": "ui", "intention": "User interface."}, {"as": "wa_x", "type": 1, "intention": "Column."}, {"as": "wa_y", "type": 1, "intention": "Line."}, {"as": "wa_steps", "type": 1, "intention": "Wheel steps."}], "body": [
+   {"op": "local", "as": "wa_i", "type": 1, "initial": {"subtract": [{"call": "count", "args": [{"arg": "wa_u"}]}, {"int": 1}]}, "intention": "Widget."},
+   {"op": "while", "condition": {"greater": [{"var": "wa_i"}, {"int": 0}]}, "body": [
+     {"op": "if", "condition": {"and": [{"equal": [{"call": "kind", "args": [{"arg": "wa_u"}, {"var": "wa_i"}]}, {"int": 22}]}, {"call": "usable", "args": [{"arg": "wa_u"}, {"var": "wa_i"}]}]}, "then": [
+       {"op": "local", "as": "wa_left", "type": 1, "initial": {"subtract": [{"arg": "wa_x"}, {"call": "get_x", "args": [{"arg": "wa_u"}, {"var": "wa_i"}]}]}, "intention": "Inside, sideways."},
+       {"op": "local", "as": "wa_top", "type": 1, "initial": {"subtract": [{"arg": "wa_y"}, {"call": "get_y", "args": [{"arg": "wa_u"}, {"var": "wa_i"}]}]}, "intention": "Inside, downwards."},
+       {"op": "if", "condition": {"and": [{"and": [{"and": [{"greater_equal": [{"var": "wa_left"}, {"int": 0}]}, {"less": [{"var": "wa_left"}, {"call": "get_w", "args": [{"arg": "wa_u"}, {"var": "wa_i"}]}]}]}, {"and": [{"greater_equal": [{"var": "wa_top"}, {"int": 0}]}, {"less": [{"var": "wa_top"}, {"call": "get_h", "args": [{"arg": "wa_u"}, {"var": "wa_i"}]}]}]}]}, {"call": "seen", "args": [{"arg": "wa_u"}, {"var": "wa_i"}, {"arg": "wa_x"}, {"arg": "wa_y"}]}]}, "then": [
+         {"op": "return", "value": {"call": "scroll_to", "args": [{"arg": "wa_u"}, {"var": "wa_i"}, {"subtract": [{"call": "get_scroll", "args": [{"arg": "wa_u"}, {"var": "wa_i"}]}, {"multiply": [{"arg": "wa_steps"}, {"int": 40}]}]}]}}]}]},
+     {"op": "assign", "variable": "wa_i", "value": {"subtract": [{"var": "wa_i"}, {"int": 1}]}}]},
+   {"op": "return", "value": {"int": 0}}]},
   {"op": "function", "as": "handle", "result_type": 1, "intention": "React to one window event: clicks, keys, typed text, wheel and close.", "result_intention": "1 while running, 0 after quit or close.", "arguments": [{"as": "hd_u", "type": "ui", "intention": "User interface."}, {"as": "hd_e", "type": "event", "intention": "Event of the window."}], "body": [
    {"op": "aggregate_get", "as": "hd_kind_get", "value": {"arg": "hd_e"}, "index": "event.kind"},
    {"op": "aggregate_get", "as": "hd_x", "value": {"arg": "hd_e"}, "index": "event.x"},
@@ -2803,7 +2948,7 @@
      {"op": "if", "condition": {"equal": [{"var": "hd_k"}, {"int": 18}]}, "then": [
        {"op": "assign", "variable": "hd_z", "value": {"call": "tab_press", "args": [{"arg": "hd_u"}, {"var": "hd_h"}, "hd_x"]}}]},
      {"op": "local", "as": "hd_bar", "type": 1, "initial": {"int": 0}, "intention": "On a scroll bar."},
-     {"op": "if", "condition": {"or": [{"or": [{"equal": [{"var": "hd_k"}, {"int": 8}]}, {"equal": [{"var": "hd_k"}, {"int": 14}]}]}, {"or": [{"equal": [{"var": "hd_k"}, {"int": 11}]}, {"equal": [{"var": "hd_k"}, {"int": 13}]}]}]}, "then": [
+     {"op": "if", "condition": {"or": [{"or": [{"equal": [{"var": "hd_k"}, {"int": 8}]}, {"equal": [{"var": "hd_k"}, {"int": 14}]}]}, {"or": [{"or": [{"equal": [{"var": "hd_k"}, {"int": 11}]}, {"equal": [{"var": "hd_k"}, {"int": 13}]}]}, {"equal": [{"var": "hd_k"}, {"int": 22}]}]}]}, "then": [
        {"op": "if", "condition": {"and": [{"greater_equal": ["hd_x", {"subtract": [{"add": [{"call": "get_x", "args": [{"arg": "hd_u"}, {"var": "hd_h"}]}, {"call": "get_w", "args": [{"arg": "hd_u"}, {"var": "hd_h"}]}]}, {"int": 12}]}]}, {"greater": [{"call": "scroll_total", "args": [{"arg": "hd_u"}, {"var": "hd_h"}]}, {"call": "scroll_shown", "args": [{"arg": "hd_u"}, {"var": "hd_h"}]}]}]}, "then": [
          {"op": "assign", "variable": "hd_bar", "value": {"int": 1}},
          {"op": "assign", "variable": "hd_z", "value": {"call": "st_set", "args": [{"arg": "hd_u"}, {"int": 11}, {"var": "hd_h"}]}},
@@ -2837,6 +2982,12 @@
          {"op": "assign", "variable": "hd_z", "value": {"call": "choose_radio", "args": [{"arg": "hd_u"}, {"var": "hd_h"}]}}]}]}]},
    {"op": "if", "condition": {"and": [{"equal": [{"var": "hd_kind"}, {"int": 8}]}, {"or": [{"or": [{"equal": [{"var": "hd_k"}, {"int": 8}]}, {"equal": [{"var": "hd_k"}, {"int": 14}]}]}, {"or": [{"equal": [{"var": "hd_k"}, {"int": 11}]}, {"equal": [{"var": "hd_k"}, {"int": 13}]}]}]}]}, "then": [
      {"op": "assign", "variable": "hd_z", "value": {"call": "scroll_to", "args": [{"arg": "hd_u"}, {"var": "hd_h"}, {"subtract": [{"call": "get_scroll", "args": [{"arg": "hd_u"}, {"var": "hd_h"}]}, "hd_button"]}]}}]},
+   {"op": "if", "condition": {"equal": [{"var": "hd_kind"}, {"int": 8}]}, "then": [
+     {"op": "local", "as": "hd_inner", "type": 1, "initial": {"int": 0}, "intention": "The wheel is used by the widget itself."},
+     {"op": "if", "condition": {"or": [{"or": [{"or": [{"or": [{"equal": [{"var": "hd_k"}, {"int": 8}]}, {"equal": [{"var": "hd_k"}, {"int": 14}]}]}, {"or": [{"equal": [{"var": "hd_k"}, {"int": 11}]}, {"equal": [{"var": "hd_k"}, {"int": 13}]}]}]}, {"equal": [{"var": "hd_k"}, {"int": 19}]}]}, {"greater_equal": [{"call": "under", "args": [{"arg": "hd_u"}, "hd_x", "hd_y", {"int": 4}]}, {"int": 0}]}]}, "then": [
+       {"op": "assign", "variable": "hd_inner", "value": {"int": 1}}]},
+     {"op": "if", "condition": {"equal": [{"var": "hd_inner"}, {"int": 0}]}, "then": [
+       {"op": "assign", "variable": "hd_z", "value": {"call": "wheel_area", "args": [{"arg": "hd_u"}, "hd_x", "hd_y", "hd_button"]}}]}]},
    {"op": "if", "condition": {"and": [{"equal": [{"var": "hd_kind"}, {"int": 8}]}, {"equal": [{"var": "hd_k"}, {"int": 19}]}]}, "then": [
      {"op": "assign", "variable": "hd_z", "value": {"call": "slide_to", "args": [{"arg": "hd_u"}, {"var": "hd_h"}, {"add": [{"call": "get_value", "args": [{"arg": "hd_u"}, {"var": "hd_h"}]}, "hd_button"]}]}}]},
    {"op": "return", "value": {"call": "st", "args": [{"arg": "hd_u"}, {"int": 3}]}}]},
@@ -2988,6 +3139,10 @@
   {"op": "export", "node": "pump", "external_id": 68},
   {"op": "export", "node": "set_model", "external_id": 69},
   {"op": "export", "node": "get_sort", "external_id": 70},
-  {"op": "export", "node": "set_rows", "external_id": 71}
+  {"op": "export", "node": "set_rows", "external_id": 71},
+  {"op": "export", "node": "group", "external_id": 72},
+  {"op": "export", "node": "scroll_area", "external_id": 73},
+  {"op": "export", "node": "image", "external_id": 74},
+  {"op": "export", "node": "set_image", "external_id": 75}
  ]
 }

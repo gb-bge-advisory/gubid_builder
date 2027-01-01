@@ -22,7 +22,8 @@ EXPORTS = ("new_ui", "close_ui", "column", "row", "grid", "label", "button", "fi
            "tree_selected", "tree_select", "tree_open", "tree_label", "edit_table", "table_column", "set_cell",
            "table_data", "canvas", "progress", "slider", "tabs", "tab", "spinbox", "split", "pane", "set_tip",
            "set_draggable", "set_drop", "drop_text", "drop_info", "set_pointer", "pointer", "tint",
-           "add_timer", "set_timer", "set_follow", "pump", "set_model", "get_sort")
+           "add_timer", "set_timer", "set_follow", "pump", "set_model", "get_sort", "set_rows",
+           "group", "scroll_area", "image", "set_image")
 TYPED = {"new_ui": {"result_type_as": "ui"}, "handle": {"parameter_types_as": [None, "event"]},
          "button": {"parameter_types_as": [None, None, None, "action"]},
          "listbox": {"parameter_types_as": [None, None, "words", None]},
@@ -122,6 +123,81 @@ def add_send(program):
                         {"op": "aggregate_get", "as": "s_next", "value": var("s_e"), "index": "event.kind"},
                         {"op": "assign", "variable": "s_left", "value": "s_next"}]},
                     {"op": "return", "value": var("s_run")}])
+
+
+def panel_client():
+    """A group box holding a scrolling list of buttons, and an image widget."""
+    program = Program()
+    for name, library, external in (("output", 84, 3), ("format", 84, 6)):
+        program.add(op="standard_function", **{"as": name}, library_id=library, external_id=external)
+    for external, name in enumerate(EXPORTS, 1):
+        program.add(op="library_function", **{"as": name}, manifest=MANIFEST, external_id=external,
+                    **TYPED.get(name, {}))
+    for external, name, typed in ((3, "next_event", {"result_type_as": "event"}),
+                                  (4, "post_event", {"parameter_types_as": [None, "event"]})):
+        program.add(op="library_function", **{"as": name}, manifest=GRAPHICS, external_id=external, **typed)
+    add_send(program)
+    program.add(op="function", **{"as": "hit"}, result_type=1, intention="Say which button.",
+                result_intention="0.", arguments=[{"as": "hit_id", "type": 1, "intention": "Widget."}],
+                body=[{"op": "call_inferred", "as": "hit_said", "function": "output",
+                       "arguments": [{"value": {"call": "format", "args": [arg("hit_id")]}}]},
+                      {"op": "call_inferred", "as": "hit_end", "function": "output",
+                       "arguments": [{"value": {"text": "\n"}}]},
+                      {"op": "return", "value": number(0)}])
+    program.add(op="function_value", **{"as": "hit_value"}, function="hit", type="action")
+
+    small = program.local("small", call("new_ui", {"text": "s"}, number(40), number(30)), "ui")
+    program.do(call("save_picture", small, {"text": "one.png"}))
+    program.do(call("close_ui", small))
+    wide = program.local("wide", call("new_ui", {"text": "w"}, number(60), number(20)), "ui")
+    program.do(call("save_picture", wide, {"text": "two.png"}))
+    program.do(call("close_ui", wide))
+    ui = program.local("screen", call("new_ui", {"text": "Panel"}, number(300), number(360)), "ui")
+    box = program.local("box", call("group", ui, number(0), {"text": "Box"}))
+    area = program.local("area", call("scroll_area", ui, box))
+    buttons = [program.local(f"b{index}", call("button", ui, area, {"text": f"B{index}"}, "hit_value"))
+               for index in range(12)]
+    program.do(call("label", ui, number(0), {"text": "end"}))
+    picture = program.local("picture", call("image", ui, number(0), {"text": "one.png"}))
+
+    def bounds(id_, which):
+        return call("bounds", ui, id_, number(which))
+
+    def send(kind, x, y, button=number(0), key=""):
+        return program.do(call("send", ui, number(kind), x, y, button, {"text": key}))
+
+    def middle(id_, which):
+        return add(bounds(id_, which), {"divide": [bounds(id_, which + 2), number(2)]})
+
+    def click(x, y):
+        send(6, x, y, number(1))
+        send(7, x, y, number(1))
+
+    program.show(bounds(picture, 2))
+    program.show(bounds(picture, 3))
+    program.do(call("set_image", ui, picture, {"text": "two.png"}))
+    program.show(bounds(picture, 3))
+    program.show(bounds(area, 1))
+    program.show(bounds(area, 3))
+    program.show(bounds(box, 3))
+    program.show(bounds(buttons[0], 1))
+    program.show(bounds(buttons[11], 1))
+    program.do(call("save_picture", ui, {"text": "before.png"}))
+    program.say({"text": "clicks"})
+    click(middle(buttons[0], 0), middle(buttons[0], 1))
+    # Below the scroll area, where the last button would be if it were not clipped.
+    click(middle(buttons[11], 0), middle(buttons[11], 1))
+    program.say({"text": "wheel"})
+    send(8, middle(area, 0), middle(area, 1), number(-3))
+    program.show(bounds(buttons[0], 1))
+    program.do(call("save_picture", ui, {"text": "after.png"}))
+    program.do(call("set_focus", ui, buttons[10]))
+    send(2, number(0), number(0), key="Tab")
+    program.show(bounds(buttons[11], 1))
+    program.say({"text": "clicks"})
+    click(middle(buttons[11], 0), middle(buttons[11], 1))
+    program.do(call("close_ui", ui))
+    return program.finish(), [buttons[0], buttons[11]]
 
 
 def client():
@@ -1087,6 +1163,45 @@ def drag_client():
 @unittest.skipUnless(os.environ.get("GUBID_REQUIRE_SDL") or (CC and AR and sdl_works()),
                      "C toolchain and SDL 3.4 required")
 class WidgetsLibraryTests(unittest.TestCase):
+    def test_group_scroll_area_and_image(self):
+        environment = {"CPATH": os.pathsep.join(filter(None, [str(ROOT / "libraries"),
+                                                               os.environ.get("CPATH")])),
+                       "SDL_VIDEO_DRIVER": "dummy", "SDL_RENDER_DRIVER": "software"}
+        with tempfile.TemporaryDirectory() as directory, mock.patch.dict(os.environ, environment):
+            workspace = Workspace(directory, build_gubid(Path(directory, "tool"), cc=CC, ar=AR))
+            workspace.library("graphics", json.loads(
+                (ROOT / "libraries" / "graphics.json").read_text(encoding="utf-8")))
+            widgets = (ROOT / "libraries" / "widgets.json").read_text(encoding="utf-8")
+            workspace.gubid("store-init", "widgets")
+            workspace.apply("widgets", json.loads(widgets.replace("build/compiled-data", "out/compiled-data")))
+            workspace.gubid("library-build", "widgets", "--name", "widgets", "--output", "out",
+                            "--library", GRAPHICS)
+            batch, _ = panel_client()
+            workspace.gubid("store-init", "app")
+            workspace.apply("app", batch)
+            lines = workspace.run_program("app", [MANIFEST, GRAPHICS]).splitlines()
+            sizes, lines = lines[:lines.index("clicks")], lines[lines.index("clicks") + 1:]
+            width, height, wider, top, tall, box, first, last = map(int, sizes)
+            self.assertEqual((height, wider), (30, 20))
+            self.assertGreater(width, 40)
+            self.assertGreater(box, tall)
+            self.assertGreater(last, top + tall)
+            clicked, lines = lines[:lines.index("wheel")], lines[lines.index("wheel") + 1:]
+            self.assertEqual(len(clicked), 1)
+            scrolled, revealed = int(lines[0]), int(lines[1])
+            self.assertEqual(scrolled, first - 120)
+            self.assertLessEqual(revealed, top + tall)
+            self.assertGreaterEqual(revealed, top)
+            self.assertEqual(lines[lines.index("clicks") + 1:], [str(int(clicked[0]) + 11)])
+            before = png_pixels(Path(directory, "before.png"))
+            after = png_pixels(Path(directory, "after.png"))
+            self.assertNotEqual(before[top:top + tall], after[top:top + tall])
+            # Scrolled buttons are not drawn outside the scroll area.
+            self.assertEqual(before[top + tall:], after[top + tall:])
+            if os.environ.get("GUBID_SHOTS"):
+                Path(os.environ["GUBID_SHOTS"], "panel.png").write_bytes(
+                    Path(directory, "before.png").read_bytes())
+
     def test_drag_pointer_and_rich_text(self):
         environment = {"CPATH": os.pathsep.join(filter(None, [str(ROOT / "libraries"),
                                                                os.environ.get("CPATH")])),

@@ -7,6 +7,9 @@
   {"op": "ensure_builtins", "ids": [1, 5, 15, 128]},
   {"op": "standard_function", "as": "argument_count", "library_id": 84, "external_id": 1, "result": "Count."},
   {"op": "standard_function", "as": "argument", "library_id": 84, "external_id": 2, "parameters": ["Index."], "result": "Argument."},
+  {"op": "standard_function", "as": "format", "library_id": 84, "external_id": 6, "parameters": ["Number."], "result": "Text."},
+  {"op": "library_function", "as": "add_group", "manifest": "build/compiled-data/widgets.library.json", "external_id": 72},
+  {"op": "library_function", "as": "add_scroll_area", "manifest": "build/compiled-data/widgets.library.json", "external_id": 73},
   {"op": "library_function", "as": "concat", "manifest": "build/compiled-data/text.library.json", "external_id": 1},
   {"op": "library_function", "as": "new_ui", "manifest": "build/compiled-data/widgets.library.json", "external_id": 1, "result_type_as": "ui"},
   {"op": "library_function", "as": "close_ui", "manifest": "build/compiled-data/widgets.library.json", "external_id": 2},
@@ -217,18 +220,37 @@
   {"op": "local", "as": "taking", "type": 1, "initial": {"call": "set_drop", "args": [{"var": "screen"}, {"var": "basket"}, "taken_value"]}, "intention": "Accepts drops.", "block": "body", "position": 61},
   {"op": "local", "as": "manual", "type": 1, "initial": {"call": "add_richtext", "args": [{"var": "screen"}, {"var": "reading"}, {"text": "# Rich text\nHeadings, **bold**, `code` and [links](https://github.com/gb-bge-advisory/gubid_builder) in a small Markdown subset.\n## Lists\n- drag a row of the list onto the line above\n- drop a file from the desktop there\n- scroll this text with the mouse wheel\n"}, "followed_value"]}, "intention": "Rich text.", "block": "body", "position": 62},
 
-  {"op": "local", "as": "count", "type": 1, "initial": {"call": "argument_count", "args": []}, "intention": "Arguments.", "block": "body", "position": 63},
-  {"op": "local", "as": "at", "type": 1, "initial": {"int": 1}, "intention": "Path argument.", "block": "body", "position": 64},
-  {"op": "local", "as": "last", "type": 1, "initial": {"int": 0}, "intention": "Last result.", "block": "body", "position": 65},
+  {"op": "function", "as": "ticked", "result_type": 1, "intention": "Tell the clicked option.", "result_intention": "0.", "arguments": [{"as": "tc_id", "type": 1, "intention": "Check box."}], "body": [
+   {"op": "return", "value": {"call": "tell", "args": [{"var": "screen"}, {"var": "status"}, {"text": "Changed: "}, {"call": "get_text", "args": [{"var": "screen"}, {"arg": "tc_id"}]}]}}]},
+  {"op": "function_value", "as": "ticked_value", "function": "ticked", "type": "action"},
+  {"op": "function", "as": "panel_page", "result_type": 1, "intention": "Fill the page with group boxes and a scrolling list of check boxes.", "result_intention": "0.", "arguments": [{"as": "pp_page", "type": 1, "intention": "Page."}, {"as": "pp_ui", "type": "ui", "intention": "Window."}, {"as": "pp_ticked", "type": "action", "intention": "Run on each click."}], "body": [
+   {"op": "local", "as": "pp_row", "type": 1, "initial": {"call": "add_row", "args": [{"arg": "pp_ui"}, {"arg": "pp_page"}]}, "intention": "Side by side."},
+   {"op": "local", "as": "pp_options", "type": 1, "initial": {"call": "add_group", "args": [{"arg": "pp_ui"}, {"var": "pp_row"}, {"text": "Options"}]}, "intention": "Left box."},
+   {"op": "local", "as": "pp_list", "type": 1, "initial": {"call": "add_scroll_area", "args": [{"arg": "pp_ui"}, {"var": "pp_options"}]}, "intention": "Scrolls."},
+   {"op": "local", "as": "pp_n", "type": 1, "initial": {"int": 1}, "intention": "Option."},
+   {"op": "local", "as": "pp_last", "type": 1, "initial": {"int": 0}, "intention": "Added."},
+   {"op": "while", "condition": {"less_equal": [{"var": "pp_n"}, {"int": 20}]}, "body": [
+     {"op": "assign", "variable": "pp_last", "value": {"call": "add_checkbox", "args": [{"arg": "pp_ui"}, {"var": "pp_list"}, {"call": "concat", "args": [{"text": "Option "}, {"call": "format", "args": [{"var": "pp_n"}]}]}, {"int": 0}, {"arg": "pp_ticked"}]}},
+     {"op": "assign", "variable": "pp_n", "value": {"add": [{"var": "pp_n"}, {"int": 1}]}}]},
+   {"op": "local", "as": "pp_help", "type": 1, "initial": {"call": "add_group", "args": [{"arg": "pp_ui"}, {"var": "pp_row"}, {"text": "How to use"}]}, "intention": "Right box."},
+   {"op": "local", "as": "pp_one", "type": 1, "initial": {"call": "add_label", "args": [{"arg": "pp_ui"}, {"var": "pp_help"}, {"text": "Turn the wheel over the list."}]}, "intention": "Hint."},
+   {"op": "local", "as": "pp_two", "type": 1, "initial": {"call": "add_label", "args": [{"arg": "pp_ui"}, {"var": "pp_help"}, {"text": "Tab scrolls to hidden options."}]}, "intention": "Hint."},
+   {"op": "return", "value": {"int": 0}}]},
+  {"op": "local", "as": "panels", "type": 1, "initial": {"call": "add_tab", "args": [{"var": "screen"}, {"var": "pages"}, {"text": "Panels"}]}, "intention": "Eighth page.", "block": "body", "position": 63},
+  {"op": "local", "as": "panelled", "type": 1, "initial": {"call": "panel_page", "args": [{"var": "panels"}, {"var": "screen"}, "ticked_value"]}, "intention": "Its widgets.", "block": "body", "position": 64},
+
+  {"op": "local", "as": "count", "type": 1, "initial": {"call": "argument_count", "args": []}, "intention": "Arguments.", "block": "body", "position": 65},
+  {"op": "local", "as": "at", "type": 1, "initial": {"int": 1}, "intention": "Path argument.", "block": "body", "position": 66},
+  {"op": "local", "as": "last", "type": 1, "initial": {"int": 0}, "intention": "Last result.", "block": "body", "position": 67},
   {"op": "if", "as": "mode", "condition": {"greater": [{"var": "count"}, {"int": 1}]}, "then": [
     {"op": "while", "condition": {"less": [{"var": "at"}, {"var": "count"}]}, "body": [
      {"op": "assign", "variable": "last", "value": {"call": "set_value", "args": [{"var": "screen"}, {"var": "pages"}, {"subtract": [{"var": "at"}, {"int": 1}]}]}},
      {"op": "assign", "variable": "last", "value": {"call": "save_picture", "args": [{"var": "screen"}, {"call": "argument", "args": [{"var": "at"}]}]}},
      {"op": "assign", "variable": "at", "value": {"add": [{"var": "at"}, {"int": 1}]}}]}],
    "else": [
-    {"op": "assign", "variable": "last", "value": {"call": "run_ui", "args": [{"var": "screen"}]}}], "block": "body", "position": 66},
-  {"op": "assign", "as": "closed", "variable": "last", "value": {"call": "close_ui", "args": [{"var": "screen"}]}, "block": "body", "position": 67},
-  {"op": "return", "as": "done", "ghost": "ghost", "block": "body", "position": 68, "definition": "returned", "value": {"int": 0}},
+    {"op": "assign", "variable": "last", "value": {"call": "run_ui", "args": [{"var": "screen"}]}}], "block": "body", "position": 68},
+  {"op": "assign", "as": "closed", "variable": "last", "value": {"call": "close_ui", "args": [{"var": "screen"}]}, "block": "body", "position": 69},
+  {"op": "return", "as": "done", "ghost": "ghost", "block": "body", "position": 70, "definition": "returned", "value": {"int": 0}},
   {"op": "entry", "node": "main"}
  ]
 }

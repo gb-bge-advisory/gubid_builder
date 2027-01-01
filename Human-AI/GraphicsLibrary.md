@@ -73,7 +73,8 @@ lists, and files from the desktop) and a rich text view with links
 ([libraries/richtext.json](../libraries/richtext.json)). Tables can ask the
 program for only the rows they show (model/view);
 [applications/explorer.json](../applications/explorer.json) explores CSV files
-of 100,000 rows this way.
+of 100,000 rows this way. Group boxes, scroll areas, images and anti-aliased
+vector paths (with gradients) are built too.
 
 Stage 5 has started with bar, line and pie charts
 ([libraries/charts.json](../libraries/charts.json), ID 7214) and a `canvas`

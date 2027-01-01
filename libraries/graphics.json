@@ -317,6 +317,106 @@
    {"op": "return", "value": "clip_done"}
   ]},
 
+  {"op": "function", "as": "limit", "result_type": 1, "intention": "Keep all drawing, also after later clip calls, inside a rectangle, for containers that scroll.", "result_intention": "0.", "arguments": [
+   {"as": "limit_window", "type": 1, "intention": "Window."},
+   {"as": "limit_x", "type": 1, "intention": "Left."},
+   {"as": "limit_y", "type": 1, "intention": "Top."},
+   {"as": "limit_width", "type": 1, "intention": "Width; negative removes the limit."},
+   {"as": "limit_height", "type": 1, "intention": "Height."}
+  ], "body": [
+   {"op": "c_call", "as": "limit_done", "type": 1, "intention": "Limit.", "args": [{"text": "gubid_gfx.h"}, {"text": "SDL3"}, {"text": "gfx_limit"}, {"text": "status"}, {"text": "handle:gubid_window"}, {"arg": "limit_window"}, {"text": "value"}, {"arg": "limit_x"}, {"text": "value"}, {"arg": "limit_y"}, {"text": "value"}, {"arg": "limit_width"}, {"text": "value"}, {"arg": "limit_height"}]},
+   {"op": "return", "value": "limit_done"}
+  ]},
+
+  {"op": "function", "as": "path", "result_type": 1, "intention": "Start an empty drawing path; release it with free_path.", "result_intention": "Path handle.", "arguments": [], "body": [
+   {"op": "c_call", "as": "path_made", "type": 1, "intention": "Create.", "args": [{"text": "gubid_gfx.h"}, {"text": "SDL3"}, {"text": "gfx_path"}, {"text": "handle:gubid_path"}]},
+   {"op": "return", "value": "path_made"}
+  ]},
+
+  {"op": "function", "as": "move_to", "result_type": 1, "intention": "Start a new figure of a path at a point.", "result_intention": "0.", "arguments": [
+   {"as": "mt_path", "type": 1, "intention": "Path."}, {"as": "mt_x", "type": 1, "intention": "Column."}, {"as": "mt_y", "type": 1, "intention": "Line."}
+  ], "body": [
+   {"op": "c_call", "as": "mt_done", "type": 1, "intention": "Move.", "args": [{"text": "gubid_gfx.h"}, {"text": "SDL3"}, {"text": "gfx_move_to"}, {"text": "status"}, {"text": "handle:gubid_path"}, {"arg": "mt_path"}, {"text": "value"}, {"arg": "mt_x"}, {"text": "value"}, {"arg": "mt_y"}]},
+   {"op": "return", "value": "mt_done"}
+  ]},
+
+  {"op": "function", "as": "line_to", "result_type": 1, "intention": "Add a straight line to a point.", "result_intention": "0.", "arguments": [
+   {"as": "lt_path", "type": 1, "intention": "Path."}, {"as": "lt_x", "type": 1, "intention": "Column."}, {"as": "lt_y", "type": 1, "intention": "Line."}
+  ], "body": [
+   {"op": "c_call", "as": "lt_done", "type": 1, "intention": "Add.", "args": [{"text": "gubid_gfx.h"}, {"text": "SDL3"}, {"text": "gfx_line_to"}, {"text": "status"}, {"text": "handle:gubid_path"}, {"arg": "lt_path"}, {"text": "value"}, {"arg": "lt_x"}, {"text": "value"}, {"arg": "lt_y"}]},
+   {"op": "return", "value": "lt_done"}
+  ]},
+
+  {"op": "function", "as": "quad_to", "result_type": 1, "intention": "Add a curve with one control point.", "result_intention": "0.", "arguments": [
+   {"as": "qt_path", "type": 1, "intention": "Path."}, {"as": "qt_cx", "type": 1, "intention": "Control column."}, {"as": "qt_cy", "type": 1, "intention": "Control line."}, {"as": "qt_x", "type": 1, "intention": "End column."}, {"as": "qt_y", "type": 1, "intention": "End line."}
+  ], "body": [
+   {"op": "c_call", "as": "qt_done", "type": 1, "intention": "Add.", "args": [{"text": "gubid_gfx.h"}, {"text": "SDL3"}, {"text": "gfx_quad_to"}, {"text": "status"}, {"text": "handle:gubid_path"}, {"arg": "qt_path"}, {"text": "value"}, {"arg": "qt_cx"}, {"text": "value"}, {"arg": "qt_cy"}, {"text": "value"}, {"arg": "qt_x"}, {"text": "value"}, {"arg": "qt_y"}]},
+   {"op": "return", "value": "qt_done"}
+  ]},
+
+  {"op": "function", "as": "cubic_to", "result_type": 1, "intention": "Add a curve with two control points.", "result_intention": "0.", "arguments": [
+   {"as": "ct_path", "type": 1, "intention": "Path."}, {"as": "ct_x1", "type": 1, "intention": "First control column."}, {"as": "ct_y1", "type": 1, "intention": "First control line."}, {"as": "ct_x2", "type": 1, "intention": "Second control column."}, {"as": "ct_y2", "type": 1, "intention": "Second control line."}, {"as": "ct_x", "type": 1, "intention": "End column."}, {"as": "ct_y", "type": 1, "intention": "End line."}
+  ], "body": [
+   {"op": "c_call", "as": "ct_done", "type": 1, "intention": "Add.", "args": [{"text": "gubid_gfx.h"}, {"text": "SDL3"}, {"text": "gfx_cubic_to"}, {"text": "status"}, {"text": "handle:gubid_path"}, {"arg": "ct_path"}, {"text": "value"}, {"arg": "ct_x1"}, {"text": "value"}, {"arg": "ct_y1"}, {"text": "value"}, {"arg": "ct_x2"}, {"text": "value"}, {"arg": "ct_y2"}, {"text": "value"}, {"arg": "ct_x"}, {"text": "value"}, {"arg": "ct_y"}]},
+   {"op": "return", "value": "ct_done"}
+  ]},
+
+  {"op": "function", "as": "close_path", "result_type": 1, "intention": "Close the current figure with a line to its start.", "result_intention": "0.", "arguments": [
+   {"as": "cp_path", "type": 1, "intention": "Path."}
+  ], "body": [
+   {"op": "c_call", "as": "cp_done", "type": 1, "intention": "Close.", "args": [{"text": "gubid_gfx.h"}, {"text": "SDL3"}, {"text": "gfx_close_path"}, {"text": "status"}, {"text": "handle:gubid_path"}, {"arg": "cp_path"}]},
+   {"op": "return", "value": "cp_done"}
+  ]},
+
+  {"op": "function", "as": "ellipse", "result_type": 1, "intention": "Add an ellipse as a figure of its own.", "result_intention": "0.", "arguments": [
+   {"as": "el_path", "type": 1, "intention": "Path."}, {"as": "el_x", "type": 1, "intention": "Center column."}, {"as": "el_y", "type": 1, "intention": "Center line."}, {"as": "el_rx", "type": 1, "intention": "Half width."}, {"as": "el_ry", "type": 1, "intention": "Half height."}
+  ], "body": [
+   {"op": "c_call", "as": "el_done", "type": 1, "intention": "Add.", "args": [{"text": "gubid_gfx.h"}, {"text": "SDL3"}, {"text": "gfx_ellipse"}, {"text": "status"}, {"text": "handle:gubid_path"}, {"arg": "el_path"}, {"text": "value"}, {"arg": "el_x"}, {"text": "value"}, {"arg": "el_y"}, {"text": "value"}, {"arg": "el_rx"}, {"text": "value"}, {"arg": "el_ry"}]},
+   {"op": "return", "value": "el_done"}
+  ]},
+
+  {"op": "function", "as": "arc", "result_type": 1, "intention": "Add part of a circle, joined to the figure by a line.", "result_intention": "0.", "arguments": [
+   {"as": "ar_path", "type": 1, "intention": "Path."}, {"as": "ar_x", "type": 1, "intention": "Center column."}, {"as": "ar_y", "type": 1, "intention": "Center line."}, {"as": "ar_radius", "type": 1, "intention": "Radius."}, {"as": "ar_start", "type": 1, "intention": "Degrees clockwise from three o'clock."}, {"as": "ar_sweep", "type": 1, "intention": "Degrees to turn, clockwise when positive, at most 360."}
+  ], "body": [
+   {"op": "c_call", "as": "ar_done", "type": 1, "intention": "Add.", "args": [{"text": "gubid_gfx.h"}, {"text": "SDL3"}, {"text": "gfx_arc"}, {"text": "status"}, {"text": "handle:gubid_path"}, {"arg": "ar_path"}, {"text": "value"}, {"arg": "ar_x"}, {"text": "value"}, {"arg": "ar_y"}, {"text": "value"}, {"arg": "ar_radius"}, {"text": "value"}, {"arg": "ar_start"}, {"text": "value"}, {"arg": "ar_sweep"}]},
+   {"op": "return", "value": "ar_done"}
+  ]},
+
+  {"op": "function", "as": "add_round_rect", "result_type": 1, "intention": "Add a rectangle with round corners as a figure of its own.", "result_intention": "0.", "arguments": [
+   {"as": "rr_path", "type": 1, "intention": "Path."}, {"as": "rr_x", "type": 1, "intention": "Left."}, {"as": "rr_y", "type": 1, "intention": "Top."}, {"as": "rr_width", "type": 1, "intention": "Width."}, {"as": "rr_height", "type": 1, "intention": "Height."}, {"as": "rr_radius", "type": 1, "intention": "Corner radius."}
+  ], "body": [
+   {"op": "c_call", "as": "rr_done", "type": 1, "intention": "Add.", "args": [{"text": "gubid_gfx.h"}, {"text": "SDL3"}, {"text": "gfx_add_round_rect"}, {"text": "status"}, {"text": "handle:gubid_path"}, {"arg": "rr_path"}, {"text": "value"}, {"arg": "rr_x"}, {"text": "value"}, {"arg": "rr_y"}, {"text": "value"}, {"arg": "rr_width"}, {"text": "value"}, {"arg": "rr_height"}, {"text": "value"}, {"arg": "rr_radius"}]},
+   {"op": "return", "value": "rr_done"}
+  ]},
+
+  {"op": "function", "as": "fill_path", "result_type": 1, "intention": "Fill the figures of a path, anti-aliased.", "result_intention": "0.", "arguments": [
+   {"as": "fp_window", "type": 1, "intention": "Window."}, {"as": "fp_path", "type": 1, "intention": "Path."}, {"as": "fp_color", "type": 1, "intention": "Color 0xRRGGBB."}, {"as": "fp_alpha", "type": 1, "intention": "Opacity, 0 to 255."}
+  ], "body": [
+   {"op": "c_call", "as": "fp_done", "type": 1, "intention": "Fill.", "args": [{"text": "gubid_gfx.h"}, {"text": "SDL3"}, {"text": "gfx_fill_path"}, {"text": "status"}, {"text": "handle:gubid_window"}, {"arg": "fp_window"}, {"text": "handle:gubid_path"}, {"arg": "fp_path"}, {"text": "value"}, {"arg": "fp_color"}, {"text": "value"}, {"arg": "fp_alpha"}]},
+   {"op": "return", "value": "fp_done"}
+  ]},
+
+  {"op": "function", "as": "fill_gradient", "result_type": 1, "intention": "Fill a path with colors blending from one point to another.", "result_intention": "0.", "arguments": [
+   {"as": "fg_window", "type": 1, "intention": "Window."}, {"as": "fg_path", "type": 1, "intention": "Path."}, {"as": "fg_x1", "type": 1, "intention": "First column."}, {"as": "fg_y1", "type": 1, "intention": "First line."}, {"as": "fg_color1", "type": 1, "intention": "Color at the first point."}, {"as": "fg_x2", "type": 1, "intention": "Second column."}, {"as": "fg_y2", "type": 1, "intention": "Second line."}, {"as": "fg_color2", "type": 1, "intention": "Color at the second point."}
+  ], "body": [
+   {"op": "c_call", "as": "fg_done", "type": 1, "intention": "Fill.", "args": [{"text": "gubid_gfx.h"}, {"text": "SDL3"}, {"text": "gfx_fill_gradient"}, {"text": "status"}, {"text": "handle:gubid_window"}, {"arg": "fg_window"}, {"text": "handle:gubid_path"}, {"arg": "fg_path"}, {"text": "value"}, {"arg": "fg_x1"}, {"text": "value"}, {"arg": "fg_y1"}, {"text": "value"}, {"arg": "fg_color1"}, {"text": "value"}, {"arg": "fg_x2"}, {"text": "value"}, {"arg": "fg_y2"}, {"text": "value"}, {"arg": "fg_color2"}]},
+   {"op": "return", "value": "fg_done"}
+  ]},
+
+  {"op": "function", "as": "stroke_path", "result_type": 1, "intention": "Draw a wide anti-aliased line along a path, with round joins and ends.", "result_intention": "0.", "arguments": [
+   {"as": "sp_window", "type": 1, "intention": "Window."}, {"as": "sp_path", "type": 1, "intention": "Path."}, {"as": "sp_width", "type": 1, "intention": "Line width in pixels."}, {"as": "sp_color", "type": 1, "intention": "Color 0xRRGGBB."}, {"as": "sp_alpha", "type": 1, "intention": "Opacity, 0 to 255."}
+  ], "body": [
+   {"op": "c_call", "as": "sp_done", "type": 1, "intention": "Stroke.", "args": [{"text": "gubid_gfx.h"}, {"text": "SDL3"}, {"text": "gfx_stroke_path"}, {"text": "status"}, {"text": "handle:gubid_window"}, {"arg": "sp_window"}, {"text": "handle:gubid_path"}, {"arg": "sp_path"}, {"text": "value"}, {"arg": "sp_width"}, {"text": "value"}, {"arg": "sp_color"}, {"text": "value"}, {"arg": "sp_alpha"}]},
+   {"op": "return", "value": "sp_done"}
+  ]},
+
+  {"op": "function", "as": "free_path", "result_type": 1, "intention": "Release a path.", "result_intention": "0.", "arguments": [
+   {"as": "fr_path", "type": 1, "intention": "Path."}
+  ], "body": [
+   {"op": "c_call", "as": "fr_done", "type": 1, "intention": "Release.", "args": [{"text": "gubid_gfx.h"}, {"text": "SDL3"}, {"text": "gfx_free_path"}, {"text": "status"}, {"text": "close:gubid_path"}, {"arg": "fr_path"}]},
+   {"op": "return", "value": "fr_done"}
+  ]},
+
   {"op": "export", "node": "open", "external_id": 1},
   {"op": "export", "node": "close", "external_id": 2},
   {"op": "export", "node": "next_event", "external_id": 3},
@@ -348,6 +448,20 @@
   {"op": "export", "node": "span_width", "external_id": 29},
   {"op": "export", "node": "span_index", "external_id": 30},
   {"op": "export", "node": "draw_span", "external_id": 31},
-  {"op": "export", "node": "shade", "external_id": 32}
+  {"op": "export", "node": "shade", "external_id": 32},
+  {"op": "export", "node": "path", "external_id": 33},
+  {"op": "export", "node": "move_to", "external_id": 34},
+  {"op": "export", "node": "line_to", "external_id": 35},
+  {"op": "export", "node": "quad_to", "external_id": 36},
+  {"op": "export", "node": "cubic_to", "external_id": 37},
+  {"op": "export", "node": "close_path", "external_id": 38},
+  {"op": "export", "node": "ellipse", "external_id": 39},
+  {"op": "export", "node": "arc", "external_id": 40},
+  {"op": "export", "node": "add_round_rect", "external_id": 41},
+  {"op": "export", "node": "fill_path", "external_id": 42},
+  {"op": "export", "node": "fill_gradient", "external_id": 43},
+  {"op": "export", "node": "stroke_path", "external_id": 44},
+  {"op": "export", "node": "free_path", "external_id": 45},
+  {"op": "export", "node": "limit", "external_id": 46}
  ]
 }
