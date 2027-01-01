@@ -30,6 +30,35 @@ entry main
 """
 
 
+ROUND_TRIP = """program
+std say = 84:3
+std show = 84:6 ("Number.") -> "Text."
+type numbers = list[int64]  # Numbers.
+type action = fn() -> int64  # Give a number.
+
+fn run  # Call an action through a closure.
+    in first: action  # Action.
+    out int64  # Its result and the count of numbers.
+    let values: numbers = new numbers()  # Seen.
+    numbers.push(values, 1)
+    fn again  # Call the captured action.
+        out int64  # Result.
+        return add(first(), numbers.length(values))
+    let act: action = &again  # Closure.
+    return invoke(act)
+
+fn main  # Run.
+    out int64  # Status.
+    fn seven  # Seven.
+        out int64  # Seven.
+        return 7
+    say(show(run(&seven)))
+    return 0
+
+entry main
+"""
+
+
 @unittest.skipUnless(CC and AR, "C toolchain required")
 class TextFormTests(unittest.TestCase):
     @classmethod
@@ -78,6 +107,18 @@ class TextFormTests(unittest.TestCase):
         failed = self.text_apply(f"{main}\n    nothing(1)\n", check=False)
         self.assertEqual(failed.returncode, 2)
         self.assertIn("line 2: unknown function 'nothing'", failed.stderr)
+
+    def test_rendered_text_rebuilds_the_same_program(self):
+        self.text_apply(ROUND_TRIP)
+        self.assertEqual(self.run_built(), "8")
+        rendered = self.workspace.gubid("text-render", "program").stdout
+
+        self.workspace.gubid("store-init", "copy")
+        Path(self.workspace.directory, "copy.gub").write_text(rendered, encoding="utf-8")
+        self.workspace.gubid("text-apply", "copy", "copy.gub")
+        self.assertEqual(self.workspace.gubid("text-render", "copy").stdout, rendered)
+        shutil.rmtree(Path(self.workspace.directory, "out"), ignore_errors=True)
+        self.assertEqual(self.workspace.run_program("copy", []), "8")
 
     def test_change_function_with_owned_list(self):
         self.text_apply("program\nstd say = 84:3\nstd show = 84:6 (\"Number.\") -> \"Text.\"\n"

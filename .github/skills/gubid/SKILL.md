@@ -130,7 +130,8 @@ shared or static GUBID libraries. Registry versions and exact grammar:
 
 ## Authoring libraries
 
-Follow the size rules in `Human-AI/CodingInGubid.md`. The committed JSON
+Follow the size rules in `Human-AI/CodingInGubid.md`. `gubid text-render`
+writes a whole program as text (to read or review it). The committed JSON
 programs (`gubid/data/stdlib`, `gubid/data/tools`) are the source: `gubid import`,
 `gubid text-apply` (write and change functions as text) or `gubid graph-apply`
 (`replace_body` rewrites a function, `delete_body` empties one before

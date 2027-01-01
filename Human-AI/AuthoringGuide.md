@@ -526,6 +526,19 @@ with it. `delete fN` removes a function that nothing else calls (delete its inne
 functions too if they read variables the new code drops). A function with owned
 lists shows them as `scope:` and `cleanup:` blocks, which change the same way.
 
+To read a whole program as text, render it:
+
+```text
+gubid text-render PROGRAM > program.gub
+gubid text-render PROGRAM --library build/compiled-data/dates.library.json > program.gub
+```
+
+`text-render` writes a complete `library` or `program` file that `text-apply`
+accepts on an empty directory: types are `typeK`, functions `fN`, and
+`--library` (once per imported library) names the manifest in the `use` line.
+Applying the rendered text and rendering again gives the same text. This is the
+form to commit and review; the database stays the working source.
+
 ## Handle an error
 
 Catch what a statement block raises with `try_statement`. It adds its own
