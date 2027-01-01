@@ -168,13 +168,15 @@ def metadata_source(document):
     else:
         magic, version = MAGIC, 1
     data = magic + len(payload).to_bytes(8, "little") + payload
-    rows = [",".join(str(byte) for byte in data[i:i + 32]) for i in range(0, len(data), 32)]
-    initializer = ",\n".join(rows)
-    return (f"\nstatic const unsigned char gubid_intention_metadata[] = {{\n{initializer}\n}};\n"
+    # 64-bit words compile much faster than a byte list; all supported targets are little-endian.
+    padded = data + bytes(-len(data) % 8)
+    words = ["0x%016xull" % int.from_bytes(padded[i:i + 8], "little") for i in range(0, len(padded), 8)]
+    initializer = ",\n".join(",".join(words[i:i + 4]) for i in range(0, len(words), 4))
+    return (f"\nstatic const unsigned long long gubid_intention_words[] = {{\n{initializer}\n}};\n"
             f"const unsigned char *gubid_lib_{document['library_id']}_intentions_v{version}"
             "(size_t *length) {\n"
-            "    if (length) *length = sizeof(gubid_intention_metadata);\n"
-            "    return gubid_intention_metadata;\n}\n")
+            f"    if (length) *length = {len(data)};\n"
+            "    return (const unsigned char *)gubid_intention_words;\n}\n")
 
 
 def read_library(path):

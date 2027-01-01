@@ -108,7 +108,9 @@ The items above are done. Next, one verified step at a time, each challenged by
    number of checked buffer accesses made by the GUBID code of the store.
    Second step done: loading large libraries (`graph-apply`) is about 7 times
    faster (the page write set scanned its staged pages on every read).
-   `library-build` of `widgets` (22 s, 1 GB of memory, 22 MB of C) is next.
+   Third step done: intention metadata is written as 64-bit words instead of a
+   byte list, so `library-build` of `widgets` takes about 6 s instead of 14 to
+   22 s (its C file is 18 MB instead of 22 MB).
 8. The [graphics library](GraphicsLibrary.md), stage by stage. Stage 1
    (window, drawing, events: library `graphics`, ID 7212) is built and passed
    its fresh-agent trial. Widgets with menus and dialogs, sorted and editable

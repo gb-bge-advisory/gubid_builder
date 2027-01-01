@@ -243,7 +243,9 @@ class IntentionTests(unittest.TestCase):
                     "description": "x" * MAX_LEGACY_METADATA}
         source = metadata_source(document)
         initializer = source.split("{", 1)[1].split("}", 1)[0]
-        data = bytes(int(value) for value in initializer.split(","))
+        length = int(source.split("*length = ", 1)[1].split(";", 1)[0])
+        data = b"".join(int(word.strip()[:-3], 16).to_bytes(8, "little")
+                        for word in initializer.split(","))[:length]
         self.assertTrue(data.startswith(COMPRESSED_MAGIC))
         binary = self.root / "large.dll"
         binary.write_bytes(data)
