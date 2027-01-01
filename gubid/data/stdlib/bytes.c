@@ -128,7 +128,9 @@ int64_t gubid_lib_3_fn_2(gubid_bytes value, gubid_text *result) {
 }
 
 int64_t gubid_lib_3_fn_3(gubid_bytes value, int64_t *result) {
+#if SIZE_MAX > INT64_MAX
     if (value.length > INT64_MAX) return RANGE;
+#endif
     *result = (int64_t)value.length;
     return 0;
 }

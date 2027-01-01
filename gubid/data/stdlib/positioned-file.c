@@ -668,7 +668,10 @@ int64_t gubid_lib_6_fn_19(int64_t file, int64_t offset, int64_t buffer,
 
 int64_t gubid_lib_6_fn_20(int64_t buffer, int64_t start, gubid_bytes data, int64_t *result) {
     byte_buffer *item = find_buffer(buffer);
-    if (data.length > INT64_MAX || !buffer_range(item, start, (int64_t)data.length)) return BOUNDS;
+#if SIZE_MAX > INT64_MAX
+    if (data.length > INT64_MAX) return BOUNDS;
+#endif
+    if (!buffer_range(item, start, (int64_t)data.length)) return BOUNDS;
     clear_notes(item);
     if (data.length) memcpy(item->data + (size_t)start, data.data, data.length);
     *result = 0;

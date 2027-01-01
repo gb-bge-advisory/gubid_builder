@@ -1022,7 +1022,8 @@ gubid library-build frame-source --name frame --library build/compiled-data/date
 Build your program with both `--library` manifests. Import `read_csv` with
 `"result_type_as":"frame"`, so that your program can name the type of a frame.
 Name a list parameter the same way, for example
-`"parameter_types_as":[null,"names"]` on `select`, and make your lists with that
+`"parameter_types_as":[null,"names"]` on `select` or `distinct` (`pivot` takes
+`[null,"names",null,null,null]`), and make your lists with that
 name.
 
 Column kinds are 1 text, 2 integer, 3 number (`float64`), 4 date, 5 datetime and
@@ -1052,7 +1053,7 @@ numbered from 0.
 | 17 | `slice_rows(frame, start, count)` |
 | 18 | `take(frame, list<int64>)`: rows in that order, `-1` gives a row of missing cells |
 | 19 | `group_by(frame, keys, wanted)`: wanted holds `count`, `count:C`, `sum:C`, `mean:C`, `min:C`, `max:C`, `first:C`; the columns are named `sum_C` and so on |
-| 20 | `join(left, right, keys, how)`: `inner` or `left`; a repeated name from the right gets `_2` |
+| 20 | `join(left, right, keys, how)`: `inner`, `left` or `outer` (unmatched rows of `right` come last); a repeated name from the right gets `_2` |
 | 21 | `concat_rows(first, second)` |
 | 22 | `to_table(frame) -> text`: the text form of the `table` library |
 | 23 | `release(frame)` |
@@ -1061,6 +1062,12 @@ numbered from 0.
 | 26 | `compute(frame, name, left, operator, right)`: adds or replaces `name` with `+ - * /` of a column and a column or number (`"2"`, `"1.5"`). Two integers give an integer, except with `/`; a date minus a date of the same kind is an integer (days for dates), and a date plus or minus an integer keeps its kind. A missing cell or division by zero gives a missing cell |
 | 27 | `convert(frame, name, kind)`: changes the kind of a column, through the text of each cell (decimal point, ISO dates); a number becomes an integer only when whole |
 | 28 | `fill_missing(frame, name, value)`: the value is text with a decimal point and ISO dates |
+| 29 | `distinct(frame, names)`: the first row of each combination of these columns; no names means all columns |
+| 30 | `date_part(frame, name, new, part)`: `year`, `month`, `day`, `weekday` (1 Monday to 7), `hour`, `minute` or `second` of a date or time column |
+| 31 | `round_to(frame, name, digits)`: a number column rounded half away from zero to 0 to 12 decimals; integers stay as they are |
+| 32 | `format_to(frame, name, digits)`: the column as text with that many decimals, such as `12.50` |
+| 33 | `describe(frame)`: for each integer and number column, `column, count, missing, mean, std, min, median, max` (`std` is the sample one, missing below two values) |
+| 34 | `pivot(frame, index, column, values, how)`: one row for each combination of `index` and one column for each value of `column`, holding `count`, `sum`, `mean`, `min`, `max` or `first` of `values` |
 
 Every operation except 23 and 25 returns a new frame and leaves the given ones
 unchanged, so release each one. `filter` drops missing cells unless it asks for
@@ -1627,6 +1634,31 @@ Gentoo   Biscoe  6050
 (2 rows)
 data> help
 ```
+
+## Build for WebAssembly
+
+The same programs run as WebAssembly (WASI), under Node or another WASI
+runtime. Install the compiler once with `pip install ziglang`, then give the
+wrappers in the repository's `scripts` folder to `library-build` and `build`
+(on Windows, `scripts\wasm-cc.cmd` and `scripts\wasm-ar.cmd`; not yet tried
+there by hand). Libraries must be static:
+
+```sh
+gubid library-build frame-source --name frame --link static \
+    --cc scripts/wasm-cc --ar scripts/wasm-ar --library build/compiled-data/dates.library.json
+gubid build app --name app --cc scripts/wasm-cc \
+    --library build/compiled-data/dates.library.json --library build/compiled-data/frame.library.json
+node scripts/run_wasm.mjs build/test-versions/app data.csv
+```
+
+`run_wasm.mjs` gives the program its arguments, the environment and the
+current directory as `/`, so relative paths work. Native manifests cannot be
+reused: build every library again with the wrappers, in its own `--output`
+folder if you also keep native builds.
+
+Not available in WebAssembly: running other programs, which raises `io_error`
+(12); full-screen terminal mode (`screen` sees no terminal); and the libraries
+built on libcurl (`http`) or SDL3 (`graphics`, `widgets` and what uses them).
 
 ## A complete example
 

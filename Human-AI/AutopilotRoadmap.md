@@ -97,7 +97,8 @@ The items above are done. Next, one verified step at a time, each challenged by
    typed columns (text, integer, number, date, datetime, timestamp, missing
    values), select, filter, sort, group, aggregate, join, reading and saving
    CSV, then the binary format of item 3. Done: the `frame` library (ID 7210,
-   operations 1-28), built on the `dates` library, and `frame_pack` (ID 7211)
+   operations 1-34, including distinct, date parts, rounding and fixed
+   decimals, `describe`, `pivot` and outer join), built on the `dates` library, and `frame_pack` (ID 7211)
    for binary save and load.
 7. Faster `import` and `build` of large programs. First step done: the paged
    store runtime (ID 6) reads an `int64` with one load and identifies a page
@@ -116,6 +117,11 @@ The items above are done. Next, one verified step at a time, each challenged by
 
 Long term, after item 6: connectors to other formats and stores, such as
 Parquet and SQL databases through ODBC.
+
+WebAssembly (mandatory requirement 4): programs and libraries without libcurl
+or SDL3 build for WASI and run under Node. Next for it: a browser host page,
+then `http` through the browser's `fetch` and graphics through Emscripten's
+SDL3.
 
 The phases below are the earlier, longer-term order.
 

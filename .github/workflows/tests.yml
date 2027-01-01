@@ -78,6 +78,9 @@ jobs:
         if: runner.os == 'Windows'
         shell: pwsh
         run: '"${{ steps.msys2.outputs.msys2-location }}\ucrt64\bin" | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append'
+      # tests/test_wasm.py compiles a program to WebAssembly with it.
+      - name: Install the WebAssembly compiler
+        run: python -m pip install -q ziglang==0.17.1
       - name: Show toolchain
         run: |
           python --version

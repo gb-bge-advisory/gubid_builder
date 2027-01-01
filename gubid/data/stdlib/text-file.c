@@ -16,6 +16,9 @@
 #else
 #include <unistd.h>
 #endif
+#ifdef __wasi__
+#define getpid() 1 /* WASI has no process numbers; O_EXCL still keeps names apart */
+#endif
 
 typedef struct { const unsigned char *data; size_t length; } gubid_text;
 enum {

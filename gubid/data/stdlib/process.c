@@ -15,6 +15,12 @@
 #include <shellapi.h>
 #include <fcntl.h>
 #include <io.h>
+#elif defined(__wasi__)
+/* WebAssembly has no processes, signals or terminal modes: those operations fail. */
+#include <errno.h>
+#include <fcntl.h>
+#include <unistd.h>
+#include <wasi/api.h>
 #else
 #include <errno.h>
 #include <fcntl.h>
@@ -181,6 +187,25 @@ static int64_t arguments(int64_t index, int64_t *count, unsigned char **out, siz
         }
     }
     LocalFree(values);
+    return status;
+#elif defined(__wasi__)
+    __wasi_size_t total = 0, size = 0;
+    if (__wasi_args_sizes_get(&total, &size)) return IO_ERROR;
+    *count = total > 0 ? (int64_t)total - 1 : 0;
+    if (!out) return 0;
+    if (index < 0 || index >= *count) return BOUNDS;
+    uint8_t **values = malloc((size_t)total * sizeof(*values));
+    uint8_t *line = malloc(size);
+    int64_t status = !values || !line ? ALLOCATION
+        : __wasi_args_get(values, line) ? IO_ERROR : 0;
+    if (!status) {
+        const char *value = (const char *)values[index + 1];
+        *length = strlen(value);
+        if (!(*out = malloc(*length + 1))) status = ALLOCATION;
+        else memcpy(*out, value, *length + 1);
+    }
+    free(values);
+    free(line);
     return status;
 #else
     const char *value = NULL;
@@ -567,6 +592,13 @@ static int64_t spawn(char **values, size_t count, size_t length, int64_t *result
     *result = (int64_t)code;
     return 0;
 }
+#elif defined(__wasi__)
+static int64_t spawn(char **values, size_t count, size_t length, int64_t *result,
+                     unsigned char **out, size_t *out_length, const char *log, const char *input) {
+    (void)values, (void)count, (void)length, (void)result, (void)out, (void)out_length, (void)log,
+        (void)input;
+    return IO_ERROR;
+}
 #else
 static int64_t spawn(char **values, size_t count, size_t length, int64_t *result,
                      unsigned char **out, size_t *out_length, const char *log, const char *input) {
@@ -630,6 +662,8 @@ int64_t gubid_lib_84_fn_10(int64_t *result) {
     unsigned int low, high;
     if (rand_s(&low) || rand_s(&high)) return IO_ERROR;
     value = (uint64_t)high << 32 | low;
+#elif defined(__wasi__)
+    if (__wasi_random_get((uint8_t *)&value, sizeof(value))) return IO_ERROR;
 #else
     FILE *source = fopen("/dev/urandom", "rb");
     if (!source) return IO_ERROR;
@@ -735,6 +769,16 @@ static int leave(place back) {
     int ok = SetCurrentDirectoryW(back) != 0;
     free(back);
     return ok;
+}
+#elif defined(__wasi__)
+typedef int place;
+static int enter(const char *directory, place *back) {
+    (void)directory, (void)back;
+    return 0;
+}
+static int leave(place back) {
+    (void)back;
+    return 0;
 }
 #else
 typedef int place;
@@ -931,6 +975,8 @@ static void restore_terminal(void) {
     }
     if (saved_modes) SetConsoleMode((HANDLE)_get_osfhandle(_fileno(stdin)), saved_input);
 }
+#elif defined(__wasi__)
+static void restore_terminal(void) { full_screen_on = 0; }
 #else
 static struct termios saved_terminal;
 
@@ -979,6 +1025,9 @@ int64_t gubid_lib_84_fn_18(int64_t on, int64_t *result) {
                 return IO_ERROR;
         }
     }
+#elif defined(__wasi__)
+    *result = 0;
+    if (!on) restore_terminal();
 #else
     *result = isatty(0) != 0;
     if (!on) {
@@ -1011,7 +1060,7 @@ static int64_t named_key(const char *name, size_t length, gubid_text *result) {
 
 /* The next byte of an escape sequence; a terminal is given a tenth of a second. */
 static int sequence_byte(void) {
-#ifndef _WIN32
+#if !defined(_WIN32) && !defined(__wasi__)
     struct termios current, timed;
     if (!tcgetattr(0, &current)) {
         timed = current;
@@ -1131,7 +1180,7 @@ int64_t gubid_lib_84_fn_20(int64_t axis, int64_t *result) {
     if (GetConsoleScreenBufferInfo((HANDLE)_get_osfhandle(_fileno(stdout)), &info))
         *result = axis ? info.srWindow.Right - info.srWindow.Left + 1
                        : info.srWindow.Bottom - info.srWindow.Top + 1;
-#else
+#elif !defined(__wasi__)
     struct winsize size;
     if (!ioctl(1, TIOCGWINSZ, &size) && (axis ? size.ws_col : size.ws_row))
         *result = axis ? size.ws_col : size.ws_row;
@@ -1144,6 +1193,8 @@ typedef struct child {
     int64_t id;
 #ifdef _WIN32
     HANDLE process, to, from;
+#elif defined(__wasi__)
+    int to;
 #else
     pid_t process;
     int to, from;
@@ -1241,6 +1292,24 @@ static int wait_child(child *item, int64_t *status) {
     CloseHandle(item->process);
     *status = (int64_t)code;
     return ok;
+}
+#elif defined(__wasi__)
+static int64_t open_child(char **values, size_t count, size_t length, child *item) {
+    (void)values, (void)count, (void)length, (void)item;
+    return IO_ERROR;
+}
+static int send_bytes(child *item, const unsigned char *data, size_t length) {
+    (void)item, (void)data, (void)length;
+    return 0;
+}
+static long receive_bytes(child *item, unsigned char *data, size_t length) {
+    (void)item, (void)data, (void)length;
+    return -1;
+}
+static void close_input(child *item) { (void)item; }
+static int wait_child(child *item, int64_t *status) {
+    (void)item, (void)status;
+    return 0;
 }
 #else
 static int64_t open_child(char **values, size_t count, size_t length, child *item) {

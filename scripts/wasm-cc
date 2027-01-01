@@ -1,0 +1,4 @@
+#!/bin/sh
+# C compiler for WebAssembly (WASI): pip install ziglang, then
+#   gubid build ... --cc scripts/wasm-cc
+exec "${PYTHON:-python3}" -m ziglang cc -target wasm32-wasi "$@"
