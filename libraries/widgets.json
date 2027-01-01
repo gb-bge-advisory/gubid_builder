@@ -43,6 +43,16 @@
   {"op": "library_function", "as": "g_span", "manifest": "build/compiled-data/graphics.library.json", "external_id": 29},
   {"op": "library_function", "as": "g_at", "manifest": "build/compiled-data/graphics.library.json", "external_id": 30},
   {"op": "library_function", "as": "g_draw_span", "manifest": "build/compiled-data/graphics.library.json", "external_id": 31},
+  {"op": "library_function", "as": "g_path", "manifest": "build/compiled-data/graphics.library.json", "external_id": 33},
+  {"op": "library_function", "as": "g_move_to", "manifest": "build/compiled-data/graphics.library.json", "external_id": 34},
+  {"op": "library_function", "as": "g_line_to", "manifest": "build/compiled-data/graphics.library.json", "external_id": 35},
+  {"op": "library_function", "as": "g_quad_to", "manifest": "build/compiled-data/graphics.library.json", "external_id": 36},
+  {"op": "library_function", "as": "g_cubic_to", "manifest": "build/compiled-data/graphics.library.json", "external_id": 37},
+  {"op": "library_function", "as": "g_close_path", "manifest": "build/compiled-data/graphics.library.json", "external_id": 38},
+  {"op": "library_function", "as": "g_ellipse", "manifest": "build/compiled-data/graphics.library.json", "external_id": 39},
+  {"op": "library_function", "as": "g_arc", "manifest": "build/compiled-data/graphics.library.json", "external_id": 40},
+  {"op": "library_function", "as": "g_stroke", "manifest": "build/compiled-data/graphics.library.json", "external_id": 44},
+  {"op": "library_function", "as": "g_free_path", "manifest": "build/compiled-data/graphics.library.json", "external_id": 45},
 
   {"op": "function_type", "as": "action", "parameters": [1], "result": 1, "intention": "Called with the widget that was activated or changed."},
   {"op": "function_type", "as": "source", "parameters": [1], "result": 5, "intention": "The tab-separated cells of one row of a table, from 0."},
@@ -76,7 +86,8 @@
    {"as": "w_pointer", "name": "pointer", "type": "action", "intention": "Run when a button or the wheel is used over the widget."},
    {"as": "w_rows", "name": "rows", "type": 1, "intention": "Rows of a table whose rows come from a function, or -1 when the widget keeps them."},
    {"as": "w_source", "name": "source", "type": "source", "intention": "Gives the rows of such a table."},
-   {"as": "w_resort", "name": "resort", "type": "action", "intention": "Run when such a table is to be sorted."}
+   {"as": "w_resort", "name": "resort", "type": "action", "intention": "Run when such a table is to be sorted."},
+   {"as": "w_icon", "name": "icon", "type": 5, "intention": "Drawing of the icon of a button, or empty."}
   ]},
   {"op": "list_type", "as": "widgets", "element": "widget", "intention": "Widgets; a parent comes before its children."},
   {"op": "aggregate_type", "as": "ui", "intention": "A window and its widgets.", "fields": [
@@ -262,7 +273,7 @@
    {"op": "list", "as": "ad_nodes", "do": "new", "type": "words", "args": []},
    {"op": "list", "as": "ad_opens", "do": "new", "type": "numbers", "args": []},
    {"op": "list", "as": "ad_map", "do": "new", "type": "numbers", "args": []},
-   {"op": "aggregate_value", "as": "ad_w", "type": "widget", "values": [{"arg": "ad_kind"}, {"arg": "ad_parent"}, {"arg": "ad_text"}, "ad_items", {"arg": "ad_value"}, {"int": 0}, {"int": 0}, {"int": 0}, {"int": 0}, {"int": 0}, {"arg": "ad_stretch"}, {"int": 0}, {"int": 1}, {"int": 1}, {"arg": "ad_action"}, {"int": 0}, {"int": 0}, "ad_nodes", "ad_opens", "ad_map", {"text": ""}, {"int": 0}, "no_action", "no_action", {"int": -1}, "no_source", "no_action"]},
+   {"op": "aggregate_value", "as": "ad_w", "type": "widget", "values": [{"arg": "ad_kind"}, {"arg": "ad_parent"}, {"arg": "ad_text"}, "ad_items", {"arg": "ad_value"}, {"int": 0}, {"int": 0}, {"int": 0}, {"int": 0}, {"int": 0}, {"arg": "ad_stretch"}, {"int": 0}, {"int": 1}, {"int": 1}, {"arg": "ad_action"}, {"int": 0}, {"int": 0}, "ad_nodes", "ad_opens", "ad_map", {"text": ""}, {"int": 0}, "no_action", "no_action", {"int": -1}, "no_source", "no_action", {"text": ""}]},
    {"op": "aggregate_get", "as": "ad_list", "value": {"arg": "ad_u"}, "index": "u_widgets"},
    {"op": "list", "do": "push", "type": "widgets", "args": ["ad_list", "ad_w"]},
    {"op": "return", "value": {"subtract": [{"call": "count", "args": [{"arg": "ad_u"}]}, {"int": 1}]}}]},
@@ -295,7 +306,7 @@
    {"op": "list", "as": "nu_nodes", "do": "new", "type": "words", "args": []},
    {"op": "list", "as": "nu_opens", "do": "new", "type": "numbers", "args": []},
    {"op": "list", "as": "nu_map", "do": "new", "type": "numbers", "args": []},
-   {"op": "aggregate_value", "as": "nu_root", "type": "widget", "values": [{"int": 0}, {"int": -1}, {"arg": "nu_title"}, "nu_items", {"int": 0}, {"int": 0}, {"int": 0}, {"int": 0}, {"int": 0}, {"int": 0}, {"int": 0}, {"int": 0}, {"int": 1}, {"int": 1}, "no_action", {"int": 0}, {"int": 0}, "nu_nodes", "nu_opens", "nu_map", {"text": ""}, {"int": 0}, "no_action", "no_action", {"int": -1}, "no_source", "no_action"]},
+   {"op": "aggregate_value", "as": "nu_root", "type": "widget", "values": [{"int": 0}, {"int": -1}, {"arg": "nu_title"}, "nu_items", {"int": 0}, {"int": 0}, {"int": 0}, {"int": 0}, {"int": 0}, {"int": 0}, {"int": 0}, {"int": 0}, {"int": 1}, {"int": 1}, "no_action", {"int": 0}, {"int": 0}, "nu_nodes", "nu_opens", "nu_map", {"text": ""}, {"int": 0}, "no_action", "no_action", {"int": -1}, "no_source", "no_action", {"text": ""}]},
    {"op": "list", "do": "push", "type": "widgets", "args": [{"var": "nu_widgets"}, "nu_root"]},
    {"op": "list", "as": "nu_drop_new", "do": "new", "type": "words", "args": []},
    {"op": "local", "as": "nu_drop", "type": "words", "initial": "nu_drop_new", "intention": "Last dropped text."},
@@ -1146,6 +1157,15 @@
   {"op": "function", "as": "set_tip", "result_type": 1, "intention": "Give a widget that takes input a tooltip, shown while the pointer is over it; empty removes it.", "result_intention": "0.", "arguments": [{"as": "tip_u", "type": "ui", "intention": "User interface."}, {"as": "tip_id", "type": 1, "intention": "Widget."}, {"as": "tip_text", "type": 5, "intention": "Text."}], "body": [
    {"op": "aggregate_set", "as": "tip_w", "value": {"call": "record", "args": [{"arg": "tip_u"}, {"arg": "tip_id"}]}, "index": "w_tip", "field": {"arg": "tip_text"}},
    {"op": "return", "value": {"call": "save", "args": [{"arg": "tip_u"}, {"arg": "tip_id"}, "tip_w"]}}]},
+  {"op": "function", "as": "set_icon", "result_type": 1, "intention": "Show an icon on a button: a built-in name such as save, or a drawing on a 16 by 16 grid; empty removes it.", "result_intention": "0.", "arguments": [{"as": "sic_u", "type": "ui", "intention": "User interface."}, {"as": "sic_i", "type": 1, "intention": "Button."}, {"as": "sic_name", "type": 5, "intention": "Icon."}], "body": [
+   {"op": "require", "condition": {"equal": [{"call": "kind", "args": [{"arg": "sic_u"}, {"arg": "sic_i"}]}, {"int": 5}]}, "exception": 16},
+   {"op": "aggregate_set", "as": "sic_w", "value": {"call": "record", "args": [{"arg": "sic_u"}, {"arg": "sic_i"}]}, "index": "w_icon", "field": {"call": "icon_drawing", "args": [{"arg": "sic_name"}]}},
+   {"op": "return", "value": {"call": "save", "args": [{"arg": "sic_u"}, {"arg": "sic_i"}, "sic_w"]}}]},
+  {"op": "function", "as": "tool", "result_type": 1, "intention": "Add a tool bar button showing only an icon, with a tooltip saying what it does.", "result_intention": "The button.", "arguments": [{"as": "tl_u", "type": "ui", "intention": "User interface."}, {"as": "tl_parent", "type": 1, "intention": "Row."}, {"as": "tl_icon", "type": 5, "intention": "Icon."}, {"as": "tl_tip", "type": 5, "intention": "Tooltip."}, {"as": "tl_action", "type": "action", "intention": "Run on activation."}], "body": [
+   {"op": "local", "as": "tl_id", "type": 1, "initial": {"call": "button", "args": [{"arg": "tl_u"}, {"arg": "tl_parent"}, {"text": ""}, {"arg": "tl_action"}]}, "intention": "The button."},
+   {"op": "local", "as": "tl_z", "type": 1, "initial": {"call": "set_icon", "args": [{"arg": "tl_u"}, {"var": "tl_id"}, {"arg": "tl_icon"}]}, "intention": "Drawn."},
+   {"op": "assign", "variable": "tl_z", "value": {"call": "set_tip", "args": [{"arg": "tl_u"}, {"var": "tl_id"}, {"arg": "tl_tip"}]}},
+   {"op": "return", "value": {"var": "tl_id"}}]},
   {"op": "function", "as": "spinbox", "result_type": 1, "intention": "Add a spin box: a number between two limits with arrows to raise and lower it; the action runs when the user changes it.", "result_intention": "The spin box.", "arguments": [{"as": "spb_u", "type": "ui", "intention": "User interface."}, {"as": "spb_parent", "type": 1, "intention": "Container."}, {"as": "spb_min", "type": 1, "intention": "Lowest value."}, {"as": "spb_max", "type": 1, "intention": "Highest value, above the lowest."}, {"as": "spb_value", "type": 1, "intention": "First value."}, {"as": "spb_action", "type": "action", "intention": "Run after a change."}], "body": [
    {"op": "require", "condition": {"and": [{"less": [{"arg": "spb_min"}, {"arg": "spb_max"}]}, {"and": [{"greater_equal": [{"arg": "spb_value"}, {"arg": "spb_min"}]}, {"less_equal": [{"arg": "spb_value"}, {"arg": "spb_max"}]}]}]}, "exception": 16},
    {"op": "local", "as": "spb_id", "type": 1, "initial": {"call": "add", "args": [{"arg": "spb_u"}, {"arg": "spb_parent"}, {"int": 19}, {"text": ""}, {"arg": "spb_value"}, {"int": 0}, {"arg": "spb_action"}]}, "intention": "The spin box."},
@@ -1283,7 +1303,11 @@
      {"op": "assign", "variable": "me_ht", "value": {"var": "me_lh"}}]},
    {"op": "if", "condition": {"equal": [{"var": "me_k"}, {"int": 5}]}, "then": [
      {"op": "assign", "variable": "me_wd", "value": {"add": [{"var": "me_tw"}, {"int": 32}]}},
-     {"op": "assign", "variable": "me_ht", "value": {"add": [{"var": "me_lh"}, {"int": 12}]}}]},
+     {"op": "assign", "variable": "me_ht", "value": {"add": [{"var": "me_lh"}, {"int": 12}]}},
+     {"op": "aggregate_get", "as": "me_icon", "value": {"call": "record", "args": [{"arg": "me_u"}, {"arg": "me_i"}]}, "index": "w_icon"},
+     {"op": "if", "condition": {"greater": [{"call": "size_of", "args": ["me_icon"]}, {"int": 0}]}, "then": [
+       {"op": "if", "condition": {"greater": [{"var": "me_tw"}, {"int": 0}]}, "then": [{"op": "assign", "variable": "me_wd", "value": {"add": [{"var": "me_wd"}, {"int": 24}]}}],
+        "else": [{"op": "assign", "variable": "me_wd", "value": {"var": "me_ht"}}]}]}]},
    {"op": "if", "condition": {"equal": [{"var": "me_k"}, {"int": 6}]}, "then": [
      {"op": "assign", "variable": "me_wd", "value": {"int": 220}},
      {"op": "assign", "variable": "me_ht", "value": {"add": [{"var": "me_lh"}, {"int": 12}]}},
@@ -1940,6 +1964,91 @@
      {"op": "assign", "variable": "ddv_y", "value": {"add": [{"var": "ddv_y"}, {"int": 2}]}},
      {"op": "assign", "variable": "ddv_ht", "value": {"int": 2}}]},
    {"op": "return", "value": {"call": "g_fill", "args": [{"call": "win", "args": [{"arg": "ddv_u"}]}, {"var": "ddv_x"}, {"var": "ddv_y"}, {"var": "ddv_wd"}, {"var": "ddv_ht"}, {"call": "tint", "args": [{"arg": "ddv_u"}, {"var": "ddv_color"}]}]}}]},
+  {"op": "function", "as": "icon_drawing", "result_type": 5, "intention": "The drawing of a built-in icon name; other texts are drawings already.", "result_intention": "Drawing on a 16 by 16 grid.", "arguments": [{"as": "icd_name", "type": 5, "intention": "Name or drawing."}], "body": [
+   {"op": "if", "condition": {"call": "is", "args": [{"arg": "icd_name"}, {"text": "new"}]}, "then": [{"op": "return", "value": {"text": "M4 2 L10 2 L13 5 L13 14 L4 14 Z M10 2 L10 5 L13 5"}}]},
+   {"op": "if", "condition": {"call": "is", "args": [{"arg": "icd_name"}, {"text": "open"}]}, "then": [{"op": "return", "value": {"text": "M2 13 L2 3 L6 3 L8 5 L13 5 L13 7 M2 13 L4 7 L15 7 L13 13 Z"}}]},
+   {"op": "if", "condition": {"call": "is", "args": [{"arg": "icd_name"}, {"text": "save"}]}, "then": [{"op": "return", "value": {"text": "M2 2 L12 2 L14 4 L14 14 L2 14 Z M5 2 L5 6 L11 6 L11 2 M4 14 L4 9 L12 9 L12 14"}}]},
+   {"op": "if", "condition": {"call": "is", "args": [{"arg": "icd_name"}, {"text": "close"}]}, "then": [{"op": "return", "value": {"text": "M4 4 L12 12 M12 4 L4 12"}}]},
+   {"op": "if", "condition": {"call": "is", "args": [{"arg": "icd_name"}, {"text": "add"}]}, "then": [{"op": "return", "value": {"text": "M8 3 L8 13 M3 8 L13 8"}}]},
+   {"op": "if", "condition": {"call": "is", "args": [{"arg": "icd_name"}, {"text": "remove"}]}, "then": [{"op": "return", "value": {"text": "M3 8 L13 8"}}]},
+   {"op": "if", "condition": {"call": "is", "args": [{"arg": "icd_name"}, {"text": "edit"}]}, "then": [{"op": "return", "value": {"text": "M3 13 L3 10 L11 2 L14 5 L6 13 Z M9 4 L12 7"}}]},
+   {"op": "if", "condition": {"call": "is", "args": [{"arg": "icd_name"}, {"text": "delete"}]}, "then": [{"op": "return", "value": {"text": "M3 4 L13 4 M6 4 L6 2 L10 2 L10 4 M4 4 L5 14 L11 14 L12 4"}}]},
+   {"op": "if", "condition": {"call": "is", "args": [{"arg": "icd_name"}, {"text": "copy"}]}, "then": [{"op": "return", "value": {"text": "M6 5 L13 5 L13 14 L6 14 Z M4 11 L3 11 L3 2 L10 2 L10 3"}}]},
+   {"op": "if", "condition": {"call": "is", "args": [{"arg": "icd_name"}, {"text": "search"}]}, "then": [{"op": "return", "value": {"text": "O7 7 4 M10 10 L14 14"}}]},
+   {"op": "if", "condition": {"call": "is", "args": [{"arg": "icd_name"}, {"text": "check"}]}, "then": [{"op": "return", "value": {"text": "M3 8 L7 12 L13 4"}}]},
+   {"op": "if", "condition": {"call": "is", "args": [{"arg": "icd_name"}, {"text": "refresh"}]}, "then": [{"op": "return", "value": {"text": "A8 8 5 40 280 M12 1 L12 5 L8 5"}}]},
+   {"op": "if", "condition": {"call": "is", "args": [{"arg": "icd_name"}, {"text": "play"}]}, "then": [{"op": "return", "value": {"text": "M5 3 L13 8 L5 13 Z"}}]},
+   {"op": "if", "condition": {"call": "is", "args": [{"arg": "icd_name"}, {"text": "pause"}]}, "then": [{"op": "return", "value": {"text": "M5 3 L5 13 M11 3 L11 13"}}]},
+   {"op": "if", "condition": {"call": "is", "args": [{"arg": "icd_name"}, {"text": "stop"}]}, "then": [{"op": "return", "value": {"text": "M4 4 L12 4 L12 12 L4 12 Z"}}]},
+   {"op": "if", "condition": {"call": "is", "args": [{"arg": "icd_name"}, {"text": "home"}]}, "then": [{"op": "return", "value": {"text": "M2 8 L8 2 L14 8 M4 7 L4 14 L12 14 L12 7"}}]},
+   {"op": "if", "condition": {"call": "is", "args": [{"arg": "icd_name"}, {"text": "left"}]}, "then": [{"op": "return", "value": {"text": "M10 3 L5 8 L10 13"}}]},
+   {"op": "if", "condition": {"call": "is", "args": [{"arg": "icd_name"}, {"text": "right"}]}, "then": [{"op": "return", "value": {"text": "M6 3 L11 8 L6 13"}}]},
+   {"op": "if", "condition": {"call": "is", "args": [{"arg": "icd_name"}, {"text": "up"}]}, "then": [{"op": "return", "value": {"text": "M3 10 L8 5 L13 10"}}]},
+   {"op": "if", "condition": {"call": "is", "args": [{"arg": "icd_name"}, {"text": "down"}]}, "then": [{"op": "return", "value": {"text": "M3 6 L8 11 L13 6"}}]},
+   {"op": "if", "condition": {"call": "is", "args": [{"arg": "icd_name"}, {"text": "info"}]}, "then": [{"op": "return", "value": {"text": "O8 8 6 M8 7 L8 11 M8 5 L8 5"}}]},
+   {"op": "if", "condition": {"call": "is", "args": [{"arg": "icd_name"}, {"text": "warning"}]}, "then": [{"op": "return", "value": {"text": "M8 2 L15 14 L1 14 Z M8 6 L8 9 M8 12 L8 12"}}]},
+   {"op": "if", "condition": {"call": "is", "args": [{"arg": "icd_name"}, {"text": "settings"}]}, "then": [{"op": "return", "value": {"text": "O8 8 4 M8 1 L8 4 M8 12 L8 15 M1 8 L4 8 M12 8 L15 8 M3 3 L5 5 M11 11 L13 13 M13 3 L11 5 M5 11 L3 13"}}]},
+   {"op": "return", "value": {"arg": "icd_name"}}]},
+  {"op": "function", "as": "icon_step", "result_type": 1, "intention": "Add one command of a drawing to a path: M and L a point, Q and C curves, O a circle, A an arc from degrees over degrees.", "result_intention": "0.", "arguments": [{"as": "ics_p", "type": 1, "intention": "Path."}, {"as": "ics_c", "type": 1, "intention": "Command letter."}, {"as": "ics_n", "type": "numbers", "intention": "All numbers read."}, {"as": "ics_at", "type": 1, "intention": "First of this command."}, {"as": "ics_x", "type": 1, "intention": "Left of the icon."}, {"as": "ics_y", "type": 1, "intention": "Top of the icon."}], "body": [
+   {"op": "local", "as": "ics_v0", "type": 1, "initial": {"int": 0}, "intention": "Number."},
+   {"op": "local", "as": "ics_v1", "type": 1, "initial": {"int": 0}, "intention": "Number."},
+   {"op": "local", "as": "ics_v2", "type": 1, "initial": {"int": 0}, "intention": "Number."},
+   {"op": "local", "as": "ics_len", "type": 1, "initial": {"list": "numbers", "do": "length", "args": [{"arg": "ics_n"}]}, "intention": "Numbers read."},
+   {"op": "local", "as": "ics_i", "type": 1, "initial": {"arg": "ics_at"}, "intention": "Number."},
+   {"op": "local", "as": "ics_a", "type": 1, "initial": {"add": [{"arg": "ics_x"}, {"list": "numbers", "do": "get", "args": [{"arg": "ics_n"}, {"arg": "ics_at"}]}]}, "intention": "First column."},
+   {"op": "local", "as": "ics_b", "type": 1, "initial": {"add": [{"arg": "ics_y"}, {"list": "numbers", "do": "get", "args": [{"arg": "ics_n"}, {"add": [{"arg": "ics_at"}, {"int": 1}]}]}]}, "intention": "First line."},
+   {"op": "if", "condition": {"equal": [{"arg": "ics_c"}, {"int": 77}]}, "then": [{"op": "return", "value": {"call": "g_move_to", "args": [{"arg": "ics_p"}, {"var": "ics_a"}, {"var": "ics_b"}]}}]},
+   {"op": "if", "condition": {"equal": [{"arg": "ics_c"}, {"int": 76}]}, "then": [{"op": "return", "value": {"call": "g_line_to", "args": [{"arg": "ics_p"}, {"var": "ics_a"}, {"var": "ics_b"}]}}]},
+   {"op": "assign", "variable": "ics_v0", "value": {"list": "numbers", "do": "get", "args": [{"arg": "ics_n"}, {"add": [{"arg": "ics_at"}, {"int": 2}]}]}},
+   {"op": "if", "condition": {"equal": [{"arg": "ics_c"}, {"int": 79}]}, "then": [{"op": "return", "value": {"call": "g_ellipse", "args": [{"arg": "ics_p"}, {"var": "ics_a"}, {"var": "ics_b"}, {"var": "ics_v0"}, {"var": "ics_v0"}]}}]},
+   {"op": "assign", "variable": "ics_v1", "value": {"list": "numbers", "do": "get", "args": [{"arg": "ics_n"}, {"add": [{"arg": "ics_at"}, {"int": 3}]}]}},
+   {"op": "if", "condition": {"equal": [{"arg": "ics_c"}, {"int": 81}]}, "then": [{"op": "return", "value": {"call": "g_quad_to", "args": [{"arg": "ics_p"}, {"var": "ics_a"}, {"var": "ics_b"}, {"add": [{"arg": "ics_x"}, {"var": "ics_v0"}]}, {"add": [{"arg": "ics_y"}, {"var": "ics_v1"}]}]}}]},
+   {"op": "assign", "variable": "ics_v2", "value": {"list": "numbers", "do": "get", "args": [{"arg": "ics_n"}, {"add": [{"arg": "ics_at"}, {"int": 4}]}]}},
+   {"op": "if", "condition": {"equal": [{"arg": "ics_c"}, {"int": 65}]}, "then": [{"op": "return", "value": {"call": "g_arc", "args": [{"arg": "ics_p"}, {"var": "ics_a"}, {"var": "ics_b"}, {"var": "ics_v0"}, {"var": "ics_v1"}, {"var": "ics_v2"}]}}]},
+   {"op": "return", "value": {"call": "g_cubic_to", "args": [{"arg": "ics_p"}, {"var": "ics_a"}, {"var": "ics_b"}, {"add": [{"arg": "ics_x"}, {"var": "ics_v0"}]}, {"add": [{"arg": "ics_y"}, {"var": "ics_v1"}]}, {"add": [{"arg": "ics_x"}, {"var": "ics_v2"}]}, {"add": [{"arg": "ics_y"}, {"list": "numbers", "do": "get", "args": [{"arg": "ics_n"}, {"add": [{"arg": "ics_at"}, {"int": 5}]}]}]}]}}]},
+  {"op": "function", "as": "icon_need", "result_type": 1, "intention": "How many numbers a drawing command takes.", "result_intention": "Count, or 0.", "arguments": [{"as": "icn_c", "type": 1, "intention": "Command letter."}], "body": [
+   {"op": "if", "condition": {"or": [{"equal": [{"arg": "icn_c"}, {"int": 77}]}, {"equal": [{"arg": "icn_c"}, {"int": 76}]}]}, "then": [{"op": "return", "value": {"int": 2}}]},
+   {"op": "if", "condition": {"equal": [{"arg": "icn_c"}, {"int": 79}]}, "then": [{"op": "return", "value": {"int": 3}}]},
+   {"op": "if", "condition": {"equal": [{"arg": "icn_c"}, {"int": 81}]}, "then": [{"op": "return", "value": {"int": 4}}]},
+   {"op": "if", "condition": {"equal": [{"arg": "icn_c"}, {"int": 65}]}, "then": [{"op": "return", "value": {"int": 5}}]},
+   {"op": "if", "condition": {"equal": [{"arg": "icn_c"}, {"int": 67}]}, "then": [{"op": "return", "value": {"int": 6}}]},
+   {"op": "return", "value": {"int": 0}}]},
+  {"op": "function", "as": "draw_icon", "result_type": 1, "intention": "Stroke a drawing of commands and numbers, such as M3 8 L13 8, with its 16 by 16 grid at a point.", "result_intention": "0.", "arguments": [{"as": "ico_u", "type": "ui", "intention": "User interface."}, {"as": "ico_text", "type": 5, "intention": "Drawing."}, {"as": "ico_x", "type": 1, "intention": "Left."}, {"as": "ico_y", "type": 1, "intention": "Top."}, {"as": "ico_color", "type": 1, "intention": "Color."}], "body": [
+   {"op": "local", "as": "ico_path", "type": 1, "initial": {"call": "g_path", "args": []}, "intention": "Lines."},
+   {"op": "local", "as": "ico_end", "type": 1, "initial": {"call": "size_of", "args": [{"arg": "ico_text"}]}, "intention": "Bytes."},
+   {"op": "local", "as": "ico_at", "type": 1, "initial": {"int": 0}, "intention": "Byte."},
+   {"op": "local", "as": "ico_b", "type": 1, "initial": {"int": 32}, "intention": "Its value."},
+   {"op": "local", "as": "ico_cmd", "type": 1, "initial": {"int": 0}, "intention": "Command."},
+   {"op": "local", "as": "ico_from", "type": 1, "initial": {"int": 0}, "intention": "First number of the command."},
+   {"op": "local", "as": "ico_num", "type": 1, "initial": {"int": 0}, "intention": "Number being read."},
+   {"op": "local", "as": "ico_have", "type": 1, "initial": {"int": 0}, "intention": "A digit was read."},
+   {"op": "local", "as": "ico_neg", "type": 1, "initial": {"int": 0}, "intention": "A minus was read."},
+   {"op": "local", "as": "ico_z", "type": 1, "initial": {"int": 0}, "intention": "Done."},
+   {"op": "owned", "as": "ico_list", "type": "numbers", "intention": "Numbers read.", "body": [
+   {"op": "while", "condition": {"less_equal": [{"var": "ico_at"}, {"var": "ico_end"}]}, "body": [
+     {"op": "assign", "variable": "ico_b", "value": {"int": 32}},
+     {"op": "if", "condition": {"less": [{"var": "ico_at"}, {"var": "ico_end"}]}, "then": [{"op": "assign", "variable": "ico_b", "value": {"call": "byte_of", "args": [{"call": "as_bytes", "args": [{"arg": "ico_text"}]}, {"var": "ico_at"}]}}]},
+     {"op": "if", "condition": {"and": [{"greater_equal": [{"var": "ico_b"}, {"int": 48}]}, {"less_equal": [{"var": "ico_b"}, {"int": 57}]}]}, "then": [
+       {"op": "assign", "variable": "ico_num", "value": {"add": [{"multiply": [{"var": "ico_num"}, {"int": 10}]}, {"subtract": [{"var": "ico_b"}, {"int": 48}]}]}},
+       {"op": "assign", "variable": "ico_have", "value": {"int": 1}}],
+      "else": [
+       {"op": "if", "condition": {"not_equal": [{"var": "ico_have"}, {"int": 0}]}, "then": [
+         {"op": "if", "condition": {"not_equal": [{"var": "ico_neg"}, {"int": 0}]}, "then": [{"op": "assign", "variable": "ico_num", "value": {"subtract": [{"int": 0}, {"var": "ico_num"}]}}]},
+         {"op": "list", "do": "push", "type": "numbers", "args": [{"var": "ico_list"}, {"var": "ico_num"}]},
+         {"op": "assign", "variable": "ico_num", "value": {"int": 0}},
+         {"op": "assign", "variable": "ico_have", "value": {"int": 0}},
+         {"op": "assign", "variable": "ico_neg", "value": {"int": 0}},
+         {"op": "if", "condition": {"equal": [{"subtract": [{"list": "numbers", "do": "length", "args": [{"var": "ico_list"}]}, {"var": "ico_from"}]}, {"call": "icon_need", "args": [{"var": "ico_cmd"}]}]}, "then": [
+           {"op": "assign", "variable": "ico_z", "value": {"call": "icon_step", "args": [{"var": "ico_path"}, {"var": "ico_cmd"}, {"var": "ico_list"}, {"var": "ico_from"}, {"arg": "ico_x"}, {"arg": "ico_y"}]}},
+           {"op": "assign", "variable": "ico_from", "value": {"list": "numbers", "do": "length", "args": [{"var": "ico_list"}]}}]}]},
+       {"op": "if", "condition": {"equal": [{"var": "ico_b"}, {"int": 45}]}, "then": [{"op": "assign", "variable": "ico_neg", "value": {"int": 1}}]},
+       {"op": "if", "condition": {"greater_equal": [{"var": "ico_b"}, {"int": 65}]}, "then": [
+         {"op": "assign", "variable": "ico_cmd", "value": {"var": "ico_b"}},
+         {"op": "assign", "variable": "ico_from", "value": {"list": "numbers", "do": "length", "args": [{"var": "ico_list"}]}},
+         {"op": "if", "condition": {"equal": [{"var": "ico_b"}, {"int": 90}]}, "then": [{"op": "assign", "variable": "ico_z", "value": {"call": "g_close_path", "args": [{"var": "ico_path"}]}}]}]}]},
+     {"op": "assign", "variable": "ico_at", "value": {"add": [{"var": "ico_at"}, {"int": 1}]}}]}]},
+   {"op": "assign", "variable": "ico_z", "value": {"call": "g_stroke", "args": [{"call": "win", "args": [{"arg": "ico_u"}]}, {"var": "ico_path"}, {"int": 2}, {"arg": "ico_color"}, {"int": 255}]}},
+   {"op": "return", "value": {"call": "g_free_path", "args": [{"var": "ico_path"}]}}]},
   {"op": "function", "as": "draw_widget", "result_type": 1, "intention": "Draw one widget at its place.", "result_intention": "0.", "arguments": [{"as": "dw_u", "type": "ui", "intention": "User interface."}, {"as": "dw_i", "type": 1, "intention": "Widget."}], "body": [
    {"op": "local", "as": "dw_k", "type": 1, "initial": {"call": "kind", "args": [{"arg": "dw_u"}, {"arg": "dw_i"}]}, "intention": "Kind."},
    {"op": "if", "condition": {"or": [{"less_equal": [{"var": "dw_k"}, {"int": 3}]}, {"equal": [{"call": "shown", "args": [{"arg": "dw_u"}, {"arg": "dw_i"}]}, {"int": 0}]}]}, "then": [{"op": "return", "value": {"int": 0}}]},
@@ -1994,7 +2103,17 @@
        {"op": "if", "condition": {"equal": [{"call": "st", "args": [{"arg": "dw_u"}, {"int": 2}]}, {"arg": "dw_i"}]}, "then": [
          {"op": "assign", "variable": "dw_t", "value": {"int": 8}}]}]},
      {"op": "assign", "variable": "dw_z", "value": {"call": "frame", "args": [{"arg": "dw_u"}, {"arg": "dw_i"}, {"var": "dw_t"}]}},
-     {"op": "return", "value": {"call": "g_text", "args": [{"var": "dw_w"}, {"add": [{"var": "dw_x"}, {"divide": [{"subtract": [{"var": "dw_wd"}, {"call": "g_text_width", "args": [{"var": "dw_text"}, {"int": 16}]}]}, {"int": 2}]}]}, {"add": [{"var": "dw_y"}, {"divide": [{"subtract": [{"var": "dw_ht"}, {"var": "dw_lh"}]}, {"int": 2}]}]}, {"var": "dw_text"}, {"var": "dw_ink"}, {"int": 16}]}}]},
+     {"op": "aggregate_get", "as": "dw_icon", "value": {"call": "record", "args": [{"arg": "dw_u"}, {"arg": "dw_i"}]}, "index": "w_icon"},
+     {"op": "assign", "variable": "dw_s", "value": {"call": "g_text_width", "args": [{"var": "dw_text"}, {"int": 16}]}},
+     {"op": "assign", "variable": "dw_n", "value": {"var": "dw_s"}},
+     {"op": "if", "condition": {"greater": [{"call": "size_of", "args": ["dw_icon"]}, {"int": 0}]}, "then": [
+       {"op": "assign", "variable": "dw_n", "value": {"int": 16}},
+       {"op": "if", "condition": {"greater": [{"var": "dw_s"}, {"int": 0}]}, "then": [{"op": "assign", "variable": "dw_n", "value": {"add": [{"var": "dw_s"}, {"int": 24}]}}]}]},
+     {"op": "assign", "variable": "dw_t", "value": {"add": [{"var": "dw_x"}, {"divide": [{"subtract": [{"var": "dw_wd"}, {"var": "dw_n"}]}, {"int": 2}]}]}},
+     {"op": "if", "condition": {"greater": [{"call": "size_of", "args": ["dw_icon"]}, {"int": 0}]}, "then": [
+       {"op": "assign", "variable": "dw_z", "value": {"call": "draw_icon", "args": [{"arg": "dw_u"}, "dw_icon", {"var": "dw_t"}, {"add": [{"var": "dw_y"}, {"divide": [{"subtract": [{"var": "dw_ht"}, {"int": 16}]}, {"int": 2}]}]}, {"var": "dw_ink"}]}},
+       {"op": "assign", "variable": "dw_t", "value": {"add": [{"var": "dw_t"}, {"int": 24}]}}]},
+     {"op": "return", "value": {"call": "g_text", "args": [{"var": "dw_w"}, {"var": "dw_t"}, {"add": [{"var": "dw_y"}, {"divide": [{"subtract": [{"var": "dw_ht"}, {"var": "dw_lh"}]}, {"int": 2}]}]}, {"var": "dw_text"}, {"var": "dw_ink"}, {"int": 16}]}}]},
    {"op": "if", "condition": {"equal": [{"var": "dw_k"}, {"int": 6}]}, "then": [
      {"op": "assign", "variable": "dw_z", "value": {"call": "frame", "args": [{"arg": "dw_u"}, {"arg": "dw_i"}, {"int": 1}]}},
      {"op": "assign", "variable": "dw_t", "value": {"call": "prefix_width", "args": [{"var": "dw_text"}, {"var": "dw_value"}]}},
@@ -3143,6 +3262,8 @@
   {"op": "export", "node": "group", "external_id": 72},
   {"op": "export", "node": "scroll_area", "external_id": 73},
   {"op": "export", "node": "image", "external_id": 74},
-  {"op": "export", "node": "set_image", "external_id": 75}
+  {"op": "export", "node": "set_image", "external_id": 75},
+  {"op": "export", "node": "set_icon", "external_id": 76},
+  {"op": "export", "node": "tool", "external_id": 77}
  ]
 }

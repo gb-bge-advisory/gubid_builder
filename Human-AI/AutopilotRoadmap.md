@@ -125,6 +125,14 @@ an AI writing GUBID (runtime errors that name the failing call, number formats,
 freeing temporaries), then the data side (SQL and Parquet connectors), then
 WebAssembly.
 
+Graphics as wide and complex as Qt (user's answers, 2027-01-01): first widgets
+and desktop comfort (dialogs, tool bar, status bar, docking, icons,
+multi-selection, style colors), then a free PDF writer in GUBID (printing by
+opening the PDF), then 2D transforms and animations; start 3D with the SDL3 GPU
+interface when possible. Accessibility (screen readers) comes later. Done so
+far: the `dialogs` library (message box, input, color chooser) and icons on
+buttons with a tool button.
+
 Long term, after item 6: connectors to other formats and stores, such as
 Parquet and SQL databases through ODBC.
 

@@ -61,7 +61,8 @@ and grid layouts; focus, keyboard, mouse; selection and clipboard; draggable
 scroll bars; light and dark themes; menu bars with shortcuts; modal dialogs) and
 the demo [applications/notes.json](../applications/notes.json). Callbacks are
 GUBID function values, usually closures over the window. A toolbar is a row of
-buttons. A program may replace any color of both themes (`set_color`); a style
+icon buttons (`tool`). Ready-made message, input and color dialogs are in
+[libraries/dialogs.json](../libraries/dialogs.json). A program may replace any color of both themes (`set_color`); a style
 file or per-widget styles are not built.
 
 Stage 4 has started with a table view that sorts by its titles and edits its

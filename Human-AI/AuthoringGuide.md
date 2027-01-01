@@ -368,7 +368,9 @@ forgotten.
 starts as a new empty list or map. An `initial` value is **taken over**, and
 released too: give it only a value nothing else uses afterwards, such as the
 result of `copy`, `filter`, `map` or of a function that returns a new one.
-Do not also `release` it. Returning the variable is refused; a value stored
+Do not also `release` it. A `list` `new` given only an `as` name is a
+value, not a variable: every reference makes another empty list, so use `owned`
+to keep one. Returning the variable is refused; a value stored
 elsewhere or assigned to an outer variable is released all the same, and using
 it there raises `bounds`. `function-show` renders it as two `scope` statements.
 Examples: [tests/cases/owned.json](../tests/cases/owned.json).
@@ -1441,6 +1443,16 @@ A program names both libraries when it builds:
 | 73 | `scroll_area(ui, parent) -> int64` a container that stacks its widgets and scrolls them with the wheel, its scroll bar or Tab |
 | 74 | `image(ui, parent, path) -> int64` a picture from a PNG file, scaled to its room without distortion; an unreadable file raises `other_io` (12) |
 | 75 | `set_image(ui, id, path)` show another PNG file; a bad file raises and keeps the old picture |
+| 76 | `set_icon(ui, button, icon)` draw an icon before the caption; empty removes it |
+| 77 | `tool(ui, parent, icon, tip, action) -> int64` a square button showing only an icon, for tool bars |
+
+An icon is a built-in name (`new`, `open`, `save`, `close`, `add`, `remove`,
+`edit`, `delete`, `copy`, `search`, `check`, `refresh`, `play`, `pause`,
+`stop`, `home`, `left`, `right`, `up`, `down`, `info`, `warning`, `settings`)
+or a drawing on a 16 by 16 grid, stroked in the text color: `M x y` move,
+`L x y` line, `Q cx cy x y` and `C ax ay bx by x y` curves, `O cx cy r`
+circle, `A cx cy r start sweep` arc in degrees, `Z` close. Numbers are whole
+and may be negative. A tool bar is a `row` of tool buttons.
 
 Widgets inside a scroll area are drawn and clicked only where they show, and Tab
 scrolls to the focused one. A wheel over a list, table, text area or other widget
@@ -1558,6 +1570,29 @@ program (`notes --shot picture.png` saves the window without waiting for input).
 To test without a screen, set the SDL dummy drivers as above, post events with
 graphics `post_event`, and pass each one from `next_event` to `handle`; events
 are the graphics `event` record.
+
+## Ask with ready-made dialogs
+
+[libraries/dialogs.json](../libraries/dialogs.json) (ID 7220) builds message,
+input and color dialogs from widgets. Build it after `graphics`, `widgets` and
+`text`, and name all four with `--library`. A dialog is made once (before
+`run`) and shown many times; its action receives the dialog id and runs after
+the dialog closes, unless it was cancelled with Escape or Cancel.
+
+| Operation | Function |
+|---|---|
+| 1 | `message_box(ui, title, message, buttons, action) -> int64` a message with one button per word of the list `buttons` |
+| 2 | `message_choice(ui, dialog) -> text` the caption chosen |
+| 3 | `input_dialog(ui, title, prompt, action) -> int64` a question with a text field |
+| 4 | `show_input(ui, dialog, text)` open it with this first text |
+| 5 | `input_text(ui, dialog) -> text` what was typed |
+| 6 | `color_dialog(ui, title, action) -> int64` red, green and blue sliders with a hexadecimal field and a preview |
+| 7 | `show_color(ui, dialog, color)` open it on this color (0xRRGGBB) |
+| 8 | `chosen_color(ui, dialog) -> int64` the color accepted |
+
+Open a message box with the widgets operation `open_dialog`. Import
+`message_box` with `"parameter_types_as": [null, null, null, "words", "action"]`
+and the other dialog makers with their `action` parameter named the same way.
 
 ## Work with files and choose one
 

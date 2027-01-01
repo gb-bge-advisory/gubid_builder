@@ -1,0 +1,158 @@
+{
+ "format": "gubid-graph-batch",
+ "version": 1,
+ "profile": "library",
+ "semantic": true,
+ "operations": [
+  {"op": "library_id", "value": 7220},
+  {"op": "ensure_builtins", "ids": [1, 5, 15, 128]},
+
+  {"op": "library_function", "as": "add_row", "manifest": "build/compiled-data/widgets.library.json", "external_id": 4, "parameter_types_as": ["ui", null]},
+  {"op": "library_function", "as": "add_grid", "manifest": "build/compiled-data/widgets.library.json", "external_id": 5},
+  {"op": "library_function", "as": "add_label", "manifest": "build/compiled-data/widgets.library.json", "external_id": 6},
+  {"op": "library_function", "as": "add_button", "manifest": "build/compiled-data/widgets.library.json", "external_id": 7, "parameter_types_as": [null, null, null, "action"]},
+  {"op": "library_function", "as": "add_field", "manifest": "build/compiled-data/widgets.library.json", "external_id": 8},
+  {"op": "library_function", "as": "add_listbox", "manifest": "build/compiled-data/widgets.library.json", "external_id": 10, "parameter_types_as": [null, null, "words", null]},
+  {"op": "library_function", "as": "get_text", "manifest": "build/compiled-data/widgets.library.json", "external_id": 11},
+  {"op": "library_function", "as": "set_text", "manifest": "build/compiled-data/widgets.library.json", "external_id": 12},
+  {"op": "library_function", "as": "get_value", "manifest": "build/compiled-data/widgets.library.json", "external_id": 13},
+  {"op": "library_function", "as": "set_value", "manifest": "build/compiled-data/widgets.library.json", "external_id": 14},
+  {"op": "library_function", "as": "set_visible", "manifest": "build/compiled-data/widgets.library.json", "external_id": 17},
+  {"op": "library_function", "as": "bounds", "manifest": "build/compiled-data/widgets.library.json", "external_id": 23},
+  {"op": "library_function", "as": "win", "manifest": "build/compiled-data/widgets.library.json", "external_id": 25},
+  {"op": "library_function", "as": "set_focus", "manifest": "build/compiled-data/widgets.library.json", "external_id": 27},
+  {"op": "library_function", "as": "add_dialog", "manifest": "build/compiled-data/widgets.library.json", "external_id": 33},
+  {"op": "library_function", "as": "open_dialog", "manifest": "build/compiled-data/widgets.library.json", "external_id": 34},
+  {"op": "library_function", "as": "close_dialog", "manifest": "build/compiled-data/widgets.library.json", "external_id": 35},
+  {"op": "library_function", "as": "add_canvas", "manifest": "build/compiled-data/widgets.library.json", "external_id": 49, "parameter_types_as": [null, null, "action"]},
+  {"op": "library_function", "as": "add_slider", "manifest": "build/compiled-data/widgets.library.json", "external_id": 51, "parameter_types_as": [null, null, null, null, null, "action"]},
+  {"op": "library_function", "as": "fill_rect", "manifest": "build/compiled-data/graphics.library.json", "external_id": 6},
+  {"op": "library_function", "as": "text_part", "manifest": "build/compiled-data/text.library.json", "external_id": 4},
+  {"op": "library_function", "as": "concat", "manifest": "build/compiled-data/text.library.json", "external_id": 1},
+
+  {"op": "function", "as": "message_box", "result_type": 1, "intention": "Make a hidden message dialog with one button per caption; open_dialog shows it. A button closes it, then the action runs with the dialog.", "result_intention": "The dialog.", "arguments": [
+   {"as": "mb_u", "type": "ui", "intention": "User interface."}, {"as": "mb_title", "type": 5, "intention": "Title."}, {"as": "mb_message", "type": 5, "intention": "Message."}, {"as": "mb_captions", "type": "words", "intention": "Button captions, such as Yes and No."}, {"as": "mb_action", "type": "action", "intention": "Called with the dialog once a button is chosen."}
+  ], "body": [
+   {"op": "local", "as": "mb_d", "type": 1, "initial": {"call": "add_dialog", "args": [{"arg": "mb_u"}, {"arg": "mb_title"}]}, "intention": "The dialog; its widgets follow it in number."},
+   {"op": "function", "as": "answer", "result_type": 1, "intention": "Keep the chosen caption, close and report.", "result_intention": "What the action returns.", "arguments": [{"as": "an_id", "type": 1, "intention": "Button."}], "body": [
+     {"op": "local", "as": "an_z", "type": 1, "initial": {"call": "set_text", "args": [{"arg": "mb_u"}, {"add": [{"var": "mb_d"}, {"int": 2}]}, {"call": "get_text", "args": [{"arg": "mb_u"}, {"arg": "an_id"}]}]}, "intention": "Kept for message_choice."},
+     {"op": "assign", "variable": "an_z", "value": {"call": "close_dialog", "args": [{"arg": "mb_u"}]}},
+     {"op": "local", "as": "an_action", "type": "action", "initial": {"arg": "mb_action"}, "intention": "The program's callback."},
+     {"op": "call_value", "as": "an_done", "value": {"var": "an_action"}, "args": [{"var": "mb_d"}]},
+     {"op": "return", "value": "an_done"}]},
+   {"op": "function_value", "as": "answer_value", "function": "answer", "type": "action"},
+   {"op": "local", "as": "mb_text", "type": 1, "initial": {"call": "add_label", "args": [{"arg": "mb_u"}, {"var": "mb_d"}, {"arg": "mb_message"}]}, "intention": "Dialog + 1: message."},
+   {"op": "local", "as": "mb_kept", "type": 1, "initial": {"call": "add_label", "args": [{"arg": "mb_u"}, {"var": "mb_d"}, {"text": ""}]}, "intention": "Dialog + 2: chosen caption, not shown."},
+   {"op": "local", "as": "mb_hide", "type": 1, "initial": {"call": "set_visible", "args": [{"arg": "mb_u"}, {"var": "mb_kept"}, {"int": 0}]}, "intention": "Hidden."},
+   {"op": "local", "as": "mb_row", "type": 1, "initial": {"call": "add_row", "args": [{"arg": "mb_u"}, {"var": "mb_d"}]}, "intention": "Buttons."},
+   {"op": "local", "as": "mb_at", "type": 1, "initial": {"int": 0}, "intention": "Caption."},
+   {"op": "while", "condition": {"less": [{"var": "mb_at"}, {"list": "words", "do": "length", "args": [{"arg": "mb_captions"}]}]}, "body": [
+     {"op": "local", "as": "mb_button", "type": 1, "initial": {"call": "add_button", "args": [{"arg": "mb_u"}, {"var": "mb_row"}, {"list": "words", "do": "get", "args": [{"arg": "mb_captions"}, {"var": "mb_at"}]}, "answer_value"]}, "intention": "One button."},
+     {"op": "assign", "variable": "mb_at", "value": {"add": [{"var": "mb_at"}, {"int": 1}]}}]},
+   {"op": "return", "value": {"var": "mb_d"}}]},
+
+  {"op": "function", "as": "message_choice", "result_type": 5, "intention": "The caption chosen in a message dialog.", "result_intention": "Caption, or empty before a choice.", "arguments": [
+   {"as": "mc_u", "type": "ui", "intention": "User interface."}, {"as": "mc_d", "type": 1, "intention": "Message dialog."}
+  ], "body": [
+   {"op": "return", "value": {"call": "get_text", "args": [{"arg": "mc_u"}, {"add": [{"arg": "mc_d"}, {"int": 2}]}]}}]},
+
+  {"op": "function", "as": "input_dialog", "result_type": 1, "intention": "Make a hidden dialog asking for one line of text; Enter or OK closes it and runs the action, Cancel only closes it.", "result_intention": "The dialog.", "arguments": [
+   {"as": "id_u", "type": "ui", "intention": "User interface."}, {"as": "id_title", "type": 5, "intention": "Title."}, {"as": "id_prompt", "type": 5, "intention": "Question."}, {"as": "id_action", "type": "action", "intention": "Called with the dialog once the text is accepted."}
+  ], "body": [
+   {"op": "local", "as": "id_d", "type": 1, "initial": {"call": "add_dialog", "args": [{"arg": "id_u"}, {"arg": "id_title"}]}, "intention": "The dialog."},
+   {"op": "function", "as": "entered", "result_type": 1, "intention": "Close and report.", "result_intention": "What the action returns.", "arguments": [{"as": "en_id", "type": 1, "intention": "Field or button."}], "body": [
+     {"op": "local", "as": "en_z", "type": 1, "initial": {"call": "close_dialog", "args": [{"arg": "id_u"}]}, "intention": "Closed."},
+     {"op": "local", "as": "en_action", "type": "action", "initial": {"arg": "id_action"}, "intention": "The program's callback."},
+     {"op": "call_value", "as": "en_done", "value": {"var": "en_action"}, "args": [{"var": "id_d"}]},
+     {"op": "return", "value": "en_done"}]},
+   {"op": "function", "as": "dropped", "result_type": 1, "intention": "Close without reporting.", "result_intention": "0.", "arguments": [{"as": "dr_id", "type": 1, "intention": "Button."}], "body": [
+     {"op": "return", "value": {"call": "close_dialog", "args": [{"arg": "id_u"}]}}]},
+   {"op": "function_value", "as": "entered_value", "function": "entered", "type": "action"},
+   {"op": "function_value", "as": "dropped_value", "function": "dropped", "type": "action"},
+   {"op": "local", "as": "id_text", "type": 1, "initial": {"call": "add_label", "args": [{"arg": "id_u"}, {"var": "id_d"}, {"arg": "id_prompt"}]}, "intention": "Dialog + 1: question."},
+   {"op": "local", "as": "id_field", "type": 1, "initial": {"call": "add_field", "args": [{"arg": "id_u"}, {"var": "id_d"}, {"text": ""}, "entered_value"]}, "intention": "Dialog + 2: answer."},
+   {"op": "local", "as": "id_row", "type": 1, "initial": {"call": "add_row", "args": [{"arg": "id_u"}, {"var": "id_d"}]}, "intention": "Buttons."},
+   {"op": "local", "as": "id_ok", "type": 1, "initial": {"call": "add_button", "args": [{"arg": "id_u"}, {"var": "id_row"}, {"text": "OK"}, "entered_value"]}, "intention": "Accept."},
+   {"op": "local", "as": "id_no", "type": 1, "initial": {"call": "add_button", "args": [{"arg": "id_u"}, {"var": "id_row"}, {"text": "Cancel"}, "dropped_value"]}, "intention": "Leave."},
+   {"op": "return", "value": {"var": "id_d"}}]},
+
+  {"op": "function", "as": "show_input", "result_type": 1, "intention": "Show an input dialog with a starting text.", "result_intention": "0.", "arguments": [
+   {"as": "si_u", "type": "ui", "intention": "User interface."}, {"as": "si_d", "type": 1, "intention": "Input dialog."}, {"as": "si_text", "type": 5, "intention": "Starting text."}
+  ], "body": [
+   {"op": "local", "as": "si_z", "type": 1, "initial": {"call": "set_text", "args": [{"arg": "si_u"}, {"add": [{"arg": "si_d"}, {"int": 2}]}, {"arg": "si_text"}]}, "intention": "Filled."},
+   {"op": "assign", "variable": "si_z", "value": {"call": "open_dialog", "args": [{"arg": "si_u"}, {"arg": "si_d"}]}},
+   {"op": "return", "value": {"call": "set_focus", "args": [{"arg": "si_u"}, {"add": [{"arg": "si_d"}, {"int": 2}]}]}}]},
+
+  {"op": "function", "as": "input_text", "result_type": 5, "intention": "The text of an input dialog.", "result_intention": "Text.", "arguments": [
+   {"as": "it_u", "type": "ui", "intention": "User interface."}, {"as": "it_d", "type": 1, "intention": "Input dialog."}
+  ], "body": [
+   {"op": "return", "value": {"call": "get_text", "args": [{"arg": "it_u"}, {"add": [{"arg": "it_d"}, {"int": 2}]}]}}]},
+
+  {"op": "function", "as": "chosen_color", "result_type": 1, "intention": "The color set in a color dialog.", "result_intention": "0xRRGGBB.", "arguments": [
+   {"as": "cc_u", "type": "ui", "intention": "User interface."}, {"as": "cc_d", "type": 1, "intention": "Color dialog."}
+  ], "body": [
+   {"op": "return", "value": {"add": [{"add": [{"multiply": [{"call": "get_value", "args": [{"arg": "cc_u"}, {"add": [{"arg": "cc_d"}, {"int": 4}]}]}, {"int": 65536}]}, {"multiply": [{"call": "get_value", "args": [{"arg": "cc_u"}, {"add": [{"arg": "cc_d"}, {"int": 6}]}]}, {"int": 256}]}]}, {"call": "get_value", "args": [{"arg": "cc_u"}, {"add": [{"arg": "cc_d"}, {"int": 8}]}]}]}}]},
+
+  {"op": "function", "as": "show_hex", "result_type": 1, "intention": "Write the color of a color dialog as #RRGGBB.", "result_intention": "0.", "arguments": [
+   {"as": "sh_u", "type": "ui", "intention": "User interface."}, {"as": "sh_d", "type": 1, "intention": "Color dialog."}
+  ], "body": [
+   {"op": "local", "as": "sh_color", "type": 1, "initial": {"call": "chosen_color", "args": [{"arg": "sh_u"}, {"arg": "sh_d"}]}, "intention": "Color."},
+   {"op": "local", "as": "sh_text", "type": 5, "initial": {"text": "#"}, "intention": "Written."},
+   {"op": "local", "as": "sh_unit", "type": 1, "initial": {"int": 1048576}, "intention": "Value of the next hexadecimal digit."},
+   {"op": "while", "condition": {"greater": [{"var": "sh_unit"}, {"int": 0}]}, "body": [
+     {"op": "assign", "variable": "sh_text", "value": {"call": "concat", "args": [{"var": "sh_text"}, {"call": "text_part", "args": [{"text": "0123456789ABCDEF"}, {"remainder": [{"divide": [{"var": "sh_color"}, {"var": "sh_unit"}]}, {"int": 16}]}, {"int": 1}]}]}},
+     {"op": "assign", "variable": "sh_unit", "value": {"divide": [{"var": "sh_unit"}, {"int": 16}]}}]},
+   {"op": "return", "value": {"call": "set_text", "args": [{"arg": "sh_u"}, {"add": [{"arg": "sh_d"}, {"int": 9}]}, {"var": "sh_text"}]}}]},
+
+  {"op": "function", "as": "color_dialog", "result_type": 1, "intention": "Make a hidden color chooser: a sample, red, green and blue sliders and the code; OK closes it and runs the action.", "result_intention": "The dialog.", "arguments": [
+   {"as": "cd_u", "type": "ui", "intention": "User interface."}, {"as": "cd_title", "type": 5, "intention": "Title."}, {"as": "cd_action", "type": "action", "intention": "Called with the dialog once a color is chosen."}
+  ], "body": [
+   {"op": "local", "as": "cd_d", "type": 1, "initial": {"call": "add_dialog", "args": [{"arg": "cd_u"}, {"arg": "cd_title"}]}, "intention": "The dialog."},
+   {"op": "function", "as": "sample", "result_type": 1, "intention": "Paint the sample.", "result_intention": "0.", "arguments": [{"as": "sm_id", "type": 1, "intention": "Canvas."}], "body": [
+     {"op": "return", "value": {"call": "fill_rect", "args": [{"call": "win", "args": [{"arg": "cd_u"}]}, {"call": "bounds", "args": [{"arg": "cd_u"}, {"arg": "sm_id"}, {"int": 0}]}, {"call": "bounds", "args": [{"arg": "cd_u"}, {"arg": "sm_id"}, {"int": 1}]}, {"call": "bounds", "args": [{"arg": "cd_u"}, {"arg": "sm_id"}, {"int": 2}]}, {"call": "bounds", "args": [{"arg": "cd_u"}, {"arg": "sm_id"}, {"int": 3}]}, {"call": "chosen_color", "args": [{"arg": "cd_u"}, {"var": "cd_d"}]}]}}]},
+   {"op": "function", "as": "mixed", "result_type": 1, "intention": "Show the code of the new color.", "result_intention": "0.", "arguments": [{"as": "mx_id", "type": 1, "intention": "Slider."}], "body": [
+     {"op": "return", "value": {"call": "show_hex", "args": [{"arg": "cd_u"}, {"var": "cd_d"}]}}]},
+   {"op": "function", "as": "kept", "result_type": 1, "intention": "Close and report.", "result_intention": "What the action returns.", "arguments": [{"as": "kp_id", "type": 1, "intention": "Button."}], "body": [
+     {"op": "local", "as": "kp_z", "type": 1, "initial": {"call": "close_dialog", "args": [{"arg": "cd_u"}]}, "intention": "Closed."},
+     {"op": "local", "as": "kp_action", "type": "action", "initial": {"arg": "cd_action"}, "intention": "The program's callback."},
+     {"op": "call_value", "as": "kp_done", "value": {"var": "kp_action"}, "args": [{"var": "cd_d"}]},
+     {"op": "return", "value": "kp_done"}]},
+   {"op": "function", "as": "left", "result_type": 1, "intention": "Close without reporting.", "result_intention": "0.", "arguments": [{"as": "lf_id", "type": 1, "intention": "Button."}], "body": [
+     {"op": "return", "value": {"call": "close_dialog", "args": [{"arg": "cd_u"}]}}]},
+   {"op": "function_value", "as": "sample_value", "function": "sample", "type": "action"},
+   {"op": "function_value", "as": "mixed_value", "function": "mixed", "type": "action"},
+   {"op": "function_value", "as": "kept_value", "function": "kept", "type": "action"},
+   {"op": "function_value", "as": "left_value", "function": "left", "type": "action"},
+   {"op": "local", "as": "cd_sample", "type": 1, "initial": {"call": "add_canvas", "args": [{"arg": "cd_u"}, {"var": "cd_d"}, "sample_value"]}, "intention": "Dialog + 1: sample."},
+   {"op": "local", "as": "cd_grid", "type": 1, "initial": {"call": "add_grid", "args": [{"arg": "cd_u"}, {"var": "cd_d"}, {"int": 2}]}, "intention": "Dialog + 2: names and sliders."},
+   {"op": "local", "as": "cd_red_name", "type": 1, "initial": {"call": "add_label", "args": [{"arg": "cd_u"}, {"var": "cd_grid"}, {"text": "Red"}]}, "intention": "Dialog + 3."},
+   {"op": "local", "as": "cd_red", "type": 1, "initial": {"call": "add_slider", "args": [{"arg": "cd_u"}, {"var": "cd_grid"}, {"int": 0}, {"int": 255}, {"int": 0}, "mixed_value"]}, "intention": "Dialog + 4."},
+   {"op": "local", "as": "cd_green_name", "type": 1, "initial": {"call": "add_label", "args": [{"arg": "cd_u"}, {"var": "cd_grid"}, {"text": "Green"}]}, "intention": "Dialog + 5."},
+   {"op": "local", "as": "cd_green", "type": 1, "initial": {"call": "add_slider", "args": [{"arg": "cd_u"}, {"var": "cd_grid"}, {"int": 0}, {"int": 255}, {"int": 0}, "mixed_value"]}, "intention": "Dialog + 6."},
+   {"op": "local", "as": "cd_blue_name", "type": 1, "initial": {"call": "add_label", "args": [{"arg": "cd_u"}, {"var": "cd_grid"}, {"text": "Blue"}]}, "intention": "Dialog + 7."},
+   {"op": "local", "as": "cd_blue", "type": 1, "initial": {"call": "add_slider", "args": [{"arg": "cd_u"}, {"var": "cd_grid"}, {"int": 0}, {"int": 255}, {"int": 0}, "mixed_value"]}, "intention": "Dialog + 8."},
+   {"op": "local", "as": "cd_code", "type": 1, "initial": {"call": "add_label", "args": [{"arg": "cd_u"}, {"var": "cd_d"}, {"text": "#000000"}]}, "intention": "Dialog + 9: code."},
+   {"op": "local", "as": "cd_row", "type": 1, "initial": {"call": "add_row", "args": [{"arg": "cd_u"}, {"var": "cd_d"}]}, "intention": "Buttons."},
+   {"op": "local", "as": "cd_ok", "type": 1, "initial": {"call": "add_button", "args": [{"arg": "cd_u"}, {"var": "cd_row"}, {"text": "OK"}, "kept_value"]}, "intention": "Accept."},
+   {"op": "local", "as": "cd_no", "type": 1, "initial": {"call": "add_button", "args": [{"arg": "cd_u"}, {"var": "cd_row"}, {"text": "Cancel"}, "left_value"]}, "intention": "Leave."},
+   {"op": "return", "value": {"var": "cd_d"}}]},
+
+  {"op": "function", "as": "show_color", "result_type": 1, "intention": "Show a color dialog set to a color.", "result_intention": "0.", "arguments": [
+   {"as": "sc_u", "type": "ui", "intention": "User interface."}, {"as": "sc_d", "type": 1, "intention": "Color dialog."}, {"as": "sc_color", "type": 1, "intention": "0xRRGGBB."}
+  ], "body": [
+   {"op": "local", "as": "sc_z", "type": 1, "initial": {"call": "set_value", "args": [{"arg": "sc_u"}, {"add": [{"arg": "sc_d"}, {"int": 4}]}, {"remainder": [{"divide": [{"arg": "sc_color"}, {"int": 65536}]}, {"int": 256}]}]}, "intention": "Red."},
+   {"op": "assign", "variable": "sc_z", "value": {"call": "set_value", "args": [{"arg": "sc_u"}, {"add": [{"arg": "sc_d"}, {"int": 6}]}, {"remainder": [{"divide": [{"arg": "sc_color"}, {"int": 256}]}, {"int": 256}]}]}},
+   {"op": "assign", "variable": "sc_z", "value": {"call": "set_value", "args": [{"arg": "sc_u"}, {"add": [{"arg": "sc_d"}, {"int": 8}]}, {"remainder": [{"arg": "sc_color"}, {"int": 256}]}]}},
+   {"op": "assign", "variable": "sc_z", "value": {"call": "show_hex", "args": [{"arg": "sc_u"}, {"arg": "sc_d"}]}},
+   {"op": "return", "value": {"call": "open_dialog", "args": [{"arg": "sc_u"}, {"arg": "sc_d"}]}}]},
+
+  {"op": "export", "node": "message_box", "external_id": 1},
+  {"op": "export", "node": "message_choice", "external_id": 2},
+  {"op": "export", "node": "input_dialog", "external_id": 3},
+  {"op": "export", "node": "show_input", "external_id": 4},
+  {"op": "export", "node": "input_text", "external_id": 5},
+  {"op": "export", "node": "color_dialog", "external_id": 6},
+  {"op": "export", "node": "show_color", "external_id": 7},
+  {"op": "export", "node": "chosen_color", "external_id": 8}
+ ]
+}
