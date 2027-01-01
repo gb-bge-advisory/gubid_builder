@@ -2577,6 +2577,7 @@ static int64_t gubid_fn_1002970(gubid_text p0, gubid_aggregate_1000274 *result) 
 static int64_t gubid_fn_1003775(gubid_aggregate_1000274 p0, gubid_aggregate_1000242 *result) {
     int64_t gubid_error = 0; if (0) goto function_error_1003775;
     (void)p0;
+    gubid_collection gubid_auto_1003825 = {0};
     gubid_aggregate_1000242 v594;
     if (gubid_try(gubid_map_new(1, sizeof(gubid_text), &v594))) goto function_error_1003775;
     gubid_aggregate_1000242 local_1003789 = v594;
@@ -2611,6 +2612,8 @@ static int64_t gubid_fn_1003775(gubid_aggregate_1000274 p0, gubid_aggregate_1000
     if (gubid_try(gubid_list_new(sizeof(gubid_text), &v606))) goto function_error_1003775;
     gubid_aggregate_1000219 local_1003825 = v606;
     (void)local_1003825;
+    if (gubid_auto_1003825.store) { int64_t gubid_ignored; (void)gubid_list_release(gubid_auto_1003825, &gubid_ignored); }
+    gubid_auto_1003825 = local_1003825;
     gubid_text v607 = local_1003808;
     int64_t v608;
     if (gubid_try(gubid_list_push(local_1003825, &v607, &v608))) goto function_error_1003775;
@@ -2695,8 +2698,11 @@ static int64_t gubid_fn_1003775(gubid_aggregate_1000274 p0, gubid_aggregate_1000
     }
     loop_break_595: ;
     *result = local_1003789;
+    if (gubid_auto_1003825.store) { int64_t gubid_ignored; (void)gubid_list_release(gubid_auto_1003825, &gubid_ignored); }
     return 0;
-    function_error_1003775: return gubid_raised(__func__, gubid_error);
+    function_error_1003775:
+    if (gubid_auto_1003825.store) { int64_t gubid_ignored; (void)gubid_list_release(gubid_auto_1003825, &gubid_ignored); }
+    return gubid_raised(__func__, gubid_error);
 }
 
 static int64_t gubid_fn_1004012(gubid_aggregate_1000285 p0, gubid_text p1, int64_t p2, int64_t *result) {
@@ -2994,10 +3000,14 @@ static int64_t gubid_fn_1004651(gubid_aggregate_1000285 p0, gubid_text p1, gubid
     int64_t gubid_error = 0; if (0) goto function_error_1004651;
     (void)p0;
     (void)p1;
+    gubid_collection gubid_auto_1004668 = {0};
+    gubid_collection gubid_auto_1004676 = {0};
     gubid_aggregate_1000219 v285;
     if (gubid_try(gubid_list_split(p1, ((gubid_text){(const unsigned char *)"\012", 1}), &v285))) goto function_error_1004651;
     gubid_aggregate_1000219 local_1004668 = v285;
     (void)local_1004668;
+    if (gubid_auto_1004668.store) { int64_t gubid_ignored; (void)gubid_list_release(gubid_auto_1004668, &gubid_ignored); }
+    gubid_auto_1004668 = local_1004668;
     gubid_aggregate_1000220 v286;
     if (gubid_try(gubid_list_new(sizeof(int64_t), &v286))) goto function_error_1004651;
     gubid_aggregate_1000220 local_1004672 = v286;
@@ -3006,6 +3016,8 @@ static int64_t gubid_fn_1004651(gubid_aggregate_1000285 p0, gubid_text p1, gubid
     if (gubid_try(gubid_list_new(sizeof(int64_t), &v287))) goto function_error_1004651;
     gubid_aggregate_1000220 local_1004676 = v287;
     (void)local_1004676;
+    if (gubid_auto_1004676.store) { int64_t gubid_ignored; (void)gubid_list_release(gubid_auto_1004676, &gubid_ignored); }
+    gubid_auto_1004676 = local_1004676;
     int64_t local_1004679 = INT64_C(0);
     (void)local_1004679;
     int64_t local_1004682 = INT64_C(0);
@@ -3186,8 +3198,13 @@ static int64_t gubid_fn_1004651(gubid_aggregate_1000285 p0, gubid_text p1, gubid
     }
     loop_break_288: ;
     *result = local_1004672;
+    if (gubid_auto_1004668.store) { int64_t gubid_ignored; (void)gubid_list_release(gubid_auto_1004668, &gubid_ignored); }
+    if (gubid_auto_1004676.store) { int64_t gubid_ignored; (void)gubid_list_release(gubid_auto_1004676, &gubid_ignored); }
     return 0;
-    function_error_1004651: return gubid_raised(__func__, gubid_error);
+    function_error_1004651:
+    if (gubid_auto_1004668.store) { int64_t gubid_ignored; (void)gubid_list_release(gubid_auto_1004668, &gubid_ignored); }
+    if (gubid_auto_1004676.store) { int64_t gubid_ignored; (void)gubid_list_release(gubid_auto_1004676, &gubid_ignored); }
+    return gubid_raised(__func__, gubid_error);
 }
 
 static int64_t gubid_fn_1005053(gubid_aggregate_1000285 p0, int64_t p1, gubid_text p2, gubid_aggregate_1000225 *result) {
@@ -7291,14 +7308,20 @@ static int64_t gubid_fn_1014172(gubid_aggregate_1000285 p0, int64_t p1, gubid_te
     (void)p0;
     (void)p1;
     (void)p2;
+    gubid_map gubid_auto_1014188 = {0};
+    gubid_collection gubid_auto_1014192 = {0};
     gubid_aggregate_1000242 v2796;
     if (gubid_try(gubid_map_new(1, sizeof(gubid_text), &v2796))) goto function_error_1014172;
     gubid_aggregate_1000242 local_1014188 = v2796;
     (void)local_1014188;
+    if (gubid_auto_1014188.store) { int64_t gubid_ignored; (void)gubid_map_release(gubid_auto_1014188, &gubid_ignored); }
+    gubid_auto_1014188 = local_1014188;
     gubid_aggregate_1000220 v2797;
     if (gubid_try(gubid_list_new(sizeof(int64_t), &v2797))) goto function_error_1014172;
     gubid_aggregate_1000220 local_1014192 = v2797;
     (void)local_1014192;
+    if (gubid_auto_1014192.store) { int64_t gubid_ignored; (void)gubid_list_release(gubid_auto_1014192, &gubid_ignored); }
+    gubid_auto_1014192 = local_1014192;
     int64_t v2798 = p1;
     int64_t v2799;
     if (gubid_try(gubid_list_push(local_1014192, &v2798, &v2799))) goto function_error_1014172;
@@ -7411,8 +7434,13 @@ static int64_t gubid_fn_1014172(gubid_aggregate_1000285 p0, int64_t p1, gubid_te
     }
     loop_break_2801: ;
     *result = local_1014200;
+    if (gubid_auto_1014188.store) { int64_t gubid_ignored; (void)gubid_map_release(gubid_auto_1014188, &gubid_ignored); }
+    if (gubid_auto_1014192.store) { int64_t gubid_ignored; (void)gubid_list_release(gubid_auto_1014192, &gubid_ignored); }
     return 0;
-    function_error_1014172: return gubid_raised(__func__, gubid_error);
+    function_error_1014172:
+    if (gubid_auto_1014188.store) { int64_t gubid_ignored; (void)gubid_map_release(gubid_auto_1014188, &gubid_ignored); }
+    if (gubid_auto_1014192.store) { int64_t gubid_ignored; (void)gubid_list_release(gubid_auto_1014192, &gubid_ignored); }
+    return gubid_raised(__func__, gubid_error);
 }
 
 static int64_t gubid_fn_1014413(gubid_aggregate_1000285 p0, int64_t p1, gubid_text p2, gubid_aggregate_1000220 p3, int64_t p4, int64_t *result) {
@@ -8958,6 +8986,8 @@ static int64_t gubid_fn_1017949(gubid_aggregate_1000285 p0, gubid_aggregate_1000
     int64_t gubid_error = 0; if (0) goto function_error_1017949;
     (void)p0;
     (void)p1;
+    gubid_collection gubid_auto_1017977 = {0};
+    gubid_collection gubid_auto_1017990 = {0};
     gubid_text v3270;
     if (gubid_try(gubid_fn_1006116(p0, p1, &v3270))) goto function_error_1017949;
     gubid_text local_1017968 = v3270;
@@ -8968,6 +8998,8 @@ static int64_t gubid_fn_1017949(gubid_aggregate_1000285 p0, gubid_aggregate_1000
     if (gubid_try(gubid_list_split(local_1017971, ((gubid_text){(const unsigned char *)"\040", 1}), &v3271))) goto function_error_1017949;
     gubid_aggregate_1000219 local_1017977 = v3271;
     (void)local_1017977;
+    if (gubid_auto_1017977.store) { int64_t gubid_ignored; (void)gubid_list_release(gubid_auto_1017977, &gubid_ignored); }
+    gubid_auto_1017977 = local_1017977;
     int64_t local_1017980 = INT64_C(0);
     (void)local_1017980;
     if (0) goto loop_continue_3272;
@@ -8984,6 +9016,8 @@ static int64_t gubid_fn_1017949(gubid_aggregate_1000285 p0, gubid_aggregate_1000
     if (gubid_try(gubid_list_split(v3275, ((gubid_text){(const unsigned char *)"\072", 1}), &v3276))) goto function_error_1017949;
     gubid_aggregate_1000219 local_1017990 = v3276;
     (void)local_1017990;
+    if (gubid_auto_1017990.store) { int64_t gubid_ignored; (void)gubid_list_release(gubid_auto_1017990, &gubid_ignored); }
+    gubid_auto_1017990 = local_1017990;
     int64_t v3277;
     if (gubid_try(gubid_list_length(local_1017990, &v3277))) goto function_error_1017949;
     int64_t v3278 = (v3277 == INT64_C(2));
@@ -9010,6 +9044,8 @@ static int64_t gubid_fn_1017949(gubid_aggregate_1000285 p0, gubid_aggregate_1000
     int64_t v3287;
     if (gubid_try(gubid_fn_1001402(p0, v3286, &v3287))) goto function_error_1017949;
     *result = v3287;
+    if (gubid_auto_1017977.store) { int64_t gubid_ignored; (void)gubid_list_release(gubid_auto_1017977, &gubid_ignored); }
+    if (gubid_auto_1017990.store) { int64_t gubid_ignored; (void)gubid_list_release(gubid_auto_1017990, &gubid_ignored); }
     return 0;
     } else {
     }
@@ -9022,8 +9058,13 @@ static int64_t gubid_fn_1017949(gubid_aggregate_1000285 p0, gubid_aggregate_1000
     int64_t v3289;
     if (gubid_try(gubid_fn_1001358(p0, local_1017968, &v3289))) goto function_error_1017949;
     *result = v3289;
+    if (gubid_auto_1017977.store) { int64_t gubid_ignored; (void)gubid_list_release(gubid_auto_1017977, &gubid_ignored); }
+    if (gubid_auto_1017990.store) { int64_t gubid_ignored; (void)gubid_list_release(gubid_auto_1017990, &gubid_ignored); }
     return 0;
-    function_error_1017949: return gubid_raised(__func__, gubid_error);
+    function_error_1017949:
+    if (gubid_auto_1017977.store) { int64_t gubid_ignored; (void)gubid_list_release(gubid_auto_1017977, &gubid_ignored); }
+    if (gubid_auto_1017990.store) { int64_t gubid_ignored; (void)gubid_list_release(gubid_auto_1017990, &gubid_ignored); }
+    return gubid_raised(__func__, gubid_error);
 }
 
 static int64_t gubid_fn_1018085(gubid_text p0, gubid_text *result) {
@@ -11108,6 +11149,7 @@ static int64_t gubid_fn_1022755(gubid_aggregate_1000285 p0, gubid_aggregate_1000
 static int64_t gubid_fn_1022893(gubid_text p0, gubid_aggregate_1000219 *result) {
     int64_t gubid_error = 0; if (0) goto function_error_1022893;
     (void)p0;
+    gubid_collection gubid_auto_1022913 = {0};
     gubid_aggregate_1000219 v482;
     if (gubid_try(gubid_list_new(sizeof(gubid_text), &v482))) goto function_error_1022893;
     gubid_aggregate_1000219 local_1022907 = v482;
@@ -11116,6 +11158,8 @@ static int64_t gubid_fn_1022893(gubid_text p0, gubid_aggregate_1000219 *result) 
     if (gubid_try(gubid_list_split(p0, ((gubid_text){(const unsigned char *)"\040", 1}), &v483))) goto function_error_1022893;
     gubid_aggregate_1000219 local_1022913 = v483;
     (void)local_1022913;
+    if (gubid_auto_1022913.store) { int64_t gubid_ignored; (void)gubid_list_release(gubid_auto_1022913, &gubid_ignored); }
+    gubid_auto_1022913 = local_1022913;
     int64_t local_1022916 = INT64_C(0);
     (void)local_1022916;
     if (0) goto loop_continue_484;
@@ -11146,8 +11190,11 @@ static int64_t gubid_fn_1022893(gubid_text p0, gubid_aggregate_1000219 *result) 
     }
     loop_break_484: ;
     *result = local_1022907;
+    if (gubid_auto_1022913.store) { int64_t gubid_ignored; (void)gubid_list_release(gubid_auto_1022913, &gubid_ignored); }
     return 0;
-    function_error_1022893: return gubid_raised(__func__, gubid_error);
+    function_error_1022893:
+    if (gubid_auto_1022913.store) { int64_t gubid_ignored; (void)gubid_list_release(gubid_auto_1022913, &gubid_ignored); }
+    return gubid_raised(__func__, gubid_error);
 }
 
 static int64_t gubid_fn_1022973(gubid_aggregate_1000285 p0, gubid_aggregate_1000229 p1, gubid_aggregate_1000225 p2, int64_t p3, int64_t *result) {
@@ -11797,6 +11844,7 @@ static int64_t gubid_fn_1024384(gubid_aggregate_1000285 p0, gubid_text p1, gubid
     (void)p2;
     (void)p3;
     (void)p4;
+    gubid_map gubid_auto_1024478 = {0};
     gubid_aggregate_1000219 v3661;
     if (gubid_try(gubid_fn_1002699(p0, p1, &v3661))) goto function_error_1024384;
     gubid_aggregate_1000219 local_1024406 = v3661;
@@ -11833,6 +11881,8 @@ static int64_t gubid_fn_1024384(gubid_aggregate_1000285 p0, gubid_text p1, gubid
     if (gubid_try(gubid_map_new(1, sizeof(gubid_text), &v3694))) goto function_error_1024384;
     gubid_aggregate_1000242 local_1024478 = v3694;
     (void)local_1024478;
+    if (gubid_auto_1024478.store) { int64_t gubid_ignored; (void)gubid_map_release(gubid_auto_1024478, &gubid_ignored); }
+    gubid_auto_1024478 = local_1024478;
     gubid_aggregate_1000219 v3695;
     if (gubid_try(gubid_list_new(sizeof(gubid_text), &v3695))) goto function_error_1024384;
     gubid_aggregate_1000219 local_1024482 = v3695;
@@ -12135,8 +12185,11 @@ static int64_t gubid_fn_1024384(gubid_aggregate_1000285 p0, gubid_text p1, gubid
     if (gubid_try(gubid_map_set(v3816, gubid_map_text(v3817.data, v3817.length), &v3819, &v3820))) goto function_error_1024384;
     (void)(v3820);
     *result = INT64_C(0);
+    if (gubid_auto_1024478.store) { int64_t gubid_ignored; (void)gubid_map_release(gubid_auto_1024478, &gubid_ignored); }
     return 0;
-    function_error_1024384: return gubid_raised(__func__, gubid_error);
+    function_error_1024384:
+    if (gubid_auto_1024478.store) { int64_t gubid_ignored; (void)gubid_map_release(gubid_auto_1024478, &gubid_ignored); }
+    return gubid_raised(__func__, gubid_error);
 }
 
 static int64_t gubid_fn_1025178(gubid_aggregate_1000285 p0, gubid_text p1, gubid_text p2, int64_t *result) {
@@ -13434,6 +13487,7 @@ static int64_t gubid_fn_1028142(gubid_aggregate_1000274 p0, gubid_text p1, gubid
     int64_t gubid_error = 0; if (0) goto function_error_1028142;
     (void)p0;
     (void)p1;
+    gubid_collection gubid_auto_1028161 = {0};
     gubid_aggregate_1000242 v4060;
     if (gubid_try(gubid_map_new(1, sizeof(gubid_text), &v4060))) goto function_error_1028142;
     gubid_aggregate_1000242 local_1028157 = v4060;
@@ -13442,6 +13496,8 @@ static int64_t gubid_fn_1028142(gubid_aggregate_1000274 p0, gubid_text p1, gubid
     if (gubid_try(gubid_list_new(sizeof(gubid_text), &v4061))) goto function_error_1028142;
     gubid_aggregate_1000219 local_1028161 = v4061;
     (void)local_1028161;
+    if (gubid_auto_1028161.store) { int64_t gubid_ignored; (void)gubid_list_release(gubid_auto_1028161, &gubid_ignored); }
+    gubid_auto_1028161 = local_1028161;
     gubid_text v4062 = p1;
     int64_t v4063;
     if (gubid_try(gubid_list_push(local_1028161, &v4062, &v4063))) goto function_error_1028142;
@@ -13514,8 +13570,11 @@ static int64_t gubid_fn_1028142(gubid_aggregate_1000274 p0, gubid_text p1, gubid
     }
     loop_break_4064: ;
     *result = local_1028157;
+    if (gubid_auto_1028161.store) { int64_t gubid_ignored; (void)gubid_list_release(gubid_auto_1028161, &gubid_ignored); }
     return 0;
-    function_error_1028142: return gubid_raised(__func__, gubid_error);
+    function_error_1028142:
+    if (gubid_auto_1028161.store) { int64_t gubid_ignored; (void)gubid_list_release(gubid_auto_1028161, &gubid_ignored); }
+    return gubid_raised(__func__, gubid_error);
 }
 
 static int64_t gubid_fn_1028297(gubid_aggregate_1000274 p0, gubid_text p1, int64_t p2, gubid_text *result) {
@@ -13805,6 +13864,8 @@ static int64_t gubid_fn_1028891(gubid_aggregate_1000285 p0, gubid_aggregate_1000
     (void)p0;
     (void)p1;
     (void)p2;
+    gubid_collection gubid_auto_1029649 = {0};
+    gubid_collection gubid_auto_1029802 = {0};
     gubid_text v4006 = p1.f2;
     gubid_aggregate_1000219 v4007;
     if (gubid_try(gubid_fn_1022893(v4006, &v4007))) goto function_error_1028891;
@@ -14136,6 +14197,8 @@ static int64_t gubid_fn_1028891(gubid_aggregate_1000285 p0, gubid_aggregate_1000
     if (gubid_try(gubid_list_new(sizeof(int64_t), &v4243))) goto function_error_1028891;
     gubid_aggregate_1000220 local_1029649 = v4243;
     (void)local_1029649;
+    if (gubid_auto_1029649.store) { int64_t gubid_ignored; (void)gubid_list_release(gubid_auto_1029649, &gubid_ignored); }
+    gubid_auto_1029649 = local_1029649;
     int64_t local_1029652 = INT64_C(0);
     (void)local_1029652;
     if (0) goto loop_continue_4244;
@@ -14203,6 +14266,8 @@ static int64_t gubid_fn_1028891(gubid_aggregate_1000285 p0, gubid_aggregate_1000
     if (gubid_try(gubid_list_new(sizeof(int64_t), &v4266))) goto function_error_1028891;
     gubid_aggregate_1000220 local_1029802 = v4266;
     (void)local_1029802;
+    if (gubid_auto_1029802.store) { int64_t gubid_ignored; (void)gubid_list_release(gubid_auto_1029802, &gubid_ignored); }
+    gubid_auto_1029802 = local_1029802;
     int64_t local_1029805 = local_1029316;
     (void)local_1029805;
     if (0) goto loop_continue_4267;
@@ -14366,8 +14431,13 @@ static int64_t gubid_fn_1028891(gubid_aggregate_1000285 p0, gubid_aggregate_1000
     }
     loop_break_4301: ;
     *result = INT64_C(0);
+    if (gubid_auto_1029649.store) { int64_t gubid_ignored; (void)gubid_list_release(gubid_auto_1029649, &gubid_ignored); }
+    if (gubid_auto_1029802.store) { int64_t gubid_ignored; (void)gubid_list_release(gubid_auto_1029802, &gubid_ignored); }
     return 0;
-    function_error_1028891: return gubid_raised(__func__, gubid_error);
+    function_error_1028891:
+    if (gubid_auto_1029649.store) { int64_t gubid_ignored; (void)gubid_list_release(gubid_auto_1029649, &gubid_ignored); }
+    if (gubid_auto_1029802.store) { int64_t gubid_ignored; (void)gubid_list_release(gubid_auto_1029802, &gubid_ignored); }
+    return gubid_raised(__func__, gubid_error);
 }
 
 static int64_t gubid_fn_1030190(gubid_aggregate_1000285 p0, gubid_aggregate_1000229 p1, gubid_aggregate_1000242 p2, int64_t *result) {
@@ -14616,6 +14686,11 @@ static int64_t gubid_fn_1030694(gubid_aggregate_1000285 p0, gubid_text p1, int64
     int64_t gubid_error = 0; if (0) goto function_error_1030694;
     (void)p0;
     (void)p1;
+    gubid_collection gubid_auto_1030717 = {0};
+    gubid_collection gubid_auto_1030721 = {0};
+    gubid_collection gubid_auto_1030725 = {0};
+    gubid_collection gubid_auto_1030737 = {0};
+    gubid_collection gubid_auto_1031413 = {0};
     gubid_aggregate_1000220 v468;
     if (gubid_try(gubid_fn_1004651(p0, p1, &v468))) goto function_error_1030694;
     gubid_aggregate_1000220 local_1030713 = v468;
@@ -14624,14 +14699,20 @@ static int64_t gubid_fn_1030694(gubid_aggregate_1000285 p0, gubid_text p1, int64
     if (gubid_try(gubid_list_new(sizeof(int64_t), &v469))) goto function_error_1030694;
     gubid_aggregate_1000220 local_1030717 = v469;
     (void)local_1030717;
+    if (gubid_auto_1030717.store) { int64_t gubid_ignored; (void)gubid_list_release(gubid_auto_1030717, &gubid_ignored); }
+    gubid_auto_1030717 = local_1030717;
     gubid_aggregate_1000219 v470;
     if (gubid_try(gubid_list_new(sizeof(gubid_text), &v470))) goto function_error_1030694;
     gubid_aggregate_1000219 local_1030721 = v470;
     (void)local_1030721;
+    if (gubid_auto_1030721.store) { int64_t gubid_ignored; (void)gubid_list_release(gubid_auto_1030721, &gubid_ignored); }
+    gubid_auto_1030721 = local_1030721;
     gubid_aggregate_1000220 v471;
     if (gubid_try(gubid_list_new(sizeof(int64_t), &v471))) goto function_error_1030694;
     gubid_aggregate_1000220 local_1030725 = v471;
     (void)local_1030725;
+    if (gubid_auto_1030725.store) { int64_t gubid_ignored; (void)gubid_list_release(gubid_auto_1030725, &gubid_ignored); }
+    gubid_auto_1030725 = local_1030725;
     gubid_aggregate_1000242 v472;
     if (gubid_try(gubid_map_new(1, sizeof(gubid_text), &v472))) goto function_error_1030694;
     gubid_aggregate_1000242 local_1030729 = v472;
@@ -14644,6 +14725,8 @@ static int64_t gubid_fn_1030694(gubid_aggregate_1000285 p0, gubid_text p1, int64
     if (gubid_try(gubid_list_new(sizeof(int64_t), &v474))) goto function_error_1030694;
     gubid_aggregate_1000220 local_1030737 = v474;
     (void)local_1030737;
+    if (gubid_auto_1030737.store) { int64_t gubid_ignored; (void)gubid_list_release(gubid_auto_1030737, &gubid_ignored); }
+    gubid_auto_1030737 = local_1030737;
     int64_t local_1030740 = INT64_C(0);
     (void)local_1030740;
     if (0) goto loop_continue_475;
@@ -14986,6 +15069,8 @@ static int64_t gubid_fn_1030694(gubid_aggregate_1000285 p0, gubid_text p1, int64
     if (gubid_try(gubid_list_new(sizeof(gubid_aggregate_1000220), &v3549))) goto function_error_1030694;
     gubid_aggregate_1000272 local_1031413 = v3549;
     (void)local_1031413;
+    if (gubid_auto_1031413.store) { int64_t gubid_ignored; (void)gubid_list_release(gubid_auto_1031413, &gubid_ignored); }
+    gubid_auto_1031413 = local_1031413;
     int64_t local_1031416 = INT64_C(0);
     (void)local_1031416;
     if (0) goto loop_continue_3550;
@@ -15278,8 +15363,19 @@ static int64_t gubid_fn_1030694(gubid_aggregate_1000285 p0, gubid_text p1, int64
     } else {
     }
     *result = local_1031839;
+    if (gubid_auto_1030717.store) { int64_t gubid_ignored; (void)gubid_list_release(gubid_auto_1030717, &gubid_ignored); }
+    if (gubid_auto_1030721.store) { int64_t gubid_ignored; (void)gubid_list_release(gubid_auto_1030721, &gubid_ignored); }
+    if (gubid_auto_1030725.store) { int64_t gubid_ignored; (void)gubid_list_release(gubid_auto_1030725, &gubid_ignored); }
+    if (gubid_auto_1030737.store) { int64_t gubid_ignored; (void)gubid_list_release(gubid_auto_1030737, &gubid_ignored); }
+    if (gubid_auto_1031413.store) { int64_t gubid_ignored; (void)gubid_list_release(gubid_auto_1031413, &gubid_ignored); }
     return 0;
-    function_error_1030694: return gubid_raised(__func__, gubid_error);
+    function_error_1030694:
+    if (gubid_auto_1030717.store) { int64_t gubid_ignored; (void)gubid_list_release(gubid_auto_1030717, &gubid_ignored); }
+    if (gubid_auto_1030721.store) { int64_t gubid_ignored; (void)gubid_list_release(gubid_auto_1030721, &gubid_ignored); }
+    if (gubid_auto_1030725.store) { int64_t gubid_ignored; (void)gubid_list_release(gubid_auto_1030725, &gubid_ignored); }
+    if (gubid_auto_1030737.store) { int64_t gubid_ignored; (void)gubid_list_release(gubid_auto_1030737, &gubid_ignored); }
+    if (gubid_auto_1031413.store) { int64_t gubid_ignored; (void)gubid_list_release(gubid_auto_1031413, &gubid_ignored); }
+    return gubid_raised(__func__, gubid_error);
 }
 
 static int64_t gubid_fn_1032079(gubid_aggregate_1000285 p0, gubid_aggregate_1000220 p1, int64_t *result) {
@@ -15478,6 +15574,10 @@ static int64_t gubid_fn_1032324(gubid_text p0, gubid_text p1, gubid_text *result
     int64_t gubid_error = 0; if (0) goto function_error_1032324;
     (void)p0;
     (void)p1;
+    gubid_collection gubid_auto_1032357 = {0};
+    gubid_map gubid_auto_1032364 = {0};
+    gubid_collection gubid_auto_1032423 = {0};
+    gubid_map gubid_auto_1032539 = {0};
     gubid_aggregate_1000274 v4521;
     if (gubid_try(gubid_fn_1002970(p1, &v4521))) goto function_error_1032324;
     gubid_aggregate_1000274 local_1032341 = v4521;
@@ -15494,12 +15594,16 @@ static int64_t gubid_fn_1032324(gubid_text p0, gubid_text p1, gubid_text *result
     if (gubid_try(gubid_list_split(p0, ((gubid_text){(const unsigned char *)"\012", 1}), &v4524))) goto function_error_1032324;
     gubid_aggregate_1000219 local_1032357 = v4524;
     (void)local_1032357;
+    if (gubid_auto_1032357.store) { int64_t gubid_ignored; (void)gubid_list_release(gubid_auto_1032357, &gubid_ignored); }
+    gubid_auto_1032357 = local_1032357;
     gubid_text local_1032360 = ((gubid_text){(const unsigned char *)"", 0});
     (void)local_1032360;
     gubid_aggregate_1000242 v4525;
     if (gubid_try(gubid_map_new(1, sizeof(gubid_text), &v4525))) goto function_error_1032324;
     gubid_aggregate_1000242 local_1032364 = v4525;
     (void)local_1032364;
+    if (gubid_auto_1032364.store) { int64_t gubid_ignored; (void)gubid_map_release(gubid_auto_1032364, &gubid_ignored); }
+    gubid_auto_1032364 = local_1032364;
     int64_t local_1032367 = INT64_C(0);
     (void)local_1032367;
     if (0) goto loop_continue_4526;
@@ -15538,6 +15642,8 @@ static int64_t gubid_fn_1032324(gubid_text p0, gubid_text p1, gubid_text *result
     if (gubid_try(gubid_list_split(local_1032374, ((gubid_text){(const unsigned char *)"\043", 1}), &v4537))) goto function_error_1032324;
     gubid_aggregate_1000219 local_1032423 = v4537;
     (void)local_1032423;
+    if (gubid_auto_1032423.store) { int64_t gubid_ignored; (void)gubid_list_release(gubid_auto_1032423, &gubid_ignored); }
+    gubid_auto_1032423 = local_1032423;
     gubid_text v4538;
     if (gubid_try(gubid_list_get(local_1032423, INT64_C(0), &v4538))) goto function_error_1032324;
     gubid_text v4539;
@@ -15603,6 +15709,8 @@ static int64_t gubid_fn_1032324(gubid_text p0, gubid_text p1, gubid_text *result
     if (gubid_try(gubid_map_new(1, sizeof(gubid_text), &v4560))) goto function_error_1032324;
     gubid_aggregate_1000242 local_1032539 = v4560;
     (void)local_1032539;
+    if (gubid_auto_1032539.store) { int64_t gubid_ignored; (void)gubid_map_release(gubid_auto_1032539, &gubid_ignored); }
+    gubid_auto_1032539 = local_1032539;
     int64_t local_1032542 = INT64_C(0);
     (void)local_1032542;
     if (0) goto loop_continue_4561;
@@ -15760,8 +15868,17 @@ static int64_t gubid_fn_1032324(gubid_text p0, gubid_text p1, gubid_text *result
     }
     loop_break_4558: ;
     *result = local_1032360;
+    if (gubid_auto_1032357.store) { int64_t gubid_ignored; (void)gubid_list_release(gubid_auto_1032357, &gubid_ignored); }
+    if (gubid_auto_1032364.store) { int64_t gubid_ignored; (void)gubid_map_release(gubid_auto_1032364, &gubid_ignored); }
+    if (gubid_auto_1032423.store) { int64_t gubid_ignored; (void)gubid_list_release(gubid_auto_1032423, &gubid_ignored); }
+    if (gubid_auto_1032539.store) { int64_t gubid_ignored; (void)gubid_map_release(gubid_auto_1032539, &gubid_ignored); }
     return 0;
-    function_error_1032324: return gubid_raised(__func__, gubid_error);
+    function_error_1032324:
+    if (gubid_auto_1032357.store) { int64_t gubid_ignored; (void)gubid_list_release(gubid_auto_1032357, &gubid_ignored); }
+    if (gubid_auto_1032364.store) { int64_t gubid_ignored; (void)gubid_map_release(gubid_auto_1032364, &gubid_ignored); }
+    if (gubid_auto_1032423.store) { int64_t gubid_ignored; (void)gubid_list_release(gubid_auto_1032423, &gubid_ignored); }
+    if (gubid_auto_1032539.store) { int64_t gubid_ignored; (void)gubid_map_release(gubid_auto_1032539, &gubid_ignored); }
+    return gubid_raised(__func__, gubid_error);
 }
 
 static int64_t gubid_fn_1032836(gubid_aggregate_1000219 p0, int64_t p1, int64_t p2, gubid_text *result) {
@@ -15805,6 +15922,7 @@ static int64_t gubid_fn_1032836(gubid_aggregate_1000219 p0, int64_t p1, int64_t 
 static int64_t gubid_fn_1032928(gubid_aggregate_1000274 p0, gubid_aggregate_1000243 *result) {
     int64_t gubid_error = 0; if (0) goto function_error_1032928;
     (void)p0;
+    gubid_map gubid_auto_1032946 = {0};
     gubid_aggregate_1000243 v4614;
     if (gubid_try(gubid_map_new(1, sizeof(int64_t), &v4614))) goto function_error_1032928;
     gubid_aggregate_1000243 local_1032942 = v4614;
@@ -15813,6 +15931,8 @@ static int64_t gubid_fn_1032928(gubid_aggregate_1000274 p0, gubid_aggregate_1000
     if (gubid_try(gubid_map_new(1, sizeof(int64_t), &v4615))) goto function_error_1032928;
     gubid_aggregate_1000243 local_1032946 = v4615;
     (void)local_1032946;
+    if (gubid_auto_1032946.store) { int64_t gubid_ignored; (void)gubid_map_release(gubid_auto_1032946, &gubid_ignored); }
+    gubid_auto_1032946 = local_1032946;
     int64_t local_1032949 = INT64_C(0);
     (void)local_1032949;
     if (0) goto loop_continue_4616;
@@ -15917,8 +16037,11 @@ static int64_t gubid_fn_1032928(gubid_aggregate_1000274 p0, gubid_aggregate_1000
     }
     loop_break_4616: ;
     *result = local_1032942;
+    if (gubid_auto_1032946.store) { int64_t gubid_ignored; (void)gubid_map_release(gubid_auto_1032946, &gubid_ignored); }
     return 0;
-    function_error_1032928: return gubid_raised(__func__, gubid_error);
+    function_error_1032928:
+    if (gubid_auto_1032946.store) { int64_t gubid_ignored; (void)gubid_map_release(gubid_auto_1032946, &gubid_ignored); }
+    return gubid_raised(__func__, gubid_error);
 }
 
 static int64_t gubid_fn_1033160(gubid_text p0, gubid_text *result) {
@@ -16049,6 +16172,7 @@ static int64_t gubid_fn_1033403(gubid_text p0, gubid_text p1, gubid_text *result
     int64_t gubid_error = 0; if (0) goto function_error_1033403;
     (void)p0;
     (void)p1;
+    gubid_collection gubid_auto_1033445 = {0};
     int64_t v4781;
     if (gubid_try(gubid_fn_1000515(p1, &v4781))) goto function_error_1033403;
     int64_t v4782 = (v4781 == INT64_C(0));
@@ -16056,6 +16180,7 @@ static int64_t gubid_fn_1033403(gubid_text p0, gubid_text p1, gubid_text *result
     gubid_text v4783;
     if (gubid_try(gubid_fn_1000405(p0, ((gubid_text){(const unsigned char *)"\012", 1}), &v4783))) goto function_error_1033403;
     *result = v4783;
+    if (gubid_auto_1033445.store) { int64_t gubid_ignored; (void)gubid_list_release(gubid_auto_1033445, &gubid_ignored); }
     return 0;
     } else {
     }
@@ -16063,6 +16188,8 @@ static int64_t gubid_fn_1033403(gubid_text p0, gubid_text p1, gubid_text *result
     if (gubid_try(gubid_list_split(p1, ((gubid_text){(const unsigned char *)"\012", 1}), &v4784))) goto function_error_1033403;
     gubid_aggregate_1000219 local_1033445 = v4784;
     (void)local_1033445;
+    if (gubid_auto_1033445.store) { int64_t gubid_ignored; (void)gubid_list_release(gubid_auto_1033445, &gubid_ignored); }
+    gubid_auto_1033445 = local_1033445;
     gubid_text v4785;
     if (gubid_try(gubid_list_get(local_1033445, INT64_C(0), &v4785))) goto function_error_1033403;
     gubid_text local_1033451 = v4785;
@@ -16094,8 +16221,11 @@ static int64_t gubid_fn_1033403(gubid_text p0, gubid_text p1, gubid_text *result
     gubid_text v4793;
     if (gubid_try(gubid_fn_1000436(p0, ((gubid_text){(const unsigned char *)"\040\040\043\040", 4}), v4792, &v4793))) goto function_error_1033403;
     *result = v4793;
+    if (gubid_auto_1033445.store) { int64_t gubid_ignored; (void)gubid_list_release(gubid_auto_1033445, &gubid_ignored); }
     return 0;
-    function_error_1033403: return gubid_raised(__func__, gubid_error);
+    function_error_1033403:
+    if (gubid_auto_1033445.store) { int64_t gubid_ignored; (void)gubid_list_release(gubid_auto_1033445, &gubid_ignored); }
+    return gubid_raised(__func__, gubid_error);
 }
 
 static int64_t gubid_fn_1033514(gubid_aggregate_1000242 p0, gubid_text p1, gubid_text *result) {
@@ -16256,6 +16386,8 @@ static int64_t gubid_fn_1033825(gubid_aggregate_1000285 p0, gubid_aggregate_1000
     (void)p2;
     (void)p3;
     (void)p4;
+    gubid_collection gubid_auto_1033858 = {0};
+    gubid_map gubid_auto_1033862 = {0};
     gubid_aggregate_1000274 v4723 = p0.f2;
     int64_t v4724 = v4723.f0;
     int64_t local_1033850 = v4724;
@@ -16268,10 +16400,14 @@ static int64_t gubid_fn_1033825(gubid_aggregate_1000285 p0, gubid_aggregate_1000
     if (gubid_try(gubid_list_new(sizeof(gubid_text), &v4726))) goto function_error_1033825;
     gubid_aggregate_1000219 local_1033858 = v4726;
     (void)local_1033858;
+    if (gubid_auto_1033858.store) { int64_t gubid_ignored; (void)gubid_list_release(gubid_auto_1033858, &gubid_ignored); }
+    gubid_auto_1033858 = local_1033858;
     gubid_aggregate_1000242 v4727;
     if (gubid_try(gubid_map_new(1, sizeof(gubid_text), &v4727))) goto function_error_1033825;
     gubid_aggregate_1000242 local_1033862 = v4727;
     (void)local_1033862;
+    if (gubid_auto_1033862.store) { int64_t gubid_ignored; (void)gubid_map_release(gubid_auto_1033862, &gubid_ignored); }
+    gubid_auto_1033862 = local_1033862;
     int64_t v4728;
     if (gubid_try(gubid_lib_1000_fn_7(local_1033850, &v4728))) goto function_error_1033825;
     gubid_bytes v4729;
@@ -16445,6 +16581,8 @@ static int64_t gubid_fn_1033825(gubid_aggregate_1000285 p0, gubid_aggregate_1000
     if (gubid_try(gubid_fn_1000320(p0, INT64_C(0), v4809, &v4810))) goto function_error_1033825;
     (void)(v4810);
     *result = ((gubid_text){(const unsigned char *)"", 0});
+    if (gubid_auto_1033858.store) { int64_t gubid_ignored; (void)gubid_list_release(gubid_auto_1033858, &gubid_ignored); }
+    if (gubid_auto_1033862.store) { int64_t gubid_ignored; (void)gubid_map_release(gubid_auto_1033862, &gubid_ignored); }
     return 0;
     } else {
     }
@@ -16572,8 +16710,13 @@ static int64_t gubid_fn_1033825(gubid_aggregate_1000285 p0, gubid_aggregate_1000
     }
     loop_break_4881: ;
     *result = local_1034443;
+    if (gubid_auto_1033858.store) { int64_t gubid_ignored; (void)gubid_list_release(gubid_auto_1033858, &gubid_ignored); }
+    if (gubid_auto_1033862.store) { int64_t gubid_ignored; (void)gubid_map_release(gubid_auto_1033862, &gubid_ignored); }
     return 0;
-    function_error_1033825: return gubid_raised(__func__, gubid_error);
+    function_error_1033825:
+    if (gubid_auto_1033858.store) { int64_t gubid_ignored; (void)gubid_list_release(gubid_auto_1033858, &gubid_ignored); }
+    if (gubid_auto_1033862.store) { int64_t gubid_ignored; (void)gubid_map_release(gubid_auto_1033862, &gubid_ignored); }
+    return gubid_raised(__func__, gubid_error);
 }
 
 static int64_t gubid_fn_1034495(gubid_aggregate_1000285 p0, gubid_aggregate_1000219 p1, gubid_aggregate_1000242 p2, gubid_aggregate_1000243 p3, gubid_text *result) {
@@ -17049,10 +17192,13 @@ static int64_t gubid_fn_1035493(gubid_aggregate_1000309 p0, gubid_aggregate_1000
     int64_t gubid_error = 0; if (0) goto function_error_1035493;
     (void)p0;
     (void)p1;
+    gubid_map gubid_auto_1035508 = {0};
     gubid_aggregate_1000243 v5087;
     if (gubid_try(gubid_map_new(1, sizeof(int64_t), &v5087))) goto function_error_1035493;
     gubid_aggregate_1000243 local_1035508 = v5087;
     (void)local_1035508;
+    if (gubid_auto_1035508.store) { int64_t gubid_ignored; (void)gubid_map_release(gubid_auto_1035508, &gubid_ignored); }
+    gubid_auto_1035508 = local_1035508;
     int64_t local_1035511 = INT64_C(0);
     (void)local_1035511;
     int64_t local_1035514 = INT64_C(0);
@@ -17200,8 +17346,11 @@ static int64_t gubid_fn_1035493(gubid_aggregate_1000309 p0, gubid_aggregate_1000
     }
     loop_break_5088: ;
     *result = INT64_C(0);
+    if (gubid_auto_1035508.store) { int64_t gubid_ignored; (void)gubid_map_release(gubid_auto_1035508, &gubid_ignored); }
     return 0;
-    function_error_1035493: return gubid_raised(__func__, gubid_error);
+    function_error_1035493:
+    if (gubid_auto_1035508.store) { int64_t gubid_ignored; (void)gubid_map_release(gubid_auto_1035508, &gubid_ignored); }
+    return gubid_raised(__func__, gubid_error);
 }
 
 static int64_t gubid_fn_1035788(gubid_aggregate_1000309 p0, gubid_text p1, gubid_text *result) {
@@ -18248,6 +18397,8 @@ static int64_t gubid_fn_1037766(gubid_aggregate_1000285 p0, gubid_aggregate_1000
 static int64_t gubid_fn_1037927(gubid_text p0, gubid_aggregate_1000242 *result) {
     int64_t gubid_error = 0; if (0) goto function_error_1037927;
     (void)p0;
+    gubid_collection gubid_auto_1037947 = {0};
+    gubid_collection gubid_auto_1037960 = {0};
     gubid_aggregate_1000242 v4889;
     if (gubid_try(gubid_map_new(1, sizeof(gubid_text), &v4889))) goto function_error_1037927;
     gubid_aggregate_1000242 local_1037941 = v4889;
@@ -18256,6 +18407,8 @@ static int64_t gubid_fn_1037927(gubid_text p0, gubid_aggregate_1000242 *result) 
     if (gubid_try(gubid_list_split(p0, ((gubid_text){(const unsigned char *)"\012", 1}), &v4890))) goto function_error_1037927;
     gubid_aggregate_1000219 local_1037947 = v4890;
     (void)local_1037947;
+    if (gubid_auto_1037947.store) { int64_t gubid_ignored; (void)gubid_list_release(gubid_auto_1037947, &gubid_ignored); }
+    gubid_auto_1037947 = local_1037947;
     int64_t local_1037950 = INT64_C(0);
     (void)local_1037950;
     if (0) goto loop_continue_4891;
@@ -18272,6 +18425,8 @@ static int64_t gubid_fn_1037927(gubid_text p0, gubid_aggregate_1000242 *result) 
     if (gubid_try(gubid_list_split(v4894, ((gubid_text){(const unsigned char *)"\011", 1}), &v4895))) goto function_error_1037927;
     gubid_aggregate_1000219 local_1037960 = v4895;
     (void)local_1037960;
+    if (gubid_auto_1037960.store) { int64_t gubid_ignored; (void)gubid_list_release(gubid_auto_1037960, &gubid_ignored); }
+    gubid_auto_1037960 = local_1037960;
     int64_t v4896;
     if (gubid_try(gubid_list_length(local_1037960, &v4896))) goto function_error_1037927;
     int64_t v4897 = (v4896 == INT64_C(2));
@@ -18294,8 +18449,13 @@ static int64_t gubid_fn_1037927(gubid_text p0, gubid_aggregate_1000242 *result) 
     }
     loop_break_4891: ;
     *result = local_1037941;
+    if (gubid_auto_1037947.store) { int64_t gubid_ignored; (void)gubid_list_release(gubid_auto_1037947, &gubid_ignored); }
+    if (gubid_auto_1037960.store) { int64_t gubid_ignored; (void)gubid_list_release(gubid_auto_1037960, &gubid_ignored); }
     return 0;
-    function_error_1037927: return gubid_raised(__func__, gubid_error);
+    function_error_1037927:
+    if (gubid_auto_1037947.store) { int64_t gubid_ignored; (void)gubid_list_release(gubid_auto_1037947, &gubid_ignored); }
+    if (gubid_auto_1037960.store) { int64_t gubid_ignored; (void)gubid_list_release(gubid_auto_1037960, &gubid_ignored); }
+    return gubid_raised(__func__, gubid_error);
 }
 
 static int64_t gubid_fn_1038021(gubid_text p0, gubid_text p1, gubid_text p2, gubid_text *result) {
@@ -18303,6 +18463,8 @@ static int64_t gubid_fn_1038021(gubid_text p0, gubid_text p1, gubid_text p2, gub
     (void)p0;
     (void)p1;
     (void)p2;
+    gubid_collection gubid_auto_1038226 = {0};
+    gubid_map gubid_auto_1038456 = {0};
     gubid_aggregate_1000274 v4692;
     if (gubid_try(gubid_fn_1002970(p0, &v4692))) goto function_error_1038021;
     gubid_aggregate_1000285 v4693;
@@ -18409,6 +18571,8 @@ static int64_t gubid_fn_1038021(gubid_text p0, gubid_text p1, gubid_text p2, gub
     if (gubid_try(gubid_list_split(v4993, ((gubid_text){(const unsigned char *)"\012", 1}), &v4994))) goto function_error_1038021;
     gubid_aggregate_1000219 local_1038226 = v4994;
     (void)local_1038226;
+    if (gubid_auto_1038226.store) { int64_t gubid_ignored; (void)gubid_list_release(gubid_auto_1038226, &gubid_ignored); }
+    gubid_auto_1038226 = local_1038226;
     int64_t local_1038229 = INT64_C(0);
     (void)local_1038229;
     if (0) goto loop_continue_4995;
@@ -18552,6 +18716,8 @@ static int64_t gubid_fn_1038021(gubid_text p0, gubid_text p1, gubid_text p2, gub
     if (gubid_try(gubid_map_new(1, sizeof(int64_t), &v5480))) goto function_error_1038021;
     gubid_aggregate_1000243 local_1038456 = v5480;
     (void)local_1038456;
+    if (gubid_auto_1038456.store) { int64_t gubid_ignored; (void)gubid_map_release(gubid_auto_1038456, &gubid_ignored); }
+    gubid_auto_1038456 = local_1038456;
     int64_t local_1038459 = INT64_C(0);
     (void)local_1038459;
     int64_t local_1038462 = INT64_C(0);
@@ -18691,6 +18857,8 @@ static int64_t gubid_fn_1038021(gubid_text p0, gubid_text p1, gubid_text p2, gub
     gubid_text v5536;
     if (gubid_try(gubid_fn_1000405(((gubid_text){(const unsigned char *)"\041", 1}), v5535, &v5536))) goto function_error_1038021;
     *result = v5536;
+    if (gubid_auto_1038226.store) { int64_t gubid_ignored; (void)gubid_list_release(gubid_auto_1038226, &gubid_ignored); }
+    if (gubid_auto_1038456.store) { int64_t gubid_ignored; (void)gubid_map_release(gubid_auto_1038456, &gubid_ignored); }
     return 0;
     } else {
     }
@@ -18699,8 +18867,13 @@ static int64_t gubid_fn_1038021(gubid_text p0, gubid_text p1, gubid_text p2, gub
     gubid_text v5538;
     if (gubid_try(gubid_fn_1032836(local_1038346, INT64_C(0), v5537, &v5538))) goto function_error_1038021;
     *result = v5538;
+    if (gubid_auto_1038226.store) { int64_t gubid_ignored; (void)gubid_list_release(gubid_auto_1038226, &gubid_ignored); }
+    if (gubid_auto_1038456.store) { int64_t gubid_ignored; (void)gubid_map_release(gubid_auto_1038456, &gubid_ignored); }
     return 0;
-    function_error_1038021: return gubid_raised(__func__, gubid_error);
+    function_error_1038021:
+    if (gubid_auto_1038226.store) { int64_t gubid_ignored; (void)gubid_list_release(gubid_auto_1038226, &gubid_ignored); }
+    if (gubid_auto_1038456.store) { int64_t gubid_ignored; (void)gubid_map_release(gubid_auto_1038456, &gubid_ignored); }
+    return gubid_raised(__func__, gubid_error);
 }
 
 static int64_t gubid_fn_1038755(int64_t p0, int64_t *result) {
@@ -19032,6 +19205,7 @@ static int64_t gubid_fn_1039471(gubid_aggregate_1000285 p0, gubid_text p1, gubid
     int64_t gubid_error = 0; if (0) goto function_error_1039471;
     (void)p0;
     (void)p1;
+    gubid_collection gubid_auto_1039563 = {0};
     gubid_aggregate_1000219 v5748;
     if (gubid_try(gubid_list_new(sizeof(gubid_text), &v5748))) goto function_error_1039471;
     gubid_aggregate_1000219 local_1039486 = v5748;
@@ -19092,6 +19266,8 @@ static int64_t gubid_fn_1039471(gubid_aggregate_1000285 p0, gubid_text p1, gubid
     if (gubid_try(gubid_list_split(local_1039519, ((gubid_text){(const unsigned char *)"\072", 1}), &v5770))) goto function_error_1039471;
     gubid_aggregate_1000219 local_1039563 = v5770;
     (void)local_1039563;
+    if (gubid_auto_1039563.store) { int64_t gubid_ignored; (void)gubid_list_release(gubid_auto_1039563, &gubid_ignored); }
+    gubid_auto_1039563 = local_1039563;
     gubid_text v5771;
     if (gubid_try(gubid_list_get(local_1039563, INT64_C(1), &v5771))) goto function_error_1039471;
     int64_t v5772;
@@ -19119,6 +19295,7 @@ static int64_t gubid_fn_1039471(gubid_aggregate_1000285 p0, gubid_text p1, gubid
     }
     loop_break_5752: ;
     *result = local_1039486;
+    if (gubid_auto_1039563.store) { int64_t gubid_ignored; (void)gubid_list_release(gubid_auto_1039563, &gubid_ignored); }
     return 0;
     } else {
     }
@@ -19162,8 +19339,11 @@ static int64_t gubid_fn_1039471(gubid_aggregate_1000285 p0, gubid_text p1, gubid
     } else {
     }
     *result = local_1039486;
+    if (gubid_auto_1039563.store) { int64_t gubid_ignored; (void)gubid_list_release(gubid_auto_1039563, &gubid_ignored); }
     return 0;
-    function_error_1039471: return gubid_raised(__func__, gubid_error);
+    function_error_1039471:
+    if (gubid_auto_1039563.store) { int64_t gubid_ignored; (void)gubid_list_release(gubid_auto_1039563, &gubid_ignored); }
+    return gubid_raised(__func__, gubid_error);
 }
 
 static int64_t gubid_fn_1039748(gubid_aggregate_1000285 p0, gubid_aggregate_1000242 p1, gubid_text p2, gubid_aggregate_1000242 *result) {
@@ -20263,18 +20443,27 @@ static int64_t gubid_fn_1041986(gubid_text p0, gubid_text p1, gubid_text *result
     int64_t gubid_error = 0; if (0) goto function_error_1041986;
     (void)p0;
     (void)p1;
+    gubid_collection gubid_auto_1042003 = {0};
+    gubid_collection gubid_auto_1042007 = {0};
+    gubid_collection gubid_auto_1042011 = {0};
     gubid_aggregate_1000219 v5540;
     if (gubid_try(gubid_list_split(p0, ((gubid_text){(const unsigned char *)"\012", 1}), &v5540))) goto function_error_1041986;
     gubid_aggregate_1000219 local_1042003 = v5540;
     (void)local_1042003;
+    if (gubid_auto_1042003.store) { int64_t gubid_ignored; (void)gubid_list_release(gubid_auto_1042003, &gubid_ignored); }
+    gubid_auto_1042003 = local_1042003;
     gubid_aggregate_1000219 v5541;
     if (gubid_try(gubid_list_new(sizeof(gubid_text), &v5541))) goto function_error_1041986;
     gubid_aggregate_1000219 local_1042007 = v5541;
     (void)local_1042007;
+    if (gubid_auto_1042007.store) { int64_t gubid_ignored; (void)gubid_list_release(gubid_auto_1042007, &gubid_ignored); }
+    gubid_auto_1042007 = local_1042007;
     gubid_aggregate_1000220 v5542;
     if (gubid_try(gubid_list_new(sizeof(int64_t), &v5542))) goto function_error_1041986;
     gubid_aggregate_1000220 local_1042011 = v5542;
     (void)local_1042011;
+    if (gubid_auto_1042011.store) { int64_t gubid_ignored; (void)gubid_list_release(gubid_auto_1042011, &gubid_ignored); }
+    gubid_auto_1042011 = local_1042011;
     gubid_aggregate_1000219 v5543;
     if (gubid_try(gubid_list_new(sizeof(gubid_text), &v5543))) goto function_error_1041986;
     gubid_aggregate_1000219 local_1042015 = v5543;
@@ -20429,6 +20618,9 @@ static int64_t gubid_fn_1041986(gubid_text p0, gubid_text p1, gubid_text *result
     gubid_text v5615;
     if (gubid_try(gubid_fn_1000436(((gubid_text){(const unsigned char *)"\116\157\040\154\151\156\145\040\155\145\156\164\151\157\156\163\040", 17}), p1, ((gubid_text){(const unsigned char *)"\056\012", 2}), &v5615))) goto function_error_1041986;
     *result = v5615;
+    if (gubid_auto_1042003.store) { int64_t gubid_ignored; (void)gubid_list_release(gubid_auto_1042003, &gubid_ignored); }
+    if (gubid_auto_1042007.store) { int64_t gubid_ignored; (void)gubid_list_release(gubid_auto_1042007, &gubid_ignored); }
+    if (gubid_auto_1042011.store) { int64_t gubid_ignored; (void)gubid_list_release(gubid_auto_1042011, &gubid_ignored); }
     return 0;
     } else {
     }
@@ -20437,8 +20629,15 @@ static int64_t gubid_fn_1041986(gubid_text p0, gubid_text p1, gubid_text *result
     gubid_text v5617;
     if (gubid_try(gubid_fn_1032836(local_1042015, INT64_C(0), v5616, &v5617))) goto function_error_1041986;
     *result = v5617;
+    if (gubid_auto_1042003.store) { int64_t gubid_ignored; (void)gubid_list_release(gubid_auto_1042003, &gubid_ignored); }
+    if (gubid_auto_1042007.store) { int64_t gubid_ignored; (void)gubid_list_release(gubid_auto_1042007, &gubid_ignored); }
+    if (gubid_auto_1042011.store) { int64_t gubid_ignored; (void)gubid_list_release(gubid_auto_1042011, &gubid_ignored); }
     return 0;
-    function_error_1041986: return gubid_raised(__func__, gubid_error);
+    function_error_1041986:
+    if (gubid_auto_1042003.store) { int64_t gubid_ignored; (void)gubid_list_release(gubid_auto_1042003, &gubid_ignored); }
+    if (gubid_auto_1042007.store) { int64_t gubid_ignored; (void)gubid_list_release(gubid_auto_1042007, &gubid_ignored); }
+    if (gubid_auto_1042011.store) { int64_t gubid_ignored; (void)gubid_list_release(gubid_auto_1042011, &gubid_ignored); }
+    return gubid_raised(__func__, gubid_error);
 }
 
 static int64_t gubid_fn_1042332(gubid_text p0, gubid_text p1, gubid_text p2, gubid_text *result) {

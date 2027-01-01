@@ -291,7 +291,8 @@ A value can also be written where it is used, without a name:
 
 `split` and `join` take a list of text type as `type`. `split` keeps empty
 pieces, so an empty text gives one empty piece; an empty separator raises
-`bounds`. Release the list it returns. Its pieces are views of the text split,
+`bounds`. The list it returns follows the
+[automatic release](#lists-and-maps-that-are-released-automatically) rules. Its pieces are views of the text split,
 not copies. `join` makes a new text that lasts until the program ends.
 
 ```text
@@ -305,8 +306,9 @@ not copies. `join` makes a new text that lasts until the program ends.
 value other than 0 when `a` must come first; the sort is stable. For `filter`
 and `sort`, `type` is the type of the list given. For `map`, `type` is the type
 of the **result** list, whose element type is the function's result type; the
-function's parameter is the element type of the list given. Release the lists
-that `filter` and `map` return. An error raised by the function propagates; a
+function's parameter is the element type of the list given. The lists that
+`filter` and `map` return follow the
+[automatic release](#lists-and-maps-that-are-released-automatically) rules. An error raised by the function propagates; a
 failed `sort` leaves the list unchanged, and a failed `filter` or `map` returns
 no list.
 
@@ -360,9 +362,24 @@ Sharing, `copy`, `release`, the allowed values and the library boundary are as
 for lists. Maps need language version 29. Examples:
 [tests/cases/maps.json](../tests/cases/maps.json).
 
+### Lists and maps that are released automatically
+
+Most local lists and maps need no `release`. The compiler releases one when its
+function returns or an error leaves it, if all of these hold:
+
+- the variable starts as `new`, `copy`, `filter`, `map` or `split`;
+- it is only read as the list or map that an operation works on (`push`, `get`,
+  `for ... in` and so on), or copied into another local that is used the same way;
+- it is not assigned again, and no inner function reads it.
+
+A list or map that is returned, passed to a function, stored in a record or
+another collection, captured, assigned or released by hand is left as before.
+In a loop, each round releases the value of the previous round. Do not add
+`release` only for tidiness.
+
 ### Owned lists and maps
 
-Prefer `owned` to `release`: the value is released when its block ends, also
+For the other cases, prefer `owned` to `release`: the value is released when its block ends, also
 when an error, `break`, `continue` or `return` leaves it, so it cannot be
 forgotten.
 

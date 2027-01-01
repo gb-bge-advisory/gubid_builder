@@ -160,6 +160,31 @@ class TextFormTests(unittest.TestCase):
         self.assertEqual(self.run_built(), "01218abxy")
         self.assertIn(f"for {variable} in range(", self.shown(main))
 
+    def test_local_lists_and_maps_are_released_unless_kept_elsewhere(self):
+        self.text_apply("type words = list[text]  # Words.\ntype counts = map[text, int64]  # Counts.\n"
+                        "type groups = list[words]  # Groups.\n\n"
+                        "fn local_only  # Nothing leaves.\n    out int64  # Size.\n"
+                        "    let parts: words = words.split(\"a,b,a\", \",\")  # Parts.\n"
+                        "    let seen: counts = new counts()  # Seen.\n    for p in parts:  # Part.\n"
+                        "        counts.set(seen, p, 1)\n    return counts.length(seen)\n\n"
+                        "fn keep  # Stored through a second name.\n    in all: groups  # Receiver.\n"
+                        "    out int64  # Status.\n    let made: words = new words()  # Made.\n"
+                        "    let other: words = made  # Second name.\n    words.push(made, \"k\")\n"
+                        "    groups.push(all, other)\n    return 0\n\n"
+                        "fn give  # Returned.\n    out words  # List.\n    let made: words = new words()  # Made.\n"
+                        "    words.push(made, \"r\")\n    return made\n\n"
+                        "fn main  # Run.\n    out int64  # Status.\n    let all: groups = new groups()  # All.\n"
+                        "    keep(all)\n    let back: words = give()  # Back.\n"
+                        "    let first: words = groups.get(all, 0)  # Kept.\n"
+                        "    print(add(add(words.get(first, 0), words.get(back, 0)), int_to_text(local_only())))\n"
+                        "    return 0\n\nentry main\n")
+        self.assertEqual(self.run_built(), "kr2")
+        code = Path(self.workspace.directory, "out", "compiled-data", "program.c").read_text()
+        released = [line.strip() for line in code.splitlines() if "_release(gubid_auto_" in line]
+        self.assertTrue(any("gubid_map_release" in line for line in released))
+        # Only the split list and the map of `local_only`.
+        self.assertEqual(len({line.split(".store")[0] for line in released}), 2)
+
     def test_change_function_with_owned_list(self):
         self.text_apply("program\nstd say = 84:3\nstd show = 84:6 (\"Number.\") -> \"Text.\"\n"
                         "type numbers = list[int64]  # Numbers.\n\n"
