@@ -4,6 +4,7 @@ from contextlib import closing
 import json
 import os
 from pathlib import Path
+import re
 import shutil
 import sqlite3
 import subprocess
@@ -45,6 +46,73 @@ def exception_program():
         result("main", "handled"),
         {"op": "entry", "node": "main"},
     ]}
+
+
+def standard_names():
+    table = (ROOT / "gubid/data/tools/textform.json").read_text(encoding="utf-8")
+    return {key: name for key, name in re.findall(r"(\d+:\d+)=(\w+)>[itbf]\|", table)}
+
+
+def split_arguments(text, start):
+    """Arguments of the call whose "(" ends just before start, and the position after its ")"."""
+    depth, quoted, arguments, first, i = 0, False, [], start, start
+    while True:
+        char = text[i]
+        if quoted:
+            if char == "\\":
+                i += 1
+            elif char == '"':
+                quoted = False
+        elif char == '"':
+            quoted = True
+        elif char in "([":
+            depth += 1
+        elif char in ")]":
+            if depth == 0:
+                return arguments + [text[first:i]], i + 1
+            depth -= 1
+        elif char == "," and depth == 0:
+            arguments.append(text[first:i])
+            first = i + 2
+        i += 1
+
+
+def byte_operands(text):
+    """The two operands of a byte concatenation or comparison of two texts, or None."""
+    if len(text) != 2 or not all(part.startswith("to_bytes(") for part in text):
+        return None
+    return [split_arguments(part, len("to_bytes("))[0][0] for part in text]
+
+
+def as_native(output):
+    """Python function-show output with the standard names and text operators of gubid."""
+    names = standard_names()
+    text = re.sub(r"\bL(\d+:\d+)\b", lambda found: names.get(found[1], found[0]), output.decode())
+    for prefix, operator in (("to_text(concat(", "add"), ("same_bytes(", "equal")):
+        position = len(text)
+        while (position := text.rfind(prefix, 0, position)) >= 0:
+            arguments, end = split_arguments(text, position + len(prefix))
+            operands = byte_operands(arguments)
+            if operands is None:
+                continue
+            if operator == "add":
+                closing_to_text = re.compile(r"(@\d+)?\)").match(text, end)
+                if closing_to_text is None:
+                    continue
+                end = closing_to_text.end()
+            text = f"{text[:position]}{operator}({', '.join(operands)}){text[end:]}"
+    return text.encode()
+
+
+def plain_operators(output):
+    return output.replace(b"text_add(", b"add(").replace(b"text_equal(", b"equal(")
+
+
+def any_import_order(output):
+    """Functions in order, then the imported operations, which gubid sorts by the shown name."""
+    blocks = output.rstrip(b"\n").split(b"\n\n")
+    imports = [block for block in blocks if b" (import, node " in block.split(b"\n")[0]]
+    return [block for block in blocks if block not in imports] + sorted(imports)
 
 
 @unittest.skipUnless(CC and AR, "C toolchain required")
@@ -152,8 +220,9 @@ class ViewTests(unittest.TestCase):
                 self.python("store-create", f"{name}.sqlite", name)
                 self.assertEqual(self.gubid("check", name), self.python("store-check", name))
                 for options in ((), ("--ids",)):
-                    self.assertEqual(self.gubid("function-show", name, *options),
-                                     self.python("function-show", name, *options))
+                    native = plain_operators(self.gubid("function-show", name, *options))
+                    self.assertEqual(any_import_order(native),
+                                     any_import_order(as_native(self.python("function-show", name, *options))))
 
         listing = self.gubid("functions", "called").decode().splitlines()
         self.assertEqual(len(listing), len(set(listing)))

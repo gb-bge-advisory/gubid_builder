@@ -182,6 +182,34 @@ class TextFormTests(unittest.TestCase):
         self.assertIn("# Halve.", gubid("calls", "program", main).stdout)
         gubid("check", "program")
 
+    def test_standard_names_and_text_operators(self):
+        self.text_apply("""program
+fn same  # Whether the text is top.
+    in name: text  # Name.
+    out int64  # 1 or 0.
+    return equal(name, "top")
+
+fn main  # Greet.
+    out int64  # Status.
+    let who: text = add(add("to", "p"), "")  # Who.
+    print(add(who, int_to_text(same(who))))
+    print(int_to_text(byte_length(to_bytes(who))))
+    return 0
+
+entry main
+""")
+        self.assertEqual(self.run_built(), "top13")
+        gubid = self.workspace.gubid
+        shown = gubid("function-show", "program", self.function("Greet.")[1:]).stdout
+        self.assertIn('add(add("to", "p"), "")', shown)
+        self.assertIn("print(add(v", shown)
+        rendered = gubid("text-render", "program").stdout
+        self.assertIn('equal(p1, "top")', rendered)
+        gubid("store-init", "again")
+        Path(self.workspace.directory, "again.gub").write_text(rendered, encoding="utf-8")
+        gubid("text-apply", "again", "again.gub")
+        self.assertEqual(gubid("text-render", "again").stdout, rendered)
+
     def test_outline_find_and_uses(self):
         self.text_apply(PROGRAM)
         main, twice = self.function("Run."), self.function("Double.")

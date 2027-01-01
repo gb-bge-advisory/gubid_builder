@@ -464,8 +464,6 @@ made by `gubid store-init PROGRAM`:
 
 ```text
 program
-std say = 84:3
-std show = 84:6 ("Number.") -> "Text."
 type action = fn() -> int64  # Give a number.
 
 fn main  # Run.
@@ -475,7 +473,7 @@ fn main  # Run.
         out int64  # Sum.
         return add(base, 1)
     let act: action = &add_one  # Adder.
-    say(show(invoke(act)))
+    print(int_to_text(invoke(act)))
     return 0
 
 entry main
@@ -512,6 +510,33 @@ export 1 greet
   `new T(a, b)` for a record and `new T()` for an empty list or map, `x.field`,
   `set(x, T.field, v)`, `&f:T` for a function value, `invoke(f, a)` to call one
   and `c_call<type>(...)`.
+- Standard operations need no declaration: call them by name, and
+  `function-show` prints the same names. A `std name = L:N` line is only needed
+  to give one another name. Integer, float and buffer names are:
+  - language: `int64_minimum`, `int64_maximum`, `read_text_file`,
+    `create_text_file`, `replace_text_file`;
+  - bytes: `from_hex`, `to_hex`, `byte_length`, `byte_at`, `byte_slice`,
+    `concat`, `byte_set`, `same_bytes`, `compare_bytes`, `to_bytes`, `to_text`,
+    `byte_repeat`, `read_u16_le` ... `encode_i64_be`, `encode_u8`,
+    `encode_uvarint`, `decode_uvarint`, `encode_svarint`, `decode_svarint`,
+    `varint_length`;
+  - files: `read_file`, `create_file`, `replace_file`, `read_file_at`,
+    `file_size`, `file_open`, `file_close`, `file_write_at` and the other
+    `file_*`, `buffer_*` and `numbers_*` names, `sync_directory`,
+    `publish_no_replace`, `remove_file`, `make_directory`, `create_directory`;
+  - programs: `argument_count`, `argument`, `print`, `print_error`,
+    `read_input`, `read_line`, `read_key`, `int_to_text`, `text_to_int`,
+    `float_to_text`, `text_to_float`, `run`, `run_output`, `run_capture`,
+    `run_fed`, `environment`, `random`, `current_directory`, `executable_path`,
+    `full_screen`, `terminal_size`, `child_start`, `child_write`,
+    `child_read_line`, `child_close`;
+  - math: `square_root`, `floor`, `ceiling`, `round`, `truncate_float`,
+    `sine`, `cosine`, `tangent`, `arc_sine`, `arc_cosine`, `arc_tangent`,
+    `arc_tangent2`, `exponential`, `logarithm`, `logarithm10`, `power`,
+    `float_remainder`, `float_to_bits`, `float_from_bits`.
+- `add`, `equal` and `not_equal` also work on texts (join and compare). Where
+  neither operand is plainly a text, `function-show` prints `text_add` and
+  `text_equal`.
 - Statements: `let`, `x = e`, `owned x: T`, `if`/`elif`/`else`, `while`,
   `break`, `continue`, `return`, `require e else bounds`,
   `try`/`catch name`/`finally`, and `json {op}` for any other batch operation.
@@ -538,7 +563,7 @@ gubid text-apply PROGRAM f.gub
 
 A header `fN` (`fn fN` and `replace fN` mean the same) is followed by the parameters, the result and the
 new body; existing nodes are named `fN`, `pN`, `vN`, `typeN` and `L7212:1`, and
-imported operations keep the `Lnn:n` form unless the file declares a `std` name.
+imported operations keep the `Lnn:n` form (standard operations show their names).
 The function keeps its ID and callers. Its body is replaced, so statements and
 variables get new IDs; inner functions that read its variables are rewritten
 with it. `delete fN` removes a function that nothing else calls (delete its inner
