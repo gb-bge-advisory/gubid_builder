@@ -1,8 +1,10 @@
 """libraries/frame.json: typed data frames, checked against a small Python model."""
 import csv
 import datetime
+from decimal import Decimal, ROUND_HALF_UP
 import io
 import json
+import math
 from pathlib import Path
 import random
 import shutil
@@ -22,7 +24,8 @@ EXPORTS = {
     "is_missing": 7, "get_int": 8, "get_number": 9, "with_texts": 10, "with_ints": 11,
     "with_numbers": 12, "select": 13, "rename": 14, "filter": 15, "sort": 16, "slice_rows": 17,
     "take": 18, "group_by": 19, "join": 20, "concat_rows": 21, "to_table": 22, "release": 23,
-    "with_missing": 24, "compute": 26, "convert": 27, "fill_missing": 28,
+    "with_missing": 24, "compute": 26, "convert": 27, "fill_missing": 28, "distinct": 29,
+    "date_part": 30, "round_to": 31, "format_to": 32, "describe": 33, "pivot": 34,
 }
 # Each library and those it needs, in build order.
 LIBRARIES = (("dates", []), ("pack", []), ("frame", ["dates"]), ("frame_pack", ["frame", "pack", "dates"]))
@@ -148,9 +151,53 @@ def joined(rows, other, how):
         pairs = [pair for pair in other if row[0] is not None and pair[0] == row[0]]
         for pair in pairs:
             result.append([*row, *pair[1:]])
-        if not pairs and how == "left":
+        if not pairs and how in ("left", "outer"):
             result.append([*row, None, None])
+    if how == "outer":
+        for pair in other:
+            if pair[0] is None or all(row[0] != pair[0] for row in rows):
+                result.append([pair[0], *[None] * (len(COLUMNS) - 1), *pair[1:]])
     return [*COLUMNS, "zone", "qty_2"], result
+
+
+def half_up(value, digits):
+    scale = float(10 ** digits)
+    return int(Decimal(value * scale).to_integral_value(ROUND_HALF_UP)) / scale
+
+
+def described(rows):
+    result = []
+    for name in ("qty", "price"):
+        values = sorted(float(row[COLUMNS.index(name)]) for row in rows if row[COLUMNS.index(name)] is not None)
+        count = len(values)
+        total = 0.0
+        # The library adds in row order and measures the spread in sorted order.
+        for row in rows:
+            if row[COLUMNS.index(name)] is not None:
+                total += row[COLUMNS.index(name)]
+        mean = total / count
+        squares = 0.0
+        for value in values:
+            squares += (value - mean) * (value - mean)
+        result.append([name, count, len(rows) - count, mean, math.sqrt(squares / (count - 1)), values[0],
+                       (values[(count - 1) // 2] + values[count // 2]) * 0.5, values[-1]])
+    return ["column", "count", "missing", "mean", "std", "min", "median", "max"], result
+
+
+def pivoted(rows, column, value, how):
+    names, cells = grouped(rows, ["city", column])
+    at = names.index(f"{how}_{value}")
+    labels, cities, found = [], [], {}
+    for row in cells:
+        if row[1] is None:
+            continue
+        if row[1] not in labels:
+            labels.append(row[1])
+        if row[0] not in cities:
+            cities.append(row[0])
+        found[row[0], row[1]] = row[at]
+    return (["city", *map(show, labels)],
+            [[city, *(found.get((city, label)) for label in labels)] for city in cities])
 
 
 def call(name, *arguments):
@@ -185,8 +232,10 @@ class Client:
                          "manifest": "build/compiled-data/frame.library.json", "external_id": external}
             if name == "read_csv":
                 operation["result_type_as"] = "frame"
-            elif name == "select":
+            elif name in ("select", "distinct"):
                 operation["parameter_types_as"] = [None, "names"]
+            elif name == "pivot":
+                operation["parameter_types_as"] = [None, "names", None, None, None]
             elif name == "with_numbers":
                 operation["parameter_types_as"] = [None, None, "values"]
             elif name == "with_missing":
@@ -252,7 +301,7 @@ def scenario(rows, other):
     for keys in (["city"], ["item", "city"], []):
         names, table = grouped(rows, keys)
         frame(call("group_by", f, words(",".join(keys)), words(",".join(AGGREGATES))), names, table)
-    for how in ("inner", "left"):
+    for how in ("inner", "left", "outer"):
         names, table = joined(rows, other, how)
         frame(call("join", f, g, words("city"), text(how)), names, table)
     frame(call("slice_rows", f, {"int": 2}, {"int": 3}), COLUMNS, rows[2:5])
@@ -344,6 +393,50 @@ def scenario(rows, other):
               [[*row[:column], filled if row[column] is None else row[column], *row[column + 1:]]
                for row in rows])
 
+    # Duplicates, date parts, rounding, fixed decimals, summaries and pivots.
+    def unique(table, positions):
+        seen, kept = set(), []
+        for row in table:
+            key = tuple(row[at] for at in positions)
+            if key not in seen:
+                seen.add(key)
+                kept.append(row)
+        return kept
+
+    frame(call("distinct", f, words("city,item")), COLUMNS, unique(rows, [0, 1]))
+    frame(call("distinct", call("concat_rows", f, f), words("")), COLUMNS, unique(rows, range(len(COLUMNS))))
+    for column, part, read in (("day", "year", lambda d: d.year), ("day", "month", lambda d: d.month),
+                               ("day", "day", lambda d: d.day), ("day", "weekday", lambda d: d.isoweekday()),
+                               ("seen", "hour", lambda d: d.hour), ("seen", "minute", lambda d: d.minute),
+                               ("seen", "second", lambda d: d.second), ("seen", "weekday", lambda d: d.isoweekday())):
+        at = COLUMNS.index(column)
+        frame(call("date_part", f, text(column), text("part"), text(part)), [*COLUMNS, "part"],
+              [[*row, None if row[at] is None else read(row[at])] for row in rows])
+    negated = [[None if row[3] is None else row[3] * -1] for row in rows]
+    minus = client.local(call("compute", f, text("neg"), text("price"), text("*"), text("-1")))
+    names = [*COLUMNS, "neg"]
+    minus_rows = [[*row, *extra] for row, extra in zip(rows, negated)]
+    for column, digits in (("price", 2), ("price", 0), ("neg", 2), ("neg", 1), ("qty", 1)):
+        at = names.index(column)
+        frame(call("round_to", minus, text(column), {"int": digits}), names,
+              [[*row[:at], row[at] if row[at] is None or column == "qty" else half_up(row[at], digits),
+                *row[at + 1:]] for row in minus_rows])
+    for column, digits in (("price", 3), ("neg", 1), ("qty", 2), ("qty", 0)):
+        at = names.index(column)
+
+        def fixed(value, digits=digits):
+            if value is None:
+                return None
+            rounded = half_up(value, digits) if isinstance(value, float) else value
+            return f"{rounded:.{digits}f}" if rounded else f"{0:.{digits}f}"
+
+        frame(call("format_to", minus, text(column), {"int": digits}), names,
+              [[*row[:at], fixed(row[at]), *row[at + 1:]] for row in minus_rows])
+    frame(call("describe", f), *described(rows))
+    for column, value, how in (("item", "qty", "sum"), ("item", "price", "mean"), ("day", "qty", "count")):
+        frame(call("pivot", f, words("city"), text(column), text(value), text(how)),
+              *pivoted(rows, column, value, how))
+
     def raises(kind, function, *arguments):
         client.body.append({"op": "try_statement", "body": [
             {"op": "call_inferred", "function": function,
@@ -367,6 +460,12 @@ def scenario(rows, other):
     raises(16, "fill_missing", f, text("qty"), text("many"))
     raises(16, "read_csv", text('a\n"open'), text(""), text("."), text("ymd"))
     raises(17, "from_bytes", call("not_a_frame", text("junk")))
+    raises(16, "date_part", f, text("qty"), text("p"), text("year"))
+    raises(16, "date_part", f, text("day"), text("p"), text("hour"))
+    raises(10, "date_part", f, text("day"), text("p"), text("week"))
+    raises(16, "round_to", f, text("city"), {"int": 1})
+    raises(16, "round_to", f, text("price"), {"int": 13})
+    raises(10, "join", f, g, words("city"), text("right"))
     return client.batch(), expected
 
 
@@ -393,7 +492,8 @@ class FrameLibraryTests(unittest.TestCase):
                 csv_text(["city", "zone", "qty"], other, ";", ",", "dmy").encode())
             Path(directory, "client.json").write_text(json.dumps(batch), encoding="utf-8")
             workspace.gubid("store-init", "app")
-            workspace.gubid("graph-apply", "app", "client.json", "--brief")
+            applied = workspace.gubid("graph-apply", "app", "client.json", "--brief", check=False)
+            self.assertEqual(applied.returncode, 0, applied.stderr[-2000:])
             workspace.gubid("build", "app", "--name", "app", *(
                 part for name, _ in LIBRARIES
                 for part in ("--library", f"build/compiled-data/{name}.library.json")))
