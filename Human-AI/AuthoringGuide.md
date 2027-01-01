@@ -537,9 +537,14 @@ export 1 greet
 - `add`, `equal` and `not_equal` also work on texts (join and compare). Where
   neither operand is plainly a text, `function-show` prints `text_add` and
   `text_equal`.
-- Statements: `let`, `x = e`, `owned x: T`, `if`/`elif`/`else`, `while`,
+- Statements: `let`, `x = e`, `owned x: T`, `if`/`elif`/`else`, `while`, `for`,
   `break`, `continue`, `return`, `require e else bounds`,
   `try`/`catch name`/`finally`, and `json {op}` for any other batch operation.
+  `for x in range(n):` and `for x in range(start, end):` count up (the bounds
+  are read once); `for x in items:` visits the elements of a list in order, or
+  the keys of a map in key order. The length is read again before each element.
+  The loop variable exists only inside the loop. `add BLOCK --at N` counts the
+  statements that are written, as `function-show` prints them.
   `owned x: T` covers the rest of its block, and `owned x: T:` an indented body;
   use the body form in a function's top block, which must end with `return`.
   `owned x: T = value` starts with an existing list or map, such as the result

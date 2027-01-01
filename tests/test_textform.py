@@ -121,6 +121,45 @@ class TextFormTests(unittest.TestCase):
         shutil.rmtree(Path(self.workspace.directory, "out"), ignore_errors=True)
         self.assertEqual(self.workspace.run_program("copy", []), "8")
 
+    def test_for_loops_round_trip_and_add(self):
+        self.text_apply("type words = list[text]  # Captions.\n"
+                        "type ages = map[text, int64]  # Ages.\n\n"
+                        "fn main  # Loop.\n    out int64  # Status.\n    let total: int64 = 0  # Sum.\n"
+                        "    for i in range(3):  # Numbers.\n        total = add(total, i)\n"
+                        "    for i in range(5, 8):  # More.\n        if equal(i, 6):\n"
+                        "            continue\n        total = add(total, i)\n"
+                        "    let items: words = new words()  # Items.\n    words.push(items, \"a\")\n"
+                        "    words.push(items, \"b\")\n    let joined: text = \"\"  # Joined.\n"
+                        "    for w in items:  # Word.\n        joined = add(joined, w)\n"
+                        "    let table: ages = new ages()  # Table.\n    ages.set(table, \"x\", 1)\n"
+                        "    ages.set(table, \"y\", 2)\n    ages.set(table, \"z\", 9)\n"
+                        "    for k in table:  # Key.\n        joined = add(joined, k)\n"
+                        "        total = add(total, ages.get(table, k))\n        if equal(k, \"y\"):\n"
+                        "            break\n    print(add(int_to_text(total), joined))\n"
+                        "    return 0\n\nentry main\n")
+        self.assertEqual(self.run_built(), "18abxy")
+        main = self.function("Loop.")
+        shown = self.shown(main)
+        self.assertRegex(shown, r"for v\d+ in range\(0, 3\):  # Numbers\.")
+        self.assertRegex(shown, r"for v\d+ in v\d+:  # Word\.")
+        self.assertNotIn("while ", shown)
+
+        rendered = self.workspace.gubid("text-render", "program").stdout
+        self.workspace.gubid("store-init", "copy")
+        Path(self.workspace.directory, "copy.gub").write_text(rendered, encoding="utf-8")
+        self.workspace.gubid("text-apply", "copy", "copy.gub")
+        self.assertEqual(self.workspace.gubid("text-render", "copy").stdout, rendered)
+
+        # `add BLOCK at 0` goes before the first written statement of the loop.
+        ids = self.workspace.gubid("function-show", "program", main[1:], "--ids").stdout
+        lines = ids.splitlines()
+        first = next(i for i, line in enumerate(lines) if "for v" in line)
+        block = lines[first + 1].split("# block ")[1]
+        variable = lines[first].split("for ")[1].split()[0]
+        self.workspace.gubid("add", "program", block, f"print(int_to_text({variable}))", "--at", "0")
+        self.assertEqual(self.run_built(), "01218abxy")
+        self.assertIn(f"for {variable} in range(", self.shown(main))
+
     def test_change_function_with_owned_list(self):
         self.text_apply("program\nstd say = 84:3\nstd show = 84:6 (\"Number.\") -> \"Text.\"\n"
                         "type numbers = list[int64]  # Numbers.\n\n"
