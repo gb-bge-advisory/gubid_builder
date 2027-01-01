@@ -68,6 +68,8 @@ class TextFormTests(unittest.TestCase):
         changed = self.shown(main).replace("int64 = 10", "int64 = 40")
         self.text_apply(changed, "--preview")
         self.assertIn("int64 = 10", self.shown(main))
+        # Windows editors end lines with CR LF.
+        self.text_apply(changed.replace("\n", "\r\n"), "--preview")
         # The inner function reads `base`, so it is rewritten with its maker.
         self.text_apply(changed)
         self.assertEqual(self.run_built(), "41")
