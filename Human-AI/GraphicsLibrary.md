@@ -23,7 +23,7 @@ which have no callbacks), and widgets would not be GUBID code that an AI can
 read and change with the GUBID tools. Writing the toolkit is far more work; it
 is also the best test of GUBID on a large program.
 
-The Tcl/Tk window library (`libraries/window.json`) stays for simple windows.
+The Tcl/Tk window library (`libraries/window.gub`) stays for simple windows.
 
 ## Language and toolkit prerequisites
 
@@ -48,48 +48,48 @@ The Tcl/Tk window library (`libraries/window.json`) stays for simple windows.
 
 Each stage is usable on its own and ends with a fresh-agent trial.
 
-Stage 1 is built: [libraries/graphics.json](../libraries/graphics.json) on
+Stage 1 is built: [libraries/graphics.gub](../libraries/graphics.gub) on
 `libraries/gubid_gfx.h` (SDL3 3.4 or newer), checked without a screen in CI on
 Linux, Windows and macOS. Its fresh-agent trial (a bar chart viewer) passed.
 Text uses an embedded subset of Inter, drawn by stb_truetype.
 
 Stage 2 is built, and menus and dialogs of stage 3:
-[libraries/widgets.json](../libraries/widgets.json) (label, button, field, check
+[libraries/widgets.gub](../libraries/widgets.gub) (label, button, field, check
 box, radio button, list box, drop-down list, multi-line text area, progress bar,
 slider, spin box, tabs, split panes and tooltips; row, column
 and grid layouts; focus, keyboard, mouse; selection and clipboard; draggable
 scroll bars; light and dark themes; menu bars with shortcuts; modal dialogs) and
-the demo [applications/notes.json](../applications/notes.json). Callbacks are
+the demo [applications/notes.gub](../applications/notes.gub). Callbacks are
 GUBID function values, usually closures over the window. A toolbar is a row of
 icon buttons (`tool`), and a status bar is a `status` line. Lists and tables may
 select several rows (`set_multi`). Ready-made message, input and color dialogs are in
-[libraries/dialogs.json](../libraries/dialogs.json). A program may replace any color of both themes (`set_color`); a style
+[libraries/dialogs.gub](../libraries/dialogs.gub). A program may replace any color of both themes (`set_color`); a style
 file or per-widget styles are not built.
 
 Stage 4 has started with a table view that sorts by its titles and edits its
-cells ([applications/table_view.json](../applications/table_view.json)) and a
-tree view; a file dialog ([libraries/picker.json](../libraries/picker.json), with
-[libraries/files.json](../libraries/files.json) under it) and a calendar
-([libraries/calendar.json](../libraries/calendar.json)), drag and drop (rows of
+cells ([applications/table_view.gub](../applications/table_view.gub)) and a
+tree view; a file dialog ([libraries/picker.gub](../libraries/picker.gub), with
+[libraries/files.gub](../libraries/files.gub) under it) and a calendar
+([libraries/calendar.gub](../libraries/calendar.gub)), drag and drop (rows of
 lists, and files from the desktop) and a rich text view with links
-([libraries/richtext.json](../libraries/richtext.json)). Tables can ask the
+([libraries/richtext.gub](../libraries/richtext.gub)). Tables can ask the
 program for only the rows they show (model/view);
-[applications/explorer.json](../applications/explorer.json) explores CSV files
+[applications/explorer.gub](../applications/explorer.gub) explores CSV files
 of 100,000 rows this way. Group boxes, scroll areas, images and anti-aliased
 vector paths (with gradients) are built too.
 
 Stage 5 has started with bar, line and pie charts
-([libraries/charts.json](../libraries/charts.json), ID 7214) and a `canvas`
+([libraries/charts.gub](../libraries/charts.gub), ID 7214) and a `canvas`
 widget for a program's own drawing
-([applications/chart.json](../applications/chart.json)) and a 2D scene of items
+([applications/chart.gub](../applications/chart.gub)) and a 2D scene of items
 that can be clicked, dragged and animated
-([libraries/scene.json](../libraries/scene.json), ID 7219, on the timers of
+([libraries/scene.gub](../libraries/scene.gub), ID 7219, on the timers of
 `widgets`); printing and accessibility are not built.
 
 To see the demo on Windows, run
 `Windows-Validation\20261231-try-widgets\validate.ps1` from the project folder,
 or `Windows-Validation\20270101-try-showcase\validate.ps1` to try every widget
-([applications/showcase.json](../applications/showcase.json)).
+([applications/showcase.gub](../applications/showcase.gub)).
 It needs the MSYS2 UCRT64 compiler, downloads SDL3 into `build\sdl3` when the
 compiler has none, opens the window and writes your answers to
 `autopilot_piloting\`.

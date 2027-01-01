@@ -1,0 +1,226 @@
+library 7218
+std s3_10 = 3:10 ("Text.") -> "Bytes."  # View UTF-8 text as its underlying bytes.
+std s3_11 = 3:11 ("UTF-8 bytes.") -> "Text."  # Validate bytes as UTF-8 and view them as text.
+std s3_3 = 3:3 ("Bytes.") -> "Count."  # Return the number of bytes, rejecting an unrepresentable length.
+std s3_4 = 3:4 ("Bytes.", "Offset.") -> "Byte."  # Read one unsigned byte at a checked offset.
+std s3_5 = 3:5 ("Bytes.", "Offset.", "Length.") -> "Part."  # Return a checked immutable view of a byte range.
+use "build/compiled-data/widgets.library.json"
+    import i7213_6 = 6 (type8: record, _, _) -> _  # Add a line of text.
+    import i7213_11 = 11 (type8: record, _) -> _  # Caption or content of a widget; the chosen row of a list box or drop-down list; the number of a spin box.
+    import i7213_12 = 12 (type8: record, _, _) -> _  # Change the caption or content of a widget.
+    import i7213_13 = 13 (type8: record, _) -> _  # Checked state, selected row or cursor.
+    import i7213_14 = 14 (type8: record, _, _) -> _  # Check or uncheck a check box or radio button, or select a row of a list (-1 none). The action is not run.
+    import i7213_17 = 17 (type8: record, _, _) -> _  # Show or hide a widget and what it contains.
+    import i7213_23 = 23 (type8: record, _, _) -> _  # Where a widget is after layout: 0 left, 1 top, 2 width, 3 height.
+    import i7213_25 = 25 (type8: record) -> _  # The window handle.
+    import i7213_49 = 49 (type8: record, _, type2: function) -> _  # Add an area the program draws itself: the action runs at every redraw, clipped to the area, and gets the widget so it can ask its bounds. It takes no input.
+    import i7213_62 = 62 (type8: record, _, type2: function) -> _  # Run an action when a mouse button is pressed or the wheel turned over a widget, such as a canvas.
+    import i7213_63 = 63 (type8: record, _) -> _  # About the last press or wheel of a widget that takes the pointer: 0 x, 1 y, 2 button (0 for the wheel), 3 wheel steps, 4 phase (0 press or wheel, 1 moved while pressed, 2 let go).
+    import i7213_64 = 64 (type8: record, _) -> _  # A color of the look: 0 window, 1 control, 2 border, 3 text, 4 faint text, 5 accent, 6 text on accent, 7 pointed at, 8 pressed.
+use "build/compiled-data/graphics.library.json"
+    import i7212_6 = 6 (_, _, _, _, _, _) -> _  # Draw a filled rectangle.
+    import i7212_10 = 10 (_, _, _, _, _, _) -> _  # Draw one line of text in the embedded font, its top left corner at (x, y).
+    import i7212_22 = 22 (_, _) -> _  # Width that draw_text would use for a line.
+    import i7212_23 = 23 (_) -> _  # Height of one line of text, for laying out.
+
+fn f1  # Part of a text between two bytes.
+    in  p1: bytes  # Text bytes.
+    in  p2: int64  # First byte.
+    in  p3: int64  # End.
+    out text  # Text.
+    return s3_11(s3_5(p1, p2, subtract(p3, p2)))
+
+fn f2  # Where a byte comes next.
+    in  p1: bytes  # Text bytes.
+    in  p2: int64  # Start.
+    in  p3: int64  # Limit.
+    in  p4: int64  # Byte.
+    out int64  # Position, or the limit.
+    let v1: int64 = p2  # Position.
+    while less(v1, p3):
+        if equal(s3_4(p1, v1), p4):
+            return v1
+        v1 = add(v1, 1)
+    return p3
+
+fn f3  # Tell whether two bytes start at a position.
+    in  p1: bytes  # Text bytes.
+    in  p2: int64  # Position.
+    in  p3: int64  # Limit.
+    in  p4: int64  # First byte.
+    in  p5: int64  # Second byte.
+    out int64  # 0 or 1.
+    if greater_equal(add(p2, 1), p3):
+        return 0
+    return and(equal(s3_4(p1, p2), p4), equal(s3_4(p1, add(p2, 1)), p5))
+
+fn f4  # Lay out the Markdown of a rich text, drawing it or finding the link at a point.
+    in  p1: type8  # User interface.
+    in  p2: int64  # Rich text.
+    in  p3: int64  # Draw when not 0.
+    in  p4: int64  # Point column, or -1.
+    in  p5: int64  # Point line.
+    out int64  # With a point, the first byte of the link address under it or -1; else the height of the text.
+    let v1: bytes = s3_10(i7213_11(p1, p2))  # Source.
+    let v2: int64 = s3_3(v1)  # Its size.
+    let v3: int64 = i7213_25(p1)  # Window.
+    let v4: int64 = add(i7213_23(p1, p2, 0), 8)  # Left margin.
+    let v5: int64 = add(v4, subtract(i7213_23(p1, p2, 2), 16))  # Right margin.
+    let v6: int64 = subtract(add(i7213_23(p1, p2, 1), 4), i7213_13(p1, p2))  # First line.
+    let v7: int64 = v6  # Line.
+    let v8: int64 = 0  # Start of a source line.
+    let v9: int64 = -1  # Link under the point.
+    while less(v8, v2):
+        let v10: int64 = f2(v1, v8, v2, 10)  # End of the line.
+        let v11: int64 = v8  # Position.
+        let v12: int64 = 16  # Letter size.
+        let v13: int64 = 0  # Indent.
+        let v14: int64 = 0  # Bulleted.
+        if f3(v1, v11, v10, 35, 32):
+            v12 = 26
+            v11 = add(v11, 2)
+        if f3(v1, v11, v10, 35, 35):
+            v12 = 20
+            v11 = add(v11, 3)
+        if f3(v1, v11, v10, 45, 32):
+            v13 = 18
+            v14 = 1
+            v11 = add(v11, 2)
+        let v15: int64 = add(i7212_23(v12), 4)  # Line height.
+        let v16: int64 = i7212_22(" ", v12)  # Width of a space.
+        let v17: int64 = add(v4, v13)  # Where lines start.
+        let v18: int64 = v17  # Column.
+        let v19: int64 = 0  # Drawn.
+        if and(v14, not_equal(p3, 0)):
+            v19 = i7212_10(v3, add(v4, 4), v7, "•", i7213_64(p1, 3), v12)
+        let v20: int64 = 0  # Inside **.
+        let v21: int64 = 0  # Inside backquotes.
+        let v22: int64 = -1  # First byte of the address of the current link.
+        let v23: int64 = -1  # Closing bracket of its label.
+        while less(v11, v10):
+            let v24: int64 = s3_4(v1, v11)  # Byte.
+            let v25: int64 = 0  # Markup consumed.
+            if f3(v1, v11, v10, 42, 42):
+                v20 = subtract(1, v20)
+                v11 = add(v11, 2)
+                v25 = 1
+            if and(equal(v25, 0), equal(v24, 96)):
+                v21 = subtract(1, v21)
+                v11 = add(v11, 1)
+                v25 = 1
+            if and(equal(v25, 0), equal(v24, 91)):
+                let v26: int64 = f2(v1, v11, v10, 93)  # Closing bracket.
+                if f3(v1, v26, v10, 93, 40):
+                    v23 = v26
+                    v22 = add(v26, 2)
+                    v11 = add(v11, 1)
+                    v25 = 1
+            if and(equal(v25, 0), equal(v11, v23)):
+                v11 = add(f2(v1, v22, v10, 41), 1)
+                v22 = -1
+                v23 = -1
+                v25 = 1
+            if and(equal(v25, 0), equal(v24, 32)):
+                v18 = add(v18, v16)
+                v11 = add(v11, 1)
+                v25 = 1
+            if equal(v25, 0):
+                let v27: int64 = add(v11, 1)  # End of the word.
+                let v28: int64 = 1  # Word goes on.
+                while and(v28, less(v27, v10)):
+                    let v29: int64 = s3_4(v1, v27)  # Byte.
+                    if or(or(equal(v29, 32), equal(v29, 96)), or(equal(v29, 91), or(equal(v27, v23), f3(v1, v27, v10, 42, 42)))):
+                        v28 = 0
+                    else:
+                        v27 = add(v27, 1)
+                let v30: text = f1(v1, v11, v27)  # Word.
+                let v31: int64 = i7212_22(v30, v12)  # Its width.
+                if and(greater(add(v18, v31), v5), greater(v18, v17)):
+                    v18 = v17
+                    v7 = add(v7, v15)
+                if not_equal(p3, 0):
+                    if v21:
+                        v19 = i7212_6(v3, subtract(v18, 2), v7, add(v31, 4), subtract(v15, 4), i7213_64(p1, 7))
+                    let v32: int64 = i7213_64(p1, 3)  # Color.
+                    if greater_equal(v22, 0):
+                        v32 = i7213_64(p1, 5)
+                        v19 = i7212_6(v3, v18, subtract(add(v7, v15), 4), v31, 1, v32)
+                    v19 = i7212_10(v3, v18, v7, v30, v32, v12)
+                    if or(v20, greater(v12, 16)):
+                        v19 = i7212_10(v3, add(v18, 1), v7, v30, v32, v12)
+                if and(greater_equal(v22, 0), and(and(greater_equal(p4, v18), less(p4, add(v18, v31))), and(greater_equal(p5, v7), less(p5, add(v7, v15))))):
+                    v9 = v22
+                v18 = add(v18, v31)
+                v11 = v27
+        v7 = add(v7, v15)
+        if greater(v12, 16):
+            v7 = add(v7, 4)
+        v8 = add(v10, 1)
+    if greater_equal(p4, 0):
+        return v9
+    return add(subtract(v7, v6), 8)
+
+fn f5  # Keep the scroll of a rich text within its text.
+    in  p1: type8  # User interface.
+    in  p2: int64  # Rich text.
+    in  p3: int64  # Wanted pixels.
+    out int64  # 0.
+    let v1: int64 = subtract(f4(p1, p2, 0, -1, -1), i7213_23(p1, p2, 3))  # Most.
+    let v2: int64 = p3  # Pixels.
+    if greater(v2, v1):
+        v2 = v1
+    if less(v2, 0):
+        v2 = 0
+    return i7213_14(p1, p2, v2)
+
+fn f6  # Show another text, from its start.
+    in  p1: type8  # User interface.
+    in  p2: int64  # Rich text.
+    in  p3: text  # Markdown.
+    out int64  # 0.
+    let v1: int64 = i7213_14(p1, p2, 0)  # Top.
+    return i7213_12(p1, p2, p3)
+
+fn f7  # The address of the last clicked link.
+    in  p1: type8  # User interface.
+    in  p2: int64  # Rich text.
+    out text  # Text.
+    return i7213_11(p1, add(p2, 1))
+
+fn f8  # Add a scrolling view of a Markdown subset: # and ## headings, - bullets, **bold**, `code` and [label](address) links.
+    in  p1: type8  # User interface.
+    in  p2: int64  # Container.
+    in  p3: text  # Markdown.
+    in  p4: type2  # Run after a link is clicked, with the rich text.
+    out int64  # The rich text.
+    let v1: int64 = i7213_49(p1, p2, &f9:type2)  # Area.
+    let v2: int64 = i7213_6(p1, p2, "")  # Hidden: last link.
+    let v3: int64 = i7213_17(p1, v2, 0)  # Hidden.
+    v3 = i7213_62(p1, v1, &f10:type2)
+    v3 = f6(p1, v1, p3)
+    return v1
+
+fn f9  # Draw the text.
+    in  p5: int64  # Rich text.
+    out int64  # 0.
+    let v4: int64 = f5(p1, p5, i7213_13(p1, p5))  # Kept inside.
+    v4 = f4(p1, p5, 1, -1, -1)
+    return 0
+
+fn f10  # Scroll with the wheel, follow a clicked link.
+    in  p6: int64  # Rich text.
+    out int64  # Result of the action.
+    if equal(i7213_63(p1, 2), 0):
+        return f5(p1, p6, subtract(i7213_13(p1, p6), multiply(i7213_63(p1, 3), 40)))
+    if not_equal(i7213_63(p1, 2), 1):
+        return 0
+    let v5: int64 = f4(p1, p6, 0, i7213_63(p1, 0), i7213_63(p1, 1))  # Link.
+    if less(v5, 0):
+        return 0
+    let v6: bytes = s3_10(i7213_11(p1, p6))  # Source.
+    let v7: int64 = i7213_12(p1, add(p6, 1), f1(v6, v5, f2(v6, v5, s3_3(v6), 41)))  # Kept.
+    return p4(p6)
+
+export 1 f8
+export 2 f6
+export 3 f7

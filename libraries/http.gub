@@ -1,0 +1,348 @@
+library 7201
+std s84_10 = 84:10 () -> "Result."  # Return a random positive number below 2 to the power 62.
+std s84_6 = 84:6 ("Number.") -> "Result."  # Format an integer as decimal text.
+std s3_6 = 3:6 ("First.", "Second.") -> "Result."  # Concatenate two byte sequences into a new sequence.
+std s3_10 = 3:10 ("Text.") -> "Result."  # View UTF-8 text as its underlying bytes.
+std s3_11 = 3:11 ("UTF-8 bytes.") -> "Result."  # Validate bytes as UTF-8 and view them as text.
+std s4_1 = 4:1 ("Path.") -> "Result."  # Read an entire binary file without interpreting its bytes as text.
+std s3_3 = 3:3 ("Bytes.") -> "Result."  # Return the number of bytes, rejecting an unrepresentable length.
+std s3_4 = 3:4 ("Bytes.", "Offset.") -> "Result."  # Read one unsigned byte at a checked offset.
+std s3_5 = 3:5 ("Bytes.", "Offset.", "Length.") -> "Result."  # Return a checked immutable view of a byte range.
+std s3_8 = 3:8 ("First.", "Second.") -> "Result."  # Compare byte sequences for equality.
+std s3_29 = 3:29 ("Byte value.", "Count.") -> "Result."  # Create a byte sequence by repeating a checked byte value.
+std s84_7 = 84:7 ("Text.") -> "Result."  # Read a decimal integer with an optional minus sign; reject anything else or an out-of-range value.
+type type1 = list[text]  # Texts.
+
+fn f1  # Download a URL into a file, following redirects; an HTTP error status raises other_io.
+    in  p1: text  # Address, such as https://host/data.csv.
+    in  p2: text  # File to write; an existing one is replaced.
+    out int64  # Always 0.
+    let v1: int64 = c_call<int64>("curl/curl.h", "curl", "curl_easy_init", "handle:CURL")  # The transfer.
+    try:
+        c_call<int64>("curl/curl.h", "curl", "curl_easy_setopt", "status", "handle:CURL", v1, "const:CURLOPT_URL", "text", p1)
+        c_call<int64>("curl/curl.h", "curl", "curl_easy_setopt", "status", "handle:CURL", v1, "const:CURLOPT_FOLLOWLOCATION", "value:long", 1)
+        c_call<int64>("curl/curl.h", "curl", "curl_easy_setopt", "status", "handle:CURL", v1, "const:CURLOPT_FAILONERROR", "value:long", 1)
+        c_call<int64>("curl/curl.h", "curl", "curl_easy_setopt", "status", "handle:CURL", v1, "const:CURLOPT_NOSIGNAL", "value:long", 1)
+        c_call<int64>("curl/curl.h", "curl", "curl_easy_setopt", "status", "handle:CURL", v1, "const:CURLOPT_USERAGENT", "text", "gubid")
+        let v2: int64 = c_call<int64>("stdio.h", "", "fopen", "handle:FILE", "text", p2, "text", "wb")  # The file written.
+        try:
+            c_call<int64>("curl/curl.h", "curl", "curl_easy_setopt", "status", "handle:CURL", v1, "const:CURLOPT_WRITEDATA", "handle:FILE", v2)
+            c_call<int64>("curl/curl.h", "curl", "curl_easy_setopt", "status", "handle:CURL", v1, "const:CURLOPT_WRITEFUNCTION", "const:fwrite")
+            c_call<int64>("curl/curl.h", "curl", "curl_easy_perform", "status", "handle:CURL", v1)
+        catch other_io:
+            require 0 else other_io
+        finally:
+            c_call<int64>("stdio.h", "", "fclose", "status", "close:FILE", v2)
+    catch other_io:
+        require 0 else other_io
+    finally:
+        c_call<int64>("curl/curl.h", "curl", "curl_easy_cleanup", "void", "close:CURL", v1)
+    return 0
+
+fn f2  # Read a whole UTF-8 file as text, such as a downloaded dataset.
+    in  p1: text  # UTF-8 file.
+    out text  # The content.
+    return s3_11(s4_1(p1))
+
+fn f3  # Download a UTF-8 text from a URL, through a temporary file in the current folder.
+    in  p1: text  # Address to read.
+    out text  # The text received.
+    let v1: text = s3_11(s3_6(s3_10("gubid-download-"), s3_10(s84_6(s84_10()))))  # A file name no other call uses.
+    let v2: text = ""  # Text received.
+    try:
+        f1(p1, v1)
+        v2 = f2(v1)
+    catch other_io:
+        require 0 else other_io
+    finally:
+        c_call<int64>("stdio.h", "", "remove", "value", "text", v1)
+    return v2
+
+fn f4  # Write ASCII capital letters as small ones.
+    in  p1: text  # A header name.
+    out text  # The text.
+    let v1: bytes = s3_10(p1)  # Its bytes.
+    let v2: bytes = s3_10("")  # Bytes written so far.
+    let v3: int64 = 0  # Index.
+    while less(v3, s3_3(v1)):
+        let v4: int64 = s3_4(v1, v3)  # One byte.
+        if greater_equal(v4, 65):
+            if less(v4, 91):
+                v4 = add(v4, 32)
+        v2 = s3_6(v2, s3_29(v4, 1))
+        v3 = add(v3, 1)
+    return s3_11(v2)
+
+fn f5  # Take some bytes of a text.
+    in  p1: text  # A text.
+    in  p2: int64  # First byte.
+    in  p3: int64  # Number of bytes.
+    out text  # The part.
+    return s3_11(s3_5(s3_10(p1), p2, p3))
+
+fn f6  # Position of the first such byte, or the length of the text.
+    in  p1: text  # A text.
+    in  p2: int64  # A byte value.
+    out int64  # The position.
+    let v1: bytes = s3_10(p1)  # Its bytes.
+    let v2: int64 = 0  # Position.
+    let v3: int64 = s3_3(v1)  # Number of bytes.
+    let v4: int64 = 1  # Whether still searching.
+    while equal(v4, 1):
+        if greater_equal(v2, v3):
+            v4 = 0
+        else:
+            if equal(s3_4(v1, v2), p2):
+                v4 = 0
+            else:
+                v2 = add(v2, 1)
+    return v2
+
+fn f7  # A file name no other call uses.
+    out text  # The name.
+    let v1: type1 = list_new(type1)  # Parts of a text.
+    list_push(v1, "gubid-request-")
+    list_push(v1, s84_6(s84_10()))
+    let v2: text = list_join(v1, "")  # The name.
+    list_release(v1)
+    return v2
+
+fn f8  # Write an answer as its status, the headers of the last response, an empty line and the body.
+    in  p1: text  # Headers as received, of every redirection.
+    in  p2: text  # Body.
+    out text  # The answer.
+    let v1: type1 = type1.split(p1, "\n")  # Header lines.
+    let v2: text = "0"  # Status of the last response.
+    let v3: type1 = list_new(type1)  # Headers of the last response.
+    let v4: int64 = 0  # Index.
+    while less(v4, list_length(v1)):
+        let v5: text = list_get(v1, v4)  # One line.
+        let v6: int64 = s3_3(s3_10(v5))  # Its length.
+        if less(0, v6):
+            if equal(s3_4(s3_10(v5), subtract(v6, 1)), 13):
+                v6 = subtract(v6, 1)
+                v5 = f5(v5, 0, v6)
+        let v7: int64 = 0  # Whether it starts a response.
+        if greater_equal(v6, 5):
+            if equal(s3_8(s3_10(f5(v5, 0, 5)), s3_10("HTTP/")), 1):
+                v7 = 1
+        if equal(v7, 1):
+            v2 = f5(v5, add(f6(v5, 32), 1), 3)
+            list_release(v3)
+            v3 = list_new(type1)
+        else:
+            if less(0, v6):
+                list_push(v3, v5)
+        v4 = add(v4, 1)
+    let v8: type1 = list_new(type1)  # Parts of the answer.
+    list_push(v8, v2)
+    list_push(v8, "\n")
+    let v9: int64 = 0  # Index.
+    while less(v9, list_length(v3)):
+        list_push(v8, list_get(v3, v9))
+        list_push(v8, "\n")
+        v9 = add(v9, 1)
+    list_push(v8, "\n")
+    list_push(v8, p2)
+    let v10: text = list_join(v8, "")  # The answer.
+    list_release(v8)
+    list_release(v3)
+    list_release(v1)
+    return v10
+
+fn f9  # Send a request and follow redirections; an error status is part of the answer, not an exception. Read the answer with status, header and body.
+    in  p1: text  # GET, POST, PUT, PATCH, DELETE or HEAD.
+    in  p2: text  # Address.
+    in  p3: text  # Lines such as `Accept: text/csv`, separated by newlines, or empty.
+    in  p4: text  # Text sent, or empty.
+    out text  # The answer.
+    let v1: text = f7()  # File receiving the headers.
+    let v2: text = f7()  # File receiving the body.
+    let v3: text = ""  # The answer.
+    let v4: int64 = c_call<int64>("curl/curl.h", "curl", "curl_easy_init", "handle:CURL")  # Start one transfer.
+    let v5: int64 = c_call<int64>("curl/curl.h", "curl", "curl_slist_append", "handle:struct curl_slist", "const:NULL", "text", "Expect:")  # Start the header list without waiting.
+    try:
+        let v6: type1 = type1.split(p3, "\n")  # Header lines.
+        let v7: int64 = 0  # Index.
+        while less(v7, list_length(v6)):
+            let v8: text = list_get(v6, v7)  # One header.
+            if less(0, s3_3(s3_10(v8))):
+                c_call<int64>("curl/curl.h", "curl", "curl_slist_append", "void", "handle:struct curl_slist", v5, "text", v8)
+            v7 = add(v7, 1)
+        list_release(v6)
+        let v9: int64 = c_call<int64>("stdio.h", "", "fopen", "handle:FILE", "text", v1, "text", "wb")  # Create the header file.
+        let v10: int64 = c_call<int64>("stdio.h", "", "fopen", "handle:FILE", "text", v2, "text", "wb")  # Create the body file.
+        try:
+            c_call<int64>("curl/curl.h", "curl", "curl_easy_setopt", "status", "handle:CURL", v4, "const:CURLOPT_URL", "text", p2)
+            c_call<int64>("curl/curl.h", "curl", "curl_easy_setopt", "status", "handle:CURL", v4, "const:CURLOPT_FOLLOWLOCATION", "value:long", 1)
+            c_call<int64>("curl/curl.h", "curl", "curl_easy_setopt", "status", "handle:CURL", v4, "const:CURLOPT_NOSIGNAL", "value:long", 1)
+            c_call<int64>("curl/curl.h", "curl", "curl_easy_setopt", "status", "handle:CURL", v4, "const:CURLOPT_USERAGENT", "text", "gubid")
+            c_call<int64>("curl/curl.h", "curl", "curl_easy_setopt", "status", "handle:CURL", v4, "const:CURLOPT_HTTPHEADER", "handle:struct curl_slist", v5)
+            c_call<int64>("curl/curl.h", "curl", "curl_easy_setopt", "status", "handle:CURL", v4, "const:CURLOPT_WRITEFUNCTION", "const:fwrite")
+            c_call<int64>("curl/curl.h", "curl", "curl_easy_setopt", "status", "handle:CURL", v4, "const:CURLOPT_WRITEDATA", "handle:FILE", v10)
+            c_call<int64>("curl/curl.h", "curl", "curl_easy_setopt", "status", "handle:CURL", v4, "const:CURLOPT_HEADERDATA", "handle:FILE", v9)
+            let v11: int64 = 0  # Whether a body is sent.
+            if less(0, s3_3(s3_10(p4))):
+                v11 = 1
+            if equal(s3_8(s3_10(p1), s3_10("POST")), 1):
+                v11 = 1
+            if equal(v11, 1):
+                c_call<int64>("curl/curl.h", "curl", "curl_easy_setopt", "status", "handle:CURL", v4, "const:CURLOPT_POSTFIELDSIZE", "value:long", s3_3(s3_10(p4)))
+                c_call<int64>("curl/curl.h", "curl", "curl_easy_setopt", "status", "handle:CURL", v4, "const:CURLOPT_COPYPOSTFIELDS", "text", p4)
+            let v12: int64 = 0  # Whether libcurl chooses the method itself.
+            if equal(s3_8(s3_10(p1), s3_10("HEAD")), 1):
+                c_call<int64>("curl/curl.h", "curl", "curl_easy_setopt", "status", "handle:CURL", v4, "const:CURLOPT_NOBODY", "value:long", 1)
+                v12 = 1
+            if equal(s3_8(s3_10(p1), s3_10("POST")), 1):
+                v12 = v11
+            if equal(s3_8(s3_10(p1), s3_10("GET")), 1):
+                if equal(v11, 0):
+                    v12 = 1
+            if equal(v12, 0):
+                c_call<int64>("curl/curl.h", "curl", "curl_easy_setopt", "status", "handle:CURL", v4, "const:CURLOPT_CUSTOMREQUEST", "text", p1)
+            c_call<int64>("curl/curl.h", "curl", "curl_easy_perform", "status", "handle:CURL", v4)
+        catch other_io:
+            require 0 else other_io
+        finally:
+            c_call<int64>("stdio.h", "", "fclose", "status", "close:FILE", v9)
+            c_call<int64>("stdio.h", "", "fclose", "status", "close:FILE", v10)
+        v3 = f8(f2(v1), f2(v2))
+    catch other_io:
+        require 0 else other_io
+    finally:
+        c_call<int64>("curl/curl.h", "curl", "curl_easy_cleanup", "void", "close:CURL", v4)
+        c_call<int64>("curl/curl.h", "curl", "curl_slist_free_all", "void", "close:struct curl_slist", v5)
+        c_call<int64>("stdio.h", "", "remove", "value", "text", v1)
+        c_call<int64>("stdio.h", "", "remove", "value", "text", v2)
+    return v3
+
+fn f10  # The status of an answer, such as 200 or 404.
+    in  p1: text  # What send returned.
+    out int64  # The status.
+    return s84_7(f5(p1, 0, f6(p1, 10)))
+
+fn f11  # The value of a response header, empty when there is none.
+    in  p1: text  # What send returned.
+    in  p2: text  # Such as Content-Type, in any case.
+    out text  # The value.
+    let v1: type1 = type1.split(p1, "\n")  # Lines of the answer.
+    let v2: text = f4(p2)  # Name searched.
+    let v3: text = ""  # Value found.
+    let v4: int64 = 1  # Line number.
+    let v5: int64 = 1  # Whether still in the headers.
+    while equal(v5, 1):
+        let v6: text = list_get(v1, v4)  # One line.
+        let v7: int64 = s3_3(s3_10(v6))  # Its length.
+        if equal(v7, 0):
+            v5 = 0
+        else:
+            let v8: int64 = f6(v6, 58)  # End of the name.
+            if less(v8, v7):
+                if equal(s3_8(s3_10(f4(f5(v6, 0, v8))), s3_10(v2)), 1):
+                    let v9: int64 = add(v8, 1)  # Start of the value.
+                    let v10: int64 = 1  # Whether spaces remain.
+                    while equal(v10, 1):
+                        v10 = 0
+                        if less(v9, v7):
+                            if equal(s3_4(s3_10(v6), v9), 32):
+                                v9 = add(v9, 1)
+                                v10 = 1
+                    v3 = f5(v6, v9, subtract(v7, v9))
+                    v5 = 0
+        v4 = add(v4, 1)
+    list_release(v1)
+    return v3
+
+fn f12  # The body of an answer.
+    in  p1: text  # What send returned.
+    out text  # The body.
+    let v1: bytes = s3_10(p1)  # The answer.
+    let v2: int64 = s3_3(v1)  # Its length.
+    let v3: int64 = 1  # Position.
+    let v4: int64 = 1  # Whether the empty line is still ahead.
+    while equal(v4, 1):
+        if equal(s3_4(v1, v3), 10):
+            if equal(s3_4(v1, subtract(v3, 1)), 10):
+                v4 = 0
+        v3 = add(v3, 1)
+    return f5(p1, v3, subtract(v2, v3))
+
+fn f13  # Send text with POST and return the body answered; an HTTP error status raises other_io.
+    in  p1: text  # Address.
+    in  p2: text  # Such as application/json.
+    in  p3: text  # Text sent.
+    out text  # The body.
+    let v1: type1 = list_new(type1)  # Parts of a text.
+    list_push(v1, "Content-Type: ")
+    list_push(v1, p2)
+    let v2: text = list_join(v1, "")  # The header sent.
+    list_release(v1)
+    let v3: text = f9("POST", p1, v2, p3)  # The answer.
+    require less(f10(v3), 400) else other_io
+    return f12(v3)
+
+fn f14  # Read a whole file as text: UTF-8, or else Windows-1252 (which includes Latin-1), as spreadsheets write. A byte order mark is dropped.
+    in  p1: text  # A text file.
+    out text  # The content.
+    let v1: bytes = s4_1(p1)  # Its bytes.
+    let v2: int64 = s3_3(v1)  # Its length.
+    if greater_equal(v2, 3):
+        if equal(s3_8(s3_5(v1, 0, 3), s3_10("﻿")), 1):
+            v2 = subtract(v2, 3)
+            v1 = s3_5(v1, 3, v2)
+    let v3: text = ""  # The text.
+    let v4: int64 = 0  # Whether it is UTF-8.
+    try:
+        v3 = s3_11(v1)
+        v4 = 1
+    catch exception:
+    if equal(v4, 0):
+        let v5: type1 = type1.split("€  ‚ ƒ „ … † ‡ ˆ ‰ Š ‹ Œ  Ž   ‘ ’ “ ” • – — ˜ ™ š › œ  ž Ÿ", " ")  # Characters of bytes 128 to 159.
+        let v6: type1 = list_new(type1)  # Parts of the text.
+        let v7: int64 = 0  # First byte not yet taken.
+        let v8: int64 = 0  # Index.
+        while less(v8, v2):
+            let v9: int64 = s3_4(v1, v8)  # One byte.
+            if greater_equal(v9, 128):
+                list_push(v6, s3_11(s3_5(v1, v7, subtract(v8, v7))))
+                if less(v9, 160):
+                    list_push(v6, list_get(v5, subtract(v9, 128)))
+                else:
+                    let v10: int64 = 194  # First byte in UTF-8.
+                    let v11: int64 = v9  # Second byte.
+                    if greater_equal(v9, 192):
+                        v10 = 195
+                        v11 = subtract(v9, 64)
+                    list_push(v6, s3_11(s3_6(s3_29(v10, 1), s3_29(v11, 1))))
+                v7 = add(v8, 1)
+            v8 = add(v8, 1)
+        list_push(v6, s3_11(s3_5(v1, v7, subtract(v2, v7))))
+        v3 = list_join(v6, "")
+        list_release(v6)
+        list_release(v5)
+    return v3
+
+fn f15  # Download a text in UTF-8 or Windows-1252 from a URL, through a temporary file in the current folder.
+    in  p1: text  # Address.
+    out text  # The text.
+    let v1: text = f7()  # File receiving the text.
+    let v2: text = ""  # The text.
+    try:
+        f1(p1, v1)
+        v2 = f14(v1)
+    catch other_io:
+        require 0 else other_io
+    finally:
+        c_call<int64>("stdio.h", "", "remove", "value", "text", v1)
+    return v2
+
+export 1 f1
+export 2 f2
+export 3 f3
+export 4 f9
+export 5 f10
+export 6 f11
+export 7 f12
+export 8 f13
+export 9 f14
+export 10 f15

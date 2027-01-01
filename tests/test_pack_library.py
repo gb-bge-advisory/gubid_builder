@@ -1,4 +1,4 @@
-"""libraries/pack.json: binary serialization, checked by round trips, refusals and mutations."""
+"""libraries/pack.gub: binary serialization, checked by round trips, refusals and mutations."""
 from pathlib import Path
 import shutil
 import tempfile
@@ -19,7 +19,7 @@ class PackLibraryTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             workspace = Workspace(directory, build_gubid(Path(directory, "tool"), cc=CC, ar=AR))
             workspace.gubid("store-init", "pack-source")
-            workspace.gubid("graph-apply", "pack-source", str(ROOT / "libraries" / "pack.json"), "--brief")
+            workspace.gubid("text-apply", "pack-source", str(ROOT / "libraries" / "pack.gub"), "--brief")
             workspace.gubid("library-build", "pack-source", "--name", "pack")
             for name, count in (("cases.json", 4), ("fuzz.json", 3)):
                 with self.subTest(name):

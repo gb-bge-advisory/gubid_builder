@@ -1,4 +1,4 @@
-"""libraries/dates.json: calendar arithmetic, parsing and formatting, checked against Python."""
+"""libraries/dates.gub: calendar arithmetic, parsing and formatting, checked against Python."""
 import datetime
 import os
 from pathlib import Path
@@ -134,7 +134,7 @@ class DatesLibraryTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             workspace = Workspace(directory, build_gubid(Path(directory, "tool"), cc=CC, ar=AR))
             workspace.gubid("store-init", "dates-source")
-            workspace.gubid("graph-apply", "dates-source", str(ROOT / "libraries" / "dates.json"), "--brief")
+            workspace.gubid("text-apply", "dates-source", str(ROOT / "libraries" / "dates.gub"), "--brief")
             workspace.gubid("library-build", "dates-source", "--name", "dates")
             import json
             Path(directory, "client.json").write_text(json.dumps(client()), encoding="utf-8")
@@ -272,7 +272,7 @@ class TimeZoneTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             workspace = Workspace(directory, build_gubid(Path(directory, "tool"), cc=CC, ar=AR))
             workspace.gubid("store-init", "dates-source")
-            workspace.gubid("graph-apply", "dates-source", str(ROOT / "libraries" / "dates.json"), "--brief")
+            workspace.gubid("text-apply", "dates-source", str(ROOT / "libraries" / "dates.gub"), "--brief")
             workspace.gubid("library-build", "dates-source", "--name", "dates")
             Path(directory, "client.json").write_text(json.dumps(zone_client()), encoding="utf-8")
             workspace.gubid("store-init", "app")

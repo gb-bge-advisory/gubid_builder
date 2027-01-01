@@ -1,12 +1,11 @@
-"""The numerical array library shipped in libraries/array.json."""
-import json
+"""The numerical array library shipped in libraries/array.gub."""
 from pathlib import Path
 import shutil
 import tempfile
 import unittest
 
 from tests.seed import build_gubid
-from tests.test_c_bindings import Workspace, call, program, say
+from tests.test_c_bindings import Workspace, call, committed, program, say
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -158,7 +157,7 @@ class ArrayLibraryTests(unittest.TestCase):
     def test_array_operations(self):
         with tempfile.TemporaryDirectory() as directory:
             workspace = Workspace(directory, build_gubid(Path(directory, "tool"), cc=CC, ar=AR))
-            library = json.loads((ROOT / "libraries" / "array.json").read_text(encoding="utf-8"))
+            library = committed("array")
             workspace.library("array", library)
             workspace.gubid("store-init", "app")
             workspace.apply("app", client())

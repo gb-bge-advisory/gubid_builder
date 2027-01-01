@@ -1,0 +1,4902 @@
+library 7213
+std s3_3 = 3:3 ("Bytes.") -> "Length."  # Return the number of bytes, rejecting an unrepresentable length.
+std s3_4 = 3:4 ("Bytes.", "Offset.") -> "Byte."  # Read one unsigned byte at a checked offset.
+std s3_5 = 3:5 ("Bytes.", "Offset.", "Length.") -> "Part."  # Return a checked immutable view of a byte range.
+std s3_6 = 3:6 ("First.", "Second.") -> "Both."  # Concatenate two byte sequences into a new sequence.
+std s3_8 = 3:8 ("First.", "Second.") -> "Same."  # Compare byte sequences for equality.
+std s3_10 = 3:10 ("Text.") -> "Bytes."  # View UTF-8 text as its underlying bytes.
+std s3_11 = 3:11 ("UTF-8 bytes.") -> "Text."  # Validate bytes as UTF-8 and view them as text.
+use "build/compiled-data/graphics.library.json"
+    import i7212_1 = 1 (_, _, _) -> _  # Open the window of the program; only one at a time.
+    import i7212_2 = 2 (_) -> _  # Close the window.
+    import i7212_3 = 3 (_, _) -> type1: record  # Wait for the next event of the window.
+    import i7212_5 = 5 (_, _) -> _  # Paint the whole window.
+    import i7212_6 = 6 (_, _, _, _, _, _) -> _  # Draw a filled rectangle.
+    import i7212_8 = 8 (_, _, _, _, _, _) -> _  # Draw a line, both ends included.
+    import i7212_10 = 10 (_, _, _, _, _, _) -> _  # Draw one line of text in the embedded font, its top left corner at (x, y).
+    import i7212_11 = 11 (_) -> _  # Show what was drawn; then draw the next frame from a clear.
+    import i7212_15 = 15 (_, _) -> _  # Save what was drawn as a PNG file, before present.
+    import i7212_12 = 12 (_) -> _  # Drawing width of the window.
+    import i7212_13 = 13 (_) -> _  # Drawing height of the window.
+    import i7212_22 = 22 (_, _) -> _  # Width that draw_text would use for a line.
+    import i7212_21 = 21 () -> _  # Time since the window system started, for animations.
+    import i7212_23 = 23 (_) -> _  # Height of one line of text, for laying out.
+    import i7212_24 = 24 (_, _, _, _, _, _, _) -> _  # Fill a rectangle with smooth round corners.
+    import i7212_32 = 32 (_, _, _, _, _, _, _) -> _  # Draw a see-through rectangle, to dim what is under a dialog.
+    import i7212_25 = 25 (_, _, _, _, _) -> _  # Keep drawing inside a rectangle, for scrolling views and widgets.
+    import i7212_46 = 46 (_, _, _, _, _) -> _  # Keep all drawing, also after later clip calls, inside a rectangle, for containers that scroll.
+    import i7212_16 = 16 (_, _) -> _  # Read a PNG file as an image of the window.
+    import i7212_17 = 17 (_) -> _  # Width of an image.
+    import i7212_18 = 18 (_) -> _  # Height of an image.
+    import i7212_19 = 19 (_, _, _, _, _, _) -> _  # Draw an image, scaled to a rectangle.
+    import i7212_20 = 20 (_) -> _  # Release an image.
+    import i7212_26 = 26 (_) -> _  # Put a text on the system clipboard.
+    import i7212_27 = 27 () -> _  # Read the text on the system clipboard.
+    import i7212_28 = 28 (_, _, _, _) -> _  # Find where the next line starts when a text wraps at a width.
+    import i7212_29 = 29 (_, _, _, _) -> _  # Width of the bytes of a text between two character starts.
+    import i7212_30 = 30 (_, _, _, _, _) -> _  # Find the character boundary of a part of a text nearest to a column.
+    import i7212_31 = 31 (_, _, _, _, _, _, _, _) -> _  # Draw the bytes of a text between two character starts.
+    import i7212_33 = 33 () -> _  # Start an empty drawing path; release it with free_path.
+    import i7212_34 = 34 (_, _, _) -> _  # Start a new figure of a path at a point.
+    import i7212_35 = 35 (_, _, _) -> _  # Add a straight line to a point.
+    import i7212_36 = 36 (_, _, _, _, _) -> _  # Add a curve with one control point.
+    import i7212_37 = 37 (_, _, _, _, _, _, _) -> _  # Add a curve with two control points.
+    import i7212_38 = 38 (_) -> _  # Close the current figure with a line to its start.
+    import i7212_39 = 39 (_, _, _, _, _) -> _  # Add an ellipse as a figure of its own.
+    import i7212_40 = 40 (_, _, _, _, _, _) -> _  # Add part of a circle, joined to the figure by a line.
+    import i7212_44 = 44 (_, _, _, _, _) -> _  # Draw a wide anti-aliased line along a path, with round joins and ends.
+    import i7212_45 = 45 (_) -> _  # Release a path.
+type type2 = fn(int64) -> int64  # Called with the widget that was activated or changed.
+type type3 = fn(int64) -> text  # The tab-separated cells of one row of a table, from 0.
+type type4 = list[int64]  # Integers.
+type type5 = list[text]  # Texts.
+type type6 = list[type2]  # Callbacks.
+type type7 = record  # One widget of the tree.
+    kind: int64  # 0 window, 1 column, 2 row, 3 grid, 4 label, 5 button, 6 field, 7 check box, 8 list box, 9 radio button, 10 drop-down list, 11 text area, 12 menu, 13 table, 14 tree, 15 canvas, 16 progress bar, 17 slider, 18 tab bar, 19 spin box, 20 pane divider.
+    parent: int64  # Container, or -1.
+    text: text  # Caption or content.
+    items: type5  # Rows of a list box.
+    value: int64  # Checked, selected row, cursor byte or grid columns.
+    scroll: int64  # First shown row, or pixels hidden at the left of a field.
+    x: int64  # Left.
+    y: int64  # Top.
+    w: int64  # Width.
+    h: int64  # Height.
+    stretch: int64  # Takes extra room when not 0.
+    grow: int64  # Computed: 1 grows sideways, 2 grows downwards.
+    visible: int64  # Shown when not 0.
+    enabled: int64  # Takes input when not 0.
+    action: type2  # Callback.
+    left: int64  # First shown column of a table.
+    sort: int64  # Sorted column + 1 of a table, negative when descending, 0 when unsorted.
+    nodes: type5  # Lines of a tree, one node each, indented by tabs.
+    open: type4  # 1 for each open node of a tree.
+    map: type4  # Node of each shown row of a tree.
+    tip: text  # Text shown while the pointer is over the widget.
+    flags: int64  # Added up: 1 its rows can be dragged, 2 accepts drops, 4 takes the pointer, 8 follows it while pressed.
+    drop: type2  # Run when something is dropped on the widget.
+    pointer: type2  # Run when a button or the wheel is used over the widget.
+    rows: int64  # Rows of a table whose rows come from a function, or -1 when the widget keeps them.
+    source: type3  # Gives the rows of such a table.
+    resort: type2  # Run when such a table is to be sorted.
+    icon: text  # Drawing of the icon of a button, or empty.
+type type8 = list[type7]  # Widgets; a parent comes before its children.
+type type9 = record  # A window and its widgets.
+    window: int64  # Window handle.
+    widgets: type8  # Widgets; 0 is the window itself.
+    state: type4  # 0 focus, 1 pointer over, 2 pressed, 3 running, 4 shift held, 5 dark, 6 open drop-down list or menu, 7 its highlighted row, 8 selection anchor, 9 the widget it belongs to, 10 column kept by Up and Down, 11 widget whose scroll bar is dragged, 12 open dialog, 13 focus before it, 14 to 31 replaced colors (light then dark for each role), 32 list whose row may be dragged, 33 that row, 34 and 35 where it was pressed, 36 dragging, 37 drag source (0 a file), 38 its row, 39 row under the drop, 40 and 41 pointer, 42 button, 43 wheel steps, 44 pointer phase, 45 the widget followed, 46 Ctrl held, 47 anchor row of a Shift selection, 48 its widget.
+    drop: type5  # The text of the last drop.
+    timers: type6  # What each timer runs.
+    times: type4  # For each timer: milliseconds between runs (0 stopped) and when it next runs.
+type type10 = fn(text, text) -> int64  # Not 0 when the first row comes before the second.
+
+fn f1  # The callback of widgets that have none.
+    in  p1: int64  # Widget.
+    out int64  # 0.
+    return 0
+
+fn f2  # The rows of widgets that keep their own.
+    in  p1: int64  # Row.
+    out text  # Nothing.
+    return ""
+
+fn f3  # Read one widget.
+    in  p1: type9  # User interface.
+    in  p2: int64  # Widget.
+    out type7  # The widget.
+    return list_get(aggregate_get(p1, .widgets), p2)
+
+fn f4  # Store one widget.
+    in  p1: type9  # User interface.
+    in  p2: int64  # Widget.
+    in  p3: type7  # New content.
+    out int64  # 0.
+    list_set(aggregate_get(p1, .widgets), p2, p3)
+    return 0
+
+fn f5  # Count the widgets.
+    in  p1: type9  # User interface.
+    out int64  # Number.
+    return list_length(aggregate_get(p1, .widgets))
+
+fn f6  # Read a state number.
+    in  p1: type9  # User interface.
+    in  p2: int64  # Which.
+    out int64  # Value.
+    return list_get(aggregate_get(p1, .state), p2)
+
+fn f7  # Write a state number.
+    in  p1: type9  # User interface.
+    in  p2: int64  # Which.
+    in  p3: int64  # Value.
+    out int64  # 0.
+    list_set(aggregate_get(p1, .state), p2, p3)
+    return 0
+
+fn f8  # The window handle.
+    in  p1: type9  # User interface.
+    out int64  # Window.
+    return aggregate_get(p1, .window)
+
+fn f9  # Kind of a widget.
+    in  p1: type9  # User interface.
+    in  p2: int64  # Widget.
+    out int64  # Kind.
+    return aggregate_get(f3(p1, p2), .kind)
+
+fn f10  # Container of a widget.
+    in  p1: type9  # User interface.
+    in  p2: int64  # Widget.
+    out int64  # Widget.
+    return aggregate_get(f3(p1, p2), .parent)
+
+fn f11  # One decimal digit.
+    in  p1: int64  # 0 to 9.
+    out text  # Text.
+    return s3_11(s3_5(s3_10("0123456789"), p1, 1))
+
+fn f12  # Write an integer in decimal.
+    in  p1: int64  # Number.
+    out text  # Text.
+    if less(p1, 0):
+        return s3_11(s3_6(s3_10("-"), s3_10(f12(subtract(0, p1)))))
+    if less(p1, 10):
+        return f11(p1)
+    return s3_11(s3_6(s3_10(f12(divide(p1, 10))), s3_10(f11(remainder(p1, 10)))))
+
+fn f13  # Caption or content of a widget; the chosen row of a list box or drop-down list; the number of a spin box.
+    in  p1: type9  # User interface.
+    in  p2: int64  # Widget.
+    out text  # Text.
+    let v1: int64 = f9(p1, p2)  # Kind.
+    if or(equal(v1, 8), equal(v1, 10)):
+        if less(aggregate_get(f3(p1, p2), .value), 0):
+            return ""
+        return list_get(aggregate_get(f3(p1, p2), .items), aggregate_get(f3(p1, p2), .value))
+    if equal(v1, 19):
+        return f12(aggregate_get(f3(p1, p2), .value))
+    return aggregate_get(f3(p1, p2), .text)
+
+fn f14  # Checked state, selected row or cursor.
+    in  p1: type9  # User interface.
+    in  p2: int64  # Widget.
+    out int64  # Value.
+    return aggregate_get(f3(p1, p2), .value)
+
+fn f15  # Scroll position.
+    in  p1: type9  # User interface.
+    in  p2: int64  # Widget.
+    out int64  # Value.
+    return aggregate_get(f3(p1, p2), .scroll)
+
+fn f16  # Left of a placed widget.
+    in  p1: type9  # User interface.
+    in  p2: int64  # Widget.
+    out int64  # Pixels.
+    return aggregate_get(f3(p1, p2), .x)
+
+fn f17  # Top of a placed widget.
+    in  p1: type9  # User interface.
+    in  p2: int64  # Widget.
+    out int64  # Pixels.
+    return aggregate_get(f3(p1, p2), .y)
+
+fn f18  # Width of a widget.
+    in  p1: type9  # User interface.
+    in  p2: int64  # Widget.
+    out int64  # Pixels.
+    return aggregate_get(f3(p1, p2), .w)
+
+fn f19  # Height of a widget.
+    in  p1: type9  # User interface.
+    in  p2: int64  # Widget.
+    out int64  # Pixels.
+    return aggregate_get(f3(p1, p2), .h)
+
+fn f20  # Directions a widget grows in.
+    in  p1: type9  # User interface.
+    in  p2: int64  # Widget.
+    out int64  # Bits.
+    return aggregate_get(f3(p1, p2), .grow)
+
+fn f21  # The visible flag of a widget.
+    in  p1: type9  # User interface.
+    in  p2: int64  # Widget.
+    out int64  # 0 or 1.
+    return aggregate_get(f3(p1, p2), .visible)
+
+fn f22  # The enabled flag of a widget.
+    in  p1: type9  # User interface.
+    in  p2: int64  # Widget.
+    out int64  # 0 or 1.
+    return aggregate_get(f3(p1, p2), .enabled)
+
+fn f23  # Rows of a table whose rows come from a function.
+    in  p1: type9  # User interface.
+    in  p2: int64  # Widget.
+    out int64  # Number, or -1.
+    return aggregate_get(f3(p1, p2), .rows)
+
+fn f24  # Rows of a list box or table.
+    in  p1: type9  # User interface.
+    in  p2: int64  # Widget.
+    out int64  # Number.
+    let v1: int64 = f23(p1, p2)  # Rows given by a function.
+    if greater_equal(v1, 0):
+        return v1
+    return list_length(aggregate_get(f3(p1, p2), .items))
+
+fn f25  # One row of a list box.
+    in  p1: type9  # User interface.
+    in  p2: int64  # Widget.
+    in  p3: int64  # Row.
+    out text  # Text.
+    let v1: int64 = f23(p1, p2)  # Rows given by a function.
+    if greater_equal(v1, 0):
+        require and(greater_equal(p3, 0), less(p3, v1)) else bounds
+        let v2: type3 = aggregate_get(f3(p1, p2), .source)  # Source of the rows.
+        return v2(p3)
+    return list_get(aggregate_get(f3(p1, p2), .items), p3)
+
+fn f26  # Store the text of a widget.
+    in  p1: type9  # User interface.
+    in  p2: int64  # Widget.
+    in  p3: text  # Value.
+    out int64  # 0.
+    return f4(p1, p2, aggregate_set(f3(p1, p2), .text, p3))
+
+fn f27  # Store the value of a widget.
+    in  p1: type9  # User interface.
+    in  p2: int64  # Widget.
+    in  p3: int64  # Value.
+    out int64  # 0.
+    return f4(p1, p2, aggregate_set(f3(p1, p2), .value, p3))
+
+fn f28  # Store the scroll position.
+    in  p1: type9  # User interface.
+    in  p2: int64  # Widget.
+    in  p3: int64  # Value.
+    out int64  # 0.
+    return f4(p1, p2, aggregate_set(f3(p1, p2), .scroll, p3))
+
+fn f29  # Store the place of a widget.
+    in  p1: type9  # User interface.
+    in  p2: int64  # Widget.
+    in  p3: int64  # Left.
+    in  p4: int64  # Top.
+    in  p5: int64  # Width.
+    in  p6: int64  # Height.
+    out int64  # 0.
+    return f4(p1, p2, aggregate_set(aggregate_set(aggregate_set(aggregate_set(f3(p1, p2), .x, p3), .y, p4), .w, p5), .h, p6))
+
+fn f30  # Store the directions a widget grows in.
+    in  p1: type9  # User interface.
+    in  p2: int64  # Widget.
+    in  p3: int64  # Bits.
+    out int64  # 0.
+    return f4(p1, p2, aggregate_set(f3(p1, p2), .grow, p3))
+
+fn f31  # Tell whether a widget holds other widgets: window, column, row, grid, group box or scroll area.
+    in  p1: type9  # User interface.
+    in  p2: int64  # Widget.
+    out int64  # 0 or 1.
+    let v1: int64 = f9(p1, p2)  # Kind.
+    return or(less_equal(v1, 3), or(equal(v1, 21), equal(v1, 22)))
+
+fn f32  # Limit drawing to the views of the scroll areas that hold a widget.
+    in  p1: type9  # User interface.
+    in  p2: int64  # Widget.
+    out int64  # 0 when nothing of it can show.
+    let v1: int64 = 0  # Left.
+    let v2: int64 = 0  # Top.
+    let v3: int64 = 100000  # Right.
+    let v4: int64 = 100000  # Bottom.
+    let v5: int64 = 0  # Inside a scroll area.
+    let v6: int64 = 0  # An edge.
+    let v7: int64 = f10(p1, p2)  # Container.
+    while greater(v7, 0):
+        if equal(f9(p1, v7), 22):
+            v5 = 1
+            v6 = f16(p1, v7)
+            if greater(v6, v1):
+                v1 = v6
+            v6 = add(v6, f18(p1, v7))
+            if less(v6, v3):
+                v3 = v6
+            v6 = f17(p1, v7)
+            if greater(v6, v2):
+                v2 = v6
+            v6 = add(v6, f19(p1, v7))
+            if less(v6, v4):
+                v4 = v6
+        v7 = f10(p1, v7)
+    if equal(v5, 0):
+        let v8: int64 = i7212_46(f8(p1), 0, 0, -1, 0)  # No limit.
+        return 1
+    if or(less_equal(v3, v1), less_equal(v4, v2)):
+        return 0
+    let v9: int64 = i7212_46(f8(p1), v1, v2, subtract(v3, v1), subtract(v4, v2))  # Limited.
+    return 1
+
+fn f33  # Tell whether a point of a widget is inside the views of its scroll areas.
+    in  p1: type9  # User interface.
+    in  p2: int64  # Widget.
+    in  p3: int64  # Column.
+    in  p4: int64  # Line.
+    out int64  # 0 or 1.
+    let v1: int64 = f10(p1, p2)  # Container.
+    while greater(v1, 0):
+        if equal(f9(p1, v1), 22):
+            let v2: int64 = subtract(p3, f16(p1, v1))  # Inside, sideways.
+            let v3: int64 = subtract(p4, f17(p1, v1))  # Inside, downwards.
+            if or(or(less(v2, 0), greater_equal(v2, f18(p1, v1))), or(less(v3, 0), greater_equal(v3, f19(p1, v1)))):
+                return 0
+        v1 = f10(p1, v1)
+    return 1
+
+fn f34  # Scroll the scroll areas that hold a widget so that it shows.
+    in  p1: type9  # User interface.
+    in  p2: int64  # Widget.
+    out int64  # 0.
+    let v1: int64 = f10(p1, p2)  # Container.
+    while greater(v1, 0):
+        if equal(f9(p1, v1), 22):
+            let v2: int64 = subtract(f17(p1, p2), f17(p1, v1))  # Top, within the view.
+            let v3: int64 = subtract(add(v2, f19(p1, p2)), f19(p1, v1))  # Lines below the view.
+            if less(v3, 0):
+                v3 = 0
+            if less(v2, v3):
+                v3 = v2
+            let v4: int64 = f28(p1, v1, add(f15(p1, v1), v3))  # Moved; layout keeps it within the content.
+        v1 = f10(p1, v1)
+    return 0
+
+fn f35  # Add a widget to a container.
+    in  p1: type9  # User interface.
+    in  p2: int64  # Container.
+    in  p3: int64  # Kind.
+    in  p4: text  # Caption.
+    in  p5: int64  # Initial value.
+    in  p6: int64  # Stretch.
+    in  p7: type2  # Callback.
+    out int64  # The new widget.
+    require f31(p1, p2) else bounds
+    list_push(aggregate_get(p1, .widgets), new type7(p3, p2, p4, list_new(type5), p5, 0, 0, 0, 0, 0, p6, 0, 1, 1, p7, 0, 0, list_new(type5), list_new(type4), list_new(type4), "", 0, &f1:type2, &f1:type2, -1, &f2:type3, &f1:type2, ""))
+    return subtract(f5(p1), 1)
+
+fn f36  # Open a window to fill with widgets.
+    in  p1: text  # Window title.
+    in  p2: int64  # Width in pixels.
+    in  p3: int64  # Height in pixels.
+    out type9  # The user interface; its window is widget 0.
+    let v1: int64 = i7212_1(p1, p2, p3)  # Window.
+    let v2: type4 = list_new(type4)  # State.
+    list_push(v2, -1)
+    list_push(v2, -1)
+    list_push(v2, -1)
+    list_push(v2, 1)
+    list_push(v2, 0)
+    list_push(v2, 0)
+    list_push(v2, -1)
+    list_push(v2, 0)
+    list_push(v2, 0)
+    list_push(v2, -1)
+    list_push(v2, -1)
+    list_push(v2, -1)
+    list_push(v2, -1)
+    list_push(v2, -1)
+    let v3: int64 = 0  # Replaced colors: light then dark, by role; -1 none.
+    while less(v3, 35):
+        list_push(v2, -1)
+        v3 = add(v3, 1)
+    let v4: type8 = list_new(type8)  # Widgets.
+    list_push(v4, new type7(0, -1, p1, list_new(type5), 0, 0, 0, 0, 0, 0, 0, 0, 1, 1, &f1:type2, 0, 0, list_new(type5), list_new(type4), list_new(type4), "", 0, &f1:type2, &f1:type2, -1, &f2:type3, &f1:type2, ""))
+    let v5: type5 = list_new(type5)  # Last dropped text.
+    list_push(v5, "")
+    return new type9(v1, v4, v2, v5, list_new(type6), list_new(type4))
+
+fn f37  # Close the window and release the widgets.
+    in  p1: type9  # User interface.
+    out int64  # 0.
+    let v1: int64 = i7212_2(f8(p1))  # Closed.
+    let v2: int64 = 0  # Widget.
+    while less(v2, f5(p1)):
+        list_release(aggregate_get(f3(p1, v2), .items))
+        list_release(aggregate_get(f3(p1, v2), .nodes))
+        list_release(aggregate_get(f3(p1, v2), .open))
+        list_release(aggregate_get(f3(p1, v2), .map))
+        if and(equal(f9(p1, v2), 23), greater(f14(p1, v2), 0)):
+            let v3: int64 = i7212_20(f14(p1, v2))  # Image released.
+        v2 = add(v2, 1)
+    list_release(aggregate_get(p1, .widgets))
+    list_release(aggregate_get(p1, .state))
+    return 0
+
+fn f38  # Add a container that stacks its widgets from top to bottom.
+    in  p1: type9  # User interface.
+    in  p2: int64  # Container; 0 is the window.
+    out int64  # The column.
+    return f35(p1, p2, 1, "", 0, 0, &f1:type2)
+
+fn f39  # Add a container that lines its widgets up from left to right.
+    in  p1: type9  # User interface.
+    in  p2: int64  # Container; 0 is the window.
+    out int64  # The row.
+    return f35(p1, p2, 2, "", 0, 0, &f1:type2)
+
+fn f40  # Add a container that places its widgets in columns, filling rows in order.
+    in  p1: type9  # User interface.
+    in  p2: int64  # Container; 0 is the window.
+    in  p3: int64  # Number of columns, at least 1.
+    out int64  # The grid.
+    require greater(p3, 0) else bounds
+    return f35(p1, p2, 3, "", p3, 0, &f1:type2)
+
+fn f41  # Add a framed container with a title that stacks its widgets from top to bottom.
+    in  p1: type9  # User interface.
+    in  p2: int64  # Container; 0 is the window.
+    in  p3: text  # Title.
+    out int64  # The group box.
+    return f35(p1, p2, 21, p3, 0, 0, &f1:type2)
+
+fn f42  # Add a container that stacks its widgets and scrolls them when they do not fit.
+    in  p1: type9  # User interface.
+    in  p2: int64  # Container; 0 is the window.
+    out int64  # The scroll area.
+    return f35(p1, p2, 22, "", 0, 0, &f1:type2)
+
+fn f43  # Show another PNG file in an image widget.
+    in  p1: type9  # User interface.
+    in  p2: int64  # Image widget.
+    in  p3: text  # PNG file.
+    out int64  # 0.
+    require equal(f9(p1, p2), 23) else bounds
+    let v1: int64 = i7212_16(f8(p1), p3)  # Read; a bad file raises and keeps the old image.
+    if greater(f14(p1, p2), 0):
+        let v2: int64 = i7212_20(f14(p1, p2))  # Old one released.
+    return f27(p1, p2, v1)
+
+fn f44  # Add a picture from a PNG file, scaled to its room without distortion.
+    in  p1: type9  # User interface.
+    in  p2: int64  # Container.
+    in  p3: text  # PNG file.
+    out int64  # The image widget.
+    let v1: int64 = f35(p1, p2, 23, "", 0, 0, &f1:type2)  # New.
+    let v2: int64 = f43(p1, v1, p3)  # Shown.
+    return v1
+
+fn f45  # Add a line of text.
+    in  p1: type9  # User interface.
+    in  p2: int64  # Container.
+    in  p3: text  # Text.
+    out int64  # The label.
+    return f35(p1, p2, 4, p3, 0, 0, &f1:type2)
+
+fn f46  # Add a button; a click, Return or Space runs its action.
+    in  p1: type9  # User interface.
+    in  p2: int64  # Container.
+    in  p3: text  # Caption.
+    in  p4: type2  # Called on activation.
+    out int64  # The button.
+    return f35(p1, p2, 5, p3, 0, 0, p4)
+
+fn f47  # Add a one-line text input; Return runs its action.
+    in  p1: type9  # User interface.
+    in  p2: int64  # Container.
+    in  p3: text  # Initial content.
+    in  p4: type2  # Called on Return.
+    out int64  # The field.
+    return f35(p1, p2, 6, p3, s3_3(s3_10(p3)), 0, p4)
+
+fn f48  # Add a box that a click or Space checks and unchecks.
+    in  p1: type9  # User interface.
+    in  p2: int64  # Container.
+    in  p3: text  # Caption.
+    in  p4: int64  # Initially checked when not 0.
+    in  p5: type2  # Called after a change.
+    out int64  # The check box.
+    return f35(p1, p2, 7, p3, not_equal(p4, 0), 0, p5)
+
+fn f49  # Check one radio button and uncheck the others of its container.
+    in  p1: type9  # User interface.
+    in  p2: int64  # Radio button.
+    out int64  # 0.
+    let v1: int64 = 1  # Widget.
+    let v2: int64 = 0  # Stored.
+    while less(v1, f5(p1)):
+        if and(equal(f9(p1, v1), 9), equal(f10(p1, v1), f10(p1, p2))):
+            v2 = f27(p1, v1, equal(v1, p2))
+        v1 = add(v1, 1)
+    return 0
+
+fn f50  # Add a radio button; checking it unchecks the others of the same container.
+    in  p1: type9  # User interface.
+    in  p2: int64  # Container.
+    in  p3: text  # Caption.
+    in  p4: int64  # Initially checked when not 0.
+    in  p5: type2  # Called when the user checks it.
+    out int64  # The radio button.
+    let v1: int64 = f35(p1, p2, 9, p3, 0, 0, p5)  # New.
+    if not_equal(p4, 0):
+        let v2: int64 = f49(p1, v1)  # Checked.
+    return v1
+
+fn f51  # Where a cell of a tab-separated row starts.
+    in  p1: text  # Row.
+    in  p2: int64  # Column, from 0.
+    out int64  # Byte position; the size when the row has fewer cells.
+    let v1: int64 = 0  # Byte.
+    let v2: int64 = 0  # Column.
+    let v3: int64 = f174(p1)  # Size.
+    while and(less(v1, v3), less(v2, p2)):
+        if equal(s3_4(s3_10(p1), v1), 9):
+            v2 = add(v2, 1)
+        v1 = add(v1, 1)
+    return v1
+
+fn f52  # Where a cell ends: the next tab.
+    in  p1: text  # Row.
+    in  p2: int64  # Start of the cell.
+    out int64  # Byte position.
+    let v1: int64 = p2  # Byte.
+    let v2: int64 = f174(p1)  # Size.
+    while less(v1, v2):
+        if equal(s3_4(s3_10(p1), v1), 9):
+            return v1
+        v1 = add(v1, 1)
+    return v1
+
+fn f53  # Columns of a table: one more than the tabs of its header.
+    in  p1: type9  # User interface.
+    in  p2: int64  # Table.
+    out int64  # At least 1.
+    let v1: text = f13(p1, p2)  # Header.
+    let v2: int64 = 1  # Columns.
+    while less(f51(v1, v2), f174(v1)):
+        v2 = add(v2, 1)
+    if greater(f174(v1), 0):
+        if equal(s3_4(s3_10(v1), subtract(f174(v1), 1)), 9):
+            v2 = add(v2, 1)
+    return v2
+
+fn f54  # Width of one cell of a row.
+    in  p1: text  # Row.
+    in  p2: int64  # Column.
+    out int64  # Pixels.
+    let v1: int64 = f51(p1, p2)  # Start.
+    return i7212_29(p1, v1, f52(p1, v1), 16)
+
+fn f55  # Width of a table column: its title or the widest of its first 200 cells.
+    in  p1: type9  # User interface.
+    in  p2: int64  # Table.
+    in  p3: int64  # Column.
+    out int64  # Pixels, at most 320.
+    let v1: int64 = add(f54(f13(p1, p2), p3), 16)  # Widest.
+    let v2: int64 = 0  # Row.
+    let v3: int64 = 0  # A width.
+    while and(less(v2, f24(p1, p2)), less(v2, 200)):
+        v3 = f54(f25(p1, p2, v2), p3)
+        if greater(v3, v1):
+            v1 = v3
+        v2 = add(v2, 1)
+    if greater(v1, 300):
+        v1 = 300
+    return add(v1, 20)
+
+fn f56  # Height of the column titles of a table; other widgets have none.
+    in  p1: type9  # User interface.
+    in  p2: int64  # Widget.
+    out int64  # Pixels.
+    if not_equal(f9(p1, p2), 13):
+        return 0
+    return add(i7212_23(16), 4)
+
+fn f57  # Tell whether a range of a text is a decimal number such as -12.5.
+    in  p1: text  # Text.
+    in  p2: int64  # First byte.
+    in  p3: int64  # Byte after the last.
+    out int64  # 0 or 1.
+    let v1: int64 = p2  # Byte.
+    let v2: int64 = 0  # Digits.
+    let v3: int64 = 0  # Decimal points.
+    let v4: int64 = 0  # Value of the byte.
+    while less(v1, p3):
+        v4 = s3_4(s3_10(p1), v1)
+        if and(greater_equal(v4, 48), less_equal(v4, 57)):
+            v2 = add(v2, 1)
+        else:
+            if and(equal(v4, 46), greater(v2, 0)):
+                v3 = add(v3, 1)
+            else:
+                if or(not_equal(v4, 45), not_equal(v1, p2)):
+                    return 0
+        v1 = add(v1, 1)
+    return and(greater(v2, 0), less(v3, 2))
+
+fn f58  # Byte of a number, or the digit zero past its end.
+    in  p1: text  # Text.
+    in  p2: int64  # Position.
+    in  p3: int64  # Bytes of the number.
+    out int64  # Byte.
+    if greater_equal(p2, p3):
+        return 48
+    return s3_4(s3_10(p1), p2)
+
+fn f59  # Where the digits that count start: after the sign and leading zeros.
+    in  p1: text  # Number.
+    in  p2: int64  # Bytes.
+    out int64  # Position.
+    let v1: int64 = 0  # Byte.
+    while and(less(v1, p2), or(equal(f58(p1, v1, p2), 45), equal(f58(p1, v1, p2), 48))):
+        v1 = add(v1, 1)
+    return v1
+
+fn f60  # Where the decimal point of a number is.
+    in  p1: text  # Number.
+    in  p2: int64  # Bytes.
+    out int64  # Position, or the size.
+    let v1: int64 = 0  # Byte.
+    while and(less(v1, p2), not_equal(f58(p1, v1, p2), 46)):
+        v1 = add(v1, 1)
+    return v1
+
+fn f61  # Compare two decimal numbers written as text, exactly.
+    in  p1: text  # First.
+    in  p2: int64  # Its bytes.
+    in  p3: text  # Second.
+    in  p4: int64  # Its bytes.
+    out int64  # -1, 0 or 1.
+    let v1: int64 = equal(f58(p1, 0, p2), 45)  # First is negative.
+    let v2: int64 = equal(f58(p3, 0, p4), 45)  # Second is negative.
+    if not_equal(v1, v2):
+        if v1:
+            return -1
+        return 1
+    let v3: int64 = f59(p1, p2)  # Digit of the first.
+    let v4: int64 = f59(p3, p4)  # Digit of the second.
+    let v5: int64 = subtract(f60(p1, p2), v3)  # Whole digits of the first.
+    let v6: int64 = subtract(f60(p3, p4), v4)  # Whole digits of the second.
+    let v7: int64 = 0  # Comparison of the sizes.
+    let v8: int64 = 0  # A digit.
+    let v9: int64 = 0  # A digit.
+    if less(v5, v6):
+        v7 = -1
+    if greater(v5, v6):
+        v7 = 1
+    while and(equal(v7, 0), or(less(v3, p2), less(v4, p4))):
+        v8 = f58(p1, v3, p2)
+        v9 = f58(p3, v4, p4)
+        if equal(v8, 46):
+            v8 = 48
+        if equal(v9, 46):
+            v9 = 48
+        if less(v8, v9):
+            v7 = -1
+        if greater(v8, v9):
+            v7 = 1
+        v3 = add(v3, 1)
+        v4 = add(v4, 1)
+    if v1:
+        return subtract(0, v7)
+    return v7
+
+fn f62  # Kind of a sorted cell: numbers come first, empty cells last.
+    in  p1: text  # Text.
+    in  p2: int64  # Bytes of the cell.
+    out int64  # 0 number, 1 text, 2 empty.
+    if equal(p2, 0):
+        return 2
+    if f57(p1, 0, p2):
+        return 0
+    return 1
+
+fn f63  # Compare the first cells of two texts.
+    in  p1: text  # First.
+    in  p2: text  # Second.
+    out int64  # -1, 0 or 1.
+    let v1: int64 = f52(p1, 0)  # End of the first.
+    let v2: int64 = f52(p2, 0)  # End of the second.
+    let v3: int64 = f62(p1, v1)  # Rank of the first.
+    let v4: int64 = f62(p2, v2)  # Rank of the second.
+    if less(v3, v4):
+        return -1
+    if greater(v3, v4):
+        return 1
+    if equal(v3, 0):
+        return f61(p1, v1, p2, v2)
+    let v5: int64 = 0  # Byte.
+    let v6: int64 = 0  # Byte of the first.
+    let v7: int64 = 0  # Byte of the second.
+    while and(less(v5, v1), less(v5, v2)):
+        v6 = s3_4(s3_10(p1), v5)
+        v7 = s3_4(s3_10(p2), v5)
+        if less(v6, v7):
+            return -1
+        if greater(v6, v7):
+            return 1
+        v5 = add(v5, 1)
+    if less(v1, v2):
+        return -1
+    if greater(v1, v2):
+        return 1
+    return 0
+
+fn f64  # Ascending order of sort keys.
+    in  p1: text  # First.
+    in  p2: text  # Second.
+    out int64  # 1 when the first comes first.
+    return less(f63(p1, p2), 0)
+
+fn f65  # Descending order of sort keys; empty cells stay last.
+    in  p1: text  # First.
+    in  p2: text  # Second.
+    out int64  # 1 when the first comes first.
+    if or(equal(f52(p1, 0), 0), equal(f52(p2, 0), 0)):
+        return f64(p1, p2)
+    return greater(f63(p1, p2), 0)
+
+fn f66  # Tell whether several rows of a list or table can be selected.
+    in  p1: type9  # User interface.
+    in  p2: int64  # Widget.
+    out int64  # 0 or 1.
+    return not_equal(bit_and(aggregate_get(f3(p1, p2), .flags), 16), 0)
+
+fn f67  # Tell whether a row is shown selected.
+    in  p1: type9  # User interface.
+    in  p2: int64  # Widget.
+    in  p3: int64  # Row.
+    out int64  # 0 or 1.
+    if equal(f66(p1, p2), 0):
+        return equal(p3, f14(p1, p2))
+    if or(less(p3, 0), greater_equal(p3, list_length(aggregate_get(f3(p1, p2), .open)))):
+        return 0
+    return list_get(aggregate_get(f3(p1, p2), .open), p3)
+
+fn f68  # Mark or unmark one row of a list with several selected rows.
+    in  p1: type9  # User interface.
+    in  p2: int64  # Widget.
+    in  p3: int64  # Row.
+    in  p4: int64  # 0 or 1.
+    out int64  # 1 when it changed.
+    while less_equal(list_length(aggregate_get(f3(p1, p2), .open)), p3):
+        list_push(aggregate_get(f3(p1, p2), .open), 0)
+    if equal(list_get(aggregate_get(f3(p1, p2), .open), p3), p4):
+        return 0
+    list_set(aggregate_get(f3(p1, p2), .open), p3, p4)
+    return 1
+
+fn f69  # Unmark every row of a list with several selected rows; other widgets are left alone.
+    in  p1: type9  # User interface.
+    in  p2: int64  # Widget.
+    out int64  # 0.
+    if equal(f66(p1, p2), 0):
+        return 0
+    let v1: int64 = list_length(aggregate_get(f3(p1, p2), .open))  # Marks.
+    while greater(v1, 0):
+        v1 = subtract(v1, 1)
+        list_remove(aggregate_get(f3(p1, p2), .open), v1)
+    return 0
+
+fn f70  # Let the program order the rows of a model table; the row chosen before may have moved.
+    in  p1: type9  # User interface.
+    in  p2: int64  # Table.
+    out int64  # 0.
+    let v1: int64 = f27(p1, p2, -1)  # No row is chosen.
+    v1 = f69(p1, p2)
+    let v2: type2 = aggregate_get(f3(p1, p2), .resort)  # Sorts the rows.
+    return v2(p2)
+
+fn f71  # Order the rows of a table by its sorted column; the selected row stays selected.
+    in  p1: type9  # User interface.
+    in  p2: int64  # Widget.
+    out int64  # 0.
+    let v1: int64 = aggregate_get(f3(p1, p2), .sort)  # Column + 1, negative when descending.
+    if greater_equal(f23(p1, p2), 0):
+        return f70(p1, p2)
+    if equal(v1, 0):
+        return 0
+    let v2: int64 = less(v1, 0)  # Descending.
+    if v2:
+        v1 = subtract(0, v1)
+    v1 = subtract(v1, 1)
+    let v3: type5 = list_new(type5)  # Cell and row.
+    let v4: int64 = f14(p1, p2)  # Selected row.
+    let v5: text = ""  # Its key.
+    let v6: text = ""  # A row.
+    let v7: text = ""  # A key.
+    let v8: int64 = 0  # Start of the cell.
+    let v9: int64 = 0  # Row number.
+    let v10: int64 = list_length(aggregate_get(f3(p1, p2), .items))  # Rows.
+    let v11: int64 = f66(p1, p2)  # Several rows selected.
+    let v12: type5 = list_new(type5)  # Keys of the marked rows.
+    while less(v9, v10):
+        v6 = list_get(aggregate_get(f3(p1, p2), .items), v9)
+        v8 = f51(v6, v1)
+        v7 = s3_11(s3_6(s3_5(s3_10(v6), v8, subtract(f52(v6, v8), v8)), s3_6(s3_10("\t"), s3_10(v6))))
+        list_push(v3, v7)
+        if equal(v9, v4):
+            v5 = v7
+        if and(v11, f67(p1, p2, v9)):
+            list_push(v12, v7)
+        v9 = add(v9, 1)
+    if v2:
+        list_sort(v3, &f65:type10)
+    else:
+        list_sort(v3, &f64:type10)
+    let v13: int64 = -1  # New place of the selected row.
+    if v2:
+        list_sort(v12, &f65:type10)
+    else:
+        list_sort(v12, &f64:type10)
+    let v14: int64 = 0  # Next marked key to meet.
+    let v15: int64 = 0  # The row is marked.
+    let v16: int64 = 0  # Done.
+    v9 = 0
+    while less(v9, v10):
+        v7 = list_get(v3, v9)
+        if and(and(greater_equal(v4, 0), less(v13, 0)), f173(v7, v5)):
+            v13 = v9
+        if v11:
+            v15 = 0
+            if less(v14, list_length(v12)):
+                if f173(v7, list_get(v12, v14)):
+                    v15 = 1
+                    v14 = add(v14, 1)
+            v16 = f68(p1, p2, v9, v15)
+        v8 = add(f52(v7, 0), 1)
+        list_set(aggregate_get(f3(p1, p2), .items), v9, s3_11(s3_5(s3_10(v7), v8, subtract(f174(v7), v8))))
+        v9 = add(v9, 1)
+    list_release(v3)
+    list_release(v12)
+    return f27(p1, p2, v13)
+
+fn f72  # Store the first shown column of a table, within its columns.
+    in  p1: type9  # User interface.
+    in  p2: int64  # Table.
+    in  p3: int64  # Column.
+    out int64  # 0.
+    let v1: int64 = p3  # Column.
+    let v2: int64 = f53(p1, p2)  # Columns.
+    if greater_equal(v1, v2):
+        v1 = subtract(v2, 1)
+    if less(v1, 0):
+        v1 = 0
+    return f4(p1, p2, aggregate_set(f3(p1, p2), .left, v1))
+
+fn f73  # First shown column of a table.
+    in  p1: type9  # User interface.
+    in  p2: int64  # Table.
+    out int64  # Column.
+    return aggregate_get(f3(p1, p2), .left)
+
+fn f74  # Sorted column + 1 of a table, negative when descending, 0 when unsorted.
+    in  p1: type9  # User interface.
+    in  p2: int64  # Table.
+    out int64  # Sort.
+    return aggregate_get(f3(p1, p2), .sort)
+
+fn f75  # Sort a table by a column and keep that order.
+    in  p1: type9  # User interface.
+    in  p2: int64  # Table.
+    in  p3: int64  # Column + 1, negative when descending.
+    out int64  # 0.
+    let v1: int64 = f4(p1, p2, aggregate_set(f3(p1, p2), .sort, p3))  # Stored.
+    v1 = f71(p1, p2)
+    return f164(p1, p2)
+
+fn f76  # Sort by the column whose title is at the pointer; again reverses the order.
+    in  p1: type9  # User interface.
+    in  p2: int64  # Table.
+    in  p3: int64  # Pointer column.
+    out int64  # 0.
+    let v1: int64 = add(f16(p1, p2), 4)  # Left of a column.
+    let v2: int64 = f73(p1, p2)  # Column.
+    let v3: int64 = f53(p1, p2)  # Columns.
+    while less(v2, v3):
+        v1 = add(v1, f55(p1, p2, v2))
+        if less(p3, v1):
+            let v4: int64 = add(v2, 1)  # Ascending.
+            if equal(f74(p1, p2), v4):
+                v4 = subtract(0, v4)
+            return f75(p1, p2, v4)
+        v2 = add(v2, 1)
+    return 0
+
+fn f77  # Fill a table from text: tab-separated cells, one row per line, the first row titles the columns.
+    in  p1: type9  # User interface.
+    in  p2: int64  # Table.
+    in  p3: text  # Data.
+    out int64  # 0.
+    let v1: int64 = f92(p1, p2, 0)  # An edit of old data is dropped.
+    let v2: int64 = f4(p1, p2, aggregate_set(f3(p1, p2), .rows, -1))  # The table keeps these rows itself.
+    let v3: type5 = type5.split(p3, "\n")  # Lines.
+    let v4: int64 = list_length(v3)  # Lines.
+    if greater(v4, 1):
+        if equal(f174(list_get(v3, subtract(v4, 1))), 0):
+            v4 = subtract(v4, 1)
+    let v5: int64 = f26(p1, p2, list_get(v3, 0))  # Titles.
+    if greater_equal(f83(p1, p2), 0):
+        v5 = f89(p1, p2, f86(p1, p2))
+    let v6: int64 = list_length(aggregate_get(f3(p1, p2), .items))  # Old rows.
+    while greater(v6, 0):
+        v6 = subtract(v6, 1)
+        list_remove(aggregate_get(f3(p1, p2), .items), v6)
+    v6 = 1
+    while less(v6, v4):
+        list_push(aggregate_get(f3(p1, p2), .items), list_get(v3, v6))
+        v6 = add(v6, 1)
+    list_release(v3)
+    v5 = f27(p1, p2, -1)
+    v5 = f28(p1, p2, 0)
+    v5 = f72(p1, p2, 0)
+    if greater(f74(p1, p2), f53(p1, p2)):
+        v5 = f75(p1, p2, 0)
+    if less(f74(p1, p2), subtract(0, f53(p1, p2))):
+        v5 = f75(p1, p2, 0)
+    return f71(p1, p2)
+
+fn f78  # Add a table with column titles; choosing a row runs its action, a title sorts by it.
+    in  p1: type9  # User interface.
+    in  p2: int64  # Container.
+    in  p3: text  # Tab-separated rows; the first names the columns.
+    in  p4: type2  # Called when the selection changes or on Return.
+    out int64  # The table.
+    let v1: int64 = f35(p1, p2, 13, "", -1, 1, p4)  # New.
+    let v2: int64 = f77(p1, v1, p3)  # Filled.
+    return v1
+
+fn f79  # Make a table show rows that a function gives when they are needed, so that large data is not copied; a title click stores the sort and runs the sort action.
+    in  p1: type9  # User interface.
+    in  p2: int64  # Table.
+    in  p3: text  # Tab-separated column titles.
+    in  p4: int64  # Rows.
+    in  p5: type3  # Gives one row.
+    in  p6: type2  # Sorts the rows as get_sort now says.
+    out int64  # 0.
+    require and(equal(f9(p1, p2), 13), greater_equal(p4, 0)) else bounds
+    require less(f83(p1, p2), 0) else bounds
+    let v1: int64 = f26(p1, p2, p3)  # Titles.
+    v1 = f69(p1, p2)
+    v1 = f4(p1, p2, aggregate_set(aggregate_set(aggregate_set(aggregate_set(f3(p1, p2), .rows, p4), .source, p5), .resort, p6), .sort, 0))
+    v1 = f27(p1, p2, -1)
+    v1 = f28(p1, p2, 0)
+    return f72(p1, p2, 0)
+
+fn f80  # Tell a model table that its rows changed: give their new number and show them from the first; no row is chosen.
+    in  p1: type9  # User interface.
+    in  p2: int64  # Table.
+    in  p3: int64  # Rows.
+    out int64  # 0.
+    require and(greater_equal(f23(p1, p2), 0), greater_equal(p3, 0)) else bounds
+    let v1: int64 = f69(p1, p2)  # No row is marked.
+    let v2: int64 = f4(p1, p2, aggregate_set(f3(p1, p2), .rows, p3))  # Stored.
+    v2 = f27(p1, p2, -1)
+    return f28(p1, p2, 0)
+
+fn f81  # One cell of a table, as shown: rows follow the current sort order.
+    in  p1: type9  # User interface.
+    in  p2: int64  # Table.
+    in  p3: int64  # Row, from 0.
+    in  p4: int64  # Column, from 0.
+    out text  # Text.
+    require and(equal(f9(p1, p2), 13), greater_equal(p4, 0)) else bounds
+    let v1: text = f25(p1, p2, p3)  # Row.
+    let v2: int64 = f51(v1, p4)  # Start.
+    return s3_11(s3_5(s3_10(v1), v2, subtract(f52(v1, v2), v2)))
+
+fn f82  # Sort a table by one of its columns, or keep the rows as they are with column -1.
+    in  p1: type9  # User interface.
+    in  p2: int64  # Table.
+    in  p3: int64  # Column, from 0.
+    in  p4: int64  # Not 0 for descending.
+    out int64  # 0.
+    require and(equal(f9(p1, p2), 13), and(greater_equal(p3, -1), less(p3, f53(p1, p2)))) else bounds
+    let v1: int64 = f92(p1, p2, 1)  # Edited cell kept.
+    let v2: int64 = add(p3, 1)  # Stored sort.
+    if not_equal(p4, 0):
+        v2 = subtract(0, v2)
+    return f75(p1, p2, v2)
+
+fn f83  # The field editing the cells of a table: a hidden child of it.
+    in  p1: type9  # User interface.
+    in  p2: int64  # Widget.
+    out int64  # Widget, or -1 when the cells cannot be edited.
+    if not_equal(f9(p1, p2), 13):
+        return -1
+    if equal(list_length(aggregate_get(f3(p1, p2), .map)), 0):
+        return -1
+    return list_get(aggregate_get(f3(p1, p2), .map), 0)
+
+fn f84  # Tell whether a widget is a cell editor.
+    in  p1: type9  # User interface.
+    in  p2: int64  # Widget, or -1.
+    out int64  # 0 or 1.
+    if less(p2, 1):
+        return 0
+    if less(f10(p1, p2), 1):
+        return 0
+    return equal(f9(p1, f10(p1, p2)), 13)
+
+fn f85  # The row of a table being edited.
+    in  p1: type9  # User interface.
+    in  p2: int64  # Widget.
+    out int64  # Row, or -1.
+    if less(f83(p1, p2), 0):
+        return -1
+    return list_get(aggregate_get(f3(p1, p2), .map), 2)
+
+fn f86  # The current column of an editable table.
+    in  p1: type9  # User interface.
+    in  p2: int64  # Table.
+    out int64  # Column.
+    if less(f83(p1, p2), 0):
+        return 0
+    return list_get(aggregate_get(f3(p1, p2), .map), 1)
+
+fn f87  # Store a number of an editable table.
+    in  p1: type9  # User interface.
+    in  p2: int64  # Table.
+    in  p3: int64  # 1 column, 2 edited row.
+    in  p4: int64  # Value.
+    out int64  # 0.
+    list_set(aggregate_get(f3(p1, p2), .map), p3, p4)
+    return 0
+
+fn f88  # Where a column ends on screen, counting from the first shown column.
+    in  p1: type9  # User interface.
+    in  p2: int64  # Table.
+    in  p3: int64  # Column.
+    out int64  # Pixel.
+    let v1: int64 = add(f16(p1, p2), 4)  # Right edge.
+    let v2: int64 = f73(p1, p2)  # Column.
+    while less_equal(v2, p3):
+        v1 = add(v1, f55(p1, p2, v2))
+        v2 = add(v2, 1)
+    return v1
+
+fn f89  # Make a column current, within the columns, and scroll to show it.
+    in  p1: type9  # User interface.
+    in  p2: int64  # Editable table.
+    in  p3: int64  # Column.
+    out int64  # 0.
+    let v1: int64 = p3  # Column.
+    let v2: int64 = f53(p1, p2)  # Columns.
+    if greater_equal(v1, v2):
+        v1 = subtract(v2, 1)
+    if less(v1, 0):
+        v1 = 0
+    let v3: int64 = f87(p1, p2, 1, v1)  # Stored.
+    if less(v1, f73(p1, p2)):
+        return f72(p1, p2, v1)
+    while and(greater(v1, f73(p1, p2)), greater(f88(p1, p2, v1), subtract(add(f16(p1, p2), f18(p1, p2)), 8))):
+        v3 = f72(p1, p2, add(f73(p1, p2), 1))
+    return 0
+
+fn f90  # Put the editor over the cell being edited.
+    in  p1: type9  # User interface.
+    in  p2: int64  # Table.
+    out int64  # 0.
+    let v1: int64 = f85(p1, p2)  # Row.
+    if less(v1, 0):
+        return 0
+    let v2: int64 = f86(p1, p2)  # Column.
+    let v3: int64 = f55(p1, p2, v2)  # Width.
+    let v4: int64 = subtract(f88(p1, p2, v2), v3)  # Left.
+    let v5: int64 = subtract(add(f16(p1, p2), f18(p1, p2)), 8)  # Right edge of the cells.
+    if greater(add(v4, v3), v5):
+        v3 = subtract(v5, v4)
+    let v6: int64 = f56(p1, p2)  # Row height.
+    let v7: int64 = add(add(add(f17(p1, p2), 2), v6), multiply(subtract(v1, f15(p1, p2)), v6))  # Top.
+    return f29(p1, f83(p1, p2), v4, v7, v3, add(v6, 4))
+
+fn f91  # Edit the current cell of the selected row, with its text selected.
+    in  p1: type9  # User interface.
+    in  p2: int64  # Editable table.
+    out int64  # 0.
+    let v1: int64 = f83(p1, p2)  # Editor.
+    let v2: int64 = f14(p1, p2)  # Selected row.
+    if or(less(v1, 0), less(v2, 0)):
+        return 0
+    let v3: int64 = f86(p1, p2)  # Column.
+    let v4: int64 = f89(p1, p2, v3)  # Shown.
+    v4 = f164(p1, p2)
+    let v5: text = f81(p1, p2, v2, v3)  # Cell.
+    v4 = f135(p1, v1, v5)
+    v4 = f87(p1, p2, 2, v2)
+    v4 = f138(p1, v1, 1)
+    v4 = f7(p1, 0, v1)
+    v4 = f229(p1, v1, 0, 0)
+    v4 = f229(p1, v1, f174(v5), 1)
+    return f90(p1, p2)
+
+fn f92  # Stop editing a table cell, keeping or dropping the typed text.
+    in  p1: type9  # User interface.
+    in  p2: int64  # Widget; nothing happens unless it is a table being edited.
+    in  p3: int64  # Not 0 to keep the text.
+    out int64  # 0.
+    let v1: int64 = f85(p1, p2)  # Edited row.
+    if less(v1, 0):
+        return 0
+    let v2: int64 = f83(p1, p2)  # Editor.
+    let v3: int64 = f87(p1, p2, 2, -1)  # Done.
+    v3 = f138(p1, v2, 0)
+    if equal(f6(p1, 0), v2):
+        v3 = f7(p1, 0, p2)
+    if equal(f6(p1, 2), v2):
+        v3 = f7(p1, 2, -1)
+    if or(equal(p3, 0), greater_equal(v1, f24(p1, p2))):
+        return 0
+    let v4: int64 = f86(p1, p2)  # Column.
+    let v5: text = f233(f13(p1, v2))  # Typed.
+    if f173(v5, f81(p1, p2, v1, v4)):
+        return 0
+    v3 = f93(p1, p2, v1, v4, v5)
+    return f94(p1, p2)
+
+fn f93  # Store the text of one cell, adding the empty cells before it.
+    in  p1: type9  # User interface.
+    in  p2: int64  # Table.
+    in  p3: int64  # Row.
+    in  p4: int64  # Column.
+    in  p5: text  # Text; tabs and line breaks become spaces.
+    out int64  # 0.
+    require less(f23(p1, p2), 0) else bounds
+    let v1: text = f25(p1, p2, p3)  # Row.
+    let v2: int64 = 0  # Tabs in the row.
+    let v3: int64 = 0  # Byte.
+    while less(v3, f174(v1)):
+        if equal(s3_4(s3_10(v1), v3), 9):
+            v2 = add(v2, 1)
+        v3 = add(v3, 1)
+    while less(v2, p4):
+        v1 = f179(v1, f174(v1), f174(v1), "\t")
+        v2 = add(v2, 1)
+    let v4: int64 = f51(v1, p4)  # Cell start.
+    let v5: text = f179(v1, v4, f52(v1, v4), f233(p5))  # New row.
+    list_set(aggregate_get(f3(p1, p2), .items), p3, v5)
+    return 0
+
+fn f94  # Run the action of an editable table after the user changed a cell.
+    in  p1: type9  # User interface.
+    in  p2: int64  # Editable table.
+    out int64  # Its result.
+    let v1: type2 = aggregate_get(f3(p1, f83(p1, p2)), .action)  # Callback.
+    return v1(p2)
+
+fn f95  # Keep the cell being edited before the keys go elsewhere.
+    in  p1: type9  # User interface.
+    out int64  # 0.
+    let v1: int64 = f6(p1, 0)  # Focus.
+    if f84(p1, v1):
+        return f92(p1, f10(p1, v1), 1)
+    return 0
+
+fn f96  # Handle a key that ends or moves the editing of a cell.
+    in  p1: type9  # User interface.
+    in  p2: text  # Key name.
+    in  p3: int64  # Held modifiers.
+    out int64  # 1 when handled.
+    let v1: int64 = f6(p1, 0)  # Focus.
+    if equal(f84(p1, v1), 0):
+        return 0
+    let v2: int64 = f10(p1, v1)  # Table.
+    let v3: int64 = f14(p1, v2)  # Row.
+    let v4: int64 = f86(p1, v2)  # Column.
+    let v5: int64 = 0  # Done.
+    if f173(p2, "Escape"):
+        v5 = f92(p1, v2, 0)
+        return 1
+    let v6: int64 = 0  # Rows to move.
+    if or(f173(p2, "Return"), or(f173(p2, "Keypad Enter"), f173(p2, "Down"))):
+        v6 = 1
+    if f173(p2, "Up"):
+        v6 = -1
+    if not_equal(v6, 0):
+        v5 = f92(p1, v2, 1)
+        v5 = f251(p1, v2, add(v3, v6))
+        return 1
+    if f173(p2, "Tab"):
+        let v7: int64 = 1  # Direction.
+        if f6(p1, 4):
+            v7 = -1
+        v5 = f92(p1, v2, 1)
+        v5 = f89(p1, v2, add(v4, v7))
+        return 1
+    let v8: int64 = f174(p2)  # Name length.
+    let v9: int64 = 0  # A shortcut of the window.
+    if and(equal(bit_and(p3, 6), 2), equal(v8, 1)):
+        v9 = equal(or(or(f173(p2, "A"), f173(p2, "C")), or(f173(p2, "X"), f173(p2, "V"))), 0)
+    if greater(v8, 1):
+        if equal(s3_4(s3_10(p2), 0), 70):
+            v9 = 1
+    if v9:
+        v5 = f92(p1, v2, 1)
+    return 0
+
+fn f97  # Handle a key of an editable table: columns, editing and clearing.
+    in  p1: type9  # User interface.
+    in  p2: int64  # Table.
+    in  p3: text  # Key name.
+    out int64  # 1 when handled.
+    if less(f83(p1, p2), 0):
+        return 0
+    let v1: int64 = f86(p1, p2)  # Column.
+    let v2: int64 = 0  # Done.
+    if f173(p3, "Left"):
+        v2 = f89(p1, p2, subtract(v1, 1))
+        return 1
+    if f173(p3, "Right"):
+        v2 = f89(p1, p2, add(v1, 1))
+        return 1
+    if or(f173(p3, "F2"), or(f173(p3, "Return"), f173(p3, "Keypad Enter"))):
+        v2 = f91(p1, p2)
+        return 1
+    if f173(p3, "Delete"):
+        let v3: int64 = f14(p1, p2)  # Row.
+        if greater_equal(v3, 0):
+            if greater(f174(f81(p1, p2, v3, v1)), 0):
+                v2 = f93(p1, p2, v3, v1, "")
+                v2 = f94(p1, p2)
+        return 1
+    return 0
+
+fn f98  # Make the clicked column current; a click on the current cell edits it.
+    in  p1: type9  # User interface.
+    in  p2: int64  # Table.
+    in  p3: int64  # Clicked row.
+    in  p4: int64  # Pointer column.
+    in  p5: int64  # Not 0 when the table had the keys.
+    out int64  # 1 when editing started.
+    if less(f83(p1, p2), 0):
+        return 0
+    let v1: int64 = f73(p1, p2)  # Column.
+    let v2: int64 = subtract(f53(p1, p2), 1)  # Last column.
+    let v3: int64 = 1  # Searching.
+    while and(v3, less(v1, v2)):
+        if less(p4, f88(p1, p2, v1)):
+            v3 = 0
+        else:
+            v1 = add(v1, 1)
+    let v4: int64 = and(p5, and(equal(p3, f14(p1, p2)), equal(v1, f86(p1, p2))))  # The current cell again.
+    let v5: int64 = f87(p1, p2, 1, v1)  # Column kept.
+    if v4:
+        v5 = f91(p1, p2)
+        return 1
+    return 0
+
+fn f99  # Let the user edit the cells of a table; the action runs after a cell changed.
+    in  p1: type9  # User interface.
+    in  p2: int64  # Table.
+    in  p3: type2  # Called with the table.
+    out int64  # 0.
+    require equal(f9(p1, p2), 13) else bounds
+    require less(f23(p1, p2), 0) else bounds
+    let v1: int64 = f83(p1, p2)  # Editor.
+    if greater_equal(v1, 0):
+        return f4(p1, v1, aggregate_set(f3(p1, v1), .action, p3))
+    v1 = f35(p1, 0, 6, "", 0, 0, p3)
+    let v2: int64 = f4(p1, v1, aggregate_set(f3(p1, v1), .parent, p2))  # Moved into the table.
+    v2 = f138(p1, v1, 0)
+    list_push(aggregate_get(f3(p1, p2), .map), v1)
+    list_push(aggregate_get(f3(p1, p2), .map), 0)
+    list_push(aggregate_get(f3(p1, p2), .map), -1)
+    return 0
+
+fn f100  # The current column of an editable table.
+    in  p1: type9  # User interface.
+    in  p2: int64  # Table.
+    out int64  # Column, from 0.
+    require equal(f9(p1, p2), 13) else bounds
+    return f86(p1, p2)
+
+fn f101  # Replace one cell of a table; the action is not run and the rows keep their order.
+    in  p1: type9  # User interface.
+    in  p2: int64  # Table.
+    in  p3: int64  # Row, from 0, as shown.
+    in  p4: int64  # Column, from 0.
+    in  p5: text  # Text.
+    out int64  # 0.
+    require equal(f9(p1, p2), 13) else bounds
+    require and(greater_equal(p3, 0), less(p3, f24(p1, p2))) else bounds
+    require and(greater_equal(p4, 0), less(p4, f53(p1, p2))) else bounds
+    if and(equal(p3, f85(p1, p2)), equal(p4, f86(p1, p2))):
+        let v1: int64 = f92(p1, p2, 0)  # Dropped.
+    return f93(p1, p2, p3, p4, p5)
+
+fn f102  # The whole table as text: titles, then the rows as shown, one per line.
+    in  p1: type9  # User interface.
+    in  p2: int64  # Table.
+    out text  # Text.
+    require equal(f9(p1, p2), 13) else bounds
+    let v1: text = f13(p1, p2)  # Titles.
+    let v2: text = f179(v1, f174(v1), f174(v1), "\n")  # Title line.
+    let v3: text = f103(p1, p2, 0, f24(p1, p2))  # Rows.
+    return s3_11(s3_6(s3_10(v2), s3_10(v3)))
+
+fn f103  # Rows of a table from one index up to another, each ending with a line break; halved so that long tables stay fast.
+    in  p1: type9  # User interface.
+    in  p2: int64  # Table.
+    in  p3: int64  # First row.
+    in  p4: int64  # Row after the last.
+    out text  # Text.
+    if greater_equal(p3, p4):
+        return ""
+    if equal(subtract(p4, p3), 1):
+        let v1: text = f25(p1, p2, p3)  # Row.
+        return f179(v1, f174(v1), f174(v1), "\n")
+    let v2: int64 = divide(add(p3, p4), 2)  # Middle.
+    let v3: text = f103(p1, p2, p3, v2)  # First half.
+    let v4: text = f103(p1, p2, v2, p4)  # Second half.
+    return s3_11(s3_6(s3_10(v3), s3_10(v4)))
+
+fn f104  # Draw a table: column titles, shown rows and scroll bar. Numbers are aligned right.
+    in  p1: type9  # User interface.
+    in  p2: int64  # Table.
+    in  p3: int64  # Text color.
+    out int64  # 0.
+    let v1: int64 = f8(p1)  # Window.
+    let v2: int64 = f16(p1, p2)  # Left.
+    let v3: int64 = f17(p1, p2)  # Top.
+    let v4: int64 = f18(p1, p2)  # Width.
+    let v5: int64 = f19(p1, p2)  # Height.
+    let v6: int64 = f56(p1, p2)  # Row height.
+    let v7: int64 = f162(p1, p2, 1)  # Drawn.
+    v7 = i7212_6(v1, add(v2, 1), add(v3, 4), subtract(v4, 2), v6, f161(p1, 7))
+    let v8: int64 = f15(p1, p2)  # First row.
+    let v9: int64 = f163(p1, p2)  # Rows that fit.
+    let v10: int64 = f24(p1, p2)  # Rows.
+    let v11: int64 = add(add(v3, 4), v6)  # Top of the rows.
+    let v12: int64 = v8  # Row looked at.
+    let v13: int64 = 0  # Done.
+    while and(less(v12, v10), less(subtract(v12, v8), v9)):
+        if f67(p1, p2, v12):
+            v13 = i7212_6(v1, add(v2, 4), add(v11, multiply(subtract(v12, v8), v6)), subtract(v4, 12), v6, f161(p1, 5))
+        v12 = add(v12, 1)
+    let v14: int64 = f73(p1, p2)  # Column.
+    let v15: int64 = f53(p1, p2)  # Columns.
+    let v16: int64 = add(v2, 4)  # Left of the column.
+    let v17: int64 = subtract(add(v2, v4), 8)  # Right limit.
+    let v18: int64 = 0  # Column width.
+    let v19: int64 = 0  # Room for a cell.
+    let v20: int64 = 0  # Row.
+    let v21: int64 = 0  # Top of the row.
+    let v22: text = ""  # Row text.
+    let v23: int64 = 0  # Start of the cell.
+    let v24: int64 = 0  # End of the cell.
+    let v25: int64 = 0  # Left of the cell text.
+    let v26: int64 = 0  # Cell color.
+    let v27: int64 = f74(p1, p2)  # Sorted column.
+    let v28: int64 = add(add(v3, 4), divide(v6, 2))  # Middle of the titles.
+    let v29: int64 = 0  # Direction of the sort arrow.
+    while and(less(v14, v15), less(v16, v17)):
+        v18 = f55(p1, p2, v14)
+        v19 = subtract(v18, 4)
+        if greater(v19, subtract(v17, v16)):
+            v19 = subtract(v17, v16)
+        v7 = i7212_25(v1, v16, add(v3, 2), v19, subtract(v5, 4))
+        v22 = f13(p1, p2)
+        v23 = f51(v22, v14)
+        v7 = i7212_31(v1, add(v16, 6), add(v3, 6), v22, v23, f52(v22, v23), p3, 16)
+        v29 = 0
+        if equal(v27, add(v14, 1)):
+            v29 = -3
+        if equal(v27, subtract(-1, v14)):
+            v29 = 3
+        if not_equal(v29, 0):
+            v25 = subtract(add(v16, v18), 11)
+            v7 = i7212_8(v1, subtract(v25, 4), subtract(v28, v29), v25, add(v28, v29), p3)
+            v7 = i7212_8(v1, v25, add(v28, v29), add(v25, 4), subtract(v28, v29), p3)
+        v20 = v8
+        while and(less(v20, v10), less(subtract(v20, v8), v9)):
+            v21 = add(v11, multiply(subtract(v20, v8), v6))
+            v22 = f25(p1, p2, v20)
+            v23 = f51(v22, v14)
+            v24 = f52(v22, v23)
+            v25 = add(v16, 6)
+            if f57(v22, v23, v24):
+                v25 = subtract(subtract(add(v16, v18), 18), i7212_29(v22, v23, v24, 16))
+            v26 = p3
+            if f67(p1, p2, v20):
+                v26 = f161(p1, 6)
+            v7 = i7212_31(v1, v25, add(v21, 2), v22, v23, v24, v26, 16)
+            v20 = add(v20, 1)
+        v16 = add(v16, v18)
+        v14 = add(v14, 1)
+    v7 = i7212_25(v1, 0, 0, -1, 0)
+    v7 = f90(p1, p2)
+    return f190(p1, subtract(add(v2, v4), 7), v11, subtract(subtract(v5, 8), v6), v8, v10, v9)
+
+fn f105  # Leading tabs of a tree line.
+    in  p1: text  # Line.
+    out int64  # Number.
+    let v1: int64 = 0  # Tabs.
+    while less(v1, f174(p1)):
+        if not_equal(s3_4(s3_10(p1), v1), 9):
+            return v1
+        v1 = add(v1, 1)
+    return v1
+
+fn f106  # Nodes of a tree.
+    in  p1: type9  # User interface.
+    in  p2: int64  # Tree.
+    out int64  # Number.
+    require equal(f9(p1, p2), 14) else bounds
+    return list_length(aggregate_get(f3(p1, p2), .nodes))
+
+fn f107  # The line of a tree node, with its tabs.
+    in  p1: type9  # User interface.
+    in  p2: int64  # Tree.
+    in  p3: int64  # Node.
+    out text  # Line.
+    return list_get(aggregate_get(f3(p1, p2), .nodes), p3)
+
+fn f108  # Depth of a tree node.
+    in  p1: type9  # User interface.
+    in  p2: int64  # Tree.
+    in  p3: int64  # Node.
+    out int64  # 0 at the top.
+    return f105(f107(p1, p2, p3))
+
+fn f109  # The label of a tree node.
+    in  p1: type9  # User interface.
+    in  p2: int64  # Tree.
+    in  p3: int64  # Node: its line in the text, from 0.
+    out text  # Label.
+    require and(greater_equal(p3, 0), less(p3, f106(p1, p2))) else bounds
+    let v1: text = f107(p1, p2, p3)  # Line.
+    let v2: int64 = f105(v1)  # Tabs.
+    return s3_11(s3_5(s3_10(v1), v2, subtract(f174(v1), v2)))
+
+fn f110  # Tell whether a tree node has children.
+    in  p1: type9  # User interface.
+    in  p2: int64  # Tree.
+    in  p3: int64  # Node.
+    out int64  # 0 or 1.
+    if greater_equal(add(p3, 1), f106(p1, p2)):
+        return 0
+    return greater(f108(p1, p2, add(p3, 1)), f108(p1, p2, p3))
+
+fn f111  # The node above a tree node.
+    in  p1: type9  # User interface.
+    in  p2: int64  # Tree.
+    in  p3: int64  # Node.
+    out int64  # Node, or -1 at the top.
+    let v1: int64 = f108(p1, p2, p3)  # Depth.
+    let v2: int64 = subtract(p3, 1)  # Searched.
+    while greater_equal(v2, 0):
+        if less(f108(p1, p2, v2), v1):
+            return v2
+        v2 = subtract(v2, 1)
+    return -1
+
+fn f112  # The open flag of a tree node.
+    in  p1: type9  # User interface.
+    in  p2: int64  # Tree.
+    in  p3: int64  # Node.
+    out int64  # 0 or 1.
+    return list_get(aggregate_get(f3(p1, p2), .open), p3)
+
+fn f113  # Store the open flag of a tree node.
+    in  p1: type9  # User interface.
+    in  p2: int64  # Tree.
+    in  p3: int64  # Node.
+    in  p4: int64  # 0 or 1.
+    out int64  # 0.
+    list_set(aggregate_get(f3(p1, p2), .open), p3, p4)
+    return 0
+
+fn f114  # The node shown on a row of a tree.
+    in  p1: type9  # User interface.
+    in  p2: int64  # Tree.
+    in  p3: int64  # Shown row.
+    out int64  # Node.
+    return list_get(aggregate_get(f3(p1, p2), .map), p3)
+
+fn f115  # The row showing a tree node.
+    in  p1: type9  # User interface.
+    in  p2: int64  # Tree.
+    in  p3: int64  # Node.
+    out int64  # Row, or -1 when hidden.
+    let v1: int64 = 0  # Row.
+    while less(v1, list_length(aggregate_get(f3(p1, p2), .map))):
+        if equal(list_get(aggregate_get(f3(p1, p2), .map), v1), p3):
+            return v1
+        v1 = add(v1, 1)
+    return -1
+
+fn f116  # The selected node of a tree.
+    in  p1: type9  # User interface.
+    in  p2: int64  # Tree.
+    out int64  # Node, or -1.
+    require equal(f9(p1, p2), 14) else bounds
+    if less(f14(p1, p2), 0):
+        return -1
+    return f114(p1, p2, f14(p1, p2))
+
+fn f117  # Rebuild the shown rows of a tree and select a node or its nearest shown ancestor.
+    in  p1: type9  # User interface.
+    in  p2: int64  # Tree.
+    in  p3: int64  # Node to select, or -1.
+    out int64  # 0.
+    let v1: int64 = list_length(aggregate_get(f3(p1, p2), .items))  # Old rows.
+    while greater(v1, 0):
+        v1 = subtract(v1, 1)
+        list_remove(aggregate_get(f3(p1, p2), .items), v1)
+        list_remove(aggregate_get(f3(p1, p2), .map), v1)
+    let v2: int64 = f106(p1, p2)  # Nodes.
+    let v3: int64 = -1  # Depth of the closed node above, or -1.
+    let v4: int64 = 0  # Depth.
+    while less(v1, v2):
+        v4 = f108(p1, p2, v1)
+        if or(less(v3, 0), less_equal(v4, v3)):
+            v3 = -1
+            list_push(aggregate_get(f3(p1, p2), .items), f109(p1, p2, v1))
+            list_push(aggregate_get(f3(p1, p2), .map), v1)
+            if equal(f112(p1, p2, v1), 0):
+                v3 = v4
+        v1 = add(v1, 1)
+    let v5: int64 = p3  # Node to select.
+    let v6: int64 = -1  # Its row.
+    while and(greater_equal(v5, 0), less(v6, 0)):
+        v6 = f115(p1, p2, v5)
+        if less(v6, 0):
+            v5 = f111(p1, p2, v5)
+    return f27(p1, p2, v6)
+
+fn f118  # Fill a tree from text: one node per line, indented by one tab per level; all nodes closed.
+    in  p1: type9  # User interface.
+    in  p2: int64  # Tree.
+    in  p3: text  # Lines.
+    out int64  # 0.
+    let v1: type5 = type5.split(p3, "\n")  # Lines.
+    let v2: int64 = list_length(v1)  # Lines.
+    if greater(v2, 0):
+        if equal(f174(list_get(v1, subtract(v2, 1))), 0):
+            v2 = subtract(v2, 1)
+    let v3: int64 = list_length(aggregate_get(f3(p1, p2), .nodes))  # Old nodes.
+    while greater(v3, 0):
+        v3 = subtract(v3, 1)
+        list_remove(aggregate_get(f3(p1, p2), .nodes), v3)
+        list_remove(aggregate_get(f3(p1, p2), .open), v3)
+    while less(v3, v2):
+        list_push(aggregate_get(f3(p1, p2), .nodes), list_get(v1, v3))
+        list_push(aggregate_get(f3(p1, p2), .open), 0)
+        v3 = add(v3, 1)
+    list_release(v1)
+    let v4: int64 = f28(p1, p2, 0)  # Top.
+    return f117(p1, p2, -1)
+
+fn f119  # Add a tree of nodes that open and close; choosing a node runs its action.
+    in  p1: type9  # User interface.
+    in  p2: int64  # Container.
+    in  p3: text  # One node per line, indented by one tab per level.
+    in  p4: type2  # Called when the selection changes or on Return.
+    out int64  # The tree.
+    let v1: int64 = f35(p1, p2, 14, "", -1, 1, p4)  # New.
+    let v2: int64 = f118(p1, v1, p3)  # Filled.
+    return v1
+
+fn f120  # Replace the rows of a list box, drop-down list or table; nothing is selected afterwards.
+    in  p1: type9  # User interface.
+    in  p2: int64  # List box or drop-down list.
+    in  p3: type5  # Rows; copied.
+    out int64  # 0.
+    require or(equal(f9(p1, p2), 8), or(equal(f9(p1, p2), 10), or(equal(f9(p1, p2), 12), equal(f9(p1, p2), 13)))) else bounds
+    if equal(f6(p1, 6), p2):
+        let v1: int64 = f7(p1, 6, -1)  # Closed.
+    let v2: int64 = f92(p1, p2, 0)  # An edit of old rows is dropped.
+    let v3: int64 = f69(p1, p2)  # No row is marked.
+    let v4: int64 = list_length(aggregate_get(f3(p1, p2), .items))  # Old rows.
+    while greater(v4, 0):
+        v4 = subtract(v4, 1)
+        list_remove(aggregate_get(f3(p1, p2), .items), v4)
+    while less(v4, list_length(p3)):
+        list_push(aggregate_get(f3(p1, p2), .items), list_get(p3, v4))
+        v4 = add(v4, 1)
+    let v5: int64 = f27(p1, p2, -1)  # Unselected.
+    v5 = f28(p1, p2, 0)
+    return f71(p1, p2)
+
+fn f121  # Add a scrolling list of rows; choosing a row runs its action.
+    in  p1: type9  # User interface.
+    in  p2: int64  # Container.
+    in  p3: type5  # Rows; copied.
+    in  p4: type2  # Called when the selection changes or on Return.
+    out int64  # The list box.
+    let v1: int64 = f35(p1, p2, 8, "", -1, 1, p4)  # New.
+    let v2: int64 = f120(p1, v1, p3)  # Filled.
+    return v1
+
+fn f122  # Add a drop-down list: a box showing the chosen row, which opens the others on a click, Return or Space.
+    in  p1: type9  # User interface.
+    in  p2: int64  # Container.
+    in  p3: type5  # Rows; copied.
+    in  p4: int64  # Chosen row, -1 none.
+    in  p5: type2  # Called when the user chooses another row.
+    out int64  # The drop-down list.
+    require and(greater_equal(p4, -1), less(p4, list_length(p3))) else bounds
+    let v1: int64 = f35(p1, p2, 10, "", -1, 0, p5)  # New.
+    let v2: int64 = f120(p1, v1, p3)  # Filled.
+    v2 = f27(p1, v1, p4)
+    return v1
+
+fn f123  # Add a menu: a title that opens rows to choose from. A row of menus is a menu bar.
+    in  p1: type9  # User interface.
+    in  p2: int64  # Container.
+    in  p3: text  # Title.
+    in  p4: type5  # Rows; copied. A dash alone is a separator; text after a tab is a shortcut.
+    in  p5: type2  # Called when a row is chosen; the value is that row.
+    out int64  # The menu.
+    let v1: int64 = f35(p1, p2, 12, p3, -1, 0, p5)  # New.
+    let v2: int64 = f120(p1, v1, p4)  # Filled.
+    return v1
+
+fn f124  # Make a hidden dialog: a column that open_dialog shows over the window.
+    in  p1: type9  # User interface.
+    in  p2: text  # Title.
+    out int64  # The dialog; add widgets to it.
+    let v1: int64 = f35(p1, 0, 1, p2, 0, 0, &f1:type2)  # New.
+    let v2: int64 = f4(p1, v1, aggregate_set(f3(p1, v1), .parent, -2))  # Stored.
+    return v1
+
+fn f125  # The window or dialog a widget is in.
+    in  p1: type9  # User interface.
+    in  p2: int64  # Widget.
+    out int64  # 0 or the dialog.
+    let v1: int64 = p2  # Container.
+    while and(greater(v1, 0), greater_equal(f10(p1, v1), 0)):
+        v1 = f10(p1, v1)
+    return v1
+
+fn f126  # Where input goes: the open dialog, else the window.
+    in  p1: type9  # User interface.
+    out int64  # 0 or the dialog.
+    let v1: int64 = f6(p1, 12)  # Open dialog.
+    if greater(v1, 0):
+        return v1
+    return 0
+
+fn f127  # Add a text of several lines, wrapped and scrollable; the action runs after each change the user makes.
+    in  p1: type9  # User interface.
+    in  p2: int64  # Container.
+    in  p3: text  # Initial content; lines end with a line feed.
+    in  p4: type2  # Called after a change.
+    out int64  # The text area.
+    return f35(p1, p2, 11, p3, 0, 1, p4)
+
+fn f128  # Add an area the program draws itself: the action runs at every redraw, clipped to the area, and gets the widget so it can ask its bounds. It takes no input.
+    in  p1: type9  # User interface.
+    in  p2: int64  # Container.
+    in  p3: type2  # Draws the area with the graphics library.
+    out int64  # The canvas.
+    return f35(p1, p2, 15, "", 0, 1, p3)
+
+fn f129  # Add a progress bar showing a percentage. It takes no input.
+    in  p1: type9  # User interface.
+    in  p2: int64  # Container.
+    in  p3: int64  # 0 to 100.
+    out int64  # The bar.
+    require and(greater_equal(p3, 0), less_equal(p3, 100)) else bounds
+    return f35(p1, p2, 16, "", p3, 0, &f1:type2)
+
+fn f130  # Add a slider choosing an integer between two limits; the action runs when the user changes it.
+    in  p1: type9  # User interface.
+    in  p2: int64  # Container.
+    in  p3: int64  # Lowest value.
+    in  p4: int64  # Highest value, above the lowest.
+    in  p5: int64  # First value.
+    in  p6: type2  # Run after a change.
+    out int64  # The slider.
+    require and(less(p3, p4), and(greater_equal(p5, p3), less_equal(p5, p4))) else bounds
+    let v1: int64 = f35(p1, p2, 17, "", p5, 0, p6)  # The slider.
+    let v2: int64 = f4(p1, v1, aggregate_set(aggregate_set(f3(p1, v1), .left, p3), .sort, p4))  # Stored.
+    return v1
+
+fn f131  # Add a row of tabs with their pages below; add each page with tab. The action runs when the user chooses another tab.
+    in  p1: type9  # User interface.
+    in  p2: int64  # Container.
+    in  p3: type2  # Run after a change.
+    out int64  # The tabs; get_value is the chosen page.
+    let v1: int64 = f38(p1, p2)  # Holds the tabs and the pages.
+    return f35(p1, v1, 18, "", 0, 0, p3)
+
+fn f132  # Add a page with its title to tabs.
+    in  p1: type9  # User interface.
+    in  p2: int64  # Tabs.
+    in  p3: text  # Title.
+    out int64  # The page, a column to put widgets in.
+    require equal(f9(p1, p2), 18) else bounds
+    list_push(aggregate_get(f3(p1, p2), .items), p3)
+    let v1: int64 = f38(p1, f10(p1, p2))  # The page.
+    let v2: int64 = f4(p1, v1, aggregate_set(f3(p1, v1), .visible, equal(f14(p1, p2), subtract(f24(p1, p2), 1))))  # Stored.
+    return v1
+
+fn f133  # Show the page of one tab and hide the others.
+    in  p1: type9  # User interface.
+    in  p2: int64  # Tabs.
+    in  p3: int64  # Page.
+    out int64  # 1 when the choice changed.
+    if equal(p3, f14(p1, p2)):
+        return 0
+    let v1: int64 = f95(p1)  # Keep an edit on the page being left.
+    v1 = f27(p1, p2, p3)
+    let v2: int64 = f10(p1, p2)  # Holder of the pages.
+    let v3: int64 = add(p2, 1)  # Widget.
+    let v4: int64 = 0  # Page.
+    while less(v3, f5(p1)):
+        if equal(f10(p1, v3), v2):
+            v1 = f4(p1, v3, aggregate_set(f3(p1, v3), .visible, equal(v4, p3)))
+            v4 = add(v4, 1)
+        v3 = add(v3, 1)
+    return 1
+
+fn f134  # Width of one tab title.
+    in  p1: type9  # User interface.
+    in  p2: int64  # Tabs.
+    in  p3: int64  # Page.
+    out int64  # Pixels.
+    return add(i7212_22(f25(p1, p2, p3), 16), 24)
+
+fn f135  # Change the caption or content of a widget.
+    in  p1: type9  # User interface.
+    in  p2: int64  # Widget.
+    in  p3: text  # Text.
+    out int64  # 0.
+    let v1: int64 = f9(p1, p2)  # Kind.
+    if or(equal(v1, 6), equal(v1, 11)):
+        let v2: int64 = 0  # New cursor: the start of a text area, the end of a field.
+        if equal(v1, 6):
+            v2 = s3_3(s3_10(p3))
+        let v3: int64 = f27(p1, p2, v2)  # Cursor.
+        if equal(v1, 11):
+            v3 = f28(p1, p2, 0)
+        if equal(f6(p1, 9), p2):
+            v3 = f7(p1, 9, -1)
+    if equal(v1, 13):
+        return f77(p1, p2, p3)
+    if equal(v1, 14):
+        return f118(p1, p2, p3)
+    return f26(p1, p2, p3)
+
+fn f136  # Check or uncheck a check box or radio button, or select a row of a list (-1 none). The action is not run.
+    in  p1: type9  # User interface.
+    in  p2: int64  # Widget.
+    in  p3: int64  # Value.
+    out int64  # 0.
+    let v1: int64 = f92(p1, p2, 1)  # Keep an edit of the row being left.
+    let v2: int64 = f9(p1, p2)  # Kind.
+    if equal(v2, 15):
+        return f27(p1, p2, p3)
+    if or(equal(v2, 7), and(equal(v2, 9), equal(p3, 0))):
+        return f27(p1, p2, not_equal(p3, 0))
+    if equal(v2, 9):
+        return f49(p1, p2)
+    if or(equal(v2, 16), or(equal(v2, 17), equal(v2, 19))):
+        let v3: int64 = 0  # Lowest.
+        let v4: int64 = 100  # Highest.
+        if greater_equal(v2, 17):
+            v3 = f73(p1, p2)
+            v4 = f74(p1, p2)
+        require and(greater_equal(p3, v3), less_equal(p3, v4)) else bounds
+        return f27(p1, p2, p3)
+    if equal(v2, 18):
+        require and(greater_equal(p3, 0), less(p3, f24(p1, p2))) else bounds
+        let v5: int64 = f133(p1, p2, p3)  # Changed.
+        return 0
+    require and(or(equal(v2, 8), or(equal(v2, 10), equal(v2, 13))), and(greater_equal(p3, -1), less(p3, f24(p1, p2)))) else bounds
+    let v6: int64 = f27(p1, p2, p3)  # Selected.
+    v6 = f69(p1, p2)
+    if and(f66(p1, p2), greater_equal(p3, 0)):
+        v6 = f68(p1, p2, p3, 1)
+    return f164(p1, p2)
+
+fn f137  # Let a widget take input, or grey it out.
+    in  p1: type9  # User interface.
+    in  p2: int64  # Widget.
+    in  p3: int64  # 0 disables.
+    out int64  # 0.
+    let v1: int64 = f92(p1, p2, 1)  # Keep what was typed in a table.
+    return f4(p1, p2, aggregate_set(f3(p1, p2), .enabled, p3))
+
+fn f138  # Show or hide a widget and what it contains.
+    in  p1: type9  # User interface.
+    in  p2: int64  # Widget.
+    in  p3: int64  # 0 hides.
+    out int64  # 0.
+    let v1: int64 = f92(p1, p2, 1)  # Keep what was typed in a table.
+    return f4(p1, p2, aggregate_set(f3(p1, p2), .visible, p3))
+
+fn f139  # Make a widget take the room left over, or not.
+    in  p1: type9  # User interface.
+    in  p2: int64  # Widget.
+    in  p3: int64  # 0 keeps the natural size.
+    out int64  # 0.
+    return f4(p1, p2, aggregate_set(f3(p1, p2), .stretch, p3))
+
+fn f140  # Give a widget that takes input a tooltip, shown while the pointer is over it; empty removes it.
+    in  p1: type9  # User interface.
+    in  p2: int64  # Widget.
+    in  p3: text  # Text.
+    out int64  # 0.
+    return f4(p1, p2, aggregate_set(f3(p1, p2), .tip, p3))
+
+fn f141  # Show an icon on a button: a built-in name such as save, or a drawing on a 16 by 16 grid; empty removes it.
+    in  p1: type9  # User interface.
+    in  p2: int64  # Button.
+    in  p3: text  # Icon.
+    out int64  # 0.
+    require equal(f9(p1, p2), 5) else bounds
+    return f4(p1, p2, aggregate_set(f3(p1, p2), .icon, f199(p3)))
+
+fn f142  # Add a tool bar button showing only an icon, with a tooltip saying what it does.
+    in  p1: type9  # User interface.
+    in  p2: int64  # Row.
+    in  p3: text  # Icon.
+    in  p4: text  # Tooltip.
+    in  p5: type2  # Run on activation.
+    out int64  # The button.
+    let v1: int64 = f46(p1, p2, "", p5)  # The button.
+    let v2: int64 = f141(p1, v1, p3)  # Drawn.
+    v2 = f140(p1, v1, p4)
+    return v1
+
+fn f143  # Add a spin box: a number between two limits with arrows to raise and lower it; the action runs when the user changes it.
+    in  p1: type9  # User interface.
+    in  p2: int64  # Container.
+    in  p3: int64  # Lowest value.
+    in  p4: int64  # Highest value, above the lowest.
+    in  p5: int64  # First value.
+    in  p6: type2  # Run after a change.
+    out int64  # The spin box.
+    require and(less(p3, p4), and(greater_equal(p5, p3), less_equal(p5, p4))) else bounds
+    let v1: int64 = f35(p1, p2, 19, "", p5, 0, p6)  # The spin box.
+    let v2: int64 = f4(p1, v1, aggregate_set(aggregate_set(f3(p1, v1), .left, p3), .sort, p4))  # Stored.
+    return v1
+
+fn f144  # Add two panes with a divider the user drags; fill them through pane.
+    in  p1: type9  # User interface.
+    in  p2: int64  # Container.
+    in  p3: int64  # 1 panes side by side, 0 one above the other.
+    in  p4: int64  # First width or height of the first pane; its content keeps at least its natural size.
+    out int64  # The divider; get_value is the size of the first pane.
+    require greater_equal(p4, 0) else bounds
+    let v1: int64 = 0  # Holds the panes.
+    if not_equal(p3, 0):
+        v1 = f39(p1, p2)
+    else:
+        v1 = f38(p1, p2)
+    let v2: int64 = f38(p1, v1)  # First pane.
+    let v3: int64 = f35(p1, v1, 20, "", p4, 0, &f1:type2)  # Divider.
+    let v4: int64 = f4(p1, v3, aggregate_set(f3(p1, v3), .left, not_equal(p3, 0)))  # Stored.
+    let v5: int64 = f38(p1, v1)  # Second pane.
+    v4 = f139(p1, v5, 1)
+    return v3
+
+fn f145  # One pane of a split.
+    in  p1: type9  # User interface.
+    in  p2: int64  # Divider returned by split.
+    in  p3: int64  # 0 first, 1 second.
+    out int64  # A column to put widgets in.
+    require and(equal(f9(p1, p2), 20), and(greater_equal(p3, 0), less_equal(p3, 1))) else bounds
+    return add(p2, subtract(multiply(p3, 2), 1))
+
+fn f146  # Make run return.
+    in  p1: type9  # User interface.
+    out int64  # 0.
+    return f7(p1, 3, 0)
+
+fn f147  # Replace one color of the look, in the light and in the dark theme.
+    in  p1: type9  # User interface.
+    in  p2: int64  # 0 window, 1 control, 2 border, 3 text, 4 faint text, 5 accent, 6 text on accent, 7 pointed at, 8 pressed.
+    in  p3: int64  # 0xRRGGBB, or -1 for the usual one.
+    in  p4: int64  # Same for the dark theme.
+    out int64  # 0.
+    require and(greater_equal(p2, 0), less_equal(p2, 8)) else bounds
+    require and(and(greater_equal(p3, -1), less_equal(p3, 16777215)), and(greater_equal(p4, -1), less_equal(p4, 16777215))) else bounds
+    let v1: int64 = add(14, multiply(p2, 2))  # State of the light color.
+    let v2: int64 = f7(p1, v1, p3)  # Light.
+    return f7(p1, add(v1, 1), p4)
+
+fn f148  # Choose the dark or the light look.
+    in  p1: type9  # User interface.
+    in  p2: int64  # Dark when not 0.
+    out int64  # 0.
+    return f7(p1, 5, not_equal(p2, 0))
+
+fn f149  # The widget taking keys.
+    in  p1: type9  # User interface.
+    out int64  # Widget, or -1.
+    return f6(p1, 0)
+
+fn f150  # Choose the widget taking keys.
+    in  p1: type9  # User interface.
+    in  p2: int64  # Button, field, check box or list box; -1 none.
+    out int64  # 0.
+    if not_equal(p2, -1):
+        require greater_equal(f9(p1, p2), 5) else bounds
+    let v1: int64 = f95(p1)  # Edited cell kept.
+    return f7(p1, 0, p2)
+
+fn f151  # The shown widgets directly in a container, in order.
+    in  p1: type9  # User interface.
+    in  p2: int64  # Container.
+    out type4  # A new list.
+    let v1: type4 = list_new(type4)  # Found.
+    let v2: int64 = add(p2, 1)  # Widget.
+    while less(v2, f5(p1)):
+        if and(equal(f10(p1, v2), p2), not_equal(f21(p1, v2), 0)):
+            list_push(v1, v2)
+        v2 = add(v2, 1)
+    return v1
+
+fn f152  # Sizes or growth of the columns or rows of cells: column n % columns, row n / columns.
+    in  p1: type9  # User interface.
+    in  p2: type4  # Cells in order.
+    in  p3: int64  # Columns.
+    in  p4: int64  # Rows instead of columns when not 0.
+    in  p5: int64  # 0 largest size, 1 whether any cell grows that way.
+    out type4  # A new list, one entry per column or row.
+    let v1: type4 = list_new(type4)  # Result.
+    let v2: int64 = 0  # Cell.
+    let v3: int64 = 0  # Column or row.
+    let v4: int64 = 0  # Widget.
+    let v5: int64 = 0  # Its size or flag.
+    while less(v2, list_length(p2)):
+        v4 = list_get(p2, v2)
+        if not_equal(p4, 0):
+            v3 = divide(v2, p3)
+            v5 = f19(p1, v4)
+        else:
+            v3 = remainder(v2, p3)
+            v5 = f18(p1, v4)
+        if not_equal(p5, 0):
+            v5 = not_equal(bit_and(f20(p1, v4), add(1, not_equal(p4, 0))), 0)
+        if equal(v3, list_length(v1)):
+            list_push(v1, v5)
+        else:
+            if greater(v5, list_get(v1, v3)):
+                list_set(v1, v3, v5)
+        v2 = add(v2, 1)
+    return v1
+
+fn f153  # Sum the first sizes and the gaps after them.
+    in  p1: type4  # Sizes.
+    in  p2: int64  # How many.
+    out int64  # Pixels.
+    let v1: int64 = 0  # Sum.
+    let v2: int64 = 0  # Entry.
+    while less(v2, p2):
+        v1 = add(v1, add(list_get(p1, v2), 8))
+        v2 = add(v2, 1)
+    return v1
+
+fn f154  # Share the room left over among the growing entries, the last one taking the rest; when there is too little room, narrow the largest entries first.
+    in  p1: type4  # Sizes, changed.
+    in  p2: type4  # Not 0 where growing.
+    in  p3: int64  # Room, the gaps of 8 pixels included.
+    out int64  # 0.
+    let v1: int64 = list_length(p1)  # Entries.
+    let v2: int64 = subtract(add(p3, 8), f153(p1, v1))  # Left over.
+    let v3: int64 = 0  # Growing entries.
+    let v4: int64 = 0  # Entry.
+    if less(v2, 0):
+        let v5: int64 = p3  # Largest size allowed.
+        while and(greater(f153(p1, v1), add(p3, 8)), greater(v5, 8)):
+            v5 = subtract(v5, 4)
+            v4 = 0
+            while less(v4, v1):
+                if greater(list_get(p1, v4), v5):
+                    list_set(p1, v4, v5)
+                v4 = add(v4, 1)
+        return 0
+    while less(v4, v1):
+        if not_equal(list_get(p2, v4), 0):
+            v3 = add(v3, 1)
+        v4 = add(v4, 1)
+    if or(less_equal(v2, 0), equal(v3, 0)):
+        return 0
+    let v6: int64 = divide(v2, v3)  # Each.
+    let v7: int64 = 0  # This one.
+    v4 = 0
+    while less(v4, v1):
+        if not_equal(list_get(p2, v4), 0):
+            v3 = subtract(v3, 1)
+            v7 = v6
+            if equal(v3, 0):
+                v7 = v2
+            v2 = subtract(v2, v7)
+            list_set(p1, v4, add(list_get(p1, v4), v7))
+        v4 = add(v4, 1)
+    return 0
+
+fn f155  # Columns of a container: a column has one, a row one per widget.
+    in  p1: type9  # User interface.
+    in  p2: int64  # Container.
+    in  p3: int64  # Widgets in it.
+    out int64  # Columns, at least 1.
+    let v1: int64 = f9(p1, p2)  # Kind.
+    if equal(v1, 3):
+        return f14(p1, p2)
+    if and(equal(v1, 2), greater(p3, 0)):
+        return p3
+    return 1
+
+fn f156  # Compute the natural size and growth of one widget; its own widgets are already measured.
+    in  p1: type9  # User interface.
+    in  p2: int64  # Widget.
+    out int64  # 0.
+    let v1: int64 = f9(p1, p2)  # Kind.
+    let v2: int64 = 0  # Width.
+    let v3: int64 = 0  # Height.
+    let v4: int64 = 0  # Growth bits.
+    let v5: int64 = i7212_23(16)  # Line.
+    let v6: int64 = i7212_22(f13(p1, p2), 16)  # Caption width.
+    let v7: int64 = 0  # Entry.
+    let v8: int64 = 0  # A size.
+    if not_equal(aggregate_get(f3(p1, p2), .stretch), 0):
+        v4 = 3
+    if equal(v1, 4):
+        v2 = v6
+        v3 = v5
+    if equal(v1, 5):
+        v2 = add(v6, 32)
+        v3 = add(v5, 12)
+        if greater(f174(aggregate_get(f3(p1, p2), .icon)), 0):
+            if greater(v6, 0):
+                v2 = add(v2, 24)
+            else:
+                v2 = v3
+    if equal(v1, 6):
+        v2 = 220
+        v3 = add(v5, 12)
+        v4 = bit_and(v4, 1)
+    if equal(v1, 11):
+        v2 = 280
+        v3 = add(multiply(6, v5), 12)
+    if equal(v1, 7):
+        v2 = add(add(v5, 8), v6)
+        v3 = v5
+    if or(equal(v1, 8), equal(v1, 14)):
+        v2 = 160
+        while less(v7, f24(p1, p2)):
+            v8 = add(i7212_22(f25(p1, p2, v7), 16), 24)
+            if greater(v8, v2):
+                v2 = v8
+            v7 = add(v7, 1)
+        if greater(v7, 6):
+            v7 = 6
+        if less(v7, 1):
+            v7 = 1
+        if equal(v1, 14):
+            v7 = 8
+        v3 = add(multiply(v7, add(v5, 4)), 8)
+    if equal(v1, 9):
+        v2 = add(add(v5, 8), v6)
+        v3 = v5
+    if equal(v1, 10):
+        v2 = 120
+        v4 = bit_and(v4, 1)
+        while less(v7, f24(p1, p2)):
+            v8 = add(i7212_22(f25(p1, p2, v7), 16), 44)
+            if greater(v8, v2):
+                v2 = v8
+            v7 = add(v7, 1)
+        v3 = add(v5, 12)
+    if equal(v1, 12):
+        v2 = add(v6, 20)
+        v3 = add(v5, 8)
+        v4 = 0
+    if equal(v1, 15):
+        v2 = 320
+        v3 = 200
+    if or(equal(v1, 16), equal(v1, 17)):
+        v2 = 200
+        v3 = add(v5, 6)
+        v4 = bit_and(v4, 1)
+    if equal(v1, 19):
+        v2 = 96
+        v3 = add(v5, 12)
+        v4 = bit_and(v4, 1)
+    if equal(v1, 20):
+        if not_equal(f73(p1, p2), 0):
+            v2 = 6
+            v4 = 2
+        else:
+            v3 = 6
+            v4 = 1
+    if equal(v1, 18):
+        v2 = 0
+        while less(v7, f24(p1, p2)):
+            v2 = add(v2, f134(p1, p2, v7))
+            v7 = add(v7, 1)
+        v3 = add(v5, 14)
+        v4 = 0
+    if equal(v1, 13):
+        v2 = 12
+        while and(less(v7, f53(p1, p2)), less(v2, 520)):
+            v2 = add(v2, f55(p1, p2, v7))
+            v7 = add(v7, 1)
+        if greater(v2, 520):
+            v2 = 520
+        if less(v2, 160):
+            v2 = 160
+        v8 = f24(p1, p2)
+        if greater(v8, 8):
+            v8 = 8
+        if less(v8, 1):
+            v8 = 1
+        v3 = add(add(multiply(v8, add(v5, 4)), 8), f56(p1, p2))
+    if f31(p1, p2):
+        let v9: type4 = f151(p1, p2)  # Widgets.
+        let v10: int64 = list_length(v9)  # How many.
+        let v11: int64 = f155(p1, p2, v10)  # Columns.
+        let v12: type4 = f152(p1, v9, v11, 0, 0)  # Column widths.
+        let v13: type4 = f152(p1, v9, v11, 1, 0)  # Row heights.
+        if greater(v10, 0):
+            v2 = subtract(f153(v12, list_length(v12)), 8)
+            v3 = subtract(f153(v13, list_length(v13)), 8)
+        v7 = 0
+        while less(v7, v10):
+            v4 = bit_or(v4, f20(p1, list_get(v9, v7)))
+            v7 = add(v7, 1)
+        list_release(v9)
+        list_release(v12)
+        list_release(v13)
+    if equal(v1, 21):
+        v2 = add(v2, 16)
+        v8 = add(v6, 32)
+        if greater(v8, v2):
+            v2 = v8
+        v3 = add(v3, add(v5, 22))
+    if equal(v1, 22):
+        v8 = add(v3, 6)
+        let v14: int64 = f27(p1, p2, v8)  # Height of the content.
+        v2 = add(v2, 18)
+        v3 = v8
+        if greater(v3, 160):
+            v3 = 160
+        v4 = 3
+    if and(equal(v1, 23), greater(f14(p1, p2), 0)):
+        v2 = i7212_17(f14(p1, p2))
+        v3 = i7212_18(f14(p1, p2))
+        if greater(v2, 320):
+            v3 = divide(multiply(v3, 320), v2)
+            v2 = 320
+        if greater(v3, 320):
+            v2 = divide(multiply(v2, 320), v3)
+            v3 = 320
+    if and(greater(p2, 0), less(add(p2, 1), f5(p1))):
+        let v15: int64 = add(p2, 1)  # A divider after a first pane.
+        if equal(f9(p1, v15), 20):
+            v8 = f14(p1, v15)
+            if not_equal(f73(p1, v15), 0):
+                if greater(v8, v2):
+                    v2 = v8
+                v4 = 2
+            else:
+                if greater(v8, v3):
+                    v3 = v8
+                v4 = 1
+    let v16: int64 = f30(p1, p2, v4)  # Stored.
+    return f29(p1, p2, 0, 0, v2, v3)
+
+fn f157  # Place the widgets of one container inside its rectangle.
+    in  p1: type9  # User interface.
+    in  p2: int64  # Container.
+    out int64  # 0.
+    let v1: type4 = f151(p1, p2)  # Widgets.
+    let v2: int64 = list_length(v1)  # How many.
+    let v3: int64 = f155(p1, p2, v2)  # Columns.
+    let v4: type4 = f152(p1, v1, v3, 0, 0)  # Column widths.
+    let v5: type4 = f152(p1, v1, v3, 0, 1)  # Growing columns.
+    let v6: type4 = f152(p1, v1, v3, 1, 0)  # Row heights.
+    let v7: type4 = f152(p1, v1, v3, 1, 1)  # Growing rows.
+    let v8: int64 = 0  # Margin.
+    if equal(p2, 0):
+        v8 = 12
+    let v9: int64 = 0  # Room for a dialog title.
+    if equal(f10(p1, p2), -2):
+        v8 = 12
+        v9 = 32
+    if equal(f9(p1, p2), 21):
+        v8 = 8
+        v9 = add(i7212_23(16), 6)
+    let v10: int64 = 0  # Lines scrolled.
+    let v11: int64 = 0  # Height of scrolled content, 0 otherwise.
+    let v12: int64 = 0  # Room for a scroll bar.
+    if equal(f9(p1, p2), 22):
+        v8 = 3
+        v12 = 12
+        v11 = f14(p1, p2)
+        v10 = f15(p1, p2)
+        let v13: int64 = subtract(v11, f19(p1, p2))  # Last position.
+        if greater(v10, v13):
+            v10 = v13
+        if less(v10, 0):
+            v10 = 0
+        let v14: int64 = f28(p1, p2, v10)  # Within the content.
+    let v15: int64 = add(f16(p1, p2), v8)  # Inner left.
+    let v16: int64 = subtract(add(add(f17(p1, p2), v8), v9), v10)  # Inner top.
+    let v17: int64 = subtract(subtract(f18(p1, p2), multiply(v8, 2)), v12)  # Inner width.
+    let v18: int64 = subtract(subtract(f19(p1, p2), multiply(v8, 2)), v9)  # Inner height.
+    if greater(subtract(v11, multiply(v8, 2)), v18):
+        v18 = subtract(v11, multiply(v8, 2))
+    if and(or(less_equal(f9(p1, p2), 1), greater_equal(f9(p1, p2), 21)), greater(v2, 0)):
+        list_set(v4, 0, v17)
+    let v19: int64 = f154(v4, v5, v17)  # Widths.
+    v19 = f154(v6, v7, v18)
+    let v20: int64 = 0  # Cell.
+    let v21: int64 = 0  # Widget.
+    let v22: int64 = 0  # Column.
+    let v23: int64 = 0  # Row.
+    let v24: int64 = 0  # Cell height.
+    let v25: int64 = 0  # Widget height.
+    while less(v20, v2):
+        v21 = list_get(v1, v20)
+        v22 = remainder(v20, v3)
+        v23 = divide(v20, v3)
+        v24 = list_get(v6, v23)
+        v25 = f19(p1, v21)
+        if not_equal(bit_and(f20(p1, v21), 2), 0):
+            v25 = v24
+        if greater(v25, v24):
+            v25 = v24
+        v19 = f29(p1, v21, add(v15, f153(v4, v22)), add(add(v16, f153(v6, v23)), divide(subtract(v24, v25), 2)), list_get(v4, v22), v25)
+        v20 = add(v20, 1)
+    list_release(v1)
+    list_release(v4)
+    list_release(v5)
+    list_release(v6)
+    list_release(v7)
+    return 0
+
+fn f158  # Put a dialog in the middle of the window, at least 320 pixels wide when the window allows.
+    in  p1: type9  # User interface.
+    in  p2: int64  # Dialog.
+    out int64  # 0.
+    let v1: int64 = i7212_12(f8(p1))  # Window width.
+    let v2: int64 = i7212_13(f8(p1))  # Window height.
+    let v3: int64 = add(f18(p1, p2), 24)  # Width.
+    let v4: int64 = add(f19(p1, p2), 56)  # Height with margins and title.
+    if less(v3, 320):
+        v3 = 320
+    if greater(v3, subtract(v1, 24)):
+        v3 = subtract(v1, 24)
+    if greater(v4, subtract(v2, 24)):
+        v4 = subtract(v2, 24)
+    return f29(p1, p2, divide(subtract(v1, v3), 2), divide(subtract(v2, v4), 2), v3, v4)
+
+fn f159  # Measure every widget from the last to the first, then place from the window inwards.
+    in  p1: type9  # User interface.
+    out int64  # 0.
+    let v1: int64 = f5(p1)  # Widget.
+    let v2: int64 = 0  # Done.
+    while greater(v1, 0):
+        v1 = subtract(v1, 1)
+        v2 = f156(p1, v1)
+    v2 = f29(p1, 0, 0, 0, i7212_12(f8(p1)), i7212_13(f8(p1)))
+    while less(v1, f5(p1)):
+        if equal(f10(p1, v1), -2):
+            v2 = f158(p1, v1)
+        if and(f31(p1, v1), f160(p1, v1)):
+            v2 = f157(p1, v1)
+        v1 = add(v1, 1)
+    return 0
+
+fn f160  # Tell whether a widget and all its containers are visible.
+    in  p1: type9  # User interface.
+    in  p2: int64  # Widget.
+    out int64  # 0 or 1.
+    let v1: int64 = p2  # Container.
+    while greater(v1, 0):
+        if equal(f21(p1, v1), 0):
+            return 0
+        v1 = f10(p1, v1)
+    return 1
+
+fn f161  # A color of the look: 0 window, 1 control, 2 border, 3 text, 4 faint text, 5 accent, 6 text on accent, 7 pointed at, 8 pressed.
+    in  p1: type9  # User interface.
+    in  p2: int64  # Role.
+    out int64  # 0xRRGGBB.
+    let v1: int64 = f6(p1, add(add(14, multiply(p2, 2)), f6(p1, 5)))  # Replacement.
+    if greater_equal(v1, 0):
+        return v1
+    if equal(p2, 5):
+        return 2450411
+    if equal(p2, 6):
+        return 16777215
+    if equal(f6(p1, 5), 0):
+        if equal(p2, 0):
+            return 16119544
+        if equal(p2, 1):
+            return 16777215
+        if equal(p2, 2):
+            return 13225686
+        if equal(p2, 3):
+            return 2040616
+        if equal(p2, 4):
+            return 9081500
+        if equal(p2, 7):
+            return 15659767
+        return 14542062
+    if equal(p2, 0):
+        return 1974050
+    if equal(p2, 1):
+        return 2829616
+    if equal(p2, 2):
+        return 4475214
+    if equal(p2, 3):
+        return 15132650
+    if equal(p2, 4):
+        return 8422799
+    if equal(p2, 7):
+        return 3487806
+    return 4211787
+
+fn f162  # Draw the rounded box of a control, with a ring when it has the focus.
+    in  p1: type9  # User interface.
+    in  p2: int64  # Widget.
+    in  p3: int64  # Color role inside.
+    out int64  # 0.
+    let v1: int64 = f8(p1)  # Window.
+    let v2: int64 = f16(p1, p2)  # Left.
+    let v3: int64 = f17(p1, p2)  # Top.
+    let v4: int64 = f18(p1, p2)  # Width.
+    let v5: int64 = f19(p1, p2)  # Height.
+    let v6: int64 = f161(p1, 2)  # Border color.
+    let v7: int64 = 0  # Drawn.
+    if equal(f6(p1, 0), p2):
+        v6 = f161(p1, 5)
+        v7 = i7212_24(v1, subtract(v2, 2), subtract(v3, 2), add(v4, 4), add(v5, 4), 8, v6)
+    v7 = i7212_24(v1, v2, v3, v4, v5, 6, v6)
+    return i7212_24(v1, add(v2, 1), add(v3, 1), subtract(v4, 2), subtract(v5, 2), 5, f161(p1, p3))
+
+fn f163  # Rows that fit in a list box.
+    in  p1: type9  # User interface.
+    in  p2: int64  # List box.
+    out int64  # At least 1.
+    let v1: int64 = divide(subtract(subtract(f19(p1, p2), 8), f56(p1, p2)), add(i7212_23(16), 4))  # Rows.
+    if less(v1, 1):
+        return 1
+    return v1
+
+fn f164  # Scroll a list box so that its selected row shows.
+    in  p1: type9  # User interface.
+    in  p2: int64  # List box.
+    out int64  # 0.
+    let v1: int64 = f14(p1, p2)  # Selected.
+    let v2: int64 = f15(p1, p2)  # First row.
+    let v3: int64 = f163(p1, p2)  # Rows.
+    if less(v1, 0):
+        return 0
+    if less(v1, v2):
+        v2 = v1
+    if greater_equal(v1, add(v2, v3)):
+        v2 = add(subtract(v1, v3), 1)
+    return f28(p1, p2, v2)
+
+fn f165  # Open or close a node of a tree.
+    in  p1: type9  # User interface.
+    in  p2: int64  # Tree.
+    in  p3: int64  # Node.
+    in  p4: int64  # Not 0 to open.
+    out int64  # 0.
+    require and(greater_equal(p3, 0), less(p3, f106(p1, p2))) else bounds
+    let v1: int64 = f116(p1, p2)  # Selected node.
+    let v2: int64 = f113(p1, p2, p3, not_equal(p4, 0))  # Stored.
+    v2 = f117(p1, p2, v1)
+    return f188(p1, p2, f15(p1, p2))
+
+fn f166  # Select a node of a tree (-1 none), opening the nodes above it. The action is not run.
+    in  p1: type9  # User interface.
+    in  p2: int64  # Tree.
+    in  p3: int64  # Node.
+    out int64  # 0.
+    require and(greater_equal(p3, -1), less(p3, f106(p1, p2))) else bounds
+    let v1: int64 = -1  # Ancestor.
+    if greater_equal(p3, 0):
+        v1 = f111(p1, p2, p3)
+    let v2: int64 = 0  # Done.
+    while greater_equal(v1, 0):
+        v2 = f113(p1, p2, v1, 1)
+        v1 = f111(p1, p2, v1)
+    v2 = f117(p1, p2, p3)
+    return f164(p1, p2)
+
+fn f167  # Open a closed node, or close an open one.
+    in  p1: type9  # User interface.
+    in  p2: int64  # Tree.
+    in  p3: int64  # Node.
+    out int64  # 0.
+    return f165(p1, p2, p3, equal(f112(p1, p2, p3), 0))
+
+fn f168  # Open or close the node whose arrow was clicked.
+    in  p1: type9  # User interface.
+    in  p2: int64  # Tree.
+    in  p3: int64  # Shown row.
+    in  p4: int64  # Pointer column.
+    out int64  # 1 when the arrow was hit.
+    let v1: int64 = f114(p1, p2, p3)  # Node.
+    let v2: int64 = add(add(f16(p1, p2), 10), multiply(16, f108(p1, p2, v1)))  # Left of the arrow.
+    if and(and(greater_equal(p4, subtract(v2, 4)), less(p4, add(v2, 12))), f110(p1, p2, v1)):
+        let v3: int64 = f167(p1, p2, v1)  # Flipped.
+        return 1
+    return 0
+
+fn f169  # Draw a tree: shown rows indented by depth, with arrows, and the scroll bar.
+    in  p1: type9  # User interface.
+    in  p2: int64  # Tree.
+    in  p3: int64  # Text color.
+    out int64  # 0.
+    let v1: int64 = f8(p1)  # Window.
+    let v2: int64 = f16(p1, p2)  # Left.
+    let v3: int64 = f17(p1, p2)  # Top.
+    let v4: int64 = f18(p1, p2)  # Width.
+    let v5: int64 = f19(p1, p2)  # Height.
+    let v6: int64 = f162(p1, p2, 1)  # Drawn.
+    v6 = i7212_25(v1, add(v2, 1), add(v3, 4), subtract(v4, 2), subtract(v5, 8))
+    let v7: int64 = add(i7212_23(16), 4)  # Row height.
+    let v8: int64 = f14(p1, p2)  # Selected row.
+    let v9: int64 = f15(p1, p2)  # Row.
+    let v10: int64 = f24(p1, p2)  # Rows.
+    let v11: int64 = add(v3, 4)  # Top of the row.
+    let v12: int64 = 0  # Node.
+    let v13: int64 = 0  # Left of the arrow.
+    let v14: int64 = 0  # Middle of the row.
+    let v15: int64 = 0  # Row color.
+    while and(less(v9, v10), less(v11, subtract(add(v3, v5), 4))):
+        v12 = f114(p1, p2, v9)
+        v13 = add(add(v2, 10), multiply(16, f108(p1, p2, v12)))
+        v14 = add(v11, divide(v7, 2))
+        v15 = p3
+        if equal(v9, v8):
+            v6 = i7212_6(v1, add(v2, 4), v11, subtract(v4, 12), v7, f161(p1, 5))
+            v15 = f161(p1, 6)
+        if f110(p1, p2, v12):
+            if f112(p1, p2, v12):
+                v6 = i7212_8(v1, v13, subtract(v14, 2), add(v13, 4), add(v14, 2), v15)
+                v6 = i7212_8(v1, add(v13, 4), add(v14, 2), add(v13, 8), subtract(v14, 2), v15)
+            else:
+                v6 = i7212_8(v1, add(v13, 2), subtract(v14, 4), add(v13, 6), v14, v15)
+                v6 = i7212_8(v1, add(v13, 6), v14, add(v13, 2), add(v14, 4), v15)
+        v6 = i7212_10(v1, add(v13, 14), add(v11, 2), f25(p1, p2, v9), v15, 16)
+        v11 = add(v11, v7)
+        v9 = add(v9, 1)
+    v6 = i7212_25(v1, 0, 0, -1, 0)
+    return f190(p1, subtract(add(v2, v4), 7), add(v3, 4), subtract(v5, 8), f15(p1, p2), v10, f163(p1, p2))
+
+fn f170  # Handle Left, Right and Space on a tree.
+    in  p1: type9  # User interface.
+    in  p2: int64  # Tree.
+    in  p3: text  # Left, Right or Space.
+    out int64  # 0.
+    let v1: int64 = f116(p1, p2)  # Selected node.
+    if less(v1, 0):
+        return 0
+    let v2: int64 = f110(p1, p2, v1)  # Has children.
+    let v3: int64 = f112(p1, p2, v1)  # Is open.
+    if f173(p3, "Right"):
+        if equal(v2, 0):
+            return 0
+        if equal(v3, 0):
+            return f167(p1, p2, v1)
+        return f251(p1, p2, add(f14(p1, p2), 1))
+    if f173(p3, "Left"):
+        if and(v2, v3):
+            return f167(p1, p2, v1)
+        let v4: int64 = f111(p1, p2, v1)  # Above.
+        if less(v4, 0):
+            return 0
+        return f251(p1, p2, f115(p1, p2, v4))
+    if v2:
+        return f167(p1, p2, v1)
+    return 0
+
+fn f171  # Rows the open popup of a drop-down list shows: at most 8, fewer when the window has no room.
+    in  p1: type9  # User interface.
+    in  p2: int64  # Drop-down list.
+    out int64  # At least 1.
+    let v1: int64 = f24(p1, p2)  # Rows wanted.
+    let v2: int64 = f17(p1, p2)  # Top of the box.
+    let v3: int64 = subtract(subtract(i7212_13(f8(p1)), add(v2, f19(p1, p2))), 10)  # Room below.
+    let v4: int64 = 8  # Rows at most.
+    if equal(f9(p1, p2), 12):
+        v4 = 16
+    if greater(v1, v4):
+        v1 = v4
+    if and(less(v3, multiply(v1, 24)), less(v3, subtract(v2, 10))):
+        v3 = subtract(v2, 10)
+    if greater(v1, divide(v3, 24)):
+        v1 = divide(v3, 24)
+    if less(v1, 1):
+        return 1
+    return v1
+
+fn f172  # Top of the popup: under the box, or above it when it does not fit under.
+    in  p1: type9  # User interface.
+    in  p2: int64  # Drop-down list.
+    out int64  # Pixels.
+    let v1: int64 = add(multiply(f171(p1, p2), 24), 8)  # Popup height.
+    let v2: int64 = f17(p1, p2)  # Top of the box.
+    let v3: int64 = add(add(v2, f19(p1, p2)), 2)  # Top when under.
+    if and(greater(add(v3, v1), i7212_13(f8(p1))), greater_equal(v2, add(v1, 2))):
+        return subtract(subtract(v2, v1), 2)
+    return v3
+
+fn f173  # Compare a key name.
+    in  p1: text  # Key.
+    in  p2: text  # Name.
+    out int64  # 1 when equal.
+    return s3_8(s3_10(p1), s3_10(p2))
+
+fn f174  # Bytes of a text.
+    in  p1: text  # Text.
+    out int64  # Count.
+    return s3_3(s3_10(p1))
+
+fn f175  # Where the shortcut hint of a menu row starts: the first tab.
+    in  p1: text  # Row.
+    out int64  # Byte position of the tab, or the size.
+    let v1: int64 = 0  # Byte.
+    let v2: int64 = f174(p1)  # Size.
+    while less(v1, v2):
+        if equal(s3_4(s3_10(p1), v1), 9):
+            return v1
+        v1 = add(v1, 1)
+    return v2
+
+fn f176  # Tell whether a menu row is a line between groups, written as a single dash.
+    in  p1: text  # Row.
+    out int64  # 0 or 1.
+    return and(equal(f174(p1), 1), equal(f175(p1), 1))
+
+fn f177  # Width of the open rows: the box of a drop-down list, the longest row of a menu.
+    in  p1: type9  # User interface.
+    in  p2: int64  # Menu or drop-down list.
+    out int64  # Pixels.
+    let v1: int64 = f18(p1, p2)  # Width.
+    if not_equal(f9(p1, p2), 12):
+        return v1
+    if less(v1, 160):
+        v1 = 160
+    let v2: int64 = 0  # Row.
+    let v3: int64 = 0  # Row width.
+    while less(v2, f24(p1, p2)):
+        v3 = add(i7212_22(f25(p1, p2, v2), 16), 48)
+        if greater(v3, v1):
+            v1 = v3
+        v2 = add(v2, 1)
+    return v1
+
+fn f178  # Left of the open rows: under the box, moved in from the right edge of the window.
+    in  p1: type9  # User interface.
+    in  p2: int64  # Menu or drop-down list.
+    out int64  # Pixels.
+    let v1: int64 = f16(p1, p2)  # Left.
+    let v2: int64 = subtract(i7212_12(f8(p1)), f177(p1, p2))  # Last left that fits.
+    if greater(v1, v2):
+        v1 = v2
+    if less(v1, 0):
+        return 0
+    return v1
+
+fn f179  # Replace the bytes of a text between two character starts.
+    in  p1: text  # Text.
+    in  p2: int64  # First replaced byte.
+    in  p3: int64  # End of the replaced bytes.
+    in  p4: text  # Put in.
+    out text  # New text.
+    return s3_11(s3_6(s3_6(s3_5(s3_10(p1), 0, p2), s3_10(p4)), s3_5(s3_10(p1), p3, subtract(f174(p1), p3))))
+
+fn f180  # The start of the previous or next UTF-8 character.
+    in  p1: text  # Text.
+    in  p2: int64  # Character start.
+    in  p3: int64  # -1 or 1.
+    out int64  # Byte position within the text.
+    let v1: int64 = add(p2, p3)  # Position.
+    if less(v1, 0):
+        return 0
+    if greater_equal(v1, f174(p1)):
+        return f174(p1)
+    while and(and(greater(v1, 0), less(v1, f174(p1))), equal(bit_and(s3_4(s3_10(p1), v1), 192), 128)):
+        v1 = add(v1, p3)
+    return v1
+
+fn f181  # Width of the start of a text.
+    in  p1: text  # Text.
+    in  p2: int64  # Bytes.
+    out int64  # Pixels.
+    return i7212_29(p1, 0, p2, 16)
+
+fn f182  # Wrap a text area: the byte position where each shown line starts.
+    in  p1: type9  # User interface.
+    in  p2: int64  # Text area.
+    out type4  # A new list, at least [0]; release it.
+    let v1: text = f13(p1, p2)  # Content.
+    let v2: int64 = f174(v1)  # Bytes.
+    let v3: int64 = subtract(f18(p1, p2), 24)  # Room.
+    if less(v3, 20):
+        v3 = 20
+    let v4: type4 = list_new(type4)  # Starts.
+    list_push(v4, 0)
+    let v5: int64 = 0  # Line start.
+    while less(v5, v2):
+        v5 = i7212_28(v1, v5, v3, 16)
+        if or(less(v5, v2), equal(s3_4(s3_10(v1), subtract(v2, 1)), 10)):
+            list_push(v4, v5)
+    return v4
+
+fn f183  # The shown line holding a byte position.
+    in  p1: type4  # Line starts.
+    in  p2: int64  # Byte position.
+    out int64  # Line number.
+    let v1: int64 = subtract(list_length(p1), 1)  # Line.
+    while and(greater(v1, 0), greater(list_get(p1, v1), p2)):
+        v1 = subtract(v1, 1)
+    return v1
+
+fn f184  # The last cursor position of a shown line.
+    in  p1: text  # Content.
+    in  p2: type4  # Line starts.
+    in  p3: int64  # Line.
+    out int64  # Byte position.
+    if less(p3, subtract(list_length(p2), 1)):
+        return f180(p1, list_get(p2, add(p3, 1)), -1)
+    return f174(p1)
+
+fn f185  # Lines that fit in a text area.
+    in  p1: type9  # User interface.
+    in  p2: int64  # Text area.
+    out int64  # At least 1.
+    let v1: int64 = divide(subtract(f19(p1, p2), 12), i7212_23(16))  # Lines.
+    if less(v1, 1):
+        return 1
+    return v1
+
+fn f186  # Rows of a list box or shown lines of a text area.
+    in  p1: type9  # User interface.
+    in  p2: int64  # Widget.
+    out int64  # Number.
+    if equal(f9(p1, p2), 22):
+        return f14(p1, p2)
+    if equal(f9(p1, p2), 11):
+        let v1: type4 = f182(p1, p2)  # Lines.
+        let v2: int64 = list_length(v1)  # How many.
+        list_release(v1)
+        return v2
+    return f24(p1, p2)
+
+fn f187  # Rows or lines that fit.
+    in  p1: type9  # User interface.
+    in  p2: int64  # Widget.
+    out int64  # At least 1.
+    if equal(f9(p1, p2), 22):
+        return f19(p1, p2)
+    if equal(f9(p1, p2), 11):
+        return f185(p1, p2)
+    return f163(p1, p2)
+
+fn f188  # Scroll to a first row or line, within the content.
+    in  p1: type9  # User interface.
+    in  p2: int64  # Widget.
+    in  p3: int64  # Wanted first.
+    out int64  # 0.
+    let v1: int64 = subtract(f186(p1, p2), f187(p1, p2))  # Last first.
+    let v2: int64 = p3  # First.
+    if greater(v2, v1):
+        v2 = v1
+    if less(v2, 0):
+        v2 = 0
+    return f28(p1, p2, v2)
+
+fn f189  # Scroll a text area so that its cursor shows.
+    in  p1: type9  # User interface.
+    in  p2: int64  # Text area.
+    out int64  # 0.
+    if less(f18(p1, p2), 1):
+        return 0
+    let v1: type4 = f182(p1, p2)  # Lines.
+    let v2: int64 = f183(v1, f14(p1, p2))  # Cursor line.
+    list_release(v1)
+    let v3: int64 = f15(p1, p2)  # First line.
+    let v4: int64 = f185(p1, p2)  # Lines.
+    if less(v2, v3):
+        v3 = v2
+    if greater_equal(v2, add(v3, v4)):
+        v3 = add(subtract(v2, v4), 1)
+    return f188(p1, p2, v3)
+
+fn f190  # Draw the thumb of a scroll bar when not everything fits.
+    in  p1: type9  # User interface.
+    in  p2: int64  # Left of the thumb.
+    in  p3: int64  # Top of the track.
+    in  p4: int64  # Track height.
+    in  p5: int64  # First shown.
+    in  p6: int64  # Rows.
+    in  p7: int64  # Rows shown.
+    out int64  # 0.
+    if less_equal(p6, p7):
+        return 0
+    let v1: int64 = divide(multiply(p4, p7), p6)  # Thumb height.
+    if less(v1, 12):
+        v1 = 12
+    return i7212_24(f8(p1), p2, add(p3, divide(multiply(subtract(p4, v1), p5), subtract(p6, p7))), 4, v1, 2, f161(p1, 4))
+
+fn f191  # Scroll so that the thumb of the scroll bar sits at the pointer.
+    in  p1: type9  # User interface.
+    in  p2: int64  # Widget.
+    in  p3: int64  # Pointer line.
+    out int64  # 0.
+    let v1: int64 = f186(p1, p2)  # Rows.
+    let v2: int64 = f187(p1, p2)  # Rows shown.
+    if less_equal(v1, v2):
+        return 0
+    let v3: int64 = f56(p1, p2)  # Titles above the track.
+    let v4: int64 = subtract(subtract(f19(p1, p2), 8), v3)  # Track.
+    let v5: int64 = divide(multiply(v4, v2), v1)  # Thumb.
+    if less(v5, 12):
+        v5 = 12
+    let v6: int64 = subtract(v4, v5)  # Travel.
+    if less(v6, 1):
+        return 0
+    let v7: int64 = subtract(subtract(p3, add(f17(p1, p2), add(4, v3))), divide(v5, 2))  # Wanted top.
+    if less(v7, 0):
+        v7 = 0
+    return f188(p1, p2, divide(add(multiply(v7, subtract(v1, v2)), divide(v6, 2)), v6))
+
+fn f192  # Draw one row of an open menu: a line for a separator, else the label with its shortcut hint at the right.
+    in  p1: type9  # User interface.
+    in  p2: int64  # Menu.
+    in  p3: int64  # Row.
+    in  p4: int64  # Left of the popup.
+    in  p5: int64  # Top of the row.
+    in  p6: int64  # Width of the popup.
+    in  p7: int64  # Text color.
+    out int64  # 0.
+    let v1: text = f25(p1, p2, p3)  # Row.
+    let v2: int64 = f8(p1)  # Window.
+    if f176(v1):
+        return i7212_6(v2, add(p4, 10), add(p5, 12), subtract(p6, 20), 1, f161(p1, 2))
+    let v3: int64 = f175(v1)  # End of the label.
+    let v4: int64 = i7212_31(v2, add(p4, 10), add(p5, 2), v1, 0, v3, p7, 16)  # Label.
+    let v5: int64 = f174(v1)  # Size.
+    if greater_equal(v3, v5):
+        return 0
+    let v6: int64 = add(v3, 1)  # Start of the hint.
+    let v7: int64 = p7  # Hint color.
+    if not_equal(p3, f6(p1, 7)):
+        v7 = f161(p1, 4)
+    return i7212_31(v2, subtract(subtract(add(p4, p6), 12), i7212_29(v1, v6, v5, 16)), add(p5, 2), v1, v6, v5, v7, 16)
+
+fn f193  # Draw the open drop-down list over the other widgets.
+    in  p1: type9  # User interface.
+    out int64  # 0.
+    let v1: int64 = f6(p1, 6)  # Open list.
+    if less(v1, 0):
+        return 0
+    let v2: int64 = f8(p1)  # Window.
+    let v3: int64 = f178(p1, v1)  # Left.
+    let v4: int64 = f177(p1, v1)  # Width.
+    let v5: int64 = equal(f9(p1, v1), 12)  # A menu.
+    let v6: int64 = f171(p1, v1)  # Rows shown.
+    let v7: int64 = f172(p1, v1)  # Top.
+    let v8: int64 = add(multiply(v6, 24), 8)  # Height.
+    let v9: int64 = i7212_24(v2, v3, v7, v4, v8, 6, f161(p1, 2))  # Drawn.
+    v9 = i7212_24(v2, add(v3, 1), add(v7, 1), subtract(v4, 2), subtract(v8, 2), 5, f161(p1, 1))
+    v9 = i7212_25(v2, add(v3, 4), add(v7, 4), subtract(v4, 8), multiply(v6, 24))
+    let v10: int64 = 0  # Row shown.
+    let v11: int64 = 0  # Row.
+    let v12: int64 = 0  # Row top.
+    let v13: int64 = 0  # Row color.
+    while less(v10, v6):
+        v11 = add(f15(p1, v1), v10)
+        v12 = add(add(v7, 4), multiply(v10, 24))
+        v13 = f161(p1, 3)
+        if equal(v11, f6(p1, 7)):
+            v9 = i7212_6(v2, add(v3, 4), v12, subtract(v4, 8), 24, f161(p1, 5))
+            v13 = f161(p1, 6)
+        if v5:
+            v9 = f192(p1, v1, v11, v3, v12, v4, v13)
+        else:
+            v9 = i7212_10(v2, add(v3, 10), add(v12, 2), f25(p1, v1, v11), v13, 16)
+        v10 = add(v10, 1)
+    v9 = i7212_25(v2, 0, 0, -1, 0)
+    return f190(p1, subtract(add(v3, v4), 7), add(v7, 4), subtract(v8, 8), f15(p1, v1), f24(p1, v1), v6)
+
+fn f194  # Draw a text area: its shown lines, selection, cursor and scroll bar.
+    in  p1: type9  # User interface.
+    in  p2: int64  # Text area.
+    in  p3: int64  # Text color.
+    out int64  # 0.
+    let v1: int64 = f8(p1)  # Window.
+    let v2: int64 = f16(p1, p2)  # Left.
+    let v3: int64 = f17(p1, p2)  # Top.
+    let v4: int64 = f18(p1, p2)  # Width.
+    let v5: int64 = f19(p1, p2)  # Height.
+    let v6: int64 = i7212_23(16)  # Line.
+    let v7: text = f13(p1, p2)  # Content.
+    let v8: int64 = f162(p1, p2, 1)  # Drawn.
+    v8 = f188(p1, p2, f15(p1, p2))
+    let v9: type4 = f182(p1, p2)  # Lines.
+    let v10: int64 = list_length(v9)  # How many.
+    let v11: int64 = f15(p1, p2)  # First line.
+    let v12: int64 = equal(f6(p1, 0), p2)  # Has the focus.
+    let v13: int64 = 0  # Selection start.
+    let v14: int64 = 0  # Selection end.
+    let v15: int64 = -1  # Cursor line.
+    if v12:
+        v13 = f228(p1, p2, 0)
+        v14 = f228(p1, p2, 1)
+        v15 = f183(v9, f14(p1, p2))
+    v8 = i7212_25(v1, add(v2, 4), add(v3, 4), subtract(v4, 12), subtract(v5, 8))
+    let v16: int64 = v11  # Line.
+    let v17: int64 = 0  # Its first byte.
+    let v18: int64 = 0  # Start of the next line.
+    let v19: int64 = 0  # Line top.
+    let v20: int64 = 0  # Selected from.
+    let v21: int64 = 0  # Selected to.
+    let v22: int64 = 0  # Left of a highlight.
+    let v23: int64 = 0  # Width of a highlight.
+    while and(less(v16, v10), less(multiply(subtract(v16, v11), v6), v5)):
+        v17 = list_get(v9, v16)
+        v18 = f174(v7)
+        if less(add(v16, 1), v10):
+            v18 = list_get(v9, add(v16, 1))
+        v19 = add(add(v3, 6), multiply(subtract(v16, v11), v6))
+        v20 = v13
+        if less(v20, v17):
+            v20 = v17
+        v21 = v14
+        if greater(v21, v18):
+            v21 = v18
+        if less(v20, v21):
+            v22 = i7212_29(v7, v17, v20, 16)
+            v23 = subtract(i7212_29(v7, v17, v21, 16), v22)
+            if less(v23, 4):
+                v23 = 4
+            v8 = i7212_6(v1, add(add(v2, 8), v22), v19, v23, v6, f161(p1, 8))
+        v8 = i7212_31(v1, add(v2, 8), v19, v7, v17, v18, p3, 16)
+        if equal(v16, v15):
+            v22 = i7212_29(v7, v17, f14(p1, p2), 16)
+            v8 = i7212_6(v1, add(add(v2, 8), v22), v19, 1, v6, p3)
+        v16 = add(v16, 1)
+    list_release(v9)
+    v8 = i7212_25(v1, 0, 0, -1, 0)
+    return f190(p1, subtract(add(v2, v4), 7), add(v3, 4), subtract(v5, 8), v11, v10, f185(p1, p2))
+
+fn f195  # Draw a progress bar or a slider.
+    in  p1: type9  # User interface.
+    in  p2: int64  # Widget.
+    out int64  # 0.
+    let v1: int64 = f8(p1)  # Window.
+    let v2: int64 = f16(p1, p2)  # Left.
+    let v3: int64 = f18(p1, p2)  # Width.
+    let v4: int64 = add(f17(p1, p2), divide(f19(p1, p2), 2))  # Middle line.
+    let v5: int64 = f14(p1, p2)  # Value.
+    let v6: int64 = f161(p1, 5)  # Filled color.
+    if equal(f22(p1, p2), 0):
+        v6 = f161(p1, 4)
+    let v7: int64 = 0  # Drawn.
+    let v8: int64 = 0  # Filled width.
+    if equal(f9(p1, p2), 16):
+        v7 = i7212_24(v1, v2, subtract(v4, 5), v3, 10, 5, f161(p1, 2))
+        v8 = divide(multiply(v3, v5), 100)
+        if greater(v8, 0):
+            v7 = i7212_24(v1, v2, subtract(v4, 5), v8, 10, 5, v6)
+        return 0
+    let v9: int64 = f73(p1, p2)  # Lowest.
+    v8 = divide(multiply(subtract(v3, 16), subtract(v5, v9)), subtract(f74(p1, p2), v9))
+    v7 = i7212_24(v1, v2, subtract(v4, 2), v3, 4, 2, f161(p1, 2))
+    v7 = i7212_6(v1, v2, subtract(v4, 2), add(v8, 8), 4, v6)
+    v8 = add(v2, v8)
+    if equal(f6(p1, 0), p2):
+        v7 = i7212_24(v1, subtract(v8, 3), subtract(v4, 11), 22, 22, 11, f161(p1, 7))
+    v7 = i7212_24(v1, v8, subtract(v4, 8), 16, 16, 8, v6)
+    return i7212_24(v1, add(v8, 4), subtract(v4, 4), 8, 8, 4, f161(p1, 1))
+
+fn f196  # Draw tab titles over a line, the chosen one underlined.
+    in  p1: type9  # User interface.
+    in  p2: int64  # Tabs.
+    in  p3: int64  # Text color.
+    out int64  # 0.
+    let v1: int64 = f8(p1)  # Window.
+    let v2: int64 = f16(p1, p2)  # Left of the title.
+    let v3: int64 = f17(p1, p2)  # Top.
+    let v4: int64 = f19(p1, p2)  # Height.
+    let v5: int64 = i7212_6(v1, v2, add(v3, subtract(v4, 1)), f18(p1, p2), 1, f161(p1, 2))  # Line.
+    let v6: int64 = 0  # Page.
+    let v7: int64 = 0  # Title width.
+    while less(v6, f24(p1, p2)):
+        v7 = f134(p1, p2, v6)
+        if equal(v6, f14(p1, p2)):
+            if equal(f6(p1, 0), p2):
+                v5 = i7212_24(v1, v2, v3, v7, subtract(v4, 4), 6, f161(p1, 7))
+            v5 = i7212_6(v1, v2, add(v3, subtract(v4, 3)), v7, 3, f161(p1, 5))
+        v5 = i7212_10(v1, add(v2, 12), add(v3, 5), f25(p1, p2, v6), p3, 16)
+        v2 = add(v2, v7)
+        v6 = add(v6, 1)
+    return 0
+
+fn f197  # Draw the number of a spin box and its two arrows.
+    in  p1: type9  # User interface.
+    in  p2: int64  # Spin box.
+    in  p3: int64  # Text color.
+    out int64  # 0.
+    let v1: int64 = f8(p1)  # Window.
+    let v2: int64 = f16(p1, p2)  # Left.
+    let v3: int64 = f17(p1, p2)  # Top.
+    let v4: int64 = f19(p1, p2)  # Height.
+    let v5: int64 = subtract(add(v2, f18(p1, p2)), 14)  # Middle of the arrows.
+    let v6: int64 = f162(p1, p2, 1)  # Box.
+    v6 = i7212_10(v1, add(v2, 8), add(v3, 6), f13(p1, p2), p3, 16)
+    let v7: int64 = add(v3, divide(v4, 4))  # Up arrow.
+    let v8: int64 = subtract(add(v3, v4), divide(v4, 4))  # Down arrow.
+    v6 = i7212_8(v1, subtract(v5, 4), add(v7, 2), v5, subtract(v7, 2), p3)
+    v6 = i7212_8(v1, v5, subtract(v7, 2), add(v5, 4), add(v7, 2), p3)
+    v6 = i7212_8(v1, subtract(v5, 4), subtract(v8, 2), v5, add(v8, 2), p3)
+    v6 = i7212_8(v1, v5, add(v8, 2), add(v5, 4), subtract(v8, 2), p3)
+    return 0
+
+fn f198  # Draw a pane divider, highlighted when focused or under the pointer.
+    in  p1: type9  # User interface.
+    in  p2: int64  # Divider.
+    out int64  # 0.
+    let v1: int64 = 2  # Color role.
+    if or(equal(f6(p1, 0), p2), equal(f6(p1, 1), p2)):
+        v1 = 5
+    let v2: int64 = f16(p1, p2)  # Left.
+    let v3: int64 = f17(p1, p2)  # Top.
+    let v4: int64 = f18(p1, p2)  # Width.
+    let v5: int64 = f19(p1, p2)  # Height.
+    if not_equal(f73(p1, p2), 0):
+        v2 = add(v2, 2)
+        v4 = 2
+    else:
+        v3 = add(v3, 2)
+        v5 = 2
+    return i7212_6(f8(p1), v2, v3, v4, v5, f161(p1, v1))
+
+fn f199  # The drawing of a built-in icon name; other texts are drawings already.
+    in  p1: text  # Name or drawing.
+    out text  # Drawing on a 16 by 16 grid.
+    if f173(p1, "new"):
+        return "M4 2 L10 2 L13 5 L13 14 L4 14 Z M10 2 L10 5 L13 5"
+    if f173(p1, "open"):
+        return "M2 13 L2 3 L6 3 L8 5 L13 5 L13 7 M2 13 L4 7 L15 7 L13 13 Z"
+    if f173(p1, "save"):
+        return "M2 2 L12 2 L14 4 L14 14 L2 14 Z M5 2 L5 6 L11 6 L11 2 M4 14 L4 9 L12 9 L12 14"
+    if f173(p1, "close"):
+        return "M4 4 L12 12 M12 4 L4 12"
+    if f173(p1, "add"):
+        return "M8 3 L8 13 M3 8 L13 8"
+    if f173(p1, "remove"):
+        return "M3 8 L13 8"
+    if f173(p1, "edit"):
+        return "M3 13 L3 10 L11 2 L14 5 L6 13 Z M9 4 L12 7"
+    if f173(p1, "delete"):
+        return "M3 4 L13 4 M6 4 L6 2 L10 2 L10 4 M4 4 L5 14 L11 14 L12 4"
+    if f173(p1, "copy"):
+        return "M6 5 L13 5 L13 14 L6 14 Z M4 11 L3 11 L3 2 L10 2 L10 3"
+    if f173(p1, "search"):
+        return "O7 7 4 M10 10 L14 14"
+    if f173(p1, "check"):
+        return "M3 8 L7 12 L13 4"
+    if f173(p1, "refresh"):
+        return "A8 8 5 40 280 M12 1 L12 5 L8 5"
+    if f173(p1, "play"):
+        return "M5 3 L13 8 L5 13 Z"
+    if f173(p1, "pause"):
+        return "M5 3 L5 13 M11 3 L11 13"
+    if f173(p1, "stop"):
+        return "M4 4 L12 4 L12 12 L4 12 Z"
+    if f173(p1, "home"):
+        return "M2 8 L8 2 L14 8 M4 7 L4 14 L12 14 L12 7"
+    if f173(p1, "left"):
+        return "M10 3 L5 8 L10 13"
+    if f173(p1, "right"):
+        return "M6 3 L11 8 L6 13"
+    if f173(p1, "up"):
+        return "M3 10 L8 5 L13 10"
+    if f173(p1, "down"):
+        return "M3 6 L8 11 L13 6"
+    if f173(p1, "info"):
+        return "O8 8 6 M8 7 L8 11 M8 5 L8 5"
+    if f173(p1, "warning"):
+        return "M8 2 L15 14 L1 14 Z M8 6 L8 9 M8 12 L8 12"
+    if f173(p1, "settings"):
+        return "O8 8 4 M8 1 L8 4 M8 12 L8 15 M1 8 L4 8 M12 8 L15 8 M3 3 L5 5 M11 11 L13 13 M13 3 L11 5 M5 11 L3 13"
+    return p1
+
+fn f200  # Add one command of a drawing to a path: M and L a point, Q and C curves, O a circle, A an arc from degrees over degrees.
+    in  p1: int64  # Path.
+    in  p2: int64  # Command letter.
+    in  p3: type4  # All numbers read.
+    in  p4: int64  # First of this command.
+    in  p5: int64  # Left of the icon.
+    in  p6: int64  # Top of the icon.
+    out int64  # 0.
+    let v1: int64 = 0  # Number.
+    let v2: int64 = 0  # Number.
+    let v3: int64 = 0  # Number.
+    let v4: int64 = list_length(p3)  # Numbers read.
+    let v5: int64 = p4  # Number.
+    let v6: int64 = add(p5, list_get(p3, p4))  # First column.
+    let v7: int64 = add(p6, list_get(p3, add(p4, 1)))  # First line.
+    if equal(p2, 77):
+        return i7212_34(p1, v6, v7)
+    if equal(p2, 76):
+        return i7212_35(p1, v6, v7)
+    v1 = list_get(p3, add(p4, 2))
+    if equal(p2, 79):
+        return i7212_39(p1, v6, v7, v1, v1)
+    v2 = list_get(p3, add(p4, 3))
+    if equal(p2, 81):
+        return i7212_36(p1, v6, v7, add(p5, v1), add(p6, v2))
+    v3 = list_get(p3, add(p4, 4))
+    if equal(p2, 65):
+        return i7212_40(p1, v6, v7, v1, v2, v3)
+    return i7212_37(p1, v6, v7, add(p5, v1), add(p6, v2), add(p5, v3), add(p6, list_get(p3, add(p4, 5))))
+
+fn f201  # How many numbers a drawing command takes.
+    in  p1: int64  # Command letter.
+    out int64  # Count, or 0.
+    if or(equal(p1, 77), equal(p1, 76)):
+        return 2
+    if equal(p1, 79):
+        return 3
+    if equal(p1, 81):
+        return 4
+    if equal(p1, 65):
+        return 5
+    if equal(p1, 67):
+        return 6
+    return 0
+
+fn f202  # Stroke a drawing of commands and numbers, such as M3 8 L13 8, with its 16 by 16 grid at a point.
+    in  p1: type9  # User interface.
+    in  p2: text  # Drawing.
+    in  p3: int64  # Left.
+    in  p4: int64  # Top.
+    in  p5: int64  # Color.
+    out int64  # 0.
+    let v1: int64 = i7212_33()  # Lines.
+    let v2: int64 = f174(p2)  # Bytes.
+    let v3: int64 = 0  # Byte.
+    let v4: int64 = 32  # Its value.
+    let v5: int64 = 0  # Command.
+    let v6: int64 = 0  # First number of the command.
+    let v7: int64 = 0  # Number being read.
+    let v8: int64 = 0  # A digit was read.
+    let v9: int64 = 0  # A minus was read.
+    let v10: int64 = 0  # Done.
+    scope:
+        let v11: type4 = list_new(type4)  # Original handle of the scope, kept to release it.
+        let v12: type4 = v11  # Numbers read.
+        scope:
+            while less_equal(v3, v2):
+                v4 = 32
+                if less(v3, v2):
+                    v4 = s3_4(s3_10(p2), v3)
+                if and(greater_equal(v4, 48), less_equal(v4, 57)):
+                    v7 = add(multiply(v7, 10), subtract(v4, 48))
+                    v8 = 1
+                else:
+                    if not_equal(v8, 0):
+                        if not_equal(v9, 0):
+                            v7 = subtract(0, v7)
+                        list_push(v12, v7)
+                        v7 = 0
+                        v8 = 0
+                        v9 = 0
+                        if equal(subtract(list_length(v12), v6), f201(v5)):
+                            v10 = f200(v1, v5, v12, v6, p3, p4)
+                            v6 = list_length(v12)
+                    if equal(v4, 45):
+                        v9 = 1
+                    if greater_equal(v4, 65):
+                        v5 = v4
+                        v6 = list_length(v12)
+                        if equal(v4, 90):
+                            v10 = i7212_38(v1)
+                v3 = add(v3, 1)
+        cleanup:
+            list_release(v11)
+    cleanup:
+    v10 = i7212_44(f8(p1), v1, 2, p5, 255)
+    return i7212_45(v1)
+
+fn f203  # Draw one widget at its place.
+    in  p1: type9  # User interface.
+    in  p2: int64  # Widget.
+    out int64  # 0.
+    let v1: int64 = f9(p1, p2)  # Kind.
+    if or(less_equal(v1, 3), equal(f160(p1, p2), 0)):
+        return 0
+    let v2: int64 = f8(p1)  # Window.
+    let v3: int64 = f16(p1, p2)  # Left.
+    let v4: int64 = f17(p1, p2)  # Top.
+    let v5: int64 = f18(p1, p2)  # Width.
+    let v6: int64 = f19(p1, p2)  # Height.
+    let v7: int64 = i7212_23(16)  # Line.
+    let v8: int64 = f14(p1, p2)  # Value.
+    let v9: text = f13(p1, p2)  # Caption.
+    let v10: int64 = equal(f6(p1, 0), p2)  # Has the focus.
+    let v11: int64 = f161(p1, 3)  # Text color.
+    let v12: int64 = 0  # Drawn.
+    let v13: int64 = 0  # A position.
+    let v14: int64 = 0  # A size.
+    let v15: int64 = 0  # Row.
+    let v16: int64 = 0  # Row color.
+    if equal(f22(p1, p2), 0):
+        v11 = f161(p1, 4)
+    if equal(v1, 21):
+        v13 = add(v4, divide(v7, 2))
+        v14 = subtract(v6, divide(v7, 2))
+        v12 = i7212_24(v2, v3, v13, v5, v14, 8, f161(p1, 2))
+        v12 = i7212_24(v2, add(v3, 1), add(v13, 1), subtract(v5, 2), subtract(v14, 2), 7, f161(p1, 0))
+        v12 = i7212_6(v2, add(v3, 10), v4, add(i7212_22(v9, 16), 12), v7, f161(p1, 0))
+        return i7212_10(v2, add(v3, 16), v4, v9, v11, 16)
+    if equal(v1, 22):
+        return f190(p1, subtract(add(v3, v5), 8), add(v4, 4), subtract(v6, 8), f15(p1, p2), v8, v6)
+    if equal(v1, 23):
+        if less_equal(v8, 0):
+            return 0
+        let v17: int64 = i7212_17(v8)  # Pixels of the file.
+        let v18: int64 = i7212_18(v8)  # Lines of the file.
+        v13 = v5
+        v14 = divide(multiply(v18, v5), v17)
+        if greater(v14, v6):
+            v14 = v6
+            v13 = divide(multiply(v17, v6), v18)
+        return i7212_19(v2, v8, add(v3, divide(subtract(v5, v13), 2)), add(v4, divide(subtract(v6, v14), 2)), v13, v14)
+    if equal(v1, 11):
+        return f194(p1, p2, v11)
+    if equal(v1, 12):
+        if or(equal(f6(p1, 6), p2), and(equal(f6(p1, 1), p2), not_equal(f22(p1, p2), 0))):
+            v12 = i7212_24(v2, v3, v4, v5, v6, 6, f161(p1, 8))
+        return i7212_10(v2, add(v3, 10), add(v4, divide(subtract(v6, v7), 2)), v9, v11, 16)
+    if equal(v1, 4):
+        if not_equal(bit_and(aggregate_get(f3(p1, p2), .flags), 32), 0):
+            v12 = i7212_6(v2, v3, v4, v5, 1, f161(p1, 2))
+        return i7212_10(v2, v3, add(v4, divide(subtract(v6, v7), 2)), v9, v11, 16)
+    if equal(v1, 5):
+        v13 = 1
+        if and(equal(f6(p1, 1), p2), not_equal(f22(p1, p2), 0)):
+            v13 = 7
+            if equal(f6(p1, 2), p2):
+                v13 = 8
+        v12 = f162(p1, p2, v13)
+        v14 = i7212_22(v9, 16)
+        v15 = v14
+        if greater(f174(aggregate_get(f3(p1, p2), .icon)), 0):
+            v15 = 16
+            if greater(v14, 0):
+                v15 = add(v14, 24)
+        v13 = add(v3, divide(subtract(v5, v15), 2))
+        if greater(f174(aggregate_get(f3(p1, p2), .icon)), 0):
+            v12 = f202(p1, aggregate_get(f3(p1, p2), .icon), v13, add(v4, divide(subtract(v6, 16), 2)), v11)
+            v13 = add(v13, 24)
+        return i7212_10(v2, v13, add(v4, divide(subtract(v6, v7), 2)), v9, v11, 16)
+    if equal(v1, 6):
+        v12 = f162(p1, p2, 1)
+        v13 = f181(v9, v8)
+        v14 = f15(p1, p2)
+        v15 = subtract(v5, 16)
+        if greater(v14, subtract(i7212_22(v9, 16), subtract(v15, 2))):
+            v14 = subtract(i7212_22(v9, 16), subtract(v15, 2))
+        if greater(subtract(v13, v14), subtract(v15, 2)):
+            v14 = subtract(v13, subtract(v15, 2))
+        if less(v13, v14):
+            v14 = v13
+        if less(v14, 0):
+            v14 = 0
+        v12 = f28(p1, p2, v14)
+        v12 = i7212_25(v2, add(v3, 8), v4, v15, v6)
+        if v10:
+            let v19: int64 = f181(v9, f228(p1, p2, 0))  # Left of the selection.
+            let v20: int64 = f181(v9, f228(p1, p2, 1))  # Right of the selection.
+            if less(v19, v20):
+                v12 = i7212_6(v2, add(subtract(add(v3, 8), v14), v19), add(v4, 6), subtract(v20, v19), subtract(v6, 12), f161(p1, 8))
+        v12 = i7212_10(v2, subtract(add(v3, 8), v14), add(v4, divide(subtract(v6, v7), 2)), v9, v11, 16)
+        if v10:
+            v12 = i7212_6(v2, add(subtract(add(v3, 8), v14), v13), add(v4, 6), 1, subtract(v6, 12), v11)
+        return i7212_25(v2, 0, 0, -1, 0)
+    if equal(v1, 7):
+        v14 = subtract(v7, 2)
+        v13 = add(v4, divide(subtract(v6, v14), 2))
+        if v10:
+            v12 = i7212_24(v2, subtract(v3, 2), subtract(v13, 2), add(v14, 4), add(v14, 4), 6, f161(p1, 5))
+        if v8:
+            v12 = i7212_24(v2, v3, v13, v14, v14, 4, f161(p1, 5))
+            while less(v15, 2):
+                v12 = i7212_8(v2, add(v3, 4), add(add(v13, divide(v14, 2)), v15), add(v3, subtract(divide(v14, 2), 1)), add(subtract(add(v13, v14), 6), v15), f161(p1, 6))
+                v12 = i7212_8(v2, add(v3, subtract(divide(v14, 2), 1)), add(subtract(add(v13, v14), 6), v15), add(v3, subtract(v14, 4)), add(add(v13, 4), v15), f161(p1, 6))
+                v15 = add(v15, 1)
+        else:
+            v12 = i7212_24(v2, v3, v13, v14, v14, 4, f161(p1, 2))
+            v12 = i7212_24(v2, add(v3, 1), add(v13, 1), subtract(v14, 2), subtract(v14, 2), 3, f161(p1, 1))
+        return i7212_10(v2, add(add(v3, v14), 8), add(v4, divide(subtract(v6, v7), 2)), v9, v11, 16)
+    if equal(v1, 9):
+        v14 = subtract(v7, 2)
+        v13 = add(v4, divide(subtract(v6, v14), 2))
+        if v10:
+            v12 = i7212_24(v2, subtract(v3, 2), subtract(v13, 2), add(v14, 4), add(v14, 4), add(divide(v14, 2), 2), f161(p1, 5))
+        v16 = f161(p1, 2)
+        if v8:
+            v16 = f161(p1, 5)
+        v12 = i7212_24(v2, v3, v13, v14, v14, divide(v14, 2), v16)
+        v12 = i7212_24(v2, add(v3, 1), add(v13, 1), subtract(v14, 2), subtract(v14, 2), subtract(divide(v14, 2), 1), f161(p1, 1))
+        if v8:
+            v12 = i7212_24(v2, add(v3, 4), add(v13, 4), subtract(v14, 8), subtract(v14, 8), subtract(divide(v14, 2), 4), v16)
+        return i7212_10(v2, add(add(v3, v14), 8), add(v4, divide(subtract(v6, v7), 2)), v9, v11, 16)
+    if equal(v1, 10):
+        v12 = f162(p1, p2, 1)
+        v13 = subtract(add(v3, v5), 16)
+        v14 = add(v4, divide(v6, 2))
+        v12 = i7212_8(v2, subtract(v13, 4), subtract(v14, 2), v13, add(v14, 2), v11)
+        v12 = i7212_8(v2, v13, add(v14, 2), add(v13, 4), subtract(v14, 2), v11)
+        if less(v8, 0):
+            return 0
+        v12 = i7212_25(v2, add(v3, 8), v4, subtract(v5, 32), v6)
+        v12 = i7212_10(v2, add(v3, 8), add(v4, divide(subtract(v6, v7), 2)), f25(p1, p2, v8), v11, 16)
+        return i7212_25(v2, 0, 0, -1, 0)
+    if equal(v1, 15):
+        v12 = i7212_25(v2, v3, v4, v5, v6)
+        v12 = f236(p1, p2)
+        return i7212_25(v2, 0, 0, -1, 0)
+    if or(equal(v1, 16), equal(v1, 17)):
+        return f195(p1, p2)
+    if equal(v1, 19):
+        return f197(p1, p2, v11)
+    if equal(v1, 20):
+        return f198(p1, p2)
+    if equal(v1, 18):
+        return f196(p1, p2, v11)
+    if equal(v1, 13):
+        return f104(p1, p2, v11)
+    if equal(v1, 14):
+        return f169(p1, p2, v11)
+    v12 = f162(p1, p2, 1)
+    v12 = i7212_25(v2, add(v3, 1), add(v4, 4), subtract(v5, 2), subtract(v6, 8))
+    v14 = add(v7, 4)
+    v15 = f15(p1, p2)
+    v13 = add(v4, 4)
+    while and(less(v15, f24(p1, p2)), less(v13, subtract(add(v4, v6), 4))):
+        v16 = v11
+        if f67(p1, p2, v15):
+            v12 = i7212_6(v2, add(v3, 4), v13, subtract(v5, 12), v14, f161(p1, 5))
+            v16 = f161(p1, 6)
+        v12 = i7212_10(v2, add(v3, 10), add(v13, 2), f25(p1, p2, v15), v16, 16)
+        v13 = add(v13, v14)
+        v15 = add(v15, 1)
+    v12 = i7212_25(v2, 0, 0, -1, 0)
+    return f190(p1, subtract(add(v3, v5), 7), add(v4, 4), subtract(v6, 8), f15(p1, p2), f24(p1, p2), f163(p1, p2))
+
+fn f204  # Dim the window and draw the panel of a dialog with its title.
+    in  p1: type9  # User interface.
+    in  p2: int64  # Dialog.
+    out int64  # 0.
+    let v1: int64 = f8(p1)  # Window.
+    let v2: int64 = f16(p1, p2)  # Left.
+    let v3: int64 = f17(p1, p2)  # Top.
+    let v4: int64 = f18(p1, p2)  # Width.
+    let v5: int64 = f19(p1, p2)  # Height.
+    let v6: int64 = i7212_32(v1, 0, 0, i7212_12(v1), i7212_13(v1), 0, 110)  # Dimmed.
+    v6 = i7212_24(v1, v2, v3, v4, v5, 10, f161(p1, 2))
+    v6 = i7212_24(v1, add(v2, 1), add(v3, 1), subtract(v4, 2), subtract(v5, 2), 9, f161(p1, 0))
+    v6 = i7212_10(v1, add(v2, 12), add(v3, 10), f13(p1, p2), f161(p1, 3), 18)
+    return i7212_6(v1, add(v2, 1), add(v3, 38), subtract(v4, 2), 1, f161(p1, 2))
+
+fn f205  # Set or clear one of the flags of a widget.
+    in  p1: type9  # User interface.
+    in  p2: int64  # Widget.
+    in  p3: int64  # Flag.
+    in  p4: int64  # Set when not 0.
+    out int64  # 0.
+    let v1: int64 = aggregate_get(f3(p1, p2), .flags)  # Flags.
+    if not_equal(bit_and(v1, p3), 0):
+        v1 = subtract(v1, p3)
+    if not_equal(p4, 0):
+        v1 = add(v1, p3)
+    return f4(p1, p2, aggregate_set(f3(p1, p2), .flags, v1))
+
+fn f206  # Let the user drag the rows of a list box to widgets that accept drops.
+    in  p1: type9  # User interface.
+    in  p2: int64  # List box.
+    in  p3: int64  # Allowed when not 0.
+    out int64  # 0.
+    require equal(f9(p1, p2), 8) else bounds
+    return f205(p1, p2, 1, p3)
+
+fn f207  # Accept dropped rows and files on a widget and run an action for each; on widget 0 the whole window accepts them.
+    in  p1: type9  # User interface.
+    in  p2: int64  # Widget.
+    in  p3: type2  # Run after a drop, with the widget.
+    out int64  # 0.
+    let v1: int64 = f4(p1, p2, aggregate_set(f3(p1, p2), .drop, p3))  # Kept.
+    return f205(p1, p2, 2, 1)
+
+fn f208  # Run an action when a mouse button is pressed or the wheel turned over a widget, such as a canvas.
+    in  p1: type9  # User interface.
+    in  p2: int64  # Widget.
+    in  p3: type2  # Run with the widget; ask pointer for what happened.
+    out int64  # 0.
+    let v1: int64 = f4(p1, p2, aggregate_set(f3(p1, p2), .pointer, p3))  # Kept.
+    return f205(p1, p2, 4, 1)
+
+fn f209  # After a button press on a widget that takes the pointer, also tell it when the pointer moves and when the button is let go.
+    in  p1: type9  # User interface.
+    in  p2: int64  # Widget.
+    in  p3: int64  # Followed when not 0.
+    out int64  # 0.
+    return f205(p1, p2, 8, p3)
+
+fn f210  # The dragged row or the path of the dropped file of the last drop.
+    in  p1: type9  # User interface.
+    out text  # Text.
+    return list_get(aggregate_get(p1, .drop), 0)
+
+fn f211  # About the last drop: 0 the list it came from (0 for a file), 1 its row there, 2 the row it was dropped on (-1 none), 3 x, 4 y.
+    in  p1: type9  # User interface.
+    in  p2: int64  # Which number.
+    out int64  # Number.
+    require and(greater_equal(p2, 0), less_equal(p2, 4)) else bounds
+    return f6(p1, add(37, p2))
+
+fn f212  # About the last press or wheel of a widget that takes the pointer: 0 x, 1 y, 2 button (0 for the wheel), 3 wheel steps, 4 phase (0 press or wheel, 1 moved while pressed, 2 let go).
+    in  p1: type9  # User interface.
+    in  p2: int64  # Which number.
+    out int64  # Number.
+    require and(greater_equal(p2, 0), less_equal(p2, 4)) else bounds
+    return f6(p1, add(40, p2))
+
+fn f213  # The topmost shown widget with a flag at a point.
+    in  p1: type9  # User interface.
+    in  p2: int64  # Column.
+    in  p3: int64  # Line.
+    in  p4: int64  # Flag.
+    out int64  # The widget, or -1.
+    let v1: int64 = subtract(f5(p1), 1)  # Widget.
+    while greater(v1, 0):
+        if and(not_equal(bit_and(aggregate_get(f3(p1, v1), .flags), p4), 0), and(equal(f125(p1, v1), f126(p1)), f160(p1, v1))):
+            let v2: int64 = subtract(p2, f16(p1, v1))  # Inside, sideways.
+            let v3: int64 = subtract(p3, f17(p1, v1))  # Inside, downwards.
+            if and(and(and(greater_equal(v2, 0), less(v2, f18(p1, v1))), and(greater_equal(v3, 0), less(v3, f19(p1, v1)))), f33(p1, v1, p2, p3)):
+                return v1
+        v1 = subtract(v1, 1)
+    if and(not_equal(bit_and(aggregate_get(f3(p1, 0), .flags), p4), 0), equal(f126(p1), 0)):
+        return 0
+    return -1
+
+fn f214  # The row of a list box at a height.
+    in  p1: type9  # User interface.
+    in  p2: int64  # Widget.
+    in  p3: int64  # Line.
+    out int64  # Row, or -1.
+    if not_equal(f9(p1, p2), 8):
+        return -1
+    let v1: int64 = subtract(p3, add(f17(p1, p2), 4))  # Below the first row.
+    if less(v1, 0):
+        return -1
+    v1 = add(f15(p1, p2), divide(v1, add(i7212_23(16), 4)))
+    if greater_equal(v1, f24(p1, p2)):
+        return -1
+    return v1
+
+fn f215  # Record a drop and run the action of the widget it landed on.
+    in  p1: type9  # User interface.
+    in  p2: int64  # Widget.
+    in  p3: int64  # Source list, 0 for a file.
+    in  p4: int64  # Source row.
+    in  p5: int64  # Column.
+    in  p6: int64  # Line.
+    in  p7: text  # What was dropped.
+    out int64  # 0.
+    let v1: int64 = f7(p1, 37, p3)  # Kept.
+    v1 = f7(p1, 38, p4)
+    v1 = f7(p1, 39, f214(p1, p2, p6))
+    v1 = f7(p1, 40, p5)
+    v1 = f7(p1, 41, p6)
+    list_set(aggregate_get(p1, .drop), 0, p7)
+    let v2: type2 = aggregate_get(f3(p1, p2), .drop)  # Callback.
+    return v2(p2)
+
+fn f216  # Give a file dropped by the system to the widget under it.
+    in  p1: type9  # User interface.
+    in  p2: int64  # Column.
+    in  p3: int64  # Line.
+    in  p4: text  # File.
+    out int64  # 0.
+    let v1: int64 = f213(p1, p2, p3, 2)  # Target.
+    if less(v1, 0):
+        return 0
+    return f215(p1, v1, 0, -1, p2, p3, p4)
+
+fn f217  # Tell the followed widget that the pressed pointer moved or was let go.
+    in  p1: type9  # User interface.
+    in  p2: int64  # Column.
+    in  p3: int64  # Line.
+    in  p4: int64  # 1 moved, 2 let go.
+    out int64  # 0.
+    let v1: int64 = f6(p1, 45)  # Followed widget.
+    if less_equal(v1, 0):
+        return 0
+    let v2: int64 = f7(p1, 40, p2)  # Kept.
+    v2 = f7(p1, 41, p3)
+    v2 = f7(p1, 42, 1)
+    v2 = f7(p1, 43, 0)
+    v2 = f7(p1, 44, p4)
+    if equal(p4, 2):
+        v2 = f7(p1, 45, -1)
+    if or(equal(f22(p1, v1), 0), or(not_equal(f125(p1, v1), f126(p1)), equal(f160(p1, v1), 0))):
+        return 0
+    let v3: type2 = aggregate_get(f3(p1, v1), .pointer)  # Callback.
+    return v3(v1)
+
+fn f218  # Tell the widget under the pointer about a press or the wheel.
+    in  p1: type9  # User interface.
+    in  p2: int64  # Column.
+    in  p3: int64  # Line.
+    in  p4: int64  # Button, 0 for the wheel.
+    in  p5: int64  # Wheel steps.
+    out int64  # 0.
+    let v1: int64 = f213(p1, p2, p3, 4)  # Target.
+    if less(v1, 0):
+        return 0
+    let v2: int64 = f7(p1, 40, p2)  # Kept.
+    v2 = f7(p1, 41, p3)
+    v2 = f7(p1, 42, p4)
+    v2 = f7(p1, 43, p5)
+    v2 = f7(p1, 44, 0)
+    if and(greater(p4, 0), not_equal(bit_and(aggregate_get(f3(p1, v1), .flags), 8), 0)):
+        v2 = f7(p1, 45, v1)
+    let v3: type2 = aggregate_get(f3(p1, v1), .pointer)  # Callback.
+    return v3(v1)
+
+fn f219  # Remember a press on a row that may be dragged.
+    in  p1: type9  # User interface.
+    in  p2: int64  # Column.
+    in  p3: int64  # Line.
+    out int64  # 0.
+    let v1: int64 = f7(p1, 32, -1)  # Nothing.
+    let v2: int64 = f213(p1, p2, p3, 1)  # List.
+    if less_equal(v2, 0):
+        return 0
+    let v3: int64 = f214(p1, v2, p3)  # Row.
+    if less(v3, 0):
+        return 0
+    v1 = f7(p1, 32, v2)
+    v1 = f7(p1, 33, v3)
+    v1 = f7(p1, 34, p2)
+    v1 = f7(p1, 35, p3)
+    return f7(p1, 36, 0)
+
+fn f220  # Start dragging once the pressed pointer moved far enough.
+    in  p1: type9  # User interface.
+    in  p2: int64  # Column.
+    in  p3: int64  # Line.
+    out int64  # 0.
+    if less_equal(f6(p1, 32), 0):
+        return 0
+    let v1: int64 = subtract(p2, f6(p1, 34))  # Moved sideways.
+    let v2: int64 = subtract(p3, f6(p1, 35))  # Moved downwards.
+    let v3: int64 = f7(p1, 40, p2)  # Where.
+    v3 = f7(p1, 41, p3)
+    if greater(add(multiply(v1, v1), multiply(v2, v2)), 25):
+        v3 = f7(p1, 36, 1)
+    return 0
+
+fn f221  # Drop the dragged row where the button was let go.
+    in  p1: type9  # User interface.
+    in  p2: int64  # Column.
+    in  p3: int64  # Line.
+    out int64  # 0.
+    let v1: int64 = f6(p1, 32)  # List.
+    let v2: int64 = f6(p1, 36)  # Dragged.
+    let v3: int64 = f6(p1, 33)  # Row.
+    let v4: int64 = f7(p1, 32, -1)  # Over.
+    v4 = f7(p1, 36, 0)
+    if or(less_equal(v1, 0), not_equal(v2, 1)):
+        return 0
+    let v5: int64 = f213(p1, p2, p3, 2)  # Target.
+    if or(less(v5, 0), greater_equal(v3, f24(p1, v1))):
+        return 0
+    return f215(p1, v5, v1, v3, p2, p3, f25(p1, v1, v3))
+
+fn f222  # Draw the dragged row next to the pointer.
+    in  p1: type9  # User interface.
+    out int64  # 0.
+    let v1: int64 = f6(p1, 32)  # List.
+    if or(less_equal(v1, 0), not_equal(f6(p1, 36), 1)):
+        return 0
+    let v2: int64 = f6(p1, 33)  # Row.
+    if greater_equal(v2, f24(p1, v1)):
+        return 0
+    let v3: text = f25(p1, v1, v2)  # Row text.
+    let v4: int64 = add(f6(p1, 40), 12)  # Left.
+    let v5: int64 = add(f6(p1, 41), 8)  # Top.
+    let v6: int64 = i7212_24(f8(p1), v4, v5, add(i7212_22(v3, 16), 16), add(i7212_23(16), 8), 5, f161(p1, 5))  # Box.
+    return i7212_10(f8(p1), add(v4, 8), add(v5, 4), v3, f161(p1, 6), 16)
+
+fn f223  # Draw the tooltip of the widget under the pointer, below it, or above when there is no room.
+    in  p1: type9  # User interface.
+    out int64  # 0.
+    let v1: int64 = f6(p1, 1)  # Under the pointer.
+    if or(equal(f261(p1, v1), 0), equal(f6(p1, 2), v1)):
+        return 0
+    if equal(f174(aggregate_get(f3(p1, v1), .tip)), 0):
+        return 0
+    let v2: int64 = f8(p1)  # Window.
+    let v3: int64 = add(i7212_22(aggregate_get(f3(p1, v1), .tip), 14), 16)  # Width.
+    let v4: int64 = add(i7212_23(14), 8)  # Height.
+    let v5: int64 = f16(p1, v1)  # Left.
+    let v6: int64 = add(add(f17(p1, v1), f19(p1, v1)), 4)  # Top.
+    if greater(add(v5, v3), i7212_12(v2)):
+        v5 = subtract(i7212_12(v2), v3)
+    if greater(add(v6, v4), i7212_13(v2)):
+        v6 = subtract(subtract(f17(p1, v1), v4), 4)
+    let v7: int64 = i7212_24(v2, v5, v6, v3, v4, 4, f161(p1, 3))  # Box.
+    return i7212_10(v2, add(v5, 8), add(v6, 4), aggregate_get(f3(p1, v1), .tip), f161(p1, 0), 14)
+
+fn f224  # Lay out and draw the window without showing it.
+    in  p1: type9  # User interface.
+    out int64  # 0.
+    let v1: int64 = f159(p1)  # Placed.
+    let v2: int64 = 1  # Widget.
+    v1 = i7212_5(f8(p1), f161(p1, 0))
+    while less(v2, f5(p1)):
+        if and(equal(f125(p1, v2), 0), f32(p1, v2)):
+            v1 = f203(p1, v2)
+        v2 = add(v2, 1)
+    v1 = i7212_46(f8(p1), 0, 0, -1, 0)
+    let v3: int64 = f126(p1)  # Open dialog.
+    if greater(v3, 0):
+        v1 = f204(p1, v3)
+        v2 = 1
+        while less(v2, f5(p1)):
+            if and(and(not_equal(v2, v3), equal(f125(p1, v2), v3)), f32(p1, v2)):
+                v1 = f203(p1, v2)
+            v2 = add(v2, 1)
+        v1 = i7212_46(f8(p1), 0, 0, -1, 0)
+    let v4: int64 = f6(p1, 6)  # Open drop-down list.
+    if greater(v4, 0):
+        if f160(p1, v4):
+            v1 = f193(p1)
+    else:
+        v1 = f222(p1)
+        v1 = f223(p1)
+    return 0
+
+fn f225  # Lay out, draw and show the window.
+    in  p1: type9  # User interface.
+    out int64  # 0.
+    let v1: int64 = f224(p1)  # Painted.
+    return i7212_11(f8(p1))
+
+fn f226  # Draw the window, save it as a PNG file and show it.
+    in  p1: type9  # User interface.
+    in  p2: text  # File to write.
+    out int64  # 0.
+    let v1: int64 = f224(p1)  # Painted.
+    v1 = i7212_15(f8(p1), p2)
+    return i7212_11(f8(p1))
+
+fn f227  # The end of the selection of a field that stays put; the cursor when nothing is selected.
+    in  p1: type9  # User interface.
+    in  p2: int64  # Field.
+    out int64  # Byte position.
+    let v1: int64 = f6(p1, 8)  # Anchor.
+    if and(equal(f6(p1, 9), p2), less_equal(v1, f174(f13(p1, p2)))):
+        return v1
+    return f14(p1, p2)
+
+fn f228  # One end of the selected part of a field.
+    in  p1: type9  # User interface.
+    in  p2: int64  # Field.
+    in  p3: int64  # 0 for the start, 1 for the end.
+    out int64  # Byte position.
+    let v1: int64 = f227(p1, p2)  # Anchor.
+    let v2: int64 = f14(p1, p2)  # Cursor.
+    if equal(less(v1, v2), equal(p3, 0)):
+        return v1
+    return v2
+
+fn f229  # Move the cursor of a field, extending the selection or dropping it.
+    in  p1: type9  # User interface.
+    in  p2: int64  # Field.
+    in  p3: int64  # New position.
+    in  p4: int64  # Not 0 to extend the selection.
+    out int64  # 0.
+    let v1: int64 = 0  # Stored.
+    if equal(p4, 0):
+        v1 = f7(p1, 9, -1)
+    if and(not_equal(p4, 0), not_equal(f6(p1, 9), p2)):
+        v1 = f7(p1, 8, f14(p1, p2))
+        v1 = f7(p1, 9, p2)
+    let v2: int64 = f27(p1, p2, p3)  # Moved.
+    v2 = f7(p1, 10, -1)
+    if equal(f9(p1, p2), 11):
+        v2 = f189(p1, p2)
+    return 0
+
+fn f230  # Put the cursor of a text area at the pointer.
+    in  p1: type9  # User interface.
+    in  p2: int64  # Text area.
+    in  p3: int64  # Pointer column.
+    in  p4: int64  # Pointer line.
+    in  p5: int64  # Not 0 to extend the selection.
+    out int64  # 0.
+    let v1: text = f13(p1, p2)  # Content.
+    let v2: type4 = f182(p1, p2)  # Lines.
+    let v3: int64 = subtract(list_length(v2), 1)  # Last line.
+    let v4: int64 = subtract(p4, add(f17(p1, p2), 6))  # Below the first line.
+    let v5: int64 = add(f15(p1, p2), divide(v4, i7212_23(16)))  # Line.
+    if less(v4, 0):
+        v5 = subtract(f15(p1, p2), 1)
+    if greater(v5, v3):
+        v5 = v3
+    if less(v5, 0):
+        v5 = 0
+    let v6: int64 = f184(v1, v2, v5)  # Last position.
+    let v7: int64 = i7212_30(v1, list_get(v2, v5), v6, 16, subtract(p3, add(f16(p1, p2), 8)))  # Position.
+    list_release(v2)
+    return f229(p1, p2, v7, p5)
+
+fn f231  # Put the cursor between the characters nearest to the pointer.
+    in  p1: type9  # User interface.
+    in  p2: int64  # Field.
+    in  p3: int64  # Pointer column.
+    in  p4: int64  # Not 0 to extend the selection.
+    out int64  # 0.
+    let v1: text = f13(p1, p2)  # Content.
+    let v2: int64 = add(subtract(p3, add(f16(p1, p2), 8)), f15(p1, p2))  # Wanted width.
+    let v3: int64 = 0  # Cursor.
+    let v4: int64 = 0  # Next character.
+    while less(v3, f174(v1)):
+        v4 = f180(v1, v3, 1)
+        if greater(add(f181(v1, v3), f181(v1, v4)), multiply(v2, 2)):
+            return f229(p1, p2, v3, p4)
+        v3 = v4
+    return f229(p1, p2, v3, p4)
+
+fn f232  # Put a text in place of the selection, or at the cursor, and place the cursor after it.
+    in  p1: type9  # User interface.
+    in  p2: int64  # Field.
+    in  p3: text  # Put in.
+    out int64  # 0.
+    let v1: int64 = f228(p1, p2, 0)  # Start.
+    let v2: int64 = f228(p1, p2, 1)  # End.
+    let v3: int64 = f26(p1, p2, f179(f13(p1, p2), v1, v2, p3))  # Changed.
+    return f229(p1, p2, add(v1, f174(p3)), 0)
+
+fn f233  # Make a pasted text fit a field: no line breaks at the end, spaces for the other breaks and tabs.
+    in  p1: text  # Text.
+    out text  # The text on one line.
+    let v1: text = p1  # Result.
+    let v2: int64 = f174(p1)  # Bytes.
+    let v3: int64 = 0  # Byte.
+    let v4: int64 = 1  # Trimming.
+    while and(v4, greater(v2, 0)):
+        v3 = s3_4(s3_10(v1), subtract(v2, 1))
+        v4 = or(equal(v3, 10), equal(v3, 13))
+        if v4:
+            v2 = subtract(v2, 1)
+            v1 = f179(v1, v2, add(v2, 1), "")
+    let v5: int64 = subtract(v2, 1)  # Position, from the end.
+    while greater_equal(v5, 0):
+        v3 = s3_4(s3_10(v1), v5)
+        if or(equal(v3, 9), equal(v3, 10)):
+            v1 = f179(v1, v5, add(v5, 1), " ")
+        if equal(v3, 13):
+            v1 = f179(v1, v5, add(v5, 1), "")
+        v5 = subtract(v5, 1)
+    return v1
+
+fn f234  # Remove carriage returns, so that lines end with a line feed alone.
+    in  p1: text  # Text.
+    out text  # The cleaned text.
+    let v1: text = p1  # Result.
+    let v2: int64 = subtract(f174(p1), 1)  # Position, from the end.
+    while greater_equal(v2, 0):
+        if equal(s3_4(s3_10(v1), v2), 13):
+            v1 = f179(v1, v2, add(v2, 1), "")
+        v2 = subtract(v2, 1)
+    return v1
+
+fn f235  # Handle Ctrl or Command with A, C, X or V in a field.
+    in  p1: type9  # User interface.
+    in  p2: int64  # Field.
+    in  p3: text  # Key name.
+    out int64  # 0.
+    let v1: text = f13(p1, p2)  # Content.
+    let v2: int64 = f228(p1, p2, 0)  # Start.
+    let v3: int64 = f228(p1, p2, 1)  # End.
+    let v4: int64 = 0  # Done.
+    if f173(p3, "A"):
+        v4 = f229(p1, p2, 0, 0)
+        v4 = f229(p1, p2, f174(v1), 1)
+    if and(or(f173(p3, "C"), f173(p3, "X")), less(v2, v3)):
+        v4 = i7212_26(s3_11(s3_5(s3_10(v1), v2, subtract(v3, v2))))
+        if f173(p3, "X"):
+            v4 = f232(p1, p2, "")
+    if f173(p3, "V"):
+        let v5: text = i7212_27()  # Clipboard.
+        if equal(f9(p1, p2), 11):
+            v5 = f234(v5)
+        else:
+            v5 = f233(v5)
+        if greater(f174(v5), 0):
+            v4 = f232(p1, p2, v5)
+    return 0
+
+fn f236  # Run the action of a widget.
+    in  p1: type9  # User interface.
+    in  p2: int64  # Widget.
+    out int64  # Its result.
+    let v1: type2 = aggregate_get(f3(p1, p2), .action)  # Callback.
+    return v1(p2)
+
+fn f237  # Check or uncheck a box and run its action.
+    in  p1: type9  # User interface.
+    in  p2: int64  # Check box.
+    out int64  # Result of the action.
+    let v1: int64 = f27(p1, p2, subtract(1, f14(p1, p2)))  # Changed.
+    return f236(p1, p2)
+
+fn f238  # Move a slider, keeping it within its limits, and run its action if it changed.
+    in  p1: type9  # User interface.
+    in  p2: int64  # Slider.
+    in  p3: int64  # Wanted value.
+    out int64  # 0.
+    let v1: int64 = p3  # Value.
+    let v2: int64 = f73(p1, p2)  # Lowest.
+    let v3: int64 = f74(p1, p2)  # Highest.
+    if less(v1, v2):
+        v1 = v2
+    if greater(v1, v3):
+        v1 = v3
+    if equal(v1, f14(p1, p2)):
+        return 0
+    let v4: int64 = f27(p1, p2, v1)  # Moved.
+    v4 = f236(p1, p2)
+    return 0
+
+fn f239  # Set the size of the first pane, keeping both panes in the split.
+    in  p1: type9  # User interface.
+    in  p2: int64  # Divider.
+    in  p3: int64  # Wanted size.
+    out int64  # 0.
+    let v1: int64 = f10(p1, p2)  # Holder.
+    let v2: int64 = subtract(f19(p1, v1), 40)  # Largest size.
+    if not_equal(f73(p1, p2), 0):
+        v2 = subtract(f18(p1, v1), 40)
+    let v3: int64 = p3  # Size.
+    if greater(v3, v2):
+        v3 = v2
+    if less(v3, 20):
+        v3 = 20
+    return f27(p1, p2, v3)
+
+fn f240  # Move a divider to the pointer.
+    in  p1: type9  # User interface.
+    in  p2: int64  # Divider.
+    in  p3: int64  # Pointer column.
+    in  p4: int64  # Pointer line.
+    out int64  # 0.
+    let v1: int64 = subtract(p2, 1)  # First pane.
+    let v2: int64 = subtract(subtract(p4, f17(p1, v1)), 11)  # Size.
+    if not_equal(f73(p1, p2), 0):
+        v2 = subtract(subtract(p3, f16(p1, v1)), 11)
+    return f239(p1, p2, v2)
+
+fn f241  # Move a divider with the arrow keys.
+    in  p1: type9  # User interface.
+    in  p2: int64  # Divider.
+    in  p3: text  # Key name.
+    out int64  # 0.
+    let v1: int64 = 0  # Change.
+    if or(f173(p3, "Left"), f173(p3, "Up")):
+        v1 = -10
+    if or(f173(p3, "Right"), f173(p3, "Down")):
+        v1 = 10
+    if equal(v1, 0):
+        return 0
+    let v2: int64 = f19(p1, subtract(p2, 1))  # First pane now.
+    if not_equal(f73(p1, p2), 0):
+        v2 = f18(p1, subtract(p2, 1))
+    return f239(p1, p2, add(v2, v1))
+
+fn f242  # Move a slider to the pointer.
+    in  p1: type9  # User interface.
+    in  p2: int64  # Slider.
+    in  p3: int64  # Pointer column.
+    out int64  # 0.
+    let v1: int64 = subtract(f18(p1, p2), 16)  # Pixels of the track.
+    if less(v1, 1):
+        return 0
+    let v2: int64 = subtract(p3, add(f16(p1, p2), 8))  # Along the track.
+    if less(v2, 0):
+        v2 = 0
+    if greater(v2, v1):
+        v2 = v1
+    let v3: int64 = f73(p1, p2)  # Lowest.
+    return f238(p1, p2, add(v3, divide(add(multiply(v2, subtract(f74(p1, p2), v3)), divide(v1, 2)), v1)))
+
+fn f243  # Move a slider with the keyboard.
+    in  p1: type9  # User interface.
+    in  p2: int64  # Slider.
+    in  p3: text  # Key name.
+    out int64  # 0.
+    let v1: int64 = f14(p1, p2)  # New value.
+    let v2: int64 = divide(subtract(f74(p1, p2), f73(p1, p2)), 10)  # Big step.
+    if less(v2, 1):
+        v2 = 1
+    if or(f173(p3, "Left"), f173(p3, "Down")):
+        v1 = subtract(v1, 1)
+    if or(f173(p3, "Right"), f173(p3, "Up")):
+        v1 = add(v1, 1)
+    if f173(p3, "PageDown"):
+        v1 = subtract(v1, v2)
+    if f173(p3, "PageUp"):
+        v1 = add(v1, v2)
+    if f173(p3, "Home"):
+        v1 = f73(p1, p2)
+    if f173(p3, "End"):
+        v1 = f74(p1, p2)
+    return f238(p1, p2, v1)
+
+fn f244  # Show a page the user chose and run the action if it changed.
+    in  p1: type9  # User interface.
+    in  p2: int64  # Tabs.
+    in  p3: int64  # Wanted page.
+    out int64  # 0.
+    if or(less(p3, 0), greater_equal(p3, f24(p1, p2))):
+        return 0
+    if f133(p1, p2, p3):
+        let v1: int64 = f236(p1, p2)  # Told.
+    return 0
+
+fn f245  # Choose the tab under the pointer.
+    in  p1: type9  # User interface.
+    in  p2: int64  # Tabs.
+    in  p3: int64  # Pointer column.
+    out int64  # 0.
+    let v1: int64 = f16(p1, p2)  # Right of the titles seen.
+    let v2: int64 = 0  # Page.
+    while less(v2, f24(p1, p2)):
+        v1 = add(v1, f134(p1, p2, v2))
+        if less(p3, v1):
+            return f244(p1, p2, v2)
+        v2 = add(v2, 1)
+    return 0
+
+fn f246  # Let a list box or table keep several rows selected (Ctrl+click, Shift+click, Shift with arrows, Ctrl+A), or return to one row.
+    in  p1: type9  # User interface.
+    in  p2: int64  # List box or table.
+    in  p3: int64  # 0 for one row only.
+    out int64  # 0.
+    require or(equal(f9(p1, p2), 8), equal(f9(p1, p2), 13)) else bounds
+    let v1: int64 = f69(p1, p2)  # Fresh.
+    v1 = f205(p1, p2, 16, p3)
+    if and(f66(p1, p2), greater_equal(f14(p1, p2), 0)):
+        v1 = f68(p1, p2, f14(p1, p2), 1)
+    return 0
+
+fn f247  # Tell whether a row of a list box or table is selected.
+    in  p1: type9  # User interface.
+    in  p2: int64  # List box or table.
+    in  p3: int64  # Row, from 0.
+    out int64  # 0 or 1.
+    require and(greater_equal(p3, 0), less(p3, f24(p1, p2))) else bounds
+    return f67(p1, p2, p3)
+
+fn f248  # Select or unselect rows first to last of a list box or table with several selected rows. The action is not run.
+    in  p1: type9  # User interface.
+    in  p2: int64  # List box or table.
+    in  p3: int64  # First row.
+    in  p4: int64  # Last row, not before the first.
+    in  p5: int64  # 0 unselects.
+    out int64  # 0.
+    require f66(p1, p2) else bounds
+    require and(and(greater_equal(p3, 0), less_equal(p3, p4)), less(p4, f24(p1, p2))) else bounds
+    let v1: int64 = p3  # Row.
+    let v2: int64 = not_equal(p5, 0)  # 0 or 1.
+    let v3: int64 = 0  # Done.
+    while less_equal(v1, p4):
+        v3 = f68(p1, p2, v1, v2)
+        v1 = add(v1, 1)
+    return 0
+
+fn f249  # Add a status line: a line of text under a separator, usually the last widget of the window column.
+    in  p1: type9  # User interface.
+    in  p2: int64  # Container.
+    in  p3: text  # Text.
+    out int64  # The label; change its text with set_text.
+    let v1: int64 = f45(p1, p2, p3)  # The label.
+    let v2: int64 = f205(p1, v1, 32, 1)  # Separator.
+    return v1
+
+fn f250  # Change the selected rows of a list with several selected rows and run the action if they changed.
+    in  p1: type9  # User interface.
+    in  p2: int64  # List box or table.
+    in  p3: int64  # Row.
+    in  p4: int64  # 1 this row only, 2 from the anchor to this row, 3 toggle this row.
+    out int64  # 0.
+    let v1: int64 = 0  # Row.
+    let v2: int64 = f24(p1, p2)  # Rows.
+    let v3: int64 = f14(p1, p2)  # Current row.
+    let v4: int64 = p3  # Anchor.
+    let v5: int64 = p3  # First selected.
+    let v6: int64 = p3  # Last selected.
+    let v7: int64 = not_equal(p3, v3)  # Something changed.
+    let v8: int64 = 0  # Done.
+    if equal(p4, 2):
+        v4 = v3
+        if and(equal(f6(p1, 48), p2), less(f6(p1, 47), v2)):
+            v4 = f6(p1, 47)
+        if less(v4, 0):
+            v4 = p3
+        if less(v4, p3):
+            v5 = v4
+        else:
+            v6 = v4
+    v8 = f7(p1, 47, v4)
+    v8 = f7(p1, 48, p2)
+    if equal(p4, 3):
+        v8 = equal(f67(p1, p2, p3), 0)
+        v8 = f68(p1, p2, p3, v8)
+        v7 = 1
+    else:
+        while less(v1, v2):
+            if f68(p1, p2, v1, and(greater_equal(v1, v5), less_equal(v1, v6))):
+                v7 = 1
+            v1 = add(v1, 1)
+    v8 = f27(p1, p2, p3)
+    v8 = f164(p1, p2)
+    if v7:
+        v8 = f236(p1, p2)
+    return 0
+
+fn f251  # Choose a row, show it and run the action if it changed.
+    in  p1: type9  # User interface.
+    in  p2: int64  # List box.
+    in  p3: int64  # Wanted row.
+    out int64  # 0.
+    let v1: int64 = f24(p1, p2)  # Rows.
+    let v2: int64 = p3  # Row.
+    if equal(v1, 0):
+        return 0
+    if greater_equal(v2, v1):
+        v2 = subtract(v1, 1)
+    if less(v2, 0):
+        v2 = 0
+    if f66(p1, p2):
+        return f250(p1, p2, v2, add(1, f6(p1, 4)))
+    if equal(v2, f14(p1, p2)):
+        return 0
+    let v3: int64 = f27(p1, p2, v2)  # Selected.
+    v3 = f164(p1, p2)
+    v3 = f236(p1, p2)
+    return 0
+
+fn f252  # Check a radio button and run its action, unless it is already checked.
+    in  p1: type9  # User interface.
+    in  p2: int64  # Radio button.
+    out int64  # 0.
+    if f14(p1, p2):
+        return 0
+    let v1: int64 = f49(p1, p2)  # Checked.
+    v1 = f236(p1, p2)
+    return 0
+
+fn f253  # Open a drop-down list on its chosen row.
+    in  p1: type9  # User interface.
+    in  p2: int64  # Drop-down list.
+    out int64  # 0.
+    if equal(f24(p1, p2), 0):
+        return 0
+    let v1: int64 = f14(p1, p2)  # Highlighted row.
+    if less(v1, 0):
+        v1 = 0
+    let v2: int64 = add(subtract(v1, f171(p1, p2)), 1)  # First row shown.
+    if less(v2, 0):
+        v2 = 0
+    let v3: int64 = f28(p1, p2, v2)  # Scrolled.
+    if equal(f9(p1, p2), 12):
+        v1 = -1
+        v3 = f28(p1, p2, 0)
+    v3 = f7(p1, 1, -1)
+    v3 = f7(p1, 2, -1)
+    v3 = f7(p1, 7, v1)
+    return f7(p1, 6, p2)
+
+fn f254  # The row of the open drop-down list under a point.
+    in  p1: type9  # User interface.
+    in  p2: int64  # Column.
+    in  p3: int64  # Line.
+    out int64  # Row, -1 on the edge of the popup, -2 outside it.
+    let v1: int64 = f6(p1, 6)  # Open list.
+    let v2: int64 = f178(p1, v1)  # Left.
+    let v3: int64 = subtract(p3, f172(p1, v1))  # Depth in the popup.
+    let v4: int64 = multiply(f171(p1, v1), 24)  # Height of the rows.
+    if or(or(less(p2, v2), greater_equal(p2, add(v2, f177(p1, v1)))), or(less(v3, 0), greater_equal(v3, add(v4, 8)))):
+        return -2
+    if or(less(v3, 4), greater_equal(v3, add(v4, 4))):
+        return -1
+    return add(f15(p1, v1), divide(subtract(v3, 4), 24))
+
+fn f255  # Highlight another row of the open drop-down list and keep it in view.
+    in  p1: type9  # User interface.
+    in  p2: int64  # Wanted row.
+    out int64  # 0.
+    let v1: int64 = f6(p1, 6)  # Open list.
+    let v2: int64 = f24(p1, v1)  # Rows.
+    let v3: int64 = p2  # Row.
+    if greater_equal(v3, v2):
+        v3 = subtract(v2, 1)
+    if less(v3, 0):
+        v3 = 0
+    if and(equal(f9(p1, v1), 12), f176(f25(p1, v1, v3))):
+        let v4: int64 = -1  # Past the separator.
+        if greater(v3, f6(p1, 7)):
+            v4 = 1
+        v3 = add(v3, v4)
+        if or(less(v3, 0), greater_equal(v3, v2)):
+            return 0
+    let v5: int64 = f171(p1, v1)  # Rows shown.
+    let v6: int64 = f15(p1, v1)  # First row shown.
+    if less(v3, v6):
+        v6 = v3
+    if greater_equal(v3, add(v6, v5)):
+        v6 = add(subtract(v3, v5), 1)
+    let v7: int64 = f28(p1, v1, v6)  # Scrolled.
+    return f7(p1, 7, v3)
+
+fn f256  # Close the open drop-down list on a row and run its action if the row changed.
+    in  p1: type9  # User interface.
+    in  p2: int64  # Row.
+    out int64  # 0.
+    let v1: int64 = f6(p1, 6)  # Open list.
+    let v2: int64 = equal(f9(p1, v1), 12)  # A menu.
+    if and(v2, greater_equal(p2, 0)):
+        if f176(f25(p1, v1, p2)):
+            return 0
+    let v3: int64 = f7(p1, 6, -1)  # Closed.
+    if v2:
+        if less(p2, 0):
+            return 0
+        return f257(p1, v1, p2)
+    return f251(p1, v1, p2)
+
+fn f257  # Choose a menu row and run the action, also when it was chosen before.
+    in  p1: type9  # User interface.
+    in  p2: int64  # Menu.
+    in  p3: int64  # Row.
+    out int64  # 0.
+    let v1: int64 = f27(p1, p2, p3)  # Chosen.
+    v1 = f236(p1, p2)
+    return 0
+
+fn f258  # The menu next to another one in the same container, around.
+    in  p1: type9  # User interface.
+    in  p2: int64  # Menu.
+    in  p3: int64  # -1 or 1.
+    out int64  # Menu; the same one when alone.
+    let v1: int64 = f5(p1)  # Widgets.
+    let v2: int64 = p2  # Widget.
+    let v3: int64 = 0  # Tried.
+    while less(v3, v1):
+        v2 = remainder(add(add(v2, p3), v1), v1)
+        if and(equal(f9(p1, v2), 12), and(equal(f10(p1, v2), f10(p1, p2)), f261(p1, v2))):
+            return v2
+        v3 = add(v3, 1)
+    return p2
+
+fn f259  # Open the menu beside the open one, on its first row.
+    in  p1: type9  # User interface.
+    in  p2: int64  # -1 or 1.
+    out int64  # 0.
+    let v1: int64 = f6(p1, 6)  # Open menu.
+    if not_equal(f9(p1, v1), 12):
+        return 0
+    let v2: int64 = f253(p1, f258(p1, v1, p2))  # Opened.
+    return f255(p1, 0)
+
+fn f260  # Give an event to the open drop-down list, which takes keys and the pointer while open.
+    in  p1: type9  # User interface.
+    in  p2: type1  # Event of the window.
+    out int64  # 1 when the event is used up, 0 when the window handles it too.
+    let v1: int64 = aggregate_get(p2, .kind)  # Kind.
+    let v2: int64 = f6(p1, 6)  # Open list.
+    let v3: int64 = f6(p1, 7)  # Highlighted row.
+    let v4: int64 = 0  # A row.
+    let v5: int64 = 0  # Last scroll.
+    let v6: int64 = 0  # Done.
+    if equal(v1, 1):
+        v6 = f7(p1, 6, -1)
+        return 0
+    if equal(v1, 2):
+        if f173(aggregate_get(p2, .key), "Tab"):
+            v6 = f7(p1, 6, -1)
+            return 0
+        if f173(aggregate_get(p2, .key), "Up"):
+            v6 = f255(p1, subtract(v3, 1))
+        if f173(aggregate_get(p2, .key), "Down"):
+            v6 = f255(p1, add(v3, 1))
+        if f173(aggregate_get(p2, .key), "Left"):
+            v6 = f259(p1, -1)
+        if f173(aggregate_get(p2, .key), "Right"):
+            v6 = f259(p1, 1)
+        if f173(aggregate_get(p2, .key), "Home"):
+            v6 = f255(p1, 0)
+        if f173(aggregate_get(p2, .key), "End"):
+            v6 = f255(p1, f24(p1, v2))
+        if or(f173(aggregate_get(p2, .key), "Return"), or(f173(aggregate_get(p2, .key), "Keypad Enter"), f173(aggregate_get(p2, .key), "Space"))):
+            v6 = f256(p1, v3)
+        if f173(aggregate_get(p2, .key), "Escape"):
+            v6 = f7(p1, 6, -1)
+        return 1
+    if equal(v1, 3):
+        return 0
+    if or(equal(v1, 5), equal(v1, 6)):
+        v4 = f254(p1, aggregate_get(p2, .x), aggregate_get(p2, .y))
+        if and(greater_equal(v4, 0), less(v4, f24(p1, v2))):
+            if equal(v1, 5):
+                v6 = f7(p1, 7, v4)
+            if and(equal(v1, 6), equal(aggregate_get(p2, .button), 1)):
+                v6 = f256(p1, v4)
+        if and(equal(v1, 6), equal(v4, -2)):
+            v6 = f7(p1, 6, -1)
+    if equal(v1, 8):
+        v4 = subtract(f15(p1, v2), aggregate_get(p2, .button))
+        v5 = subtract(f24(p1, v2), f171(p1, v2))
+        if greater(v4, v5):
+            v4 = v5
+        if less(v4, 0):
+            v4 = 0
+        v6 = f28(p1, v2, v4)
+    return 1
+
+fn f261  # Tell whether a widget takes input now.
+    in  p1: type9  # User interface.
+    in  p2: int64  # Widget.
+    out int64  # 0 or 1.
+    if less(p2, 1):
+        return 0
+    let v1: int64 = f9(p1, p2)  # Kind.
+    if or(less(v1, 5), or(or(equal(v1, 15), equal(v1, 16)), or(equal(v1, 21), equal(v1, 23)))):
+        return 0
+    return and(not_equal(f22(p1, p2), 0), and(equal(f125(p1, p2), f126(p1)), f160(p1, p2)))
+
+fn f262  # The widget taking input under the pointer.
+    in  p1: type9  # User interface.
+    in  p2: int64  # Column.
+    in  p3: int64  # Line.
+    out int64  # Widget, or -1.
+    let v1: int64 = subtract(f5(p1), 1)  # Widget.
+    let v2: int64 = 0  # Left.
+    let v3: int64 = 0  # Top.
+    while greater(v1, 0):
+        v2 = f16(p1, v1)
+        v3 = f17(p1, v1)
+        if and(f261(p1, v1), and(and(greater_equal(p2, v2), less(p2, add(v2, f18(p1, v1)))), and(greater_equal(p3, v3), less(p3, add(v3, f19(p1, v1)))))):
+            if f33(p1, v1, p2, p3):
+                return v1
+        v1 = subtract(v1, 1)
+    return -1
+
+fn f263  # List what a container holds, in the order shown.
+    in  p1: type9  # User interface.
+    in  p2: int64  # Container.
+    in  p3: type4  # Receives the widgets.
+    out int64  # 0.
+    let v1: int64 = 1  # Widget.
+    while less(v1, f5(p1)):
+        if equal(f10(p1, v1), p2):
+            list_push(p3, v1)
+            let v2: int64 = f263(p1, v1, p3)  # Its content.
+        v1 = add(v1, 1)
+    return 0
+
+fn f264  # The next or previous widget shown that takes keys, around.
+    in  p1: type9  # User interface.
+    in  p2: int64  # -1 or 1.
+    out int64  # Widget, or -1.
+    let v1: type4 = list_new(type4)  # Widgets as shown.
+    let v2: int64 = f263(p1, f126(p1), v1)  # Listed.
+    let v3: int64 = list_length(v1)  # Widgets.
+    let v4: int64 = f6(p1, 0)  # Widget with the keys.
+    let v5: int64 = -1  # Position.
+    let v6: int64 = 0  # Searched.
+    while less(v6, v3):
+        if equal(list_get(v1, v6), v4):
+            v5 = v6
+        v6 = add(v6, 1)
+    if and(less(v5, 0), less(p2, 0)):
+        v5 = 0
+    let v7: int64 = -1  # Result.
+    let v8: int64 = 0  # Tried.
+    while and(less(v7, 0), less(v8, v3)):
+        v5 = remainder(add(add(v5, p2), v3), v3)
+        v6 = list_get(v1, v5)
+        if and(f261(p1, v6), and(not_equal(f9(p1, v6), 12), not_equal(f9(p1, v6), 22))):
+            v7 = v6
+        v8 = add(v8, 1)
+    list_release(v1)
+    if greater(v7, 0):
+        let v9: int64 = f34(p1, v7)  # Scrolled into view.
+    return v7
+
+fn f265  # Show a dialog over the window; only its widgets take input until it closes.
+    in  p1: type9  # User interface.
+    in  p2: int64  # Dialog.
+    out int64  # 0.
+    require equal(f10(p1, p2), -2) else bounds
+    let v1: int64 = f95(p1)  # Edited cell kept.
+    let v2: int64 = 0  # Done.
+    if less(f6(p1, 12), 0):
+        v2 = f7(p1, 13, f6(p1, 0))
+    v2 = f7(p1, 12, p2)
+    v2 = f267(p1)
+    v2 = f7(p1, 0, -1)
+    return f7(p1, 0, f264(p1, 1))
+
+fn f266  # Close the open dialog and give the keys back.
+    in  p1: type9  # User interface.
+    out int64  # 0.
+    if less(f6(p1, 12), 0):
+        return 0
+    let v1: int64 = f7(p1, 12, -1)  # Closed.
+    v1 = f267(p1)
+    return f7(p1, 0, f6(p1, 13))
+
+fn f267  # Forget the hover, press, drag and open popup, when what takes input changes.
+    in  p1: type9  # User interface.
+    out int64  # 0.
+    let v1: int64 = f7(p1, 1, -1)  # Hover.
+    v1 = f7(p1, 2, -1)
+    v1 = f7(p1, 6, -1)
+    v1 = f7(p1, 32, -1)
+    return f7(p1, 11, -1)
+
+fn f268  # Match a piece of a shortcut hint.
+    in  p1: text  # Row.
+    in  p2: int64  # Position.
+    in  p3: text  # Piece.
+    out int64  # The position after the piece, or -1.
+    let v1: int64 = 0  # Byte.
+    let v2: int64 = f174(p3)  # Piece size.
+    if greater(add(p2, v2), f174(p1)):
+        return -1
+    while less(v1, v2):
+        if not_equal(s3_4(s3_10(p1), add(p2, v1)), s3_4(s3_10(p3), v1)):
+            return -1
+        v1 = add(v1, 1)
+    return add(p2, v2)
+
+fn f269  # Tell whether the shortcut hint of a menu row names the pressed keys, such as Ctrl+S, Ctrl+Shift+S or F5.
+    in  p1: text  # Row.
+    in  p2: text  # Key name.
+    in  p3: int64  # Ctrl or Command held.
+    in  p4: int64  # Shift held.
+    out int64  # 0 or 1.
+    let v1: int64 = add(f175(p1), 1)  # Position in the hint.
+    if greater(v1, f174(p1)):
+        return 0
+    if p3:
+        v1 = f268(p1, v1, "Ctrl+")
+        if less(v1, 0):
+            return 0
+    if p4:
+        v1 = f268(p1, v1, "Shift+")
+        if less(v1, 0):
+            return 0
+    return equal(f268(p1, v1, p2), f174(p1))
+
+fn f270  # Choose the menu row whose shortcut was pressed: with Ctrl or Command, or a function key.
+    in  p1: type9  # User interface.
+    in  p2: text  # Key name.
+    in  p3: int64  # Held modifiers of the event.
+    out int64  # 1 when a row was chosen.
+    let v1: int64 = equal(bit_and(p3, 6), 2)  # Ctrl.
+    let v2: int64 = f174(p2)  # Key name size.
+    if and(equal(v1, 0), less(v2, 2)):
+        return 0
+    if equal(v1, 0):
+        if not_equal(s3_4(s3_10(p2), 0), 70):
+            return 0
+    let v3: int64 = or(f6(p1, 4), bit_and(p3, 1))  # Shift.
+    let v4: int64 = 1  # Widget.
+    let v5: int64 = 0  # Row.
+    while less(v4, f5(p1)):
+        if and(equal(f9(p1, v4), 12), f261(p1, v4)):
+            v5 = 0
+            while less(v5, f24(p1, v4)):
+                if f269(f25(p1, v4, v5), p2, v1, v3):
+                    let v6: int64 = f257(p1, v4, v5)  # Chosen.
+                    return 1
+                v5 = add(v5, 1)
+        v4 = add(v4, 1)
+    return 0
+
+fn f271  # Open the first menu from the keyboard.
+    in  p1: type9  # User interface.
+    out int64  # 0.
+    let v1: int64 = 1  # Widget.
+    while less(v1, f5(p1)):
+        if and(equal(f9(p1, v1), 12), f261(p1, v1)):
+            let v2: int64 = f253(p1, v1)  # Opened.
+            return f255(p1, 0)
+        v1 = add(v1, 1)
+    return 0
+
+fn f272  # Handle an editing key of a field or text area.
+    in  p1: type9  # User interface.
+    in  p2: int64  # Field or text area.
+    in  p3: text  # Key name.
+    in  p4: int64  # Held modifiers of the event.
+    out int64  # 0.
+    let v1: int64 = p2  # Widget.
+    let v2: int64 = 0  # Done.
+    let v3: int64 = f14(p1, v1)  # Cursor.
+    if and(equal(bit_and(p4, 6), 2), or(or(f173(p3, "A"), f173(p3, "C")), or(f173(p3, "X"), f173(p3, "V")))):
+        return f235(p1, v1, p3)
+    let v4: text = f13(p1, v1)  # Content.
+    let v5: int64 = v3  # New cursor.
+    let v6: int64 = or(f6(p1, 4), bit_and(p4, 1))  # Extending.
+    let v7: int64 = f228(p1, v1, 0)  # Start.
+    let v8: int64 = f228(p1, v1, 1)  # End.
+    let v9: int64 = less(v7, v8)  # Something selected.
+    if and(v9, or(f173(p3, "Backspace"), f173(p3, "Delete"))):
+        return f232(p1, v1, "")
+    let v10: int64 = 0  # A moving key.
+    if f173(p3, "Left"):
+        v10 = 1
+        v5 = f180(v4, v3, -1)
+        if and(v9, equal(v6, 0)):
+            v5 = v7
+    if f173(p3, "Right"):
+        v10 = 1
+        v5 = f180(v4, v3, 1)
+        if and(v9, equal(v6, 0)):
+            v5 = v8
+    if f173(p3, "Home"):
+        v10 = 1
+        v5 = 0
+    if f173(p3, "End"):
+        v10 = 1
+        v5 = f174(v4)
+    if v10:
+        return f229(p1, v1, v5, v6)
+    if and(f173(p3, "Backspace"), greater(v3, 0)):
+        v5 = f180(v4, v3, -1)
+        v2 = f26(p1, v1, f179(v4, v5, v3, ""))
+    if and(f173(p3, "Delete"), less(v3, f174(v4))):
+        v2 = f26(p1, v1, f179(v4, v3, f180(v4, v3, 1), ""))
+    return f229(p1, v1, v5, 0)
+
+fn f273  # Handle a key of a text area: new lines and moves by lines, then the keys of a field.
+    in  p1: type9  # User interface.
+    in  p2: int64  # Text area.
+    in  p3: text  # Key name.
+    in  p4: int64  # Held modifiers of the event.
+    out int64  # 0.
+    if or(f173(p3, "Return"), f173(p3, "Keypad Enter")):
+        return f232(p1, p2, "\n")
+    let v1: int64 = subtract(f185(p1, p2), 1)  # Lines of a page.
+    if less(v1, 1):
+        v1 = 1
+    let v2: int64 = 0  # Lines to move.
+    if f173(p3, "Up"):
+        v2 = -1
+    if f173(p3, "Down"):
+        v2 = 1
+    if f173(p3, "PageUp"):
+        v2 = subtract(0, v1)
+    if f173(p3, "PageDown"):
+        v2 = v1
+    let v3: int64 = 0  # 1 for the line start, 2 for its end.
+    if not_equal(bit_and(p4, 6), 2):
+        if f173(p3, "Home"):
+            v3 = 1
+        if f173(p3, "End"):
+            v3 = 2
+    if and(equal(v2, 0), equal(v3, 0)):
+        return f272(p1, p2, p3, p4)
+    let v4: text = f13(p1, p2)  # Content.
+    let v5: type4 = f182(p1, p2)  # Lines.
+    let v6: int64 = subtract(list_length(v5), 1)  # Last line.
+    let v7: int64 = f14(p1, p2)  # Cursor.
+    let v8: int64 = f183(v5, v7)  # Its line.
+    let v9: int64 = f6(p1, 10)  # Column kept.
+    if less(v9, 0):
+        v9 = i7212_29(v4, list_get(v5, v8), v7, 16)
+    let v10: int64 = add(v8, v2)  # Wanted line.
+    let v11: int64 = 0  # New cursor.
+    if equal(v3, 1):
+        v11 = list_get(v5, v8)
+    if equal(v3, 2):
+        v11 = f184(v4, v5, v8)
+    if and(equal(v3, 0), greater(v10, v6)):
+        v11 = f174(v4)
+    if and(equal(v3, 0), and(greater_equal(v10, 0), less_equal(v10, v6))):
+        v11 = i7212_30(v4, list_get(v5, v10), f184(v4, v5, v10), 16, v9)
+    list_release(v5)
+    let v12: int64 = f229(p1, p2, v11, or(f6(p1, 4), bit_and(p4, 1)))  # Moved.
+    if equal(v3, 0):
+        v12 = f7(p1, 10, v9)
+    return 0
+
+fn f274  # Tell whether a key name is a Ctrl or Command key.
+    in  p1: text  # Key name.
+    out int64  # 0 or 1.
+    return or(or(f173(p1, "Left Ctrl"), f173(p1, "Right Ctrl")), or(f173(p1, "Left GUI"), f173(p1, "Right GUI")))
+
+fn f275  # Handle a pressed key.
+    in  p1: type9  # User interface.
+    in  p2: text  # Key name.
+    in  p3: int64  # Held modifiers of the event: 1 Shift, 2 Ctrl or Command, 4 AltGr.
+    out int64  # 0.
+    let v1: int64 = 0  # Done.
+    if or(f173(p2, "Left Shift"), f173(p2, "Right Shift")):
+        return f7(p1, 4, 1)
+    if f274(p2):
+        return f7(p1, 46, 1)
+    if f96(p1, p2, p3):
+        return 0
+    if and(f173(p2, "Escape"), greater(f6(p1, 12), 0)):
+        return f266(p1)
+    if f173(p2, "F10"):
+        return f271(p1)
+    if f270(p1, p2, p3):
+        return 0
+    if f173(p2, "Tab"):
+        let v2: int64 = 1  # Direction.
+        if f6(p1, 4):
+            v2 = -1
+        return f7(p1, 0, f264(p1, v2))
+    let v3: int64 = f6(p1, 0)  # Focus.
+    if equal(f261(p1, v3), 0):
+        return 0
+    let v4: int64 = f9(p1, v3)  # Kind.
+    if equal(v4, 11):
+        let v5: text = f13(p1, v3)  # Before.
+        v1 = f273(p1, v3, p2, p3)
+        if equal(f173(v5, f13(p1, v3)), 0):
+            v1 = f236(p1, v3)
+        return 0
+    let v6: int64 = or(f173(p2, "Return"), f173(p2, "Keypad Enter"))  # Confirming key.
+    let v7: int64 = or(v6, f173(p2, "Space"))  # Activating key.
+    if equal(v4, 5):
+        if v7:
+            v1 = f236(p1, v3)
+        return 0
+    if equal(v4, 7):
+        if v7:
+            v1 = f237(p1, v3)
+        return 0
+    if equal(v4, 9):
+        if v7:
+            v1 = f252(p1, v3)
+        return 0
+    if or(equal(v4, 17), equal(v4, 19)):
+        return f243(p1, v3, p2)
+    if equal(v4, 20):
+        return f241(p1, v3, p2)
+    if and(and(not_equal(bit_and(p3, 2), 0), or(f173(p2, "A"), f173(p2, "a"))), or(equal(v4, 8), equal(v4, 13))):
+        if and(f66(p1, v3), greater(f24(p1, v3), 0)):
+            v1 = f248(p1, v3, 0, subtract(f24(p1, v3), 1), 1)
+            return f236(p1, v3)
+    let v8: int64 = f14(p1, v3)  # Row or cursor.
+    if equal(v4, 18):
+        if f173(p2, "Left"):
+            return f244(p1, v3, subtract(v8, 1))
+        if f173(p2, "Right"):
+            return f244(p1, v3, add(v8, 1))
+        if f173(p2, "Home"):
+            return f244(p1, v3, 0)
+        if f173(p2, "End"):
+            return f244(p1, v3, subtract(f24(p1, v3), 1))
+        return 0
+    if equal(v4, 10):
+        if f173(p2, "Up"):
+            return f251(p1, v3, subtract(v8, 1))
+        if f173(p2, "Down"):
+            return f251(p1, v3, add(v8, 1))
+        if f173(p2, "Home"):
+            return f251(p1, v3, 0)
+        if f173(p2, "End"):
+            return f251(p1, v3, f24(p1, v3))
+        if v7:
+            v1 = f253(p1, v3)
+        return 0
+    if and(equal(v4, 14), or(f173(p2, "Space"), or(f173(p2, "Left"), f173(p2, "Right")))):
+        return f170(p1, v3, p2)
+    if equal(v4, 13):
+        if f97(p1, v3, p2):
+            return 0
+    if or(equal(v4, 8), or(equal(v4, 13), equal(v4, 14))):
+        if and(equal(v4, 13), f173(p2, "Left")):
+            return f72(p1, v3, subtract(f73(p1, v3), 1))
+        if and(equal(v4, 13), f173(p2, "Right")):
+            return f72(p1, v3, add(f73(p1, v3), 1))
+        if f173(p2, "Up"):
+            return f251(p1, v3, subtract(v8, 1))
+        if f173(p2, "Down"):
+            return f251(p1, v3, add(v8, 1))
+        if f173(p2, "Home"):
+            return f251(p1, v3, 0)
+        if f173(p2, "End"):
+            return f251(p1, v3, f24(p1, v3))
+        if and(v6, greater_equal(v8, 0)):
+            v1 = f236(p1, v3)
+        return 0
+    if v6:
+        v1 = f236(p1, v3)
+        return 0
+    return f272(p1, v3, p2, p3)
+
+fn f276  # Turn the wheel over the innermost scroll area at a point.
+    in  p1: type9  # User interface.
+    in  p2: int64  # Column.
+    in  p3: int64  # Line.
+    in  p4: int64  # Wheel steps.
+    out int64  # 0.
+    let v1: int64 = subtract(f5(p1), 1)  # Widget.
+    while greater(v1, 0):
+        if and(equal(f9(p1, v1), 22), f261(p1, v1)):
+            let v2: int64 = subtract(p2, f16(p1, v1))  # Inside, sideways.
+            let v3: int64 = subtract(p3, f17(p1, v1))  # Inside, downwards.
+            if and(and(and(greater_equal(v2, 0), less(v2, f18(p1, v1))), and(greater_equal(v3, 0), less(v3, f19(p1, v1)))), f33(p1, v1, p2, p3)):
+                return f188(p1, v1, subtract(f15(p1, v1), multiply(p4, 40)))
+        v1 = subtract(v1, 1)
+    return 0
+
+fn f277  # React to one window event: clicks, keys, typed text, wheel and close.
+    in  p1: type9  # User interface.
+    in  p2: type1  # Event of the window.
+    out int64  # 1 while running, 0 after quit or close.
+    let v1: int64 = aggregate_get(p2, .kind)  # Kind.
+    let v2: int64 = f159(p1)  # Placed.
+    let v3: int64 = f6(p1, 6)  # Open drop-down list.
+    if greater(v3, 0):
+        if equal(f261(p1, v3), 0):
+            v2 = f7(p1, 6, -1)
+        if greater(f6(p1, 6), 0):
+            if and(equal(f9(p1, f6(p1, 6)), 12), or(equal(v1, 5), equal(v1, 6))):
+                let v4: int64 = f262(p1, aggregate_get(p2, .x), aggregate_get(p2, .y))  # Menu title under the pointer.
+                if and(greater(v4, 0), not_equal(v4, f6(p1, 6))):
+                    if equal(f9(p1, v4), 12):
+                        v2 = f253(p1, v4)
+                        return f6(p1, 3)
+            if f260(p1, p2):
+                return f6(p1, 3)
+    if or(equal(v1, 1), equal(v1, 8)):
+        v2 = f95(p1)
+    let v5: int64 = f262(p1, aggregate_get(p2, .x), aggregate_get(p2, .y))  # Under the pointer.
+    let v6: int64 = f6(p1, 0)  # Focus or pressed.
+    if and(equal(v1, 6), and(equal(aggregate_get(p2, .button), 1), not_equal(v5, v6))):
+        v2 = f95(p1)
+    let v7: int64 = -1  # Kind of that widget.
+    let v8: int64 = 0  # Row.
+    if greater(v5, 0):
+        v7 = f9(p1, v5)
+    if equal(v1, 10):
+        v2 = f216(p1, aggregate_get(p2, .x), aggregate_get(p2, .y), aggregate_get(p2, .key))
+    if equal(v1, 5):
+        v2 = f220(p1, aggregate_get(p2, .x), aggregate_get(p2, .y))
+        v2 = f217(p1, aggregate_get(p2, .x), aggregate_get(p2, .y), 1)
+    if equal(v1, 6):
+        v2 = f218(p1, aggregate_get(p2, .x), aggregate_get(p2, .y), aggregate_get(p2, .button), 0)
+        if equal(aggregate_get(p2, .button), 1):
+            v2 = f219(p1, aggregate_get(p2, .x), aggregate_get(p2, .y))
+    if and(equal(v1, 7), equal(aggregate_get(p2, .button), 1)):
+        v2 = f221(p1, aggregate_get(p2, .x), aggregate_get(p2, .y))
+        v2 = f217(p1, aggregate_get(p2, .x), aggregate_get(p2, .y), 2)
+    if equal(v1, 8):
+        v2 = f218(p1, aggregate_get(p2, .x), aggregate_get(p2, .y), 0, aggregate_get(p2, .button))
+    if equal(v1, 1):
+        v2 = f7(p1, 3, 0)
+    if equal(v1, 2):
+        v2 = f275(p1, aggregate_get(p2, .key), aggregate_get(p2, .button))
+    if and(equal(v1, 3), f274(aggregate_get(p2, .key))):
+        v2 = f7(p1, 46, 0)
+    if and(equal(v1, 3), or(f173(aggregate_get(p2, .key), "Left Shift"), f173(aggregate_get(p2, .key), "Right Shift"))):
+        v2 = f7(p1, 4, 0)
+    if and(equal(v1, 4), f261(p1, v6)):
+        v8 = f9(p1, v6)
+        if or(equal(v8, 6), equal(v8, 11)):
+            v2 = f232(p1, v6, aggregate_get(p2, .key))
+            if and(equal(v8, 11), greater(f174(aggregate_get(p2, .key)), 0)):
+                v2 = f236(p1, v6)
+        if and(equal(v8, 13), greater(f174(aggregate_get(p2, .key)), 0)):
+            if and(greater_equal(f83(p1, v6), 0), greater_equal(f14(p1, v6), 0)):
+                v2 = f91(p1, v6)
+                v2 = f232(p1, f83(p1, v6), aggregate_get(p2, .key))
+    if equal(v1, 5):
+        v2 = f7(p1, 1, v5)
+        v8 = f6(p1, 11)
+        if and(greater(v8, 0), f261(p1, v8)):
+            if equal(f9(p1, v8), 17):
+                v2 = f242(p1, v8, aggregate_get(p2, .x))
+            else:
+                if equal(f9(p1, v8), 20):
+                    v2 = f240(p1, v8, aggregate_get(p2, .x), aggregate_get(p2, .y))
+                else:
+                    v2 = f191(p1, v8, aggregate_get(p2, .y))
+        else:
+            v8 = f6(p1, 2)
+            if and(greater(v8, 0), f261(p1, v8)):
+                if equal(f9(p1, v8), 6):
+                    v2 = f231(p1, v8, aggregate_get(p2, .x), 1)
+                if equal(f9(p1, v8), 11):
+                    v2 = f230(p1, v8, aggregate_get(p2, .x), aggregate_get(p2, .y), 1)
+    if and(equal(v1, 6), equal(aggregate_get(p2, .button), 1)):
+        v2 = f7(p1, 1, v5)
+        v2 = f7(p1, 2, v5)
+        if and(greater(v5, 0), not_equal(v7, 12)):
+            v2 = f7(p1, 0, v5)
+        if equal(v7, 6):
+            v2 = f231(p1, v5, aggregate_get(p2, .x), f6(p1, 4))
+        if or(equal(v7, 10), equal(v7, 12)):
+            v2 = f253(p1, v5)
+        if equal(v7, 17):
+            v2 = f7(p1, 11, v5)
+            v2 = f242(p1, v5, aggregate_get(p2, .x))
+        if equal(v7, 19):
+            if greater_equal(aggregate_get(p2, .x), subtract(add(f16(p1, v5), f18(p1, v5)), 28)):
+                let v9: int64 = -1  # Down arrow.
+                if less(aggregate_get(p2, .y), add(f17(p1, v5), divide(f19(p1, v5), 2))):
+                    v9 = 1
+                v2 = f238(p1, v5, add(f14(p1, v5), v9))
+        if equal(v7, 20):
+            v2 = f7(p1, 11, v5)
+        if equal(v7, 18):
+            v2 = f245(p1, v5, aggregate_get(p2, .x))
+        let v10: int64 = 0  # On a scroll bar.
+        if or(or(equal(v7, 8), equal(v7, 14)), or(or(equal(v7, 11), equal(v7, 13)), equal(v7, 22))):
+            if and(greater_equal(aggregate_get(p2, .x), subtract(add(f16(p1, v5), f18(p1, v5)), 12)), greater(f186(p1, v5), f187(p1, v5))):
+                v10 = 1
+                v2 = f7(p1, 11, v5)
+                v2 = f191(p1, v5, aggregate_get(p2, .y))
+        if and(equal(v7, 11), equal(v10, 0)):
+            v2 = f230(p1, v5, aggregate_get(p2, .x), aggregate_get(p2, .y), f6(p1, 4))
+        if and(or(or(equal(v7, 8), equal(v7, 14)), equal(v7, 13)), equal(v10, 0)):
+            v8 = subtract(aggregate_get(p2, .y), add(f17(p1, v5), add(4, f56(p1, v5))))
+            if and(equal(v7, 13), less(v8, 0)):
+                v2 = f76(p1, v5, aggregate_get(p2, .x))
+            if greater_equal(v8, 0):
+                v8 = add(f15(p1, v5), divide(v8, add(i7212_23(16), 4)))
+                if less(v8, f24(p1, v5)):
+                    let v11: int64 = 0  # On a tree arrow.
+                    if equal(v7, 14):
+                        v11 = f168(p1, v5, v8, aggregate_get(p2, .x))
+                    if equal(v7, 13):
+                        v11 = f98(p1, v5, v8, aggregate_get(p2, .x), equal(v6, v5))
+                    if equal(v11, 0):
+                        if and(f66(p1, v5), equal(f6(p1, 46), 1)):
+                            v2 = f250(p1, v5, v8, 3)
+                        else:
+                            v2 = f251(p1, v5, v8)
+    if and(equal(v1, 7), equal(aggregate_get(p2, .button), 1)):
+        v8 = f6(p1, 2)
+        v2 = f7(p1, 2, -1)
+        v2 = f7(p1, 11, -1)
+        if and(greater(v5, 0), equal(v5, v8)):
+            if equal(v7, 5):
+                v2 = f236(p1, v5)
+            if equal(v7, 7):
+                v2 = f237(p1, v5)
+            if equal(v7, 9):
+                v2 = f252(p1, v5)
+    if and(equal(v1, 8), or(or(equal(v7, 8), equal(v7, 14)), or(equal(v7, 11), equal(v7, 13)))):
+        v2 = f188(p1, v5, subtract(f15(p1, v5), aggregate_get(p2, .button)))
+    if equal(v1, 8):
+        let v12: int64 = 0  # The wheel is used by the widget itself.
+        if or(or(or(or(equal(v7, 8), equal(v7, 14)), or(equal(v7, 11), equal(v7, 13))), equal(v7, 19)), greater_equal(f213(p1, aggregate_get(p2, .x), aggregate_get(p2, .y), 4), 0)):
+            v12 = 1
+        if equal(v12, 0):
+            v2 = f276(p1, aggregate_get(p2, .x), aggregate_get(p2, .y), aggregate_get(p2, .button))
+    if and(equal(v1, 8), equal(v7, 19)):
+        v2 = f238(p1, v5, add(f14(p1, v5), aggregate_get(p2, .button)))
+    return f6(p1, 3)
+
+fn f278  # Change how often a timer runs, starting from now; 0 stops it.
+    in  p1: type9  # User interface.
+    in  p2: int64  # Timer.
+    in  p3: int64  # Milliseconds.
+    out int64  # 0.
+    require greater_equal(p3, 0) else bounds
+    let v1: int64 = multiply(p2, 2)  # Entry.
+    list_set(aggregate_get(p1, .times), v1, p3)
+    list_set(aggregate_get(p1, .times), add(v1, 1), add(i7212_21(), p3))
+    return 0
+
+fn f279  # Run an action every so many milliseconds while events are pumped.
+    in  p1: type9  # User interface.
+    in  p2: int64  # Milliseconds; 0 waits for set_timer.
+    in  p3: type2  # Run with the timer.
+    out int64  # The timer.
+    list_push(aggregate_get(p1, .timers), p3)
+    list_push(aggregate_get(p1, .times), 0)
+    list_push(aggregate_get(p1, .times), 0)
+    let v1: int64 = subtract(list_length(aggregate_get(p1, .timers)), 1)  # Timer.
+    let v2: int64 = f278(p1, v1, p2)  # Started.
+    return v1
+
+fn f280  # How long to wait for an event without missing a timer.
+    in  p1: type9  # User interface.
+    in  p2: int64  # Wanted wait, -1 without limit.
+    out int64  # Milliseconds, -1 without limit.
+    let v1: int64 = p2  # Shortest.
+    let v2: int64 = 0  # Entry.
+    while less(v2, list_length(aggregate_get(p1, .times))):
+        if greater(list_get(aggregate_get(p1, .times), v2), 0):
+            let v3: int64 = subtract(list_get(aggregate_get(p1, .times), add(v2, 1)), i7212_21())  # Until due.
+            if less(v3, 0):
+                v3 = 0
+            if or(less(v1, 0), less(v3, v1)):
+                v1 = v3
+        v2 = add(v2, 2)
+    return v1
+
+fn f281  # Run the action of a timer and plan its next run.
+    in  p1: type9  # User interface.
+    in  p2: int64  # Timer.
+    in  p3: int64  # Milliseconds.
+    out int64  # Result of the action.
+    list_set(aggregate_get(p1, .times), add(multiply(p2, 2), 1), add(i7212_21(), p3))
+    let v1: type2 = list_get(aggregate_get(p1, .timers), p2)  # Callback.
+    return v1(p2)
+
+fn f282  # Run the timers that are due.
+    in  p1: type9  # User interface.
+    out int64  # 0.
+    let v1: int64 = 0  # Timer.
+    while less(v1, list_length(aggregate_get(p1, .timers))):
+        let v2: int64 = multiply(v1, 2)  # Entry.
+        if and(greater(list_get(aggregate_get(p1, .times), v2), 0), less_equal(list_get(aggregate_get(p1, .times), add(v2, 1)), i7212_21())):
+            let v3: int64 = f281(p1, v1, list_get(aggregate_get(p1, .times), v2))  # Ran.
+        v1 = add(v1, 1)
+    return 0
+
+fn f283  # Wait for an event and handle it, and run the timers that are due.
+    in  p1: type9  # User interface.
+    in  p2: int64  # Milliseconds, -1 without limit.
+    out int64  # Its kind, 0 when none came.
+    let v1: type1 = i7212_3(f8(p1), f280(p1, p2))  # Event.
+    let v2: int64 = aggregate_get(v1, .kind)  # Kind.
+    if not_equal(v2, 0):
+        let v3: int64 = f277(p1, v1)  # Handled.
+    let v4: int64 = f282(p1)  # Timers.
+    return v2
+
+fn f284  # Show the window and react to events until quit or close; the window stays open.
+    in  p1: type9  # User interface.
+    out int64  # 0.
+    let v1: int64 = f7(p1, 3, 1)  # Running.
+    v1 = f225(p1)
+    while f6(p1, 3):
+        v1 = f283(p1, -1)
+        while and(f6(p1, 3), not_equal(v1, 0)):
+            v1 = f283(p1, 0)
+        if f6(p1, 3):
+            v1 = f225(p1)
+    return 0
+
+fn f285  # Where a widget is after layout: 0 left, 1 top, 2 width, 3 height.
+    in  p1: type9  # User interface.
+    in  p2: int64  # Widget.
+    in  p3: int64  # Which number.
+    out int64  # Pixels.
+    let v1: int64 = f159(p1)  # Placed.
+    if equal(p3, 0):
+        return f16(p1, p2)
+    if equal(p3, 1):
+        return f17(p1, p2)
+    if equal(p3, 2):
+        return f18(p1, p2)
+    require equal(p3, 3) else bounds
+    return f19(p1, p2)
+
+export 1 f36
+export 2 f37
+export 3 f38
+export 4 f39
+export 5 f40
+export 6 f45
+export 7 f46
+export 8 f47
+export 9 f48
+export 10 f121
+export 11 f13
+export 12 f135
+export 13 f14
+export 14 f136
+export 15 f120
+export 16 f137
+export 17 f138
+export 18 f139
+export 19 f225
+export 20 f277
+export 21 f284
+export 22 f146
+export 23 f285
+export 24 f148
+export 25 f8
+export 26 f149
+export 27 f150
+export 28 f226
+export 29 f50
+export 30 f122
+export 31 f127
+export 32 f123
+export 33 f124
+export 34 f265
+export 35 f266
+export 36 f78
+export 37 f81
+export 38 f82
+export 39 f147
+export 40 f119
+export 41 f116
+export 42 f166
+export 43 f165
+export 44 f109
+export 45 f99
+export 46 f100
+export 47 f101
+export 48 f102
+export 49 f128
+export 50 f129
+export 51 f130
+export 52 f131
+export 53 f132
+export 54 f143
+export 55 f144
+export 56 f145
+export 57 f140
+export 58 f206
+export 59 f207
+export 60 f210
+export 61 f211
+export 62 f208
+export 63 f212
+export 64 f161
+export 65 f279
+export 66 f278
+export 67 f209
+export 68 f283
+export 69 f79
+export 70 f74
+export 71 f80
+export 72 f41
+export 73 f42
+export 74 f44
+export 75 f43
+export 76 f141
+export 77 f142
+export 78 f246
+export 79 f247
+export 80 f248
+export 81 f249

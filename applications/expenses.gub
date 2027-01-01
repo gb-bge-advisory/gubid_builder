@@ -1,0 +1,101 @@
+program
+std s85_4 = 85:4 ("Number.") -> "Nearest whole value."  # Return the nearest whole value, halves away from zero.
+use "build/compiled-data/text.library.json"
+    import i7206_1 = 1 (_, _) -> _  # The two texts, one after the other.
+    import i7206_2 = 2 (_, _) -> _  # Compare two texts.
+    import i7206_10 = 10 (_) -> _  # The number written; raises numeric_range when it is not one.
+    import i7206_12 = 12 (_, _) -> _  # The number with exactly that many decimals, halves rounded away from zero; raises numeric_range when number times ten to the decimals does not fit int64.
+use "build/compiled-data/window.library.json"
+    import i7205_1 = 1 (_) -> _  # Open a window and return it. Needs Tcl/Tk. Pair with close.
+    import i7205_2 = 2 (_, _, _) -> _  # Add a line of text to the current row.
+    import i7205_3 = 3 (_, _, _) -> _  # Add a button; pressing it gives the event of its name.
+    import i7205_4 = 4 (_, _, _) -> _  # Add a one-line input field; Enter in it gives the event of its name.
+    import i7205_5 = 5 (_, _, _) -> _  # Add a scrolling list; choosing an item gives the event of its name.
+    import i7205_6 = 6 (_) -> _  # Put the widgets added next on a new row below.
+    import i7205_7 = 7 (_, _) -> _  # The content of a widget: the text of a label, button or input field, or the chosen item of a list (empty when none).
+    import i7205_8 = 8 (_, _, _) -> _  # Replace the content of a widget.
+    import i7205_9 = 9 (_) -> _  # Wait for the next event and return the name of its widget, or close when the user closes the window.
+    import i7205_12 = 12 (_) -> _  # Close the window and release it.
+type type1 = list[text]  # Lines shown in the expense list.
+
+fn f1  # Keep money as whole cents so that totals stay exact; refuse what is not a usable number.
+    in  p1: text  # Amount as typed.
+    out int64  # Cents.
+    let v1: int64 = float64_to(s85_4(multiply_float64(i7206_10(p1), 100.0)))  # Amount in cents.
+    require less_equal(absolute(v1), 100000000000000) else numeric_range
+    return v1
+
+fn f2  # Show cents as the user writes money, with two decimals.
+    in  p1: int64  # Amount in cents.
+    out text  # The amount.
+    return i7206_12(divide_float64(int64_to_float64(p1), 100.0), 2)
+
+fn f3  # Accept one expense, or tell the user why it cannot be accepted.
+    in  p1: int64  # Open window.
+    in  p2: type1  # Lines listed so far.
+    in  p3: int64  # Total in cents so far.
+    out int64  # New total in cents.
+    let v1: text = i7205_7(p1, "name")  # Item typed.
+    if i7206_2(v1, ""):
+        i7205_8(p1, "message", "Enter an item name.")
+        return p3
+    let v2: int64 = 0  # Amount in cents.
+    try:
+        v2 = f1(i7205_7(p1, "amount"))
+    catch numeric_range:
+        i7205_8(p1, "message", "The amount is not a number.")
+        return p3
+    let v3: int64 = add(p3, v2)  # Total with this expense.
+    list_push(p2, i7206_1(v1, i7206_1("  -  ", f2(v2))))
+    i7205_8(p1, "items", list_join(p2, "\n"))
+    i7205_8(p1, "total", i7206_1("Total: ", f2(v3)))
+    i7205_8(p1, "name", "")
+    i7205_8(p1, "amount", "")
+    i7205_8(p1, "message", "")
+    return v3
+
+fn f4  # Add on the button or on Enter in a field; ignore other events.
+    in  p1: int64  # Open window.
+    in  p2: type1  # Lines listed so far.
+    in  p3: int64  # Total in cents.
+    in  p4: text  # Widget that was used.
+    out int64  # New total in cents.
+    if or(i7206_2(p4, "add"), or(i7206_2(p4, "name"), i7206_2(p4, "amount"))):
+        return f3(p1, p2, p3)
+    return p3
+
+fn f5  # Lay out the expense window.
+    out int64  # The window.
+    let v1: int64 = i7205_1("expenses")  # The window.
+    i7205_2(v1, "name_label", "Item")
+    i7205_4(v1, "name", "")
+    i7205_2(v1, "amount_label", "Amount")
+    i7205_4(v1, "amount", "")
+    i7205_3(v1, "add", "Add")
+    i7205_6(v1)
+    i7205_5(v1, "items", "")
+    i7205_6(v1)
+    i7205_2(v1, "total", "Total: 0.00")
+    i7205_6(v1)
+    i7205_2(v1, "message", "")
+    return v1
+
+fn f6  # Run the expense window until the user closes it.
+    out int64  # Exit status.
+    let v1: int64 = f5()  # The window.
+    scope:
+        let v2: type1 = list_new(type1)  # Original handle of the scope, kept to release it.
+        let v3: type1 = v2  # Lines listed.
+        scope:
+            let v4: int64 = 0  # Total in cents.
+            let v5: text = ""  # Latest event.
+            v5 = i7205_9(v1)
+            while not(i7206_2(v5, "close")):
+                v4 = f4(v1, v3, v4, v5)
+                v5 = i7205_9(v1)
+        cleanup:
+            list_release(v2)
+    cleanup:
+    return i7205_12(v1)
+
+entry f6

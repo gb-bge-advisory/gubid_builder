@@ -1,5 +1,5 @@
 /*
- * The C layer of the GUBID files library (libraries/files.json): folders,
+ * The C layer of the GUBID files library (libraries/files.gub): folders,
  * file facts and paths. Paths are UTF-8; on Windows the wide system calls are
  * used, so names outside the local code page work.
  *

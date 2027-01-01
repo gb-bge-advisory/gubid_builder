@@ -606,7 +606,7 @@ functions on `bytes`: turn text into bytes with 3:10 and back with 3:11,
 concatenate with 3:6, take the length with 3:3 and a byte with 3:4, take a part
 with 3:5 `(bytes, start, length)`, test equality with 3:8 (1 or 0) and order with 3:9 (-1, 0 or 1).
 
-For everyday text work, build [libraries/text.json](../libraries/text.json)
+For everyday text work, build [libraries/text.gub](../libraries/text.gub)
 (written in GUBID) with `--name text`; positions and sizes are UTF-8 bytes:
 
 | Operation | Function |
@@ -792,12 +792,12 @@ written in GUBID (`gubid`) passes lists, maps and function values.
 ## Write an interactive command line
 
 The command-line library, written in GUBID, reads and splits what the user types
-and aligns output. Build it once, from its batch
-[libraries/cli.json](../libraries/cli.json):
+and aligns output. Build it once, from its text
+[libraries/cli.gub](../libraries/cli.gub):
 
 ```text
 gubid store-init cli-source
-gubid graph-apply cli-source libraries/cli.json
+gubid text-apply cli-source libraries/cli.gub
 gubid library-build cli-source --name cli
 ```
 
@@ -839,7 +839,7 @@ using bytes operation `8` (`equals`), or keep a map from name to function.
 The HTTP library, written in GUBID, calls `libcurl`. Building it, or a program
 that imports it, needs the `libcurl` development files: `libcurl4-openssl-dev`
 on Debian and Ubuntu, `mingw-w64-ucrt-x86_64-curl` in MSYS2; macOS has them.
-Build it from [libraries/http.json](../libraries/http.json) as the command-line
+Build it from [libraries/http.gub](../libraries/http.gub) as the command-line
 library above (`--name http`).
 
 | ID | Function | Result |
@@ -949,13 +949,13 @@ Names and texts are `bytes` (convert with 3:10 and 3:11).
 A repeated member name keeps the last value. Numbers keep their text, so they
 are written back unchanged; `json_int` and `json_float` raise `numeric_range`
 for another kind of value or a number that does not fit. A wrong node, or a node
-that is already attached, raises `bounds`. [applications/json_report.json](../applications/json_report.json)
+that is already attached, raises `bounds`. [applications/json_report.gub](../applications/json_report.gub)
 is a complete program that reads an array of orders and prints a JSON summary.
 
 ## Read CSV and work with tables
 
 The table library, written in GUBID, needs no C library. Build it from
-[libraries/table.json](../libraries/table.json) as the command-line library
+[libraries/table.gub](../libraries/table.gub) as the command-line library
 above (`--name table`). A table is text: rows end with a newline, cells are
 separated by tabs, and the first row names the columns, so `table(rows)` of the
 command-line library displays it as it is.
@@ -1027,13 +1027,13 @@ name given to `select`.
 
 ## Tables and JSON
 
-[libraries/table_json.json](../libraries/table_json.json) is a library written
+[libraries/table_json.gub](../libraries/table_json.gub) is a library written
 in GUBID that uses the JSON library. Build the JSON library first, then give its
 manifest to the build of this one and both manifests to the program:
 
 ```text
 gubid store-init table_json-source
-gubid graph-apply table_json-source libraries/table_json.json
+gubid text-apply table_json-source libraries/table_json.gub
 gubid library-build table_json-source --name table_json --library build/compiled-data/json.library.json
 ```
 
@@ -1052,7 +1052,7 @@ a string.
 
 ## Dates and times
 
-Build [libraries/dates.json](../libraries/dates.json) with `--name dates`. All
+Build [libraries/dates.gub](../libraries/dates.gub) with `--name dates`. All
 three kinds are `int64`, so compare them with `less` and `equal`, and keep in a
 name which kind a value is: the compiler does not.
 
@@ -1113,16 +1113,16 @@ raises `not_found` (10), a name with `..`, `:`, `\` or a leading `/` raises
 
 ## Typed data frames
 
-[libraries/frame.json](../libraries/frame.json) holds a table whose columns have
+[libraries/frame.gub](../libraries/frame.gub) holds a table whose columns have
 a type, for data analysis (the `table` library keeps text only). It needs the
 `dates` library:
 
 ```
 gubid store-init dates-source
-gubid graph-apply dates-source libraries/dates.json --brief
+gubid text-apply dates-source libraries/dates.gub --brief
 gubid library-build dates-source --name dates
 gubid store-init frame-source
-gubid graph-apply frame-source libraries/frame.json --brief
+gubid text-apply frame-source libraries/frame.gub --brief
 gubid library-build frame-source --name frame --library build/compiled-data/dates.library.json
 ```
 
@@ -1186,7 +1186,7 @@ raises `already_exists` (11). For other computations, read the values with
 `with_numbers`.
 
 To save a frame with its kinds and missing cells, build
-[libraries/frame_pack.json](../libraries/frame_pack.json) with
+[libraries/frame_pack.gub](../libraries/frame_pack.gub) with
 `--name frame_pack` and the manifests of `frame`, `pack` and `dates`, and give
 all four manifests to your program. Operation 1 is `to_bytes(frame) -> bytes`
 and operation 2 is `from_bytes(bytes) -> frame`; bytes that are no frame raise
@@ -1194,7 +1194,7 @@ and operation 2 is `from_bytes(bytes) -> frame`; bytes that are no frame raise
 
 ## Save values as bytes
 
-Build [libraries/pack.json](../libraries/pack.json) with `--name pack`. It
+Build [libraries/pack.gub](../libraries/pack.gub) with `--name pack`. It
 writes a tree of nulls, booleans, integers, floats, texts, bytes, lists and
 maps with text keys into one `bytes` value and reads it back, like a small
 binary JSON. Reading checks all the data first and never crashes on damaged
@@ -1221,7 +1221,7 @@ one.
 ## Compute with numerical arrays
 
 The array library, written in GUBID, needs no C library. Build it from
-[libraries/array.json](../libraries/array.json) as the command-line library
+[libraries/array.gub](../libraries/array.gub) as the command-line library
 above (`--name array`). An array is an int64 handle on a fixed number of
 float64 elements; positions count from 0.
 
@@ -1287,7 +1287,7 @@ raises `not_found` (`10`), an existing column name `already_exists` (`11`), and
 
 ## Write a full-screen program
 
-[libraries/screen.json](../libraries/screen.json) is written in GUBID on the
+[libraries/screen.gub](../libraries/screen.gub) is written in GUBID on the
 terminal operations of `process`; it needs no C library. Build it with
 `--name screen`. Import its operations with `library_function`:
 
@@ -1313,7 +1313,7 @@ terminal, so `open` returns 0 and a program can print its result instead.
 
 ## Open windows
 
-[libraries/window.json](../libraries/window.json) is written in GUBID; build it
+[libraries/window.gub](../libraries/window.gub) is written in GUBID; build it
 with `--name window`. It calls the Tcl C library and loads Tk when a window
 opens, so both the computer that builds and the one that runs the program need
 Tcl/Tk 8.6:
@@ -1351,20 +1351,20 @@ widget name raises `bounds`. Operations 10 and 11 let a test drive the program
 (`press(window, "close")` closes the window); on Linux without a screen run it
 under `xvfb-run`.
 
-[applications/expenses.json](../applications/expenses.json) is a complete window
+[applications/expenses.gub](../applications/expenses.gub) is a complete window
 program: input fields, a button, a list, a running total in whole cents and a
 message when the amount is not a number. Build the libraries as `window` and
 `text`, then:
 
 ```text
 gubid store-init expenses-source
-gubid graph-apply expenses-source applications/expenses.json
+gubid text-apply expenses-source applications/expenses.gub
 gubid build expenses-source --name expenses --library build/compiled-data/window.library.json --library build/compiled-data/text.library.json
 ```
 
 ## Draw and read input
 
-[libraries/graphics.json](../libraries/graphics.json) is the first stage of the
+[libraries/graphics.gub](../libraries/graphics.gub) is the first stage of the
 GUBID graphics toolkit: one window, drawing, images and
 input events. Build it with `--name graphics`. It calls SDL3 (3.4 or newer)
 through the small header `gubid_gfx.h` beside it, so `CPATH` must name the
@@ -1382,7 +1382,7 @@ folder of that header, as an absolute path:
 ```text
 export CPATH="$PWD/libraries"
 gubid store-init graphics-source
-gubid graph-apply graphics-source libraries/graphics.json
+gubid text-apply graphics-source libraries/graphics.gub
 gubid library-build graphics-source --name graphics
 ```
 
@@ -1458,7 +1458,7 @@ events and check pixels.
 
 ## Build a window of widgets
 
-[libraries/widgets.json](../libraries/widgets.json) is the second stage of the
+[libraries/widgets.gub](../libraries/widgets.gub) is the second stage of the
 toolkit, written in GUBID on the graphics library: labels, buttons, text fields,
 check boxes, radio buttons, list boxes, drop-down lists, text areas, menus and
 dialogs, laid out in rows, columns and grids, with the mouse,
@@ -1468,7 +1468,7 @@ Build it after `graphics`, in the same folder:
 ```text
 export CPATH="$PWD/libraries"
 gubid store-init widgets-source
-gubid graph-apply widgets-source libraries/widgets.json
+gubid text-apply widgets-source libraries/widgets.gub
 gubid library-build widgets-source --name widgets --library build/compiled-data/graphics.library.json
 ```
 
@@ -1574,7 +1574,7 @@ clicking a title keeps the choice for `get_sort` and runs `action`, which orders
 the program's data. Column widths come from the titles and the first 200 rows.
 `edit_table` and `set_cell` do not apply to a model table, and `set_text` makes it
 an ordinary table again.
-[applications/explorer.json](../applications/explorer.json) explores a CSV file
+[applications/explorer.gub](../applications/explorer.gub) explores a CSV file
 this way, with a filter, a summary page and a chart
 (`explorer [file.csv] [--filter "column op value"] [--sort [-]column]
 [--page 0|1|2] [--shot picture.png]`; it needs the `text`, `charts`, `dates` and
@@ -1584,7 +1584,7 @@ The tab bar shows one page at a time by showing and hiding the pages, so
 `set_visible` on a page is overridden at the next choice. A focused tab bar
 changes page with Left, Right, Home and End.
 
-[applications/showcase.json](../applications/showcase.json) uses every widget,
+[applications/showcase.gub](../applications/showcase.gub) uses every widget,
 one page per family, and opens the file dialog from its File menu (it also needs
 the `text`, `charts`, `files`, `picker`, `dates`, `calendar` and `richtext`
 libraries).
@@ -1604,7 +1604,7 @@ A table is sorted by clicking a title (again to reverse): numbers before texts,
 texts by bytes (capitals first), empty cells last, and the selected row stays
 selected. Numbers align right. Row numbers, as in `get_value` and `table_cell`,
 follow the order shown. Left and Right scroll by columns, Up, Down, Home and End
-move the selection. [applications/table_view.json](../applications/table_view.json)
+move the selection. [applications/table_view.gub](../applications/table_view.gub)
 shows a CSV file this way (it also needs the `text` and `table` libraries).
 
 In an editable table one cell of the selected row is current. A second click on
@@ -1676,7 +1676,7 @@ exist before its `function_value` (give containers an id first, then fill them):
 {"op":"local", ... "initial":{"call":"button","args":[{"var":"screen"},{"int":0},{"text":"Go"},"pressed_value"]}}
 ```
 
-[applications/notes.json](../applications/notes.json) is a complete small
+[applications/notes.gub](../applications/notes.gub) is a complete small
 program (`notes --shot picture.png` saves the window without waiting for input).
 To test without a screen, set the SDL dummy drivers as above, post events with
 graphics `post_event`, and pass each one from `next_event` to `handle`; events
@@ -1684,7 +1684,7 @@ are the graphics `event` record.
 
 ## Ask with ready-made dialogs
 
-[libraries/dialogs.json](../libraries/dialogs.json) (ID 7220) builds message,
+[libraries/dialogs.gub](../libraries/dialogs.gub) (ID 7220) builds message,
 input and color dialogs from widgets. Build it after `graphics`, `widgets` and
 `text`, and name all four with `--library`. A dialog is made once (before
 `run`) and shown many times; its action receives the dialog id and runs after
@@ -1707,7 +1707,7 @@ and the other dialog makers with their `action` parameter named the same way.
 
 ## Work with files and choose one
 
-[libraries/files.json](../libraries/files.json) (ID 7215) reads folders. It has
+[libraries/files.gub](../libraries/files.gub) (ID 7215) reads folders. It has
 no dependency: put `libraries` on `CPATH` and build it like `charts`.
 
 | Operation | Function |
@@ -1724,7 +1724,7 @@ no dependency: put `libraries` on `CPATH` and build it like `charts`.
 Paths are UTF-8 and may use `/` on every system. A call that cannot be done
 raises `other_io`. Names that are not UTF-8 or hold a line break are not listed.
 
-[libraries/picker.json](../libraries/picker.json) (ID 7216) is a file dialog of
+[libraries/picker.gub](../libraries/picker.gub) (ID 7216) is a file dialog of
 the widget toolkit. It needs the `graphics`, `widgets`, `text` and `files`
 libraries.
 
@@ -1737,7 +1737,7 @@ libraries.
 The action receives the dialog. The chosen file need not exist, so the same
 dialog serves to save; ask before replacing one (`kind`).
 
-[libraries/calendar.json](../libraries/calendar.json) (ID 7217) is a month view
+[libraries/calendar.gub](../libraries/calendar.gub) (ID 7217) is a month view
 to choose a date. It needs the `graphics`, `widgets` and `dates` libraries;
 dates are days since 1970-01-01.
 
@@ -1747,7 +1747,7 @@ dates are days since 1970-01-01.
 | 2 | `calendar_date(ui, calendar) -> int64` the chosen date |
 | 3 | `calendar_show(ui, calendar, date)` choose a date and show its month, without running the action |
 
-[libraries/richtext.json](../libraries/richtext.json) (ID 7218) shows a
+[libraries/richtext.gub](../libraries/richtext.gub) (ID 7218) shows a
 scrolling text with a small Markdown subset: `# ` and `## ` headings, `- `
 bullets, `**bold**`, `` `code` `` and links written as in Markdown (a label in
 square brackets followed by an address in parentheses). It needs the
@@ -1761,13 +1761,13 @@ square brackets followed by an address in parentheses). It needs the
 
 ## Draw a scene that moves
 
-[libraries/scene.json](../libraries/scene.json) (ID 7219) is a canvas of items
+[libraries/scene.gub](../libraries/scene.gub) (ID 7219) is a canvas of items
 that can be clicked, dragged and animated. Build it after `graphics` and
 `widgets`:
 
 ```text
 gubid store-init scene-source
-gubid graph-apply scene-source libraries/scene.json
+gubid text-apply scene-source libraries/scene.gub
 gubid library-build scene-source --name scene --library build/compiled-data/widgets.library.json \
     --library build/compiled-data/graphics.library.json
 ```
@@ -1798,13 +1798,13 @@ run while `run` or `pump` runs.
 
 ## Draw charts
 
-[libraries/charts.json](../libraries/charts.json) draws bar, line and pie charts
+[libraries/charts.gub](../libraries/charts.gub) draws bar, line and pie charts
 in a window of the graphics library. Build it after `graphics`:
 
 ```text
 export CPATH="$PWD/libraries"
 gubid store-init charts-source
-gubid graph-apply charts-source libraries/charts.json
+gubid text-apply charts-source libraries/charts.gub
 gubid library-build charts-source --name charts --library build/compiled-data/graphics.library.json
 ```
 
@@ -1821,14 +1821,14 @@ positive values of the first series; `dark` is 1 for a dark background. Names to
 long for their room are cut, and with many rows only some are named. Width must
 be at least 120 and height at least 80, or `bounds` is raised.
 
-[applications/chart.json](../applications/chart.json) shows a CSV file or a
+[applications/chart.gub](../applications/chart.gub) shows a CSV file or a
 sample in a canvas of the widget library, with a choice of chart
 (`chart data.csv`, `chart data.csv --shot picture.png`); it needs the `graphics`,
 `widgets`, `charts`, `text` and `table` libraries.
 
 ## A complete application: the data shell
 
-[applications/data_shell.json](../applications/data_shell.json) is a program
+[applications/data_shell.gub](../applications/data_shell.gub) is a program
 written in GUBID that uses the libraries above: it loads CSV or JSON from the web
 or from files (separator and UTF-8 or Windows-1252 encoding detected; `sep=;`
 forces a separator), explores it from a command line (including `join ... on=COLUMN`
@@ -1842,7 +1842,7 @@ same folder:
 
 ```text
 gubid store-init shell-source
-gubid graph-apply shell-source applications/data_shell.json
+gubid text-apply shell-source applications/data_shell.gub
 gubid build shell-source --name shell --library build/compiled-data/cli.library.json --library build/compiled-data/http.library.json --library build/compiled-data/table.library.json --library build/compiled-data/screen.library.json --library build/compiled-data/array.library.json --library build/compiled-data/json.library.json --library build/compiled-data/table_json.library.json
 ```
 

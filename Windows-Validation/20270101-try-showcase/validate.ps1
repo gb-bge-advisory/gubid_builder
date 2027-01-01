@@ -1,4 +1,4 @@
-# Try every widget on a real screen (applications/showcase.json). Same options as the widgets trial.
+# Try every widget on a real screen (applications/showcase.gub). Same options as the widgets trial.
 param(
     [string]$ToolchainBin,
     [switch]$DownloadSdl,

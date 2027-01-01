@@ -40,7 +40,9 @@ class ReleaseArchiveTests(unittest.TestCase):
             (folder / "every-operation.json").write_text(json.dumps(batch), encoding="utf-8")
             gubid("store-init", "imports")
             gubid("graph-apply", "imports", "every-operation.json", "--preview", "--brief")
-            self.assertTrue((folder / "libraries" / "cli.json").is_file())
+            self.assertTrue((folder / "libraries" / "cli.gub").is_file())
+            gubid("store-init", "cli")
+            gubid("text-apply", "cli", "libraries/cli.gub", "--brief")
             with self.assertRaisesRegex(SystemExit, "already exists"):
                 package(Path(temp, "out"), cc=CC)
 

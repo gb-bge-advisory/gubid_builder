@@ -1,4 +1,4 @@
-"""The target program in applications/data_shell.json: web datasets explored from a command line."""
+"""The target program in applications/data_shell.gub: web datasets explored from a command line."""
 from http.server import ThreadingHTTPServer
 import json
 import os
@@ -33,18 +33,18 @@ class DataShellTests(unittest.TestCase):
             manifests = []
             for name in LIBRARIES:
                 workspace.gubid("store-init", name + "-source")
-                workspace.gubid("graph-apply", name + "-source", str(ROOT / "libraries" / f"{name}.json"))
+                workspace.gubid("text-apply", name + "-source", str(ROOT / "libraries" / f"{name}.gub"))
                 workspace.gubid("library-build", name + "-source", "--name", name)
                 manifests += ["--library", f"build/compiled-data/{name}.library.json"]
             workspace.gubid("import", "json-source", str(ROOT / "gubid" / "data" / "tools" / "json.json"))
             workspace.gubid("library-build", "json-source", "--name", "json")
             json_library = ["--library", "build/compiled-data/json.library.json"]
             workspace.gubid("store-init", "tj-source")
-            workspace.gubid("graph-apply", "tj-source", str(ROOT / "libraries" / "table_json.json"), "--brief")
+            workspace.gubid("text-apply", "tj-source", str(ROOT / "libraries" / "table_json.gub"), "--brief")
             workspace.gubid("library-build", "tj-source", "--name", "table_json", *json_library)
             manifests += [*json_library, "--library", "build/compiled-data/table_json.library.json"]
             workspace.gubid("store-init", "app")
-            workspace.gubid("graph-apply", "app", str(ROOT / "applications" / "data_shell.json"), "--brief")
+            workspace.gubid("text-apply", "app", str(ROOT / "applications" / "data_shell.gub"), "--brief")
             workspace.gubid("build", "app", "--name", "app", *manifests)
             executable = next(p for p in Path(directory, "build", "test-versions").iterdir()
                               if p.stem.endswith("app") and p.suffix in ("", ".exe"))

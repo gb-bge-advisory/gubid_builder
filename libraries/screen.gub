@@ -1,0 +1,338 @@
+library 7204
+std s84_3 = 84:3 ("Text to write.") -> "Result."  # Write text to standard output and return the number of bytes written.
+std s84_6 = 84:6 ("Number.") -> "Result."  # Format an integer as decimal text.
+std s84_18 = 84:18 ("One or zero.") -> "Result."  # Turn full-screen mode on (1) or off (0): single keys without echo on a second screen; return 1 when input is a terminal.
+std s84_19 = 84:19 () -> "Result."  # Read one key press: a character, or a name such as up, enter or escape; empty text at the end of the input.
+std s84_20 = 84:20 ("Zero for rows, one for columns.") -> "Result."  # Return the rows (0) or columns (1) of the terminal, 24 or 80 without one.
+std s3_3 = 3:3 ("Bytes.") -> "Result."  # Return the number of bytes, rejecting an unrepresentable length.
+std s3_4 = 3:4 ("Bytes.", "Offset.") -> "Result."  # Read one unsigned byte at a checked offset.
+std s3_5 = 3:5 ("Bytes.", "Offset.", "Length.") -> "Result."  # Return a checked immutable view of a byte range.
+std s3_8 = 3:8 ("First.", "Second.") -> "Result."  # Compare byte sequences for equality.
+std s3_10 = 3:10 ("Text.") -> "Result."  # View UTF-8 text as its underlying bytes.
+std s3_11 = 3:11 ("UTF-8 bytes.") -> "Result."  # Validate bytes as UTF-8 and view them as text.
+type type1 = list[text]  # Texts.
+
+fn f1  # Start a full-screen program: keys are read one at a time and not echoed; return 1 when input is a terminal. Pair with close.
+    out int64  # One or zero.
+    return s84_18(1)
+
+fn f2  # Leave full-screen mode and show the previous screen again.
+    out int64  # One or zero.
+    return s84_18(0)
+
+fn f3  # Erase the screen.
+    out int64  # Zero.
+    s84_3("\u001b[2J\u001b[H")
+    return 0
+
+fn f4  # Write text starting at a row and column.
+    in  p1: int64  # Row from 0.
+    in  p2: int64  # Column from 0.
+    in  p3: text  # Text to show.
+    out int64  # Zero.
+    s84_3("\u001b[")
+    s84_3(s84_6(add(p1, 1)))
+    s84_3(";")
+    s84_3(s84_6(add(p2, 1)))
+    s84_3("H")
+    s84_3(p3)
+    return 0
+
+fn f5  # The text wrapped so that the terminal shows it in a style; an unknown style changes nothing.
+    in  p1: text  # Text.
+    in  p2: text  # bold, dim, underline, reverse or a colour name.
+    out text  # The styled text.
+    let v1: text = ""  # Terminal code of the style.
+    if equal(s3_8(s3_10(p2), s3_10("bold")), 1):
+        v1 = "1"
+    else:
+        if equal(s3_8(s3_10(p2), s3_10("dim")), 1):
+            v1 = "2"
+        else:
+            if equal(s3_8(s3_10(p2), s3_10("underline")), 1):
+                v1 = "4"
+            else:
+                if equal(s3_8(s3_10(p2), s3_10("reverse")), 1):
+                    v1 = "7"
+                else:
+                    if equal(s3_8(s3_10(p2), s3_10("red")), 1):
+                        v1 = "31"
+                    else:
+                        if equal(s3_8(s3_10(p2), s3_10("green")), 1):
+                            v1 = "32"
+                        else:
+                            if equal(s3_8(s3_10(p2), s3_10("yellow")), 1):
+                                v1 = "33"
+                            else:
+                                if equal(s3_8(s3_10(p2), s3_10("blue")), 1):
+                                    v1 = "34"
+                                else:
+                                    if equal(s3_8(s3_10(p2), s3_10("magenta")), 1):
+                                        v1 = "35"
+                                    else:
+                                        if equal(s3_8(s3_10(p2), s3_10("cyan")), 1):
+                                            v1 = "36"
+                                        else:
+                                            if equal(s3_8(s3_10(p2), s3_10("white")), 1):
+                                                v1 = "37"
+    if equal(s3_8(s3_10(v1), s3_10("")), 1):
+        return p1
+    let v2: type1 = list_new(type1)  # Parts of the result.
+    list_push(v2, "\u001b[")
+    list_push(v2, v1)
+    list_push(v2, "m")
+    list_push(v2, p1)
+    list_push(v2, "\u001b[0m")
+    let v3: text = list_join(v2, "")  # The styled text.
+    list_release(v2)
+    return v3
+
+fn f6  # Wait for one key press: the character typed, or a name such as up, enter or escape; empty at the end of the input.
+    out text  # The key.
+    return s84_19()
+
+fn f7  # Rows of the terminal, 24 without one.
+    out int64  # The number.
+    return s84_20(0)
+
+fn f8  # Columns of the terminal, 80 without one.
+    out int64  # The number.
+    return s84_20(1)
+
+fn f9  # The part of a line that fits, with control characters shown as question marks.
+    in  p1: text  # One line.
+    in  p2: int64  # Characters skipped.
+    in  p3: int64  # Most characters kept.
+    out text  # The part.
+    let v1: bytes = s3_10(p1)  # The line as bytes.
+    let v2: int64 = s3_3(v1)  # Number of bytes.
+    let v3: type1 = list_new(type1)  # Characters kept.
+    let v4: int64 = 0  # Byte offset.
+    let v5: int64 = 0  # Character position.
+    while less(v4, v2):
+        let v6: int64 = s3_4(v1, v4)  # First byte of a character.
+        let v7: int64 = add(v4, 1)  # Offset after the character.
+        let v8: int64 = 1  # Whether the character continues.
+        while equal(v8, 1):
+            v8 = 0
+            if less(v7, v2):
+                let v9: int64 = s3_4(v1, v7)  # Following byte.
+                if greater_equal(v9, 128):
+                    if less(v9, 192):
+                        v7 = add(v7, 1)
+                        v8 = 1
+        let v10: int64 = 0  # Whether it is a control character.
+        if less(v6, 32):
+            v10 = 1
+        if equal(v6, 127):
+            v10 = 1
+        if equal(v6, 194):
+            if less(add(v4, 1), v2):
+                if less(s3_4(v1, add(v4, 1)), 160):
+                    v10 = 1
+        if greater_equal(v5, p2):
+            if less(v5, add(p2, p3)):
+                let v11: text = "?"  # The character to show.
+                if equal(v10, 0):
+                    v11 = s3_11(s3_5(v1, v4, subtract(v7, v4)))
+                if equal(v6, 9):
+                    v11 = " "
+                list_push(v3, v11)
+        v5 = add(v5, 1)
+        v4 = v7
+    let v12: text = list_join(v3, "")  # The part.
+    list_release(v3)
+    return v12
+
+fn f10  # Show choices and let the user pick one with the arrows and Enter; return its position from 0, or -1 when the user leaves with Escape or q. Call between open and close.
+    in  p1: text  # Line shown above the choices.
+    in  p2: text  # The choices, separated by newlines.
+    out int64  # The position or -1.
+    let v1: type1 = type1.split(p2, "\n")  # Lines.
+    let v2: int64 = list_length(v1)  # Number of lines.
+    if less(0, v2):
+        let v3: text = list_get(v1, subtract(v2, 1))  # Last line.
+        if equal(s3_8(s3_10(v3), s3_10("")), 1):
+            v2 = subtract(v2, 1)
+    if equal(v2, 0):
+        list_release(v1)
+        return -1
+    let v4: int64 = subtract(s84_20(0), 1)  # Rows for choices.
+    if less(v4, 1):
+        v4 = 1
+    let v5: int64 = s84_20(1)  # Columns.
+    let v6: int64 = 0  # Choice under the cursor.
+    let v7: int64 = 0  # First choice shown.
+    let v8: int64 = -2  # Result, -2 while choosing.
+    while equal(v8, -2):
+        f3()
+        f4(0, 0, f5(f9(p1, 0, v5), "bold"))
+        let v9: int64 = 0  # Index.
+        while less(v9, v4):
+            let v10: int64 = add(v7, v9)  # Choice on this row.
+            if less(v10, v2):
+                let v11: text = f9(list_get(v1, v10), 0, subtract(v5, 2))  # Its text.
+                if equal(v10, v6):
+                    f4(add(v9, 1), 0, f5("> ", "reverse"))
+                    s84_3(f5(v11, "reverse"))
+                else:
+                    f4(add(v9, 1), 2, v11)
+            v9 = add(v9, 1)
+        let v12: text = s84_19()  # Key pressed.
+        let v13: int64 = subtract(v2, 1)  # Last position.
+        if equal(s3_8(s3_10(v12), s3_10("up")), 1):
+            v6 = subtract(v6, 1)
+            if less(v6, 0):
+                v6 = v13
+        else:
+            if equal(s3_8(s3_10(v12), s3_10("down")), 1):
+                v6 = add(v6, 1)
+                if less(v13, v6):
+                    v6 = 0
+            else:
+                if equal(s3_8(s3_10(v12), s3_10("page_up")), 1):
+                    v6 = subtract(v6, v4)
+                    if less(v6, 0):
+                        v6 = 0
+                else:
+                    if equal(s3_8(s3_10(v12), s3_10("page_down")), 1):
+                        v6 = add(v6, v4)
+                        if less(v13, v6):
+                            v6 = v13
+                    else:
+                        if equal(s3_8(s3_10(v12), s3_10("home")), 1):
+                            v6 = 0
+                        else:
+                            if equal(s3_8(s3_10(v12), s3_10("end")), 1):
+                                v6 = v13
+                            else:
+                                if equal(s3_8(s3_10(v12), s3_10("enter")), 1):
+                                    v8 = v6
+                                else:
+                                    if equal(s3_8(s3_10(v12), s3_10("escape")), 1):
+                                        v8 = -1
+                                    else:
+                                        if equal(s3_8(s3_10(v12), s3_10("q")), 1):
+                                            v8 = -1
+                                        else:
+                                            if equal(s3_8(s3_10(v12), s3_10("")), 1):
+                                                v8 = -1
+        if less(v6, v7):
+            v7 = v6
+        if greater_equal(v6, add(v7, v4)):
+            v7 = add(subtract(v6, v4), 1)
+    list_release(v1)
+    return v8
+
+fn f11  # Show text full screen and scroll it with the arrows, Page Up, Page Down, Home and End until q, Escape or Enter. Call between open and close.
+    in  p1: text  # Lines to read, such as an aligned table.
+    in  p2: int64  # Number of first lines that stay at the top.
+    out int64  # Zero.
+    let v1: type1 = type1.split(p1, "\n")  # Lines.
+    let v2: int64 = list_length(v1)  # Number of lines.
+    if less(0, v2):
+        let v3: text = list_get(v1, subtract(v2, 1))  # Last line.
+        if equal(s3_8(s3_10(v3), s3_10("")), 1):
+            v2 = subtract(v2, 1)
+    let v4: int64 = p2  # Header lines.
+    if less(v2, v4):
+        v4 = v2
+    if less(v4, 0):
+        v4 = 0
+    let v5: int64 = s84_20(1)  # Columns.
+    let v6: int64 = subtract(s84_20(0), 1)  # Row of the status line.
+    let v7: int64 = subtract(v6, v4)  # Rows for the scrolled lines.
+    if less(v7, 1):
+        v7 = 1
+    let v8: int64 = subtract(v2, v4)  # Lines that scroll.
+    let v9: int64 = subtract(v8, v7)  # Largest scroll position.
+    if less(v9, 0):
+        v9 = 0
+    let v10: int64 = 0  # Lines scrolled.
+    let v11: int64 = 0  # Characters scrolled.
+    let v12: int64 = 1  # Whether the viewer is open.
+    while equal(v12, 1):
+        f3()
+        let v13: int64 = 0  # Index.
+        while less(v13, v4):
+            f4(v13, 0, f5(f9(list_get(v1, v13), v11, v5), "bold"))
+            v13 = add(v13, 1)
+        let v14: int64 = 0  # Row.
+        while less(v14, v7):
+            let v15: int64 = add(v10, v14)  # Line on this row.
+            if less(v15, v8):
+                f4(add(v4, v14), 0, f9(list_get(v1, add(v4, v15)), v11, v5))
+            v14 = add(v14, 1)
+        let v16: int64 = add(v10, v7)  # Last line shown.
+        if less(v8, v16):
+            v16 = v8
+        let v17: int64 = add(v10, 1)  # First line shown.
+        if less(v8, v17):
+            v17 = v8
+        let v18: type1 = list_new(type1)  # Status line parts.
+        list_push(v18, "lines ")
+        list_push(v18, s84_6(v17))
+        list_push(v18, "-")
+        list_push(v18, s84_6(v16))
+        list_push(v18, " of ")
+        list_push(v18, s84_6(v8))
+        list_push(v18, "  arrows scroll, q closes")
+        let v19: text = list_join(v18, "")  # Status line.
+        list_release(v18)
+        f4(v6, 0, f5(f9(v19, 0, subtract(v5, 1)), "reverse"))
+        let v20: text = s84_19()  # Key pressed.
+        if equal(s3_8(s3_10(v20), s3_10("up")), 1):
+            v10 = subtract(v10, 1)
+        else:
+            if equal(s3_8(s3_10(v20), s3_10("down")), 1):
+                v10 = add(v10, 1)
+            else:
+                if equal(s3_8(s3_10(v20), s3_10("page_up")), 1):
+                    v10 = subtract(v10, v7)
+                else:
+                    if equal(s3_8(s3_10(v20), s3_10("page_down")), 1):
+                        v10 = add(v10, v7)
+                    else:
+                        if equal(s3_8(s3_10(v20), s3_10("home")), 1):
+                            v10 = 0
+                            v11 = 0
+                        else:
+                            if equal(s3_8(s3_10(v20), s3_10("end")), 1):
+                                v10 = v9
+                            else:
+                                if equal(s3_8(s3_10(v20), s3_10("left")), 1):
+                                    v11 = subtract(v11, 8)
+                                else:
+                                    if equal(s3_8(s3_10(v20), s3_10("right")), 1):
+                                        v11 = add(v11, 8)
+                                    else:
+                                        if equal(s3_8(s3_10(v20), s3_10("enter")), 1):
+                                            v12 = 0
+                                        else:
+                                            if equal(s3_8(s3_10(v20), s3_10("escape")), 1):
+                                                v12 = 0
+                                            else:
+                                                if equal(s3_8(s3_10(v20), s3_10("q")), 1):
+                                                    v12 = 0
+                                                else:
+                                                    if equal(s3_8(s3_10(v20), s3_10("")), 1):
+                                                        v12 = 0
+        if less(v9, v10):
+            v10 = v9
+        if less(v10, 0):
+            v10 = 0
+        if less(v11, 0):
+            v11 = 0
+    list_release(v1)
+    return 0
+
+export 1 f1
+export 2 f2
+export 3 f3
+export 4 f4
+export 5 f5
+export 6 f6
+export 7 f7
+export 8 f8
+export 9 f10
+export 10 f11

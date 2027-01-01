@@ -1,5 +1,4 @@
-"""The widgets library shipped in libraries/widgets.json, driven by posted events without a display."""
-import json
+"""The widgets library shipped in libraries/widgets.gub, driven by posted events without a display."""
 import os
 from pathlib import Path
 import subprocess
@@ -8,7 +7,7 @@ import unittest
 from unittest import mock
 
 from tests.seed import build_gubid
-from tests.test_c_bindings import Workspace, call, say
+from tests.test_c_bindings import Workspace, call, committed, say
 from tests.test_graphics_library import AR, CC, ROOT, number, png_pixels, sdl_works
 
 
@@ -1269,11 +1268,9 @@ class WidgetsLibraryTests(unittest.TestCase):
                        "SDL_VIDEO_DRIVER": "dummy", "SDL_RENDER_DRIVER": "software"}
         with tempfile.TemporaryDirectory() as directory, mock.patch.dict(os.environ, environment):
             workspace = Workspace(directory, build_gubid(Path(directory, "tool"), cc=CC, ar=AR))
-            workspace.library("graphics", json.loads(
-                (ROOT / "libraries" / "graphics.json").read_text(encoding="utf-8")))
-            source = (ROOT / "libraries" / "widgets.json").read_text(encoding="utf-8")
+            workspace.library("graphics", committed("graphics"))
             workspace.gubid("store-init", "widgets")
-            workspace.apply("widgets", json.loads(source.replace("build/compiled-data", "out/compiled-data")))
+            workspace.apply("widgets", committed("widgets"))
             workspace.gubid("library-build", "widgets", "--name", "widgets", "--output", "out",
                             "--library", GRAPHICS)
             workspace.gubid("store-init", "app")
@@ -1293,11 +1290,9 @@ class WidgetsLibraryTests(unittest.TestCase):
                        "SDL_VIDEO_DRIVER": "dummy", "SDL_RENDER_DRIVER": "software"}
         with tempfile.TemporaryDirectory() as directory, mock.patch.dict(os.environ, environment):
             workspace = Workspace(directory, build_gubid(Path(directory, "tool"), cc=CC, ar=AR))
-            workspace.library("graphics", json.loads(
-                (ROOT / "libraries" / "graphics.json").read_text(encoding="utf-8")))
-            widgets = (ROOT / "libraries" / "widgets.json").read_text(encoding="utf-8")
+            workspace.library("graphics", committed("graphics"))
             workspace.gubid("store-init", "widgets")
-            workspace.apply("widgets", json.loads(widgets.replace("build/compiled-data", "out/compiled-data")))
+            workspace.apply("widgets", committed("widgets"))
             workspace.gubid("library-build", "widgets", "--name", "widgets", "--output", "out",
                             "--library", GRAPHICS)
             batch, _ = panel_client()
@@ -1332,12 +1327,10 @@ class WidgetsLibraryTests(unittest.TestCase):
                        "SDL_VIDEO_DRIVER": "dummy", "SDL_RENDER_DRIVER": "software"}
         with tempfile.TemporaryDirectory() as directory, mock.patch.dict(os.environ, environment):
             workspace = Workspace(directory, build_gubid(Path(directory, "tool"), cc=CC, ar=AR))
-            workspace.library("graphics", json.loads(
-                (ROOT / "libraries" / "graphics.json").read_text(encoding="utf-8")))
+            workspace.library("graphics", committed("graphics"))
             for name, needed in (("widgets", [GRAPHICS]), ("richtext", [MANIFEST, GRAPHICS])):
-                source = (ROOT / "libraries" / f"{name}.json").read_text(encoding="utf-8")
                 workspace.gubid("store-init", name)
-                workspace.apply(name, json.loads(source.replace("build/compiled-data", "out/compiled-data")))
+                workspace.apply(name, committed(name))
                 workspace.gubid("library-build", name, "--name", name, "--output", "out",
                                 *[part for manifest in needed for part in ("--library", manifest)])
             workspace.gubid("store-init", "app")
@@ -1368,13 +1361,11 @@ class WidgetsLibraryTests(unittest.TestCase):
                        "SDL_VIDEO_DRIVER": "dummy", "SDL_RENDER_DRIVER": "software"}
         with tempfile.TemporaryDirectory() as directory, mock.patch.dict(os.environ, environment):
             workspace = Workspace(directory, build_gubid(Path(directory, "tool"), cc=CC, ar=AR))
-            workspace.library("graphics", json.loads(
-                (ROOT / "libraries" / "graphics.json").read_text(encoding="utf-8")))
+            workspace.library("graphics", committed("graphics"))
             for name, needed in (("widgets", [GRAPHICS]), ("dates", []),
                                  ("calendar", [MANIFEST, "out/compiled-data/dates.library.json"])):
-                source = (ROOT / "libraries" / f"{name}.json").read_text(encoding="utf-8")
                 workspace.gubid("store-init", name)
-                workspace.apply(name, json.loads(source.replace("build/compiled-data", "out/compiled-data")))
+                workspace.apply(name, committed(name))
                 workspace.gubid("library-build", name, "--name", name, "--output", "out",
                                 *[part for manifest in needed for part in ("--library", manifest)])
             workspace.gubid("store-init", "app")
@@ -1407,11 +1398,9 @@ class WidgetsLibraryTests(unittest.TestCase):
                        "SDL_VIDEO_DRIVER": "dummy", "SDL_RENDER_DRIVER": "software"}
         with tempfile.TemporaryDirectory() as directory, mock.patch.dict(os.environ, environment):
             workspace = Workspace(directory, build_gubid(Path(directory, "tool"), cc=CC, ar=AR))
-            workspace.library("graphics", json.loads(
-                (ROOT / "libraries" / "graphics.json").read_text(encoding="utf-8")))
-            widgets = (ROOT / "libraries" / "widgets.json").read_text(encoding="utf-8")
+            workspace.library("graphics", committed("graphics"))
             workspace.gubid("store-init", "widgets")
-            workspace.apply("widgets", json.loads(widgets.replace("build/compiled-data", "out/compiled-data")))
+            workspace.apply("widgets", committed("widgets"))
             workspace.gubid("library-build", "widgets", "--name", "widgets", "--output", "out",
                             "--library", GRAPHICS)
             batch, names = client()
@@ -1525,9 +1514,8 @@ class WidgetsLibraryTests(unittest.TestCase):
             self.assertGreater(light[1][1] & 255, 200)
             self.assertLess(dark_rows[1][1] & 255, 80)
 
-            notes = (ROOT / "applications" / "notes.json").read_text(encoding="utf-8")
             workspace.gubid("store-init", "notes")
-            workspace.apply("notes", json.loads(notes.replace("build/compiled-data", "out/compiled-data")))
+            workspace.apply("notes", committed("notes"))
             workspace.gubid("build", "notes", "--name", "notes", "--output", "out",
                             "--library", MANIFEST, "--library", GRAPHICS)
             executable = next(p for p in Path(directory, "out", "test-versions").iterdir()
@@ -1537,10 +1525,9 @@ class WidgetsLibraryTests(unittest.TestCase):
 
             # The CSV viewer: a file is read into the table, or the sample is shown without one.
             for name in ("text", "table"):
-                workspace.library(name, json.loads((ROOT / "libraries" / f"{name}.json").read_text(encoding="utf-8")))
-            viewer = (ROOT / "applications" / "table_view.json").read_text(encoding="utf-8")
+                workspace.library(name, committed(name))
             workspace.gubid("store-init", "table_view")
-            workspace.apply("table_view", json.loads(viewer.replace("build/compiled-data", "out/compiled-data")))
+            workspace.apply("table_view", committed("table_view"))
             workspace.gubid("build", "table_view", "--name", "table_view", "--output", "out", "--library", MANIFEST,
                             "--library", GRAPHICS, "--library", "out/compiled-data/text.library.json",
                             "--library", "out/compiled-data/table.library.json")

@@ -1,0 +1,339 @@
+program
+std s3_3 = 3:3 ("Bytes.") -> "Result."  # Return the number of bytes, rejecting an unrepresentable length.
+std s3_5 = 3:5 ("Bytes.", "Offset.", "Length.") -> "Result."  # Return a checked immutable view of a byte range.
+std s3_8 = 3:8 ("First.", "Second.") -> "Result."  # Compare byte sequences for equality.
+std s3_10 = 3:10 ("Text.") -> "Result."  # View UTF-8 text as its underlying bytes.
+std s3_11 = 3:11 ("UTF-8 bytes.") -> "Result."  # Validate bytes as UTF-8 and view them as text.
+std s3_6 = 3:6 ("First.", "Second.") -> "Result."  # Concatenate two byte sequences into a new sequence.
+std s84_3 = 84:3 ("Text.") -> "Result."  # Write text to standard output and return the number of bytes written.
+std s84_6 = 84:6 ("Number.") -> "Result."  # Format an integer as decimal text.
+std s84_7 = 84:7 ("Text.") -> "Result."  # Read a decimal integer with an optional minus sign; reject anything else or an out-of-range value.
+std s2_3 = 2:3 ("Path.", "Text.") -> "Result."  # Replace a UTF-8 text file using a same-directory temporary file and rename.
+std s84_13 = 84:13 ("Number.") -> "Result."  # Format a float64 as the shortest decimal text that reads back as the same value, such as 0.1 or 1e+16.
+use "build/compiled-data/cli.library.json"
+    import i7200_1 = 1 (_) -> _  # Show a prompt and read the command the user types; return "quit" at the end of input.
+    import i7200_4 = 4 (_, _) -> _  # Return one word of a command line, or empty text when there is none.
+    import i7200_5 = 5 (_, _) -> _  # Return the value given to an option of a command line as name=value, --name=value, --name value or -n value, or empty text when there is none.
+    import i7200_6 = 6 (_) -> _  # Align rows of tab-separated cells into columns.
+use "build/compiled-data/table_json.library.json"
+    import i7207_1 = 1 (_) -> _  # Read a table from JSON; other JSON raises invalid_argument.
+    import i7207_2 = 2 (_) -> _  # Write a table as a JSON array of objects, one per row.
+    import i7207_3 = 3 (_) -> _  # Tell whether a text is a JSON array or object.
+use "build/compiled-data/http.library.json"
+    import i7201_9 = 9 (_) -> _  # Read a whole file as text: UTF-8, or else Windows-1252 (which includes Latin-1), as spreadsheets write. A byte order mark is dropped.
+    import i7201_10 = 10 (_) -> _  # Download a text in UTF-8 or Windows-1252 from a URL, through a temporary file in the current folder.
+use "build/compiled-data/table.library.json"
+    import i7202_1 = 1 (_, _) -> _  # Read CSV with optional double quotes into a table; blank lines are skipped and every row gets as many cells as the first.
+    import i7202_2 = 2 (_) -> _  # Count the data rows of a table.
+    import i7202_3 = 3 (_) -> _  # List the column names of a table.
+    import i7202_5 = 5 (_, _) -> _  # Keep some columns, in the order named.
+    import i7202_6 = 6 (_, _, _, _) -> _  # Keep the rows whose cell satisfies a condition.
+    import i7202_14 = 14 (_, _) -> _  # Sort the rows on several columns; equal rows keep their order.
+    import i7202_8 = 8 (_, _) -> _  # Keep the first rows of a table.
+    import i7202_9 = 9 (_, _) -> _  # Pair every row of one table with every row of another; a repeated column name gets _2.
+    import i7202_10 = 10 (_, _, _) -> _  # Count, sum, mean, smallest and largest of the numbers of a column, per value of another.
+    import i7202_11 = 11 (_) -> _  # Write a table as comma-separated CSV text, quoting fields that need it.
+    import i7202_12 = 12 (_, _, _, _, _) -> _  # Add a column computed from two columns or numbers; a cell is empty without two numbers.
+    import i7202_13 = 13 (_, _, _) -> _  # Pair the rows that have the same text in a column; rows with an empty key match nothing.
+    import i7202_15 = 15 (_, _) -> _  # Keep the first row of each distinct value.
+    import i7202_16 = 16 (_, _, _) -> _  # Summarize rows per value of some columns, with several aggregates.
+    import i7202_17 = 17 (_, _, _) -> _  # Like join_on, but keep every left row, with empty cells where nothing matches.
+    import i7202_18 = 18 (_, _, _) -> _  # Rename a column.
+    import i7202_19 = 19 (_, _) -> _  # Remove some columns.
+    import i7202_21 = 21 (_, _) -> _  # Append the rows of another table; a column of it that the first lacks raises not_found.
+use "build/compiled-data/screen.library.json"
+    import i7204_1 = 1 () -> _  # Start a full-screen program: keys are read one at a time and not echoed; return 1 when input is a terminal. Pair with close.
+    import i7204_2 = 2 () -> _  # Leave full-screen mode and show the previous screen again.
+    import i7204_10 = 10 (_, _) -> _  # Show text full screen and scroll it with the arrows, Page Up, Page Down, Home and End until q, Escape or Enter. Call between open and close.
+use "build/compiled-data/array.library.json"
+    import i7203_2 = 2 (_) -> _  # Number of elements.
+    import i7203_5 = 5 (_) -> _  # Free an array.
+    import i7203_15 = 15 (_) -> _  # Sum of the elements, 0 when none.
+    import i7203_16 = 16 (_) -> _  # Mean of the elements.
+    import i7203_20 = 20 (_) -> _  # Population standard deviation.
+    import i7203_27 = 27 (_, _) -> _  # A column of a table as numbers; cells that are not numbers are missing.
+    import i7203_29 = 29 (_) -> _  # Mask of the elements that are not missing.
+    import i7203_32 = 32 (_, _) -> _  # Value below which a fraction of the elements present lies, interpolating between neighbours.
+    import i7203_40 = 40 (_, _) -> _  # Pearson correlation over the positions where both elements exist.
+type type1 = map[text, text]  # Loaded tables by name.
+
+fn f1  # Find a loaded table; an unknown name raises not_found.
+    in  p1: type1  # Loaded tables.
+    in  p2: text  # A name.
+    out text  # The table.
+    require map_contains(p1, p2) else not_found
+    return map_get(p1, p2)
+
+fn f2  # Show the first rows of a table and the total number of rows.
+    in  p1: text  # A table.
+    in  p2: int64  # Rows shown.
+    out int64  # Zero.
+    s84_3(i7200_6(i7202_8(p1, p2)))
+    s84_3(s3_11(s3_6(s3_6(s3_10("("), s3_10(s84_6(i7202_2(p1)))), s3_10(" rows)\n"))))
+    return 0
+
+fn f3  # Show a result, or store it under the name given by as=.
+    in  p1: type1  # Loaded tables.
+    in  p2: text  # The command.
+    in  p3: text  # A result.
+    out int64  # Zero.
+    let v1: text = i7200_5(p2, "as")  # Name asked for, or empty.
+    if equal(s3_3(s3_10(v1)), 0):
+        f2(p3, 20)
+    else:
+        map_set(p1, v1, p3)
+        s84_3(s3_11(s3_6(s3_6(s3_6(s3_10(v1), s3_10(": ")), s3_10(s84_6(i7202_2(p3)))), s3_10(" rows\n"))))
+    return 0
+
+fn f4  # Tell whether a source is a web address.
+    in  p1: text  # A file path or an address.
+    out int64  # 1 or 0.
+    let v1: int64 = 0  # Whether it is a web address.
+    let v2: bytes = s3_10(p1)  # The source.
+    if greater_equal(s3_3(v2), 7):
+        if s3_8(s3_5(v2, 0, 7), s3_10("http://")):
+            v1 = 1
+    if greater_equal(s3_3(v2), 8):
+        if s3_8(s3_5(v2, 0, 8), s3_10("https://")):
+            v1 = 1
+    return v1
+
+fn f5  # Make a table of JSON or CSV text.
+    in  p1: text  # What was read.
+    in  p2: text  # CSV separator, or empty.
+    out text  # The table.
+    let v1: int64 = 0  # Whether the text is JSON.
+    if equal(s3_3(s3_10(p2)), 0):
+        v1 = i7207_3(p1)
+    let v2: text = ""  # The table.
+    if v1:
+        v2 = i7207_1(p1)
+    else:
+        v2 = i7202_1(p1, p2)
+    return v2
+
+fn f6  # Write a table as JSON when the file name ends with .json, else as CSV.
+    in  p1: text  # A table.
+    in  p2: text  # Where it will be written.
+    out text  # The text to write.
+    let v1: int64 = s3_3(s3_10(p2))  # Bytes of the name.
+    let v2: int64 = 0  # Whether to write JSON.
+    if greater_equal(v1, 5):
+        v2 = s3_8(s3_5(s3_10(p2), subtract(v1, 5), 5), s3_10(".json"))
+    let v3: text = ""  # The text.
+    if v2:
+        v3 = i7207_2(p1)
+    else:
+        v3 = i7202_11(p1)
+    return v3
+
+fn f7  # Load CSV or JSON from a web address or a file under a name.
+    in  p1: type1  # Loaded tables.
+    in  p2: text  # The command.
+    out int64  # Zero.
+    let v1: text = i7200_4(p2, 1)  # Name of the new table.
+    let v2: text = i7200_4(p2, 2)  # Address or file.
+    require and(greater(s3_3(s3_10(v1)), 0), greater(s3_3(s3_10(v2)), 0)) else bounds
+    let v3: text = i7200_5(p2, "sep")  # CSV separator.
+    let v4: text = ""  # The CSV text.
+    if f4(v2):
+        v4 = i7201_10(v2)
+    else:
+        v4 = i7201_9(v2)
+    let v5: text = f5(v4, v3)  # The new table.
+    map_set(p1, v1, v5)
+    s84_3(s3_11(s3_6(s3_6(s3_6(s3_6(s3_6(s3_10(v1), s3_10(": ")), s3_10(s84_6(i7202_2(v5)))), s3_10(" rows, columns ")), s3_10(i7202_3(v5))), s3_10("\n"))))
+    return 0
+
+fn f8  # Name every loaded table with its size and columns.
+    in  p1: type1  # Loaded tables.
+    out int64  # Zero.
+    let v1: int64 = 0  # Table number.
+    while less(v1, map_length(p1)):
+        let v2: text = map_key_at(p1, v1)  # A name.
+        let v3: text = map_get(p1, v2)  # Its table.
+        s84_3(s3_11(s3_6(s3_6(s3_6(s3_6(s3_6(s3_10(v2), s3_10(": ")), s3_10(s84_6(i7202_2(v3)))), s3_10(" rows, columns ")), s3_10(i7202_3(v3))), s3_10("\n"))))
+        v1 = add(v1, 1)
+    return 0
+
+fn f9  # Run the commands that group or reshape a table.
+    in  p1: type1  # Loaded tables.
+    in  p2: text  # The command.
+    in  p3: int64  # 1 when the command was already run.
+    out int64  # 1 when the command exists.
+    let v1: int64 = p3  # Whether the command exists.
+    let v2: text = i7200_4(p2, 0)  # The command name.
+    let v3: text = i7200_4(p2, 2)  # First parameter.
+    let v4: text = i7200_4(p2, 3)  # Second parameter.
+    if s3_8(s3_10(v2), s3_10("group")):
+        v1 = 1
+        let v5: text = v3  # Grouping columns.
+        if s3_8(s3_10(v5), s3_10("-")):
+            v5 = ""
+        f3(p1, p2, i7202_16(f1(p1, i7200_4(p2, 1)), v5, v4))
+    if s3_8(s3_10(v2), s3_10("distinct")):
+        v1 = 1
+        let v6: text = v3  # Columns compared.
+        if s3_8(s3_10(v6), s3_6(s3_10("as="), s3_10(i7200_5(p2, "as")))):
+            v6 = ""
+        f3(p1, p2, i7202_15(f1(p1, i7200_4(p2, 1)), v6))
+    if s3_8(s3_10(v2), s3_10("rename")):
+        v1 = 1
+        require greater(s3_3(s3_10(v4)), 0) else bounds
+        f3(p1, p2, i7202_18(f1(p1, i7200_4(p2, 1)), v3, v4))
+    if s3_8(s3_10(v2), s3_10("drop")):
+        v1 = 1
+        require greater(s3_3(s3_10(v3)), 0) else bounds
+        f3(p1, p2, i7202_19(f1(p1, i7200_4(p2, 1)), v3))
+    if s3_8(s3_10(v2), s3_10("leftjoin")):
+        v1 = 1
+        f3(p1, p2, i7202_17(f1(p1, i7200_4(p2, 1)), f1(p1, v3), i7200_5(p2, "on")))
+    if s3_8(s3_10(v2), s3_10("append")):
+        v1 = 1
+        f3(p1, p2, i7202_21(f1(p1, i7200_4(p2, 1)), f1(p1, v3)))
+    return v1
+
+fn f10  # A tab followed by the number.
+    in  p1: float64  # A number.
+    out text  # The cell.
+    return s3_11(s3_6(s3_10("\t"), s3_10(s84_13(p1))))
+
+fn f11  # Run the commands that measure columns.
+    in  p1: type1  # Loaded tables.
+    in  p2: text  # The command.
+    in  p3: int64  # 1 when the command was already run.
+    out int64  # 1 when the command exists.
+    let v1: int64 = p3  # Whether the command exists.
+    let v2: text = i7200_4(p2, 0)  # The command name.
+    if s3_8(s3_10(v2), s3_10("describe")):
+        v1 = 1
+        let v3: int64 = i7203_27(f1(p1, i7200_4(p2, 1)), i7200_4(p2, 2))  # The column as numbers.
+        let v4: int64 = i7203_29(v3)  # 1 for each number.
+        let v5: int64 = float64_to(i7203_15(v4))  # Numbers in the column.
+        let v6: bytes = s3_6(s3_10(s84_6(v5)), s3_10("\t"))  # The measures.
+        v6 = s3_6(v6, s3_10(s84_6(subtract(i7203_2(v3), v5))))
+        v6 = s3_6(v6, s3_10(f10(i7203_16(v3))))
+        v6 = s3_6(v6, s3_10(f10(i7203_20(v3))))
+        v6 = s3_6(v6, s3_10(f10(i7203_32(v3, 0.0))))
+        v6 = s3_6(v6, s3_10(f10(i7203_32(v3, 0.25))))
+        v6 = s3_6(v6, s3_10(f10(i7203_32(v3, 0.5))))
+        v6 = s3_6(v6, s3_10(f10(i7203_32(v3, 0.75))))
+        v6 = s3_6(v6, s3_10(f10(i7203_32(v3, 1.0))))
+        i7203_5(v4)
+        i7203_5(v3)
+        f3(p1, p2, s3_11(s3_6(s3_6(s3_10("count\tmissing\tmean\tdeviation\tmin\tq25\tmedian\tq75\tmax\n"), v6), s3_10("\n"))))
+    if s3_8(s3_10(v2), s3_10("correlate")):
+        v1 = 1
+        let v7: text = f1(p1, i7200_4(p2, 1))  # The table used.
+        let v8: int64 = i7203_27(v7, i7200_4(p2, 2))  # First column.
+        let v9: int64 = i7203_27(v7, i7200_4(p2, 3))  # Second column.
+        let v10: text = s84_13(i7203_40(v8, v9))  # The correlation.
+        i7203_5(v8)
+        i7203_5(v9)
+        f3(p1, p2, s3_11(s3_6(s3_6(s3_10("correlation\n"), s3_10(v10)), s3_10("\n"))))
+    return v1
+
+fn f12  # Run one command.
+    in  p1: type1  # Loaded tables.
+    in  p2: text  # What was typed.
+    out int64  # Zero.
+    let v1: text = i7200_4(p2, 0)  # The command name.
+    let v2: int64 = 0  # Whether the command exists.
+    if s3_8(s3_10(v1), s3_10("help")):
+        v2 = 1
+        s84_3("load NAME ADDRESS-OR-FILE [sep=;]   load CSV or JSON from the web or a file; separator and encoding detected\nlist                                the loaded tables\nshow NAME [rows=N]                  the first rows (20); also -n N\nview NAME                           the whole table full screen; arrows scroll, q closes\nfilter NAME COLUMN OP VALUE         OP is = != < <= > >= contains\nsort NAME [-]COLUMN,...             several columns; - sorts a column descending\nselect NAME COLUMN,COLUMN\njoin NAME OTHER [on=COLUMN]         rows with the same COLUMN, or every pair\nleftjoin NAME OTHER on=COLUMN       keep every row of NAME\nappend NAME OTHER                   add the rows of OTHER, matched by column name\ncompute NAME NEW A OP B             new column; A and B are columns or numbers, OP is + - * /\nstats NAME COLUMN [by=COLUMN]       count, sum, mean, min and max\ngroup NAME COLUMN,... AGG,...       group rows (- for all); AGG is count or sum:COL mean:COL min:COL max:COL\ndistinct NAME [COLUMN,...]          first row of each distinct value\ndescribe NAME COLUMN                count, missing, mean, deviation, quartiles\ncorrelate NAME COLUMN COLUMN        Pearson correlation\nrename NAME OLD NEW\ndrop NAME COLUMN,COLUMN\nsave NAME FILE                      write the table as CSV, or JSON for FILE.json, replacing the file\nhelp, quit\nfilter, sort, select, join, leftjoin, append, compute, stats, describe, correlate, group, distinct, rename and drop take as=NEW to keep the result under a name.\n")
+    if s3_8(s3_10(v1), s3_10("save")):
+        v2 = 1
+        let v3: text = f1(p1, i7200_4(p2, 1))  # The table used.
+        let v4: text = i7200_4(p2, 2)  # Where to write.
+        require greater(s3_3(s3_10(v4)), 0) else bounds
+        let v5: text = f6(v3, v4)  # The text to write.
+        try:
+            s2_3(v4, v5)
+            s84_3(s3_11(s3_6(s3_6(s3_6(s3_10(v4), s3_10(": ")), s3_10(s84_6(i7202_2(v3)))), s3_10(" rows written\n"))))
+        catch exception:
+            s84_3("cannot write it\n")
+    if s3_8(s3_10(v1), s3_10("stats")):
+        v2 = 1
+        let v6: text = f1(p1, i7200_4(p2, 1))  # The table used.
+        f3(p1, p2, i7202_10(v6, i7200_4(p2, 2), i7200_5(p2, "by")))
+    if s3_8(s3_10(v1), s3_10("load")):
+        v2 = 1
+        f7(p1, p2)
+    if s3_8(s3_10(v1), s3_10("list")):
+        v2 = 1
+        f8(p1)
+    if s3_8(s3_10(v1), s3_10("show")):
+        v2 = 1
+        let v7: text = f1(p1, i7200_4(p2, 1))  # The table used.
+        let v8: text = i7200_5(p2, "rows")  # Rows asked for.
+        if s3_8(s3_10(v8), s3_10("")):
+            v8 = i7200_5(p2, "n")
+        let v9: int64 = 20  # Rows shown.
+        if greater(s3_3(s3_10(v8)), 0):
+            v9 = s84_7(v8)
+        f2(v7, v9)
+    if s3_8(s3_10(v1), s3_10("view")):
+        v2 = 1
+        let v10: text = f1(p1, i7200_4(p2, 1))  # The table used.
+        let v11: int64 = i7204_1()  # 1 when a person is at the keyboard.
+        if equal(v11, 1):
+            i7204_10(i7200_6(v10), 1)
+            i7204_2()
+        else:
+            f2(v10, i7202_2(v10))
+    if s3_8(s3_10(v1), s3_10("filter")):
+        v2 = 1
+        let v12: text = f1(p1, i7200_4(p2, 1))  # The table used.
+        f3(p1, p2, i7202_6(v12, i7200_4(p2, 2), i7200_4(p2, 3), i7200_4(p2, 4)))
+    if s3_8(s3_10(v1), s3_10("sort")):
+        v2 = 1
+        let v13: text = f1(p1, i7200_4(p2, 1))  # The table used.
+        f3(p1, p2, i7202_14(v13, i7200_4(p2, 2)))
+    if s3_8(s3_10(v1), s3_10("select")):
+        v2 = 1
+        let v14: text = f1(p1, i7200_4(p2, 1))  # The table used.
+        f3(p1, p2, i7202_5(v14, i7200_4(p2, 2)))
+    if s3_8(s3_10(v1), s3_10("join")):
+        v2 = 1
+        let v15: text = f1(p1, i7200_4(p2, 1))  # The table used.
+        let v16: text = f1(p1, i7200_4(p2, 2))  # The other table.
+        let v17: text = i7200_5(p2, "on")  # Key column, or empty for every pair.
+        if equal(s3_3(s3_10(v17)), 0):
+            f3(p1, p2, i7202_9(v15, v16))
+        else:
+            f3(p1, p2, i7202_13(v15, v16, v17))
+    if s3_8(s3_10(v1), s3_10("compute")):
+        v2 = 1
+        let v18: text = f1(p1, i7200_4(p2, 1))  # The table used.
+        f3(p1, p2, i7202_12(v18, i7200_4(p2, 2), i7200_4(p2, 3), i7200_4(p2, 4), i7200_4(p2, 5)))
+    v2 = f9(p1, p2, v2)
+    v2 = f11(p1, p2, v2)
+    if and(equal(v2, 0), greater(s3_3(s3_10(v1)), 0)):
+        s84_3(s3_11(s3_6(s3_6(s3_10("unknown command: "), s3_10(v1)), s3_10(" (type help)\n"))))
+    return 0
+
+fn f13  # Read commands and run them until quit.
+    out int64  # Status.
+    let v1: type1 = map_new(type1)  # Loaded tables.
+    s84_3("GUBID data shell. Type help.\n")
+    let v2: text = i7200_1("data> ")  # What was typed.
+    while equal(s3_8(s3_10(v2), s3_10("quit")), 0):
+        try:
+            f12(v1, v2)
+        catch not_found:
+            s84_3("unknown table, column or operator\n")
+        catch already_exists:
+            s84_3("that column already exists\n")
+        catch bounds:
+            s84_3("missing or invalid argument\n")
+        catch numeric_range:
+            s84_3("missing or invalid argument\n")
+        catch other_io:
+            s84_3("cannot download or read it\n")
+        catch exception:
+            s84_3("the command failed\n")
+        v2 = i7200_1("data> ")
+    return 0
+
+entry f13

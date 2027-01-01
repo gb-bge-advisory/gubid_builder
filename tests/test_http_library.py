@@ -1,7 +1,6 @@
-"""The HTTP library shipped in libraries/http.json, against a local server."""
+"""The HTTP library shipped in libraries/http.gub, against a local server."""
 from functools import partial
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-import json
 import os
 from pathlib import Path
 import shutil
@@ -11,7 +10,7 @@ import threading
 import unittest
 
 from tests.seed import build_gubid
-from tests.test_c_bindings import Workspace, call, headers_present, program, say
+from tests.test_c_bindings import Workspace, call, committed, headers_present, program, say
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -130,7 +129,7 @@ class HttpLibraryTests(unittest.TestCase):
         self.addCleanup(server.server_close)
         self.addCleanup(server.shutdown)
         workspace = Workspace(directory, build_gubid(Path(directory, "tool"), cc=CC, ar=AR))
-        library = json.loads((ROOT / "libraries" / "http.json").read_text(encoding="utf-8"))
+        library = committed("http")
         workspace.library("http", library)
         workspace.gubid("store-init", "app")
         workspace.apply("app", make_batch(f"http://127.0.0.1:{server.server_port}"))

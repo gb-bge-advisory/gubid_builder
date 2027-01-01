@@ -1,0 +1,433 @@
+library 7214
+std s84_6 = 84:6 ("Number.") -> "Text."  # Format an integer as decimal text.
+std s84_13 = 84:13 ("Number.") -> "Text."  # Format a float64 as the shortest decimal text that reads back as the same value, such as 0.1 or 1e+16.
+std s84_14 = 84:14 ("Decimal text.") -> "Number."  # Read a decimal number with optional sign, fraction and exponent; reject anything else or a value too large.
+std s3_3 = 3:3 ("Bytes.") -> "Length."  # Return the number of bytes, rejecting an unrepresentable length.
+std s3_5 = 3:5 ("Bytes.", "Offset.", "Length.") -> "Part."  # Return a checked immutable view of a byte range.
+std s3_6 = 3:6 ("First.", "Second.") -> "Both."  # Concatenate two byte sequences into a new sequence.
+std s3_10 = 3:10 ("Text.") -> "Bytes."  # View UTF-8 text as its underlying bytes.
+std s3_11 = 3:11 ("UTF-8 bytes.") -> "Text."  # Validate bytes as UTF-8 and view them as text.
+std s85_2 = 85:2 ("Number.") -> "Whole."  # Return the largest whole value not above the argument.
+std s85_3 = 85:3 ("Number.") -> "Whole."  # Return the smallest whole value not below the argument.
+std s85_4 = 85:4 ("Number.") -> "Whole."  # Return the nearest whole value, halves away from zero.
+std s85_12 = 85:12 ("Y.", "X.") -> "Radians."  # Return the angle in radians of the point given as y then x.
+std s85_15 = 85:15 ("Number.") -> "Logarithm."  # Return the base-10 logarithm of a positive value.
+std s85_16 = 85:16 ("Base.", "Exponent.") -> "Power."  # Return the first argument raised to the second.
+use "build/compiled-data/graphics.library.json"
+    import i7212_6 = 6 (_, _, _, _, _, _) -> _  # Draw a filled rectangle.
+    import i7212_8 = 8 (_, _, _, _, _, _) -> _  # Draw a line, both ends included.
+    import i7212_9 = 9 (_, _, _, _, _) -> _  # Draw a filled circle.
+    import i7212_10 = 10 (_, _, _, _, _, _) -> _  # Draw one line of text in the embedded font, its top left corner at (x, y).
+    import i7212_22 = 22 (_, _) -> _  # Width that draw_text would use for a line.
+    import i7212_30 = 30 (_, _, _, _, _) -> _  # Find the character boundary of a part of a text nearest to a column.
+type type1 = list[text]  # Texts.
+type type2 = list[int64]  # Integers.
+
+fn f1  # A color of the chart.
+    in  p1: int64  # 0 background, 1 grid, 2 text.
+    in  p2: int64  # 1 for the dark theme.
+    out int64  # 0xRRGGBB.
+    if equal(p1, 0):
+        if p2:
+            return 2105636
+        return 16777215
+    if equal(p1, 1):
+        if p2:
+            return 3948611
+        return 14737632
+    if p2:
+        return 15264493
+    return 2105636
+
+fn f2  # The color of a series or slice; six colors repeat.
+    in  p1: int64  # Series from 0.
+    out int64  # 0xRRGGBB.
+    let v1: int64 = subtract(p1, multiply(divide(p1, 6), 6))  # Place among six.
+    if equal(v1, 0):
+        return 3108836
+    if equal(v1, 1):
+        return 15238970
+    if equal(v1, 2):
+        return 3055210
+    if equal(v1, 3):
+        return 12732300
+    if equal(v1, 4):
+        return 9069522
+    return 12100124
+
+fn f3  # Two texts one after the other.
+    in  p1: text  # First.
+    in  p2: text  # Second.
+    out text  # Text.
+    return s3_11(s3_6(s3_10(p1), s3_10(p2)))
+
+fn f4  # One cell of a tab-separated line.
+    in  p1: text  # Line.
+    in  p2: int64  # Column from 0.
+    out text  # Text, empty when the line has fewer cells.
+    let v1: type1 = type1.split(p1, "\t")  # Cells.
+    if less(p2, list_length(v1)):
+        return list_get(v1, p2)
+    return ""
+
+fn f5  # Tell whether a text reads as a number.
+    in  p1: text  # Text.
+    out int64  # 1 or 0.
+    let v1: float64 = 0.0  # Read value.
+    let v2: int64 = 0  # Read.
+    try:
+        v1 = s84_14(p1)
+        v2 = 1
+    catch exception:
+        v2 = 0
+    return v2
+
+fn f6  # Cut a text to fit a width.
+    in  p1: text  # Text.
+    in  p2: int64  # Pixels.
+    out text  # The text or its start.
+    if less_equal(i7212_22(p1, 13), p2):
+        return p1
+    let v1: int64 = i7212_30(p1, 0, s3_3(s3_10(p1)), 13, p2)  # Bytes kept.
+    return s3_11(s3_5(s3_10(p1), 0, v1))
+
+fn f7  # Write a tick value n times ten to the e without rounding noise.
+    in  p1: int64  # Whole multiple.
+    in  p2: int64  # Power of ten.
+    out text  # Text.
+    if or(greater(p2, 12), less(p2, -12)):
+        return s84_13(multiply_float64(int64_to_float64(p1), s85_16(10.0, int64_to_float64(p2))))
+    let v1: int64 = p1  # Digits.
+    let v2: int64 = 0  # Counter.
+    if greater_equal(p2, 0):
+        while less(v2, p2):
+            v1 = multiply(v1, 10)
+            v2 = add(v2, 1)
+        return s84_6(v1)
+    let v3: int64 = subtract(0, p2)  # Decimals.
+    let v4: text = ""  # Sign.
+    if less(v1, 0):
+        v4 = "-"
+        v1 = subtract(0, v1)
+    let v5: text = s84_6(v1)  # Digits.
+    while less_equal(s3_3(s3_10(v5)), v3):
+        v5 = f3("0", v5)
+    let v6: int64 = subtract(s3_3(s3_10(v5)), v3)  # Where the point goes.
+    let v7: text = s3_11(s3_5(s3_10(v5), 0, v6))  # Before the point.
+    let v8: text = s3_11(s3_5(s3_10(v5), v6, v3))  # After the point.
+    return f3(f3(v4, v7), f3(".", v8))
+
+fn f8  # The lines of the data, without empty ones at the end.
+    in  p1: text  # Tab-separated text.
+    out type1  # Title line, then rows.
+    let v1: type1 = type1.split(p1, "\n")  # Lines.
+    let v2: int64 = list_length(v1)  # Lines.
+    let v3: int64 = 1  # Trimming.
+    while and(v3, greater(v2, 0)):
+        if equal(s3_3(s3_10(list_get(v1, subtract(v2, 1)))), 0):
+            list_remove(v1, subtract(v2, 1))
+            v2 = subtract(v2, 1)
+        else:
+            v3 = 0
+    return v1
+
+fn f9  # Keep the row names and the columns that hold at least one number; leave the lines alone when none does.
+    in  p1: type1  # Title line and rows.
+    out type1  # The same list.
+    let v1: type2 = list_new(type2)  # Columns with numbers.
+    let v2: int64 = list_length(p1)  # Lines.
+    if less(v2, 2):
+        return p1
+    let v3: int64 = list_length(list_split(list_get(p1, 0), "\t"))  # Columns.
+    let v4: int64 = 1  # Column.
+    let v5: int64 = 1  # Row.
+    while less(v4, v3):
+        v5 = 1
+        while less(v5, v2):
+            if f5(f4(list_get(p1, v5), v4)):
+                list_push(v1, v4)
+                v5 = v2
+            else:
+                v5 = add(v5, 1)
+        v4 = add(v4, 1)
+    let v6: int64 = list_length(v1)  # Columns kept.
+    if equal(v6, 0):
+        return p1
+    let v7: text = ""  # New line.
+    v5 = 0
+    while less(v5, v2):
+        let v8: text = list_get(p1, v5)  # Old line.
+        v7 = f4(v8, 0)
+        v4 = 0
+        while less(v4, v6):
+            v7 = f3(v7, f3("\t", f4(v8, list_get(v1, v4))))
+            v4 = add(v4, 1)
+        list_set(p1, v5, v7)
+        v5 = add(v5, 1)
+    return p1
+
+fn f10  # Draw the names of the series above the plot, on as many lines as needed.
+    in  p1: int64  # Window.
+    in  p2: int64  # Left.
+    in  p3: int64  # Top.
+    in  p4: int64  # Width.
+    in  p5: text  # Title line.
+    in  p6: int64  # Column of the first series.
+    in  p7: int64  # Series.
+    in  p8: int64  # Theme.
+    out int64  # Height used.
+    let v1: int64 = 0  # Series.
+    let v2: int64 = 0  # Used width.
+    let v3: int64 = 0  # Line.
+    let v4: int64 = 0  # Done.
+    while less(v1, p7):
+        let v5: text = f6(f4(p5, add(p6, v1)), subtract(p4, 16))  # Name.
+        let v6: int64 = add(i7212_22(v5, 13), 30)  # Width of this entry.
+        if and(greater(v2, 0), greater(add(v2, v6), p4)):
+            v2 = 0
+            v3 = add(v3, 1)
+        let v7: int64 = add(p3, multiply(v3, 18))  # Line top.
+        v4 = i7212_6(p1, add(p2, v2), add(v7, 4), 10, 10, f2(v1))
+        v4 = i7212_10(p1, add(p2, add(v2, 14)), add(v7, 1), v5, f1(2, p8), 13)
+        v2 = add(v2, v6)
+        v1 = add(v1, 1)
+    return add(multiply(v3, 18), 24)
+
+fn f11  # Draw the shares of the first series as a circle, with their names and percentages.
+    in  p1: int64  # Window.
+    in  p2: int64  # Left.
+    in  p3: int64  # Top.
+    in  p4: int64  # Width.
+    in  p5: int64  # Height.
+    in  p6: type1  # Title line and rows.
+    in  p7: int64  # Column of the values.
+    in  p8: int64  # Theme.
+    out int64  # 1, or 0 without a positive value.
+    let v1: int64 = subtract(list_length(p6), 1)  # Rows.
+    let v2: float64 = 0.0  # Sum of the positive values.
+    let v3: int64 = 0  # Row.
+    let v4: float64 = 0.0  # Value.
+    let v5: text = ""  # Cell.
+    let v6: int64 = 0  # Done.
+    while less(v3, v1):
+        v5 = f4(list_get(p6, add(v3, 1)), p7)
+        if f5(v5):
+            v4 = s84_14(v5)
+            if greater_float64(v4, 0.0):
+                v2 = add_float64(v2, v4)
+        v3 = add(v3, 1)
+    if less_equal_float64(v2, 0.0):
+        return 0
+    let v7: int64 = divide(p5, 2)  # Radius.
+    if greater(v7, divide(multiply(p4, 3), 10)):
+        v7 = divide(multiply(p4, 3), 10)
+    let v8: int64 = add(p2, v7)  # Center.
+    let v9: int64 = add(p3, divide(p5, 2))  # Center.
+    let v10: type2 = list_new(type2)  # Where each slice ends, in millionths of a turn.
+    let v11: float64 = 0.0  # Sum so far.
+    let v12: int64 = 0  # Legend line.
+    let v13: int64 = add(v8, add(v7, 16))  # Legend left.
+    v3 = 0
+    while less(v3, v1):
+        let v14: text = list_get(p6, add(v3, 1))  # Row text.
+        v5 = f4(v14, p7)
+        v4 = 0.0
+        if f5(v5):
+            v4 = s84_14(v5)
+            if less_float64(v4, 0.0):
+                v4 = 0.0
+        v11 = add_float64(v11, v4)
+        list_push(v10, float64_to(s85_4(divide_float64(multiply_float64(v11, 1000000.0), v2))))
+        let v15: int64 = add(p3, multiply(v12, 18))  # Legend top.
+        if and(greater_float64(v4, 0.0), less_equal(add(v15, 18), add(p3, p5))):
+            let v16: text = s84_6(float64_to(s85_4(divide_float64(multiply_float64(v4, 100.0), v2))))  # Share.
+            let v17: text = f3(f4(v14, 0), f3("  ", f3(v16, "%")))  # Name and share.
+            v6 = i7212_6(p1, v13, add(v15, 4), 10, 10, f2(v3))
+            v6 = i7212_10(p1, add(v13, 14), add(v15, 1), f6(v17, subtract(add(p2, p4), add(v13, 14))), f1(2, p8), 13)
+            v12 = add(v12, 1)
+        v3 = add(v3, 1)
+    let v18: int64 = subtract(0, v7)  # Line from the center.
+    while less_equal(v18, v7):
+        let v19: int64 = subtract(0, v7)  # Column from the center.
+        let v20: int64 = 0  # Start of the run.
+        let v21: int64 = -1  # Slice of the run, -1 none.
+        while less_equal(v19, add(v7, 1)):
+            let v22: int64 = -1  # Slice of this pixel.
+            if less_equal(add(multiply(v19, v19), multiply(v18, v18)), multiply(v7, v7)):
+                let v23: float64 = divide_float64(s85_12(int64_to_float64(v19), int64_to_float64(subtract(0, v18))), 6.283185307179586)  # Clockwise from the top.
+                if less_float64(v23, 0.0):
+                    v23 = add_float64(v23, 1.0)
+                let v24: int64 = float64_to(multiply_float64(v23, 1000000.0))  # Millionths.
+                v22 = 0
+                while and(less(v22, subtract(v1, 1)), greater_equal(v24, list_get(v10, v22))):
+                    v22 = add(v22, 1)
+            if not_equal(v22, v21):
+                if greater_equal(v21, 0):
+                    v6 = i7212_6(p1, add(v8, v20), add(v9, v18), subtract(v19, v20), 1, f2(v21))
+                v21 = v22
+                v20 = v19
+            v19 = add(v19, 1)
+        v18 = add(v18, 1)
+    return 1
+
+fn f12  # Screen line of a value.
+    in  p1: float64  # Value.
+    in  p2: float64  # Value at the bottom.
+    in  p3: float64  # Values over the whole height.
+    in  p4: int64  # Bottom line.
+    in  p5: int64  # Height.
+    out int64  # Pixel.
+    return subtract(p4, float64_to(s85_4(multiply_float64(divide_float64(subtract_float64(p1, p2), p3), int64_to_float64(p5)))))
+
+fn f13  # Draw a chart of a table of text in a rectangle of a window: the first column names the rows, each other column holding numbers is a series.
+    in  p1: int64  # Window of the graphics library.
+    in  p2: int64  # Left.
+    in  p3: int64  # Top.
+    in  p4: int64  # Width, at least 120.
+    in  p5: int64  # Height, at least 80.
+    in  p6: text  # Title line then one line per row, cells separated by tabs.
+    in  p7: int64  # 0 bars, 1 lines, 2 pie of the first series.
+    in  p8: int64  # 1 for the dark theme.
+    out int64  # Number of series drawn, 0 without data.
+    require and(greater_equal(p7, 0), less_equal(p7, 2)) else bounds
+    require and(greater_equal(p4, 120), greater_equal(p5, 80)) else bounds
+    let v1: int64 = i7212_6(p1, p2, p3, p4, p5, f1(0, p8))  # Background.
+    let v2: type1 = f9(f8(p6))  # Lines.
+    let v3: int64 = subtract(list_length(v2), 1)  # Rows.
+    let v4: text = ""  # Title line.
+    let v5: int64 = 0  # Series.
+    let v6: int64 = 1  # Column of the first series.
+    if greater(v3, 0):
+        v4 = list_get(v2, 0)
+        v5 = subtract(list_length(list_split(v4, "\t")), 1)
+        if equal(v5, 0):
+            v5 = 1
+            v6 = 0
+    let v7: float64 = 0.0  # Smallest value, or 0.
+    let v8: float64 = 0.0  # Largest value, or 0.
+    let v9: int64 = 0  # Numbers seen.
+    let v10: int64 = 0  # Row.
+    let v11: int64 = 0  # Series or tick.
+    let v12: text = ""  # Cell.
+    let v13: float64 = 0.0  # Value.
+    let v14: int64 = 0  # Widest label.
+    let v15: int64 = 0  # A width.
+    while less(v10, v3):
+        v11 = 0
+        while less(v11, v5):
+            v12 = f4(list_get(v2, add(v10, 1)), add(v6, v11))
+            if f5(v12):
+                v13 = s84_14(v12)
+                v9 = add(v9, 1)
+                if less_float64(v13, v7):
+                    v7 = v13
+                if greater_float64(v13, v8):
+                    v8 = v13
+            v11 = add(v11, 1)
+        v10 = add(v10, 1)
+    if equal(v9, 0):
+        v1 = i7212_10(p1, add(p2, 8), add(p3, 8), "No data", f1(2, p8), 13)
+        return 0
+    if equal(p7, 2):
+        return f11(p1, add(p2, 8), add(p3, 8), subtract(p4, 16), subtract(p5, 16), v2, v6, p8)
+    let v16: int64 = add(p3, 10)  # Top of the plot.
+    if greater(v5, 1):
+        v16 = add(v16, f10(p1, add(p2, 8), add(p3, 4), subtract(p4, 16), v4, v6, v5, p8))
+    let v17: int64 = subtract(add(p3, p5), 24)  # Bottom of the plot.
+    let v18: int64 = subtract(v17, v16)  # Plot height.
+    if less(v18, 10):
+        v18 = 10
+    if equal_float64(v7, v8):
+        v8 = 1.0
+    let v19: float64 = int64_to_float64(divide(v18, 30))  # Wanted intervals.
+    if greater_float64(v19, 6.0):
+        v19 = 6.0
+    if less_float64(v19, 2.0):
+        v19 = 2.0
+    let v20: float64 = divide_float64(subtract_float64(v8, v7), v19)  # Unrounded step.
+    let v21: int64 = float64_to(s85_2(s85_15(v20)))  # Power of ten of the step.
+    let v22: float64 = s85_16(10.0, int64_to_float64(v21))  # That power.
+    let v23: int64 = 10  # Step digit: 1, 2, 5 or 10.
+    if less_equal_float64(v20, multiply_float64(v22, 5.0)):
+        v23 = 5
+    if less_equal_float64(v20, multiply_float64(v22, 2.0)):
+        v23 = 2
+    if less_equal_float64(v20, v22):
+        v23 = 1
+    if equal(v23, 10):
+        v23 = 1
+        v21 = add(v21, 1)
+        v22 = multiply_float64(v22, 10.0)
+    let v24: float64 = multiply_float64(int64_to_float64(v23), v22)  # Step.
+    let v25: int64 = float64_to(s85_2(divide_float64(v7, v24)))  # First tick.
+    let v26: int64 = float64_to(s85_3(divide_float64(v8, v24)))  # Last tick.
+    let v27: float64 = multiply_float64(int64_to_float64(v25), v24)  # Value at the bottom.
+    let v28: float64 = multiply_float64(int64_to_float64(subtract(v26, v25)), v24)  # Values shown.
+    v11 = v25
+    while less_equal(v11, v26):
+        v15 = i7212_22(f7(multiply(v11, v23), v21), 13)
+        if greater(v15, v14):
+            v14 = v15
+        v11 = add(v11, 1)
+    let v29: int64 = add(p2, add(v14, 14))  # Left of the plot.
+    let v30: int64 = subtract(add(p2, subtract(p4, 8)), v29)  # Plot width.
+    v11 = v25
+    while less_equal(v11, v26):
+        let v31: text = f7(multiply(v11, v23), v21)  # Tick value.
+        let v32: int64 = f12(multiply_float64(int64_to_float64(v11), v24), v27, v28, v17, v18)  # Its line.
+        v1 = i7212_8(p1, v29, v32, add(v29, v30), v32, f1(1, p8))
+        v1 = i7212_10(p1, subtract(v29, add(i7212_22(v31, 13), 6)), subtract(v32, 8), v31, f1(2, p8), 13)
+        v11 = add(v11, 1)
+    v14 = 1
+    v10 = 0
+    while less(v10, v3):
+        v15 = i7212_22(f4(list_get(v2, add(v10, 1)), 0), 13)
+        if greater(v15, v14):
+            v14 = v15
+        v10 = add(v10, 1)
+    let v33: int64 = divide(add(multiply(add(v14, 8), v3), subtract(v30, 1)), v30)  # Show every such label.
+    if greater(v33, 4):
+        v33 = divide(add(multiply(48, v3), subtract(v30, 1)), v30)
+    if less(v33, 1):
+        v33 = 1
+    let v34: int64 = f12(0.0, v27, v28, v17, v18)  # Line of 0.
+    v10 = 0
+    while less(v10, v3):
+        let v35: text = list_get(v2, add(v10, 1))  # Row text.
+        let v36: int64 = add(v29, divide(multiply(v30, v10), v3))  # Left of the group.
+        let v37: int64 = subtract(add(v29, divide(multiply(v30, add(v10, 1)), v3)), v36)  # Group width.
+        let v38: int64 = add(v36, divide(v37, 2))  # Middle.
+        if equal(multiply(divide(v10, v33), v33), v10):
+            let v39: text = f6(f4(v35, 0), subtract(divide(multiply(v30, v33), v3), 4))  # Row name.
+            v1 = i7212_10(p1, subtract(v38, divide(i7212_22(v39, 13), 2)), add(v17, 5), v39, f1(2, p8), 13)
+        v11 = 0
+        while less(v11, v5):
+            v12 = f4(v35, add(v6, v11))
+            if f5(v12):
+                let v40: int64 = f12(s84_14(v12), v27, v28, v17, v18)  # Line of the value.
+                if equal(p7, 0):
+                    let v41: int64 = divide(multiply(v37, 4), 5)  # Room for the bars.
+                    let v42: int64 = add(v36, add(divide(subtract(v37, v41), 2), divide(multiply(v41, v11), v5)))  # Left of the bar.
+                    let v43: int64 = divide(v41, v5)  # Bar width.
+                    if less(v43, 1):
+                        v43 = 1
+                    let v44: int64 = v40  # Top of the bar.
+                    let v45: int64 = subtract(v34, v40)  # Bar height.
+                    if less(v45, 0):
+                        v44 = v34
+                        v45 = subtract(v40, v34)
+                    v1 = i7212_6(p1, v42, v44, v43, v45, f2(v11))
+                else:
+                    v1 = i7212_9(p1, v38, v40, 3, f2(v11))
+                    if greater(v10, 0):
+                        let v46: text = f4(list_get(v2, v10), add(v6, v11))  # Previous value.
+                        if f5(v46):
+                            let v47: int64 = divide(add(add(v29, divide(multiply(v30, subtract(v10, 1)), v3)), v36), 2)  # Previous middle.
+                            let v48: int64 = f12(s84_14(v46), v27, v28, v17, v18)  # Previous line.
+                            v1 = i7212_8(p1, v47, v48, v38, v40, f2(v11))
+                            v1 = i7212_8(p1, v47, add(v48, 1), v38, add(v40, 1), f2(v11))
+            v11 = add(v11, 1)
+        v10 = add(v10, 1)
+    return v5
+
+export 1 f13

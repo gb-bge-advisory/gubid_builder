@@ -174,7 +174,7 @@ class BehaviourCaseTests(unittest.TestCase):
             self.assertEqual(done.returncode, 0, done.stderr.decode(errors="replace"))
 
         tool("store-init", "cli-source")
-        tool("graph-apply", "cli-source", str(ROOT / "libraries" / "cli.json"))
+        tool("text-apply", "cli-source", str(ROOT / "libraries" / "cli.gub"))
         tool("library-build", "cli-source", "--name", "cli")
 
         manifest = "build/compiled-data/cli.library.json"

@@ -1,0 +1,337 @@
+library 7206
+std s84_6 = 84:6 ("Number.") -> "Result."  # Format an integer as decimal text.
+std s84_7 = 84:7 ("Decimal text.") -> "Result."  # Read a decimal integer with an optional minus sign; reject anything else or an out-of-range value.
+std s84_14 = 84:14 ("Decimal text.") -> "Result."  # Read a decimal number with optional sign, fraction and exponent; reject anything else or a value too large.
+std s85_4 = 85:4 ("Number.") -> "Result."  # Return the nearest whole value, halves away from zero.
+std s3_3 = 3:3 ("Bytes.") -> "Result."  # Return the number of bytes, rejecting an unrepresentable length.
+std s3_4 = 3:4 ("Bytes.", "Index.") -> "Result."  # Read one unsigned byte at a checked offset.
+std s3_5 = 3:5 ("Bytes.", "Offset.", "Length.") -> "Result."  # Return a checked immutable view of a byte range.
+std s3_6 = 3:6 ("First.", "Second.") -> "Result."  # Concatenate two byte sequences into a new sequence.
+std s3_8 = 3:8 ("First.", "Second.") -> "Result."  # Compare byte sequences for equality.
+std s3_10 = 3:10 ("Text.") -> "Result."  # View UTF-8 text as its underlying bytes.
+std s3_11 = 3:11 ("UTF-8 bytes.") -> "Result."  # Validate bytes as UTF-8 and view them as text.
+std s3_24 = 3:24 ("Byte value.") -> "Result."  # Encode a checked unsigned 8-bit integer.
+std s4_1 = 4:1 ("Path.") -> "Result."  # Read an entire binary file without interpreting its bytes as text.
+std s4_3 = 4:3 ("Path.", "Bytes.") -> "Result."  # Replace a binary file using a same-directory temporary file and rename.
+type type1 = list[text]  # Texts.
+
+fn f1  # The two texts, one after the other.
+    in  p1: text  # Start.
+    in  p2: text  # End.
+    out text  # Both texts.
+    return s3_11(s3_6(s3_10(p1), s3_10(p2)))
+
+fn f2  # Compare two texts.
+    in  p1: text  # A text.
+    in  p2: text  # Another.
+    out int64  # 1 when equal, else 0.
+    return s3_8(s3_10(p1), s3_10(p2))
+
+fn f3  # Size in UTF-8 bytes (a character outside ASCII has several).
+    in  p1: text  # A text.
+    out int64  # Number of bytes.
+    return s3_3(s3_10(p1))
+
+fn f4  # The bytes from start; raises bounds outside the text and invalid_utf8 when a character is cut.
+    in  p1: text  # A text.
+    in  p2: int64  # First byte, from 0.
+    in  p3: int64  # Number of bytes.
+    out text  # That part.
+    return s3_11(s3_5(s3_10(p1), p2, p3))
+
+fn f5  # Byte position of the first occurrence at or after from; raises bounds when from is outside the text.
+    in  p1: text  # Text searched.
+    in  p2: text  # Text looked for.
+    in  p3: int64  # First byte position tried, from 0.
+    out int64  # The position, or -1.
+    let v1: bytes = s3_10(p1)  # Bytes searched.
+    let v2: bytes = s3_10(p2)  # Bytes looked for.
+    let v3: int64 = s3_3(v2)  # Size looked for.
+    let v4: int64 = subtract(s3_3(v1), v3)  # Last possible position.
+    require greater_equal(p3, 0) else bounds
+    require greater_equal(s3_3(v1), p3) else bounds
+    let v5: int64 = p3  # Position tried.
+    let v6: int64 = -1  # Answer.
+    while and(greater_equal(v4, v5), less(v6, 0)):
+        if equal(s3_8(s3_5(v1, v5, v3), v2), 1):
+            v6 = v5
+        v5 = add(v5, 1)
+    return v6
+
+fn f6  # Space, tab or line end.
+    in  p1: int64  # A byte value.
+    out int64  # 1 when it is.
+    if equal(p1, 32):
+        return 1
+    if equal(p1, 9):
+        return 1
+    if equal(p1, 10):
+        return 1
+    if equal(p1, 13):
+        return 1
+    return 0
+
+fn f7  # The text without the spaces, tabs and line ends around it.
+    in  p1: text  # A text.
+    out text  # The inner text.
+    let v1: bytes = s3_10(p1)  # Bytes.
+    let v2: int64 = 0  # First byte kept.
+    let v3: int64 = s3_3(v1)  # After the last byte kept.
+    let v4: int64 = 1  # Still trimming.
+    while v4:
+        v4 = 0
+        if less(v2, v3):
+            if f6(s3_4(v1, v2)):
+                v2 = add(v2, 1)
+                v4 = 1
+    v4 = 1
+    while v4:
+        v4 = 0
+        if less(v2, v3):
+            if f6(s3_4(v1, subtract(v3, 1))):
+                v3 = subtract(v3, 1)
+                v4 = 1
+    return s3_11(s3_5(v1, v2, subtract(v3, v2)))
+
+fn f8  # Change the case of the ASCII letters.
+    in  p1: bytes  # Bytes.
+    in  p2: int64  # First letter changed.
+    in  p3: int64  # Added to the 26 letters from it.
+    out bytes  # The changed bytes.
+    let v1: int64 = s3_3(p1)  # Number of bytes.
+    if less(v1, 2):
+        if equal(v1, 1):
+            let v2: int64 = s3_4(p1, 0)  # The only byte.
+            if greater_equal(v2, p2):
+                if less(v2, add(p2, 26)):
+                    return s3_24(add(v2, p3))
+        return p1
+    let v3: int64 = divide(v1, 2)  # Middle.
+    return s3_6(f8(s3_5(p1, 0, v3), p2, p3), f8(s3_5(p1, v3, subtract(v1, v3)), p2, p3))
+
+fn f9  # ASCII capital letters written as small ones; other characters are kept.
+    in  p1: text  # A text.
+    out text  # The new text.
+    return s3_11(f8(s3_10(p1), 65, 32))
+
+fn f10  # ASCII small letters written as capitals; other characters are kept.
+    in  p1: text  # A text.
+    out text  # The new text.
+    return s3_11(f8(s3_10(p1), 97, -32))
+
+fn f11  # Replace every occurrence, left to right.
+    in  p1: text  # A text.
+    in  p2: text  # Text replaced; not empty.
+    in  p3: text  # Text put instead.
+    out text  # The new text.
+    let v1: type1 = type1.split(p1, p2)  # Text around the occurrences.
+    let v2: text = list_join(v1, p3)  # The new text.
+    list_release(v1)
+    return v2
+
+fn f12  # The number written; raises numeric_range when it is not one.
+    in  p1: text  # Decimal text, spaces around allowed.
+    out float64  # The number.
+    return s84_14(f7(p1))
+
+fn f13  # The integer written; raises numeric_range when it is not one.
+    in  p1: text  # Decimal text, spaces around allowed.
+    out int64  # The integer.
+    return s84_7(f7(p1))
+
+fn f14  # The number with exactly that many decimals, halves rounded away from zero; raises numeric_range when number times ten to the decimals does not fit int64.
+    in  p1: float64  # A number.
+    in  p2: int64  # Digits after the point, 0 to 15.
+    out text  # Decimal text.
+    require greater_equal(p2, 0) else bounds
+    require greater_equal(15, p2) else bounds
+    let v1: float64 = 1.0  # Ten to the decimals.
+    let v2: int64 = 1  # The same as an integer.
+    let v3: int64 = 0  # Index.
+    while less(v3, p2):
+        v1 = multiply_float64(v1, 10.0)
+        v2 = multiply(v2, 10)
+        v3 = add(v3, 1)
+    let v4: int64 = float64_to(s85_4(multiply_float64(p1, v1)))  # Number of smallest units.
+    let v5: text = ""  # Minus sign.
+    if less(v4, 0):
+        v5 = "-"
+        v4 = subtract(0, v4)
+    let v6: text = f1(v5, s84_6(divide(v4, v2)))  # Text built.
+    if equal(p2, 0):
+        return v6
+    let v7: text = s84_6(remainder(v4, v2))  # Digits after the point.
+    while less(s3_3(s3_10(v7)), p2):
+        v7 = f1("0", v7)
+    return f1(f1(v6, "."), v7)
+
+fn f15  # Read bytes as Windows-1252.
+    in  p1: bytes  # Windows-1252 bytes.
+    out text  # The text.
+    let v1: int64 = s3_3(p1)  # Number of bytes.
+    let v2: type1 = type1.split("€  ‚ ƒ „ … † ‡ ˆ ‰ Š ‹ Œ  Ž   ‘ ’ “ ” • – — ˜ ™ š › œ  ž Ÿ", " ")  # Characters of bytes 128 to 159.
+    let v3: type1 = list_new(type1)  # Parts of the text.
+    let v4: int64 = 0  # First byte not yet taken.
+    let v5: int64 = 0  # Index.
+    while less(v5, v1):
+        let v6: int64 = s3_4(p1, v5)  # One byte.
+        if greater_equal(v6, 128):
+            list_push(v3, s3_11(s3_5(p1, v4, subtract(v5, v4))))
+            v4 = add(v5, 1)
+            if less(v6, 160):
+                list_push(v3, list_get(v2, subtract(v6, 128)))
+            else:
+                let v7: int64 = 194  # First byte in UTF-8.
+                let v8: int64 = v6  # Second byte.
+                if greater_equal(v6, 192):
+                    v7 = 195
+                    v8 = subtract(v6, 64)
+                list_push(v3, s3_11(s3_6(s3_24(v7), s3_24(v8))))
+        v5 = add(v5, 1)
+    list_push(v3, s3_11(s3_5(p1, v4, subtract(v1, v4))))
+    let v9: text = list_join(v3, "")  # The text.
+    list_release(v3)
+    list_release(v2)
+    return v9
+
+fn f16  # Read a whole file as text: UTF-8, or else Windows-1252 (which includes Latin-1), as spreadsheets write. A UTF-8 byte order mark is dropped.
+    in  p1: text  # A text file.
+    out text  # The content.
+    let v1: bytes = s4_1(p1)  # Its bytes.
+    let v2: int64 = s3_3(v1)  # Its length.
+    if greater_equal(v2, 3):
+        if s3_8(s3_5(v1, 0, 3), s3_10("﻿")):
+            v2 = subtract(v2, 3)
+            v1 = s3_5(v1, 3, v2)
+    let v3: text = ""  # The text.
+    let v4: int64 = 1  # Whether it is UTF-8.
+    try:
+        v3 = s3_11(v1)
+    catch exception:
+        v4 = 0
+    if equal(v4, 0):
+        v3 = f15(v1)
+    return v3
+
+fn f17  # Write characters as Windows-1252 bytes.
+    in  p1: bytes  # UTF-8 bytes.
+    out bytes  # The bytes.
+    let v1: int64 = s3_3(p1)  # Number of bytes.
+    if equal(v1, 0):
+        return p1
+    let v2: int64 = 1  # Size of the first character.
+    let v3: int64 = 1  # Inside the first character.
+    while v3:
+        v3 = 0
+        if less(v2, v1):
+            if and(greater_equal(s3_4(p1, v2), 128), less(s3_4(p1, v2), 192)):
+                v2 = add(v2, 1)
+                v3 = 1
+    if less(v2, v1):
+        let v4: int64 = divide(v1, 2)  # Where to cut.
+        v3 = 1
+        while v3:
+            v3 = 0
+            if less(v4, v1):
+                if and(greater_equal(s3_4(p1, v4), 128), less(s3_4(p1, v4), 192)):
+                    v4 = add(v4, 1)
+                    v3 = 1
+        if or(less(v4, v2), equal(v4, v1)):
+            v4 = v2
+        return s3_6(f17(s3_5(p1, 0, v4)), f17(s3_5(p1, v4, subtract(v1, v4))))
+    if equal(v1, 1):
+        return p1
+    let v5: int64 = s3_4(p1, 0)  # First byte.
+    if equal(v1, 2):
+        let v6: int64 = s3_4(p1, 1)  # Second byte.
+        if equal(v5, 195):
+            return s3_24(add(v6, 64))
+        if and(equal(v5, 194), greater_equal(v6, 160)):
+            return s3_24(v6)
+    let v7: type1 = type1.split("€  ‚ ƒ „ … † ‡ ˆ ‰ Š ‹ Œ  Ž   ‘ ’ “ ” • – — ˜ ™ š › œ  ž Ÿ", " ")  # Characters of bytes 128 to 159.
+    let v8: int64 = -1  # Their byte.
+    let v9: int64 = 0  # Index.
+    while less(v9, list_length(v7)):
+        if s3_8(s3_10(list_get(v7, v9)), p1):
+            v8 = add(v9, 128)
+        v9 = add(v9, 1)
+    list_release(v7)
+    require greater_equal(v8, 0) else numeric_range
+    return s3_24(v8)
+
+fn f18  # Write a text as Windows-1252 (which includes Latin-1); raises numeric_range for a character it does not have.
+    in  p1: text  # File, created or replaced.
+    in  p2: text  # Its content.
+    out int64  # 0.
+    s4_3(p1, f17(s3_10(p2)))
+    return 0
+
+fn f19  # The amount in hundredths, exactly: '12.5' is 1250. Raises numeric_range when it is not such an amount.
+    in  p1: text  # Amount with at most two decimals, spaces around allowed.
+    out int64  # The hundredths.
+    let v1: bytes = s3_10(f7(p1))  # Bytes.
+    let v2: int64 = s3_3(v1)  # Number of bytes.
+    let v3: int64 = 0  # First digit.
+    let v4: int64 = 1  # 1 or -1.
+    if less(0, v2):
+        if equal(s3_4(v1, 0), 45):
+            v4 = -1
+            v3 = 1
+    let v5: int64 = 0  # Digits read.
+    let v6: int64 = 0  # Digits before the point.
+    let v7: int64 = -1  # Digits after the point, -1 without one.
+    let v8: int64 = v3  # Index.
+    while less(v8, v2):
+        let v9: int64 = s3_4(v1, v8)  # One byte.
+        if equal(v9, 46):
+            require equal(v7, -1) else numeric_range
+            v7 = 0
+        else:
+            require greater_equal(v9, 48) else numeric_range
+            require greater_equal(57, v9) else numeric_range
+            v5 = add(multiply(v5, 10), subtract(v9, 48))
+            if less(v7, 0):
+                v6 = add(v6, 1)
+            else:
+                v7 = add(v7, 1)
+        v8 = add(v8, 1)
+    require greater_equal(v6, 1) else numeric_range
+    require and(not_equal(v7, 0), greater_equal(2, v7)) else numeric_range
+    if less(v7, 1):
+        v5 = multiply(v5, 100)
+    if equal(v7, 1):
+        v5 = multiply(v5, 10)
+    return multiply(v4, v5)
+
+fn f20  # The amount with two decimals: -5 is '-0.05'.
+    in  p1: int64  # Amount in hundredths.
+    out text  # Decimal text.
+    let v1: int64 = divide(p1, 100)  # Whole part.
+    let v2: int64 = remainder(p1, 100)  # Hundredths.
+    let v3: text = ""  # Minus sign.
+    if less(p1, 0):
+        v3 = "-"
+        v1 = subtract(0, v1)
+        v2 = subtract(0, v2)
+    let v4: text = f1(v3, s84_6(v1))  # Text built.
+    v4 = f1(v4, ".")
+    if less(v2, 10):
+        v4 = f1(v4, "0")
+    return f1(v4, s84_6(v2))
+
+export 1 f1
+export 2 f2
+export 3 f3
+export 4 f4
+export 5 f5
+export 6 f7
+export 7 f9
+export 8 f10
+export 9 f11
+export 10 f12
+export 11 f13
+export 12 f14
+export 13 f16
+export 14 f18
+export 15 f19
+export 16 f20

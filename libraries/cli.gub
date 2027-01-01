@@ -1,0 +1,271 @@
+library 7200
+std s84_3 = 84:3 ("Text to write.") -> "Result."  # Write text to standard output and return the number of bytes written.
+std s84_17 = 84:17 () -> "Result."  # Read the next line of standard input, with its newline; empty text at the end of the input.
+std s3_3 = 3:3 ("Bytes.") -> "Result."  # Return the number of bytes, rejecting an unrepresentable length.
+std s3_4 = 3:4 ("Bytes.", "Offset.") -> "Result."  # Read one unsigned byte at a checked offset.
+std s3_5 = 3:5 ("Bytes.", "Offset.", "Length.") -> "Result."  # Return a checked immutable view of a byte range.
+std s3_6 = 3:6 ("First.", "Second.") -> "Result."  # Concatenate two byte sequences into a new sequence.
+std s3_8 = 3:8 ("First.", "Second.") -> "Result."  # Compare byte sequences for equality.
+std s3_10 = 3:10 ("Text.") -> "Result."  # View UTF-8 text as its underlying bytes.
+std s3_11 = 3:11 ("UTF-8 bytes.") -> "Result."  # Validate bytes as UTF-8 and view them as text.
+std s3_29 = 3:29 ("Byte value.", "Count.") -> "Result."  # Create a byte sequence by repeating a checked byte value.
+std s84_1 = 84:1 () -> "Result."  # Return the number of command-line arguments after the program name.
+std s84_2 = 84:2 ("Index.") -> "Result."  # Return the command-line argument at a zero-based index after the program name.
+type type1 = list[text]  # Texts.
+type type2 = list[int64]  # Widths.
+
+fn f1  # Remove the final newline of a line.
+    in  p1: text  # A line, perhaps ending with a newline.
+    out text  # The line without it.
+    let v1: bytes = s3_10(p1)  # The line as bytes.
+    let v2: int64 = s3_3(v1)  # Its length.
+    if greater(v2, 0):
+        if equal(s3_4(v1, subtract(v2, 1)), 10):
+            return s3_11(s3_5(v1, 0, subtract(v2, 1)))
+    return p1
+
+fn f2  # Show a prompt and read the command the user types; return "quit" at the end of input.
+    in  p1: text  # Text shown before the input, such as "> ".
+    out text  # The line typed, without its newline.
+    s84_3(p1)
+    let v1: text = s84_17()  # Line read, empty at the end of input.
+    if equal(s3_3(s3_10(v1)), 0):
+        return "quit"
+    return f1(v1)
+
+fn f3  # Ask a question and read the answer; return empty text at the end of input.
+    in  p1: text  # Question shown to the user.
+    out text  # The answer, without its newline.
+    s84_3(p1)
+    return f1(s84_17())
+
+fn f4  # Split a command line into words; double quotes keep spaces inside a word.
+    in  p1: text  # A command line.
+    out type1  # A new list of the words.
+    let v1: type1 = list_new(type1)  # Words found, given to the caller.
+    let v2: bytes = s3_10(p1)  # The line as bytes.
+    let v3: int64 = s3_3(v2)  # Its length.
+    let v4: int64 = 0  # Offset being read.
+    let v5: int64 = 0  # Offset where the current piece of a word starts.
+    let v6: bytes = s3_10("")  # Earlier pieces of the current word.
+    let v7: int64 = 0  # Whether inside double quotes.
+    let v8: int64 = 0  # Whether quotes started a word, which may be empty.
+    while less(v4, v3):
+        let v9: int64 = s3_4(v2, v4)  # Byte being read.
+        let v10: int64 = and(equal(v7, 0), or(or(equal(v9, 32), equal(v9, 9)), or(equal(v9, 10), equal(v9, 13))))  # Whether the byte ends a word.
+        let v11: int64 = equal(v9, 34)  # Whether the byte is a double quote.
+        if or(v10, v11):
+            v6 = s3_6(v6, s3_5(v2, v5, subtract(v4, v5)))
+            v5 = add(v4, 1)
+            if v11:
+                v7 = subtract(1, v7)
+                v8 = 1
+            else:
+                if or(v8, greater(s3_3(v6), 0)):
+                    list_push(v1, s3_11(v6))
+                    v6 = s3_10("")
+                    v8 = 0
+        v4 = add(v4, 1)
+    v6 = s3_6(v6, s3_5(v2, v5, subtract(v3, v5)))
+    if or(v8, greater(s3_3(v6), 0)):
+        list_push(v1, s3_11(v6))
+        v6 = s3_10("")
+        v8 = 0
+    return v1
+
+fn f5  # Count the words of a command line.
+    in  p1: text  # A command line.
+    out int64  # Number of words.
+    let v1: type1 = f4(p1)  # Words of the line.
+    let v2: int64 = list_length(v1)  # Number of words.
+    list_release(v1)
+    return v2
+
+fn f6  # Return one word of a command line, or empty text when there is none.
+    in  p1: text  # A command line.
+    in  p2: int64  # Word number, from 0.
+    out text  # The word.
+    let v1: type1 = f4(p1)  # Words of the line.
+    let v2: text = ""  # The word, or empty.
+    if greater_equal(p2, 0):
+        if less(p2, list_length(v1)):
+            v2 = list_get(v1, p2)
+    list_release(v1)
+    return v2
+
+fn f7  # Tell whether bytes start with a prefix.
+    in  p1: bytes  # Bytes.
+    in  p2: bytes  # Expected beginning.
+    out int64  # 1 when they do.
+    let v1: int64 = s3_3(p2)  # Length of the prefix.
+    let v2: int64 = 0  # Whether the bytes start with the prefix.
+    if greater_equal(s3_3(p1), v1):
+        v2 = s3_8(s3_5(p1, 0, v1), p2)
+    return v2
+
+fn f8  # Tell whether a word is a dash option rather than a value such as -5.
+    in  p1: text  # A word.
+    out int64  # 1 when it is an option.
+    let v1: bytes = s3_10(p1)  # The word as bytes.
+    let v2: int64 = 0  # Whether the word names an option.
+    if greater_equal(s3_3(v1), 2):
+        if equal(s3_4(v1, 0), 45):
+            let v3: int64 = s3_4(v1, 1)  # Second byte.
+            let v4: int64 = and(greater_equal(v3, 48), less_equal(v3, 57))  # Whether it is a digit, as in a negative number.
+            if equal(or(v4, equal(v3, 46)), 0):
+                v2 = 1
+    return v2
+
+fn f9  # Count the characters of a text.
+    in  p1: text  # Text.
+    out int64  # Number of characters.
+    let v1: bytes = s3_10(p1)  # The text as bytes.
+    let v2: int64 = 0  # Offset.
+    let v3: int64 = 0  # Characters counted.
+    while less(v2, s3_3(v1)):
+        let v4: int64 = s3_4(v1, v2)  # Byte.
+        if or(less(v4, 128), greater_equal(v4, 192)):
+            v3 = add(v3, 1)
+        v2 = add(v2, 1)
+    return v3
+
+fn f10  # Tell how a word names an option: name=value, --name=value, --name or -n.
+    in  p1: text  # A word.
+    in  p2: text  # Option name.
+    out int64  # Offset of the value in the word, 0 when it follows, -1 when not named.
+    let v1: bytes = s3_10(p1)  # The word as bytes.
+    let v2: bytes = s3_10(p2)  # The name as bytes.
+    let v3: bytes = s3_6(s3_10("--"), v2)  # The long form.
+    let v4: int64 = -1  # Offset of the value in the word, 0 when it follows, -1 when not named.
+    let v5: bytes = s3_6(v2, s3_10("="))  # The prefix with its sign.
+    if f7(v1, v5):
+        v4 = s3_3(v5)
+    let v6: bytes = s3_6(v3, s3_10("="))  # The prefix with its sign.
+    if f7(v1, v6):
+        v4 = s3_3(v6)
+    if s3_8(v1, v3):
+        v4 = 0
+    if equal(f9(p2), 1):
+        let v7: bytes = s3_6(s3_10("-"), v2)  # The short form.
+        if s3_8(v1, v7):
+            v4 = 0
+    return v4
+
+fn f11  # Return the value given to an option of a command line as name=value, --name=value, --name value or -n value, or empty text when there is none.
+    in  p1: text  # A command line.
+    in  p2: text  # Option name, such as limit.
+    out text  # The value of the last occurrence.
+    let v1: type1 = f4(p1)  # Words of the line.
+    let v2: text = ""  # The value found, or empty.
+    let v3: int64 = list_length(v1)  # Number of words.
+    let v4: int64 = 0  # Word number.
+    while less(v4, v3):
+        let v5: text = list_get(v1, v4)  # Word.
+        let v6: int64 = f10(v5, p2)  # Where the value is.
+        if greater(v6, 0):
+            let v7: bytes = s3_10(v5)  # The word as bytes.
+            v2 = s3_11(s3_5(v7, v6, subtract(s3_3(v7), v6)))
+        if equal(v6, 0):
+            v2 = ""
+            if less(add(v4, 1), v3):
+                let v8: text = list_get(v1, add(v4, 1))  # Next word.
+                if equal(f8(v8), 0):
+                    v2 = v8
+                    v4 = add(v4, 1)
+                else:
+                    v2 = ""
+        v4 = add(v4, 1)
+    list_release(v1)
+    return v2
+
+fn f12  # Tell whether an option is on a command line, with or without a value.
+    in  p1: text  # A command line.
+    in  p2: text  # Option name, such as all.
+    out int64  # 1 when it is.
+    let v1: type1 = f4(p1)  # Words of the line.
+    let v2: int64 = 0  # Whether a word names the option.
+    let v3: int64 = 0  # Word number.
+    while less(v3, list_length(v1)):
+        let v4: int64 = f10(list_get(v1, v3), p2)  # Where the value is.
+        if greater_equal(v4, 0):
+            v2 = 1
+        v3 = add(v3, 1)
+    list_release(v1)
+    return v2
+
+fn f13  # Align rows of tab-separated cells into columns.
+    in  p1: text  # Rows separated by newlines, cells by tabs.
+    out text  # The rows with columns padded by spaces, each ending with a newline.
+    let v1: type1 = type1.split(p1, "\n")  # Rows.
+    let v2: int64 = list_length(v1)  # Number of rows.
+    if greater(v2, 0):
+        if equal(s3_3(s3_10(list_get(v1, subtract(v2, 1)))), 0):
+            v2 = subtract(v2, 1)
+    let v3: type2 = list_new(type2)  # Widest cell of each column.
+    let v4: int64 = 0  # Row number.
+    while less(v4, v2):
+        let v5: type1 = type1.split(list_get(v1, v4), "\t")  # Cells.
+        let v6: int64 = 0  # Column.
+        while less(v6, list_length(v5)):
+            let v7: int64 = f9(list_get(v5, v6))  # Cell width.
+            if equal(v6, list_length(v3)):
+                list_push(v3, v7)
+            else:
+                if less(list_get(v3, v6), v7):
+                    list_set(v3, v6, v7)
+            v6 = add(v6, 1)
+        list_release(v5)
+        v4 = add(v4, 1)
+    let v8: type1 = list_new(type1)  # Pieces of the result.
+    v4 = 0
+    while less(v4, v2):
+        let v9: type1 = type1.split(list_get(v1, v4), "\t")  # Cells.
+        let v10: int64 = 0  # Column.
+        let v11: int64 = subtract(list_length(v9), 1)  # Last column.
+        while less_equal(v10, v11):
+            let v12: text = list_get(v9, v10)  # Cell.
+            list_push(v8, v12)
+            if less(v10, v11):
+                list_push(v8, s3_11(s3_29(32, add(subtract(list_get(v3, v10), f9(v12)), 2))))
+            v10 = add(v10, 1)
+        list_push(v8, "\n")
+        list_release(v9)
+        v4 = add(v4, 1)
+    let v13: text = list_join(v8, "")  # The aligned table.
+    list_release(v8)
+    list_release(v3)
+    list_release(v1)
+    return v13
+
+fn f14  # Write the program's arguments as one command line that word, option and flag read; raises bounds for an argument containing a double quote.
+    out text  # The arguments separated by spaces, quoted where needed.
+    let v1: int64 = s84_1()  # Number of arguments.
+    let v2: type1 = list_new(type1)  # Arguments as words of the line.
+    let v3: int64 = 0  # Argument being written.
+    while less(v3, v1):
+        let v4: text = s84_2(v3)  # The argument.
+        let v5: bytes = s3_10(v4)  # Its bytes.
+        let v6: int64 = s3_3(v5)  # Its length.
+        let v7: int64 = equal(v6, 0)  # Whether it needs quotes to stay one word.
+        let v8: int64 = 0  # Offset being read.
+        while less(v8, v6):
+            let v9: int64 = s3_4(v5, v8)  # Byte being read.
+            require not_equal(v9, 34) else bounds
+            v7 = or(v7, or(or(equal(v9, 32), equal(v9, 9)), or(equal(v9, 10), equal(v9, 13))))
+            v8 = add(v8, 1)
+        if v7:
+            v4 = s3_11(s3_6(s3_6(s3_10("\""), v5), s3_10("\"")))
+        list_push(v2, v4)
+        v3 = add(v3, 1)
+    let v10: text = list_join(v2, " ")  # The command line.
+    list_release(v2)
+    return v10
+
+export 1 f2
+export 2 f3
+export 3 f5
+export 4 f6
+export 5 f11
+export 6 f13
+export 7 f12
+export 8 f14

@@ -54,11 +54,11 @@ def release_documents():
     }
     for name in ("README.md", "SKILL.md", "hello.json"):
         documents[name] = (ROOT / "release" / name).read_text(encoding="utf-8")
-    for path in sorted((ROOT / "libraries").glob("*.[jh]*")):
+    for path in sorted((ROOT / "libraries").glob("*.[gh]*")):
         documents[f"libraries/{path.name}"] = path.read_text(encoding="utf-8")
     # A database export rather than a batch: the compiler uses this library too.
     documents["libraries/json.json"] = (ROOT / "gubid" / "data" / "tools" / "json.json").read_text(encoding="utf-8")
-    for path in sorted((ROOT / "applications").glob("*.json")):
+    for path in sorted((ROOT / "applications").glob("*.gub")):
         documents[f"applications/{path.name}"] = path.read_text(encoding="utf-8")
     for path in sorted((ROOT / "tests" / "cases").glob("*.json")):
         documents[f"examples/{path.name}"] = path.read_text(encoding="utf-8")
@@ -168,26 +168,26 @@ def verify(archive):
         # Only the CLI library builds without a third-party C library; the others are only checked.
         # A library that imports another one is applied after that one is built.
         dependent = {"table_json": ["json"], "frame": ["dates"], "frame_pack": ["frame", "pack", "dates"]}
-        for path in sorted((folder / "libraries").glob("*.json")):
+        for path in sorted((folder / "libraries").glob("*.[gj]*")):
             if path.stem == "json":  # An export: import creates its database.
                 run(gubid, "import", f"source-{path.stem}", f"libraries/{path.name}")
             elif path.stem in ("calendar", "charts", "dialogs", "picker", "richtext", "scene", "widgets"):
                 continue  # They import graphics, which needs SDL3 to build; the tests cover them.
             elif path.stem not in dependent:
                 run(gubid, "store-init", f"source-{path.stem}")
-                run(gubid, "graph-apply", f"source-{path.stem}", f"libraries/{path.name}", "--brief")
+                run(gubid, "text-apply", f"source-{path.stem}", f"libraries/{path.name}", "--brief")
         run(gubid, "library-build", "source-cli", "--name", "cli")
         run(gubid, "library-build", "source-json", "--name", "json")
         run(gubid, "library-build", "source-dates", "--name", "dates")
         run(gubid, "library-build", "source-pack", "--name", "pack")
         for name, needed in dependent.items():  # Listed after what they need.
             run(gubid, "store-init", f"source-{name}")
-            run(gubid, "graph-apply", f"source-{name}", f"libraries/{name}.json", "--brief")
+            run(gubid, "text-apply", f"source-{name}", f"libraries/{name}.gub", "--brief")
             run(gubid, "library-build", f"source-{name}", "--name", name, *(
                 part for other in needed
                 for part in ("--library", f"build/compiled-data/{other}.library.json")))
         run(gubid, "store-init", "report")
-        run(gubid, "graph-apply", "report", "applications/json_report.json", "--brief")
+        run(gubid, "text-apply", "report", "applications/json_report.gub", "--brief")
         run(gubid, "build", "report", "--name", "report", "--library", "build/compiled-data/json.library.json")
         answer = run(folder / "build" / "test-versions" / f"report{'.exe' if WINDOWS else ''}",
                      stdin='[{"amount": 12.5}, {"amount": 3}]')

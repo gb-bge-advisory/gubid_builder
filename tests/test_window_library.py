@@ -1,5 +1,4 @@
-"""The window library shipped in libraries/window.json."""
-import json
+"""The window library shipped in libraries/window.gub."""
 import os
 from pathlib import Path
 import shutil
@@ -9,7 +8,7 @@ import tempfile
 import unittest
 
 from tests.seed import build_gubid
-from tests.test_c_bindings import Workspace, call, program, say
+from tests.test_c_bindings import Workspace, call, committed, program, say
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -104,8 +103,7 @@ class WindowLibraryTests(unittest.TestCase):
     def test_widgets_events_and_text_round_trips(self):
         with tempfile.TemporaryDirectory() as directory:
             workspace = Workspace(directory, build_gubid(Path(directory, "tool"), cc=CC, ar=AR))
-            library = json.loads((ROOT / "libraries" / "window.json").read_text(encoding="utf-8"))
-            workspace.library("window", library)
+            workspace.library("window", committed("window"))
 
             def run(name, batch, *libraries):
                 workspace.gubid("store-init", name)
@@ -135,46 +133,26 @@ class WindowLibraryTests(unittest.TestCase):
                 self.assertIn(b"window: no display name", done.stderr)
                 self.assertIn(b"exception 12", done.stderr)
 
-            text_library = json.loads((ROOT / "libraries" / "text.json").read_text(encoding="utf-8"))
-            self.check_expenses(run, workspace.library("text", text_library))
+            self.check_expenses(run, workspace.library("text", committed("text")))
 
     def check_expenses(self, run, text_manifest):
         """The shipped application, driven by user actions inserted before its own event loop."""
-        application = json.loads((ROOT / "applications" / "expenses.json").read_text(encoding="utf-8"))
-        operations = application["operations"]
-        for operation in operations:
-            if operation["op"] == "library_function":
-                operation["manifest"] = operation["manifest"].replace("build/", "out/")
-        first = next(item for item in operations if item.get("as") == "first_event")
-        start = first["position"]
+        # In f6, v1 is the window, v3 the lines shown, v4 the total.
         actions = []
-
-        def add(operation):
-            actions.append({**operation, "as": f"act{len(actions)}", "block": "work",
-                            "position": start + len(actions)})
-
-        def do(function, *values):
-            add({"op": "call_inferred", "function": function,
-                 "arguments": [{"value": value} for value in values]})
-
-        window = {"var": "win"}
         for name, amount in (("bread", "2.5"), ("milk", "much"), ("tea", "10")):
-            do("set", window, text("name"), text(name))
-            do("set", window, text("amount"), text(amount))
-            do("press", window, text("add"))
-            add({"op": "assign", "variable": "total",
-                 "value": call("handle", window, {"var": "shown"}, {"var": "total"}, call("wait", window))})
+            actions += [f'i7205_8(v1, "name", "{name}")', f'i7205_8(v1, "amount", "{amount}")',
+                        'i7205_11(v1, "add")', "v4 = f4(v1, v3, v4, i7205_9(v1))"]
             for label in ("total", "message"):
-                do("output", call("get", window, text(label)))
-                do("output", text("|"))
-        do("press", window, text("close"))
-        for operation in operations:
-            if operation.get("block") == "work" and operation["position"] >= start:
-                operation["position"] += len(actions)
-        at = operations.index(first)
-        operations[at:at] = [
-            {"op": "standard_function", "as": "output", "library_id": 84, "external_id": 3},
-            {"op": "library_function", "as": "press", "manifest": MANIFEST, "external_id": 11}, *actions]
+                actions += [f's84_3(i7205_7(v1, "{label}"))', 's84_3("|")']
+        actions.append('i7205_11(v1, "close")')
+        application = committed("expenses")
+        window = '    import i7205_12 = 12 (_) -> _'
+        loop = "            v5 = i7205_9(v1)\n            while"
+        self.assertEqual((application.count(window), application.count(loop)), (1, 1))
+        application = application.replace(window, "    import i7205_11 = 11 (_, _) -> _\n" + window)
+        application = application.replace(loop, "".join(f"            {action}\n" for action in actions) + loop)
+        application = application.replace(
+            "program\n", 'program\nstd s84_3 = 84:3 ("Text to write.") -> "Result."  # Write text.\n')
         done = run("expenses", application, text_manifest)
         self.assertEqual(done.returncode, 0, done.stderr)
         self.assertEqual(done.stdout.decode(),

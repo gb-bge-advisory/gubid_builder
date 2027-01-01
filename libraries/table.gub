@@ -1,0 +1,1181 @@
+library 7202
+std s3_3 = 3:3 ("Bytes.") -> "Result."  # Return the number of bytes, rejecting an unrepresentable length.
+std s3_4 = 3:4 ("Bytes.", "Offset.") -> "Result."  # Read one unsigned byte at a checked offset.
+std s3_5 = 3:5 ("Bytes.", "Offset.", "Length.") -> "Result."  # Return a checked immutable view of a byte range.
+std s3_6 = 3:6 ("First.", "Second.") -> "Result."  # Concatenate two byte sequences into a new sequence.
+std s3_8 = 3:8 ("First.", "Second.") -> "Result."  # Compare byte sequences for equality.
+std s3_9 = 3:9 ("First.", "Second.") -> "Result."  # Compare byte sequences in unsigned lexicographic order.
+std s3_10 = 3:10 ("Text.") -> "Result."  # View UTF-8 text as its underlying bytes.
+std s3_11 = 3:11 ("UTF-8 bytes.") -> "Result."  # Validate bytes as UTF-8 and view them as text.
+std s84_6 = 84:6 ("Number.") -> "Result."  # Format an integer as decimal text.
+std s84_14 = 84:14 ("Text.") -> "Result."  # Read a decimal number with optional sign, fraction and exponent; reject anything else or a value too large.
+std s84_13 = 84:13 ("Number.") -> "Result."  # Format a float64 as the shortest decimal text that reads back as the same value, such as 0.1 or 1e+16.
+type type1 = list[text]  # Texts.
+type type2 = list[int64]  # Column numbers.
+type type3 = fn(text, text) -> int64  # Whether a row comes first.
+type type4 = list[float64]  # Column statistics.
+type type5 = map[text, int64]  # Group number by key.
+type type6 = list[type1]  # Cells of rows.
+
+fn f1  # Cut a table into its rows.
+    in  p1: text  # Rows ending with newlines.
+    out type1  # A new list of the rows.
+    let v1: type1 = type1.split(p1, "\n")  # Lines, given to the caller.
+    let v2: int64 = list_length(v1)  # Number of lines.
+    if greater(v2, 0):
+        if equal(s3_3(s3_10(list_get(v1, subtract(v2, 1)))), 0):
+            list_remove(v1, subtract(v2, 1))
+    return v1
+
+fn f2  # Cut a row into its cells.
+    in  p1: text  # One row.
+    out type1  # A new list of the cells.
+    return list_split(p1, "\t")
+
+fn f3  # Read a cell of a row that may be short.
+    in  p1: type1  # Cells of a row.
+    in  p2: int64  # Column, from 0.
+    out text  # The cell, or empty text.
+    let v1: text = ""  # The cell, or empty.
+    if less(p2, list_length(p1)):
+        v1 = list_get(p1, p2)
+    return v1
+
+fn f4  # Find a column by name; an unknown name raises not_found.
+    in  p1: type1  # Rows of a table, names first.
+    in  p2: text  # Column name.
+    out int64  # Column number.
+    let v1: int64 = -1  # Column number.
+    if greater(list_length(p1), 0):
+        let v2: type1 = f2(list_get(p1, 0))  # Column names.
+        let v3: int64 = 0  # Position.
+        while less(v3, list_length(v2)):
+            if s3_8(s3_10(list_get(v2, v3)), s3_10(p2)):
+                if equal(v1, -1):
+                    v1 = v3
+            v3 = add(v3, 1)
+        list_release(v2)
+    require greater_equal(v1, 0) else not_found
+    return v1
+
+fn f5  # Put rows together as a table.
+    in  p1: type1  # Rows of a table.
+    out text  # The table.
+    let v1: text = ""  # The table.
+    if greater(list_length(p1), 0):
+        v1 = s3_11(s3_6(s3_10(list_join(p1, "\n")), s3_10("\n")))
+    return v1
+
+fn f6  # Tell whether a cell reads as a number.
+    in  p1: text  # A cell.
+    out int64  # 1 or 0.
+    let v1: int64 = 1  # Whether it is a number.
+    try:
+        let v2: float64 = s84_14(p1)  # Trial reading.
+    catch exception:
+        v1 = 0
+    return v1
+
+fn f7  # Order two cells: numbers by value and before other texts, texts byte by byte.
+    in  p1: text  # A cell.
+    in  p2: text  # Another cell.
+    out int64  # -1, 0 or 1.
+    let v1: int64 = 0  # -1, 0 or 1.
+    let v2: int64 = f6(p1)  # Whether the first is a number.
+    let v3: int64 = f6(p2)  # Whether the second is a number.
+    if and(v2, v3):
+        let v4: float64 = s84_14(p1)  # First number.
+        let v5: float64 = s84_14(p2)  # Second number.
+        if less_float64(v4, v5):
+            v1 = -1
+        if less_float64(v5, v4):
+            v1 = 1
+    else:
+        if v2:
+            v1 = -1
+        if v3:
+            v1 = 1
+        if and(not_equal(v2, 1), not_equal(v3, 1)):
+            v1 = s3_9(s3_10(p1), s3_10(p2))
+    return v1
+
+fn f8  # Tell whether a cell contains a text.
+    in  p1: text  # A cell.
+    in  p2: text  # Text looked for.
+    out int64  # 1 or 0.
+    let v1: bytes = s3_10(p1)  # The cell.
+    let v2: bytes = s3_10(p2)  # The text looked for.
+    let v3: int64 = s3_3(v2)  # Its length.
+    let v4: int64 = 0  # Whether it appears.
+    let v5: int64 = 0  # Position.
+    while less(v5, add(subtract(s3_3(v1), v3), 1)):
+        if s3_8(s3_5(v1, v5, v3), v2):
+            v4 = 1
+        v5 = add(v5, 1)
+    return v4
+
+fn f9  # Find the separator: the most frequent of tab, semicolon and comma on the first line, outside quotes.
+    in  p1: text  # CSV text.
+    out int64  # Its byte value.
+    let v1: bytes = s3_10(p1)  # The CSV text.
+    let v2: int64 = s3_3(v1)  # Its length.
+    let v3: int64 = 0  # Commas in the header.
+    let v4: int64 = 0  # Semicolons in the header.
+    let v5: int64 = 0  # Tabs in the header.
+    let v6: int64 = 0  # Whether inside quotes.
+    let v7: int64 = 0  # Whether the header has started.
+    let v8: int64 = 1  # Whether the header continues.
+    let v9: int64 = 0  # Offset being read.
+    while and(v8, less(v9, v2)):
+        let v10: int64 = s3_4(v1, v9)  # One byte.
+        if equal(v6, 0):
+            if equal(v10, 44):
+                v3 = add(v3, 1)
+            if equal(v10, 59):
+                v4 = add(v4, 1)
+            if equal(v10, 9):
+                v5 = add(v5, 1)
+            if equal(v10, 10):
+                if v7:
+                    v8 = 0
+        if equal(v10, 34):
+            v6 = subtract(1, v6)
+        if and(not_equal(v10, 10), not_equal(v10, 13)):
+            v7 = 1
+        v9 = add(v9, 1)
+    let v11: int64 = 44  # Chosen separator.
+    let v12: int64 = v3  # How often it appears.
+    if greater(v4, 0):
+        if greater_equal(v4, v12):
+            v11 = 59
+            v12 = v4
+    if greater(v5, 0):
+        if greater_equal(v5, v12):
+            v11 = 9
+            v12 = v5
+    return v11
+
+fn f10  # Read CSV with optional double quotes into a table; blank lines are skipped and every row gets as many cells as the first.
+    in  p1: text  # CSV text, column names first.
+    in  p2: text  # One character such as , or ;, or empty to detect it.
+    out text  # The table.
+    require less(s3_3(s3_10(p2)), 2) else bounds
+    let v1: int64 = 0  # The separator byte.
+    if equal(s3_3(s3_10(p2)), 0):
+        v1 = f9(p1)
+    else:
+        v1 = s3_4(s3_10(p2), 0)
+    let v2: bytes = s3_10(p1)  # The CSV text.
+    let v3: int64 = s3_3(v2)  # Its length.
+    let v4: type1 = list_new(type1)  # Rows written.
+    let v5: type1 = list_new(type1)  # Cells of the row being read.
+    let v6: bytes = s3_10("")  # Earlier pieces of the current field.
+    let v7: int64 = 0  # Where the current piece starts.
+    let v8: int64 = 0  # Whether inside quotes.
+    let v9: int64 = 0  # Whether the current row has any content.
+    let v10: int64 = 0  # Number of columns, taken from the first row.
+    let v11: int64 = 0  # Offset being read.
+    if greater_equal(v3, 3):
+        if s3_8(s3_5(v2, 0, 3), s3_10("﻿")):
+            v7 = 3
+            v11 = 3
+    while less(v11, v3):
+        let v12: int64 = s3_4(v2, v11)  # Byte being read.
+        if v8:
+            if equal(v12, 34):
+                v6 = s3_6(v6, s3_5(v2, v7, subtract(v11, v7)))
+                let v13: int64 = 0  # Whether the quote is written twice.
+                if less(add(v11, 1), v3):
+                    v13 = equal(s3_4(v2, add(v11, 1)), 34)
+                if v13:
+                    v7 = add(v11, 1)
+                    v11 = add(v11, 1)
+                else:
+                    v7 = add(v11, 1)
+                    v8 = 0
+            if or(equal(v12, 9), equal(v12, 10)):
+                v6 = s3_6(v6, s3_5(v2, v7, subtract(v11, v7)))
+                v7 = add(v11, 1)
+                v6 = s3_6(v6, s3_10(" "))
+            if equal(v12, 13):
+                v6 = s3_6(v6, s3_5(v2, v7, subtract(v11, v7)))
+                v7 = add(v11, 1)
+        else:
+            let v14: int64 = and(equal(v12, 34), and(equal(v7, v11), equal(s3_3(v6), 0)))  # Whether a quoted field starts here.
+            if v14:
+                v6 = s3_6(v6, s3_5(v2, v7, subtract(v11, v7)))
+                v7 = add(v11, 1)
+                v8 = 1
+                v9 = 1
+            else:
+                if equal(v12, v1):
+                    v6 = s3_6(v6, s3_5(v2, v7, subtract(v11, v7)))
+                    v7 = add(v11, 1)
+                    list_push(v5, s3_11(v6))
+                    v6 = s3_10("")
+                    v9 = 1
+                else:
+                    if equal(v12, 10):
+                        v6 = s3_6(v6, s3_5(v2, v7, subtract(v11, v7)))
+                        v7 = add(v11, 1)
+                        if or(v9, greater(s3_3(v6), 0)):
+                            list_push(v5, s3_11(v6))
+                            v6 = s3_10("")
+                            if equal(v10, 0):
+                                v10 = list_length(v5)
+                            while less(list_length(v5), v10):
+                                list_push(v5, "")
+                            while greater(list_length(v5), v10):
+                                list_remove(v5, v10)
+                            list_push(v4, list_join(v5, "\t"))
+                            while greater(list_length(v5), 0):
+                                list_remove(v5, subtract(list_length(v5), 1))
+                            v9 = 0
+                    else:
+                        if equal(v12, 9):
+                            v6 = s3_6(v6, s3_5(v2, v7, subtract(v11, v7)))
+                            v7 = add(v11, 1)
+                            v6 = s3_6(v6, s3_10(" "))
+                        if equal(v12, 13):
+                            v6 = s3_6(v6, s3_5(v2, v7, subtract(v11, v7)))
+                            v7 = add(v11, 1)
+                        else:
+                            v9 = 1
+        v11 = add(v11, 1)
+    v6 = s3_6(v6, s3_5(v2, v7, subtract(v3, v7)))
+    if or(v9, greater(s3_3(v6), 0)):
+        list_push(v5, s3_11(v6))
+        v6 = s3_10("")
+        if equal(v10, 0):
+            v10 = list_length(v5)
+        while less(list_length(v5), v10):
+            list_push(v5, "")
+        while greater(list_length(v5), v10):
+            list_remove(v5, v10)
+        list_push(v4, list_join(v5, "\t"))
+        while greater(list_length(v5), 0):
+            list_remove(v5, subtract(list_length(v5), 1))
+        v9 = 0
+    let v15: text = f5(v4)  # The table.
+    list_release(v5)
+    list_release(v4)
+    return v15
+
+fn f11  # Count the data rows of a table.
+    in  p1: text  # A table.
+    out int64  # Number of rows without the names.
+    let v1: type1 = f1(p1)  # Rows of the table, names first.
+    let v2: int64 = list_length(v1)  # Number of lines.
+    if greater(v2, 0):
+        v2 = subtract(v2, 1)
+    let v3: int64 = v2  # Result.
+    list_release(v1)
+    return v3
+
+fn f12  # List the column names of a table.
+    in  p1: text  # A table.
+    out text  # Names separated by commas.
+    let v1: type1 = f1(p1)  # Rows of the table, names first.
+    let v2: text = ""  # Names.
+    if greater(list_length(v1), 0):
+        let v3: type1 = f2(list_get(v1, 0))  # Column names.
+        v2 = list_join(v3, ",")
+        list_release(v3)
+    let v4: text = v2  # Result.
+    list_release(v1)
+    return v4
+
+fn f13  # Read one cell of a table.
+    in  p1: text  # A table.
+    in  p2: int64  # Data row, from 0.
+    in  p3: text  # Column name.
+    out text  # The cell.
+    let v1: type1 = f1(p1)  # Rows of the table, names first.
+    require and(greater_equal(p2, 0), less(p2, subtract(list_length(v1), 1))) else bounds
+    let v2: int64 = f4(v1, p3)  # Column number.
+    let v3: type1 = f2(list_get(v1, add(p2, 1)))  # Cells.
+    let v4: text = f3(v3, v2)  # Result.
+    list_release(v3)
+    list_release(v1)
+    return v4
+
+fn f14  # Keep some columns, in the order named.
+    in  p1: text  # A table.
+    in  p2: text  # Column names separated by commas.
+    out text  # The new table.
+    let v1: type1 = f1(p1)  # Rows of the table, names first.
+    let v2: type1 = type1.split(p2, ",")  # Names asked for.
+    let v3: type2 = list_new(type2)  # Their column numbers.
+    let v4: int64 = 0  # Position.
+    while less(v4, list_length(v2)):
+        list_push(v3, f4(v1, list_get(v2, v4)))
+        v4 = add(v4, 1)
+    let v5: type1 = list_new(type1)  # Rows of the result.
+    let v6: int64 = 0  # Position.
+    while less(v6, list_length(v1)):
+        let v7: type1 = f2(list_get(v1, v6))  # Cells.
+        let v8: type1 = list_new(type1)  # Cells kept.
+        let v9: int64 = 0  # Position.
+        while less(v9, list_length(v3)):
+            list_push(v8, f3(v7, list_get(v3, v9)))
+            v9 = add(v9, 1)
+        list_push(v5, list_join(v8, "\t"))
+        list_release(v8)
+        list_release(v7)
+        v6 = add(v6, 1)
+    let v10: text = f5(v5)  # Result.
+    list_release(v5)
+    list_release(v3)
+    list_release(v2)
+    list_release(v1)
+    return v10
+
+fn f15  # Keep the rows whose cell satisfies a condition.
+    in  p1: text  # A table.
+    in  p2: text  # Column name.
+    in  p3: text  # One of = != < <= > >= contains.
+    in  p4: text  # Compared with.
+    out text  # The new table.
+    let v1: type1 = f1(p1)  # Rows of the table, names first.
+    let v2: int64 = f4(v1, p2)  # Column tested.
+    let v3: int64 = -1  # Operator number.
+    if s3_8(s3_10(p3), s3_10("=")):
+        v3 = 0
+    if s3_8(s3_10(p3), s3_10("!=")):
+        v3 = 1
+    if s3_8(s3_10(p3), s3_10("<")):
+        v3 = 2
+    if s3_8(s3_10(p3), s3_10("<=")):
+        v3 = 3
+    if s3_8(s3_10(p3), s3_10(">")):
+        v3 = 4
+    if s3_8(s3_10(p3), s3_10(">=")):
+        v3 = 5
+    if s3_8(s3_10(p3), s3_10("contains")):
+        v3 = 6
+    require greater_equal(v3, 0) else not_found
+    let v4: type1 = list_new(type1)  # Rows kept.
+    list_push(v4, list_get(v1, 0))
+    let v5: int64 = 1  # Position.
+    while less(v5, list_length(v1)):
+        let v6: type1 = f2(list_get(v1, v5))  # Cells.
+        let v7: text = f3(v6, v2)  # Cell tested.
+        let v8: int64 = 0  # Whether the row is kept.
+        if equal(v3, 6):
+            v8 = f8(v7, p4)
+        else:
+            let v9: int64 = f7(v7, p4)  # Order of the cell against the value.
+            if equal(v3, 0):
+                v8 = equal(v9, 0)
+            if equal(v3, 1):
+                v8 = not_equal(v9, 0)
+            if equal(v3, 2):
+                v8 = less(v9, 0)
+            if equal(v3, 3):
+                v8 = less_equal(v9, 0)
+            if equal(v3, 4):
+                v8 = greater(v9, 0)
+            if equal(v3, 5):
+                v8 = greater_equal(v9, 0)
+            let v10: int64 = not_equal(f6(v7), f6(p4))  # Whether one is a number and the other is not.
+            if and(greater_equal(v3, 2), v10):
+                v8 = 0
+        if v8:
+            list_push(v4, list_get(v1, v5))
+        list_release(v6)
+        v5 = add(v5, 1)
+    let v11: text = f5(v4)  # Result.
+    list_release(v4)
+    list_release(v1)
+    return v11
+
+fn f16  # Sort the rows on a column, ascending; equal rows keep their order.
+    in  p1: text  # A table with at least its names.
+    in  p2: text  # Column name.
+    out text  # The new table.
+    let v1: type1 = f1(p1)  # Rows of the table, names first.
+    let v2: int64 = f4(v1, p2)  # Column sorted on.
+    let v3: text = list_get(v1, 0)  # Column names.
+    list_remove(v1, 0)
+    list_sort(v1, &f17:type3)
+    let v4: type1 = list_new(type1)  # Rows of the result.
+    list_push(v4, v3)
+    let v5: int64 = 0  # Position.
+    while less(v5, list_length(v1)):
+        list_push(v4, list_get(v1, v5))
+        v5 = add(v5, 1)
+    let v6: text = f5(v4)  # Result.
+    list_release(v4)
+    list_release(v1)
+    return v6
+
+fn f17  # Tell whether a row comes first on the sorted column.
+    in  p3: text  # A row.
+    in  p4: text  # Another row.
+    out int64  # 1 or 0.
+    let v7: type1 = f2(p3)  # Cells of the first row.
+    let v8: type1 = f2(p4)  # Cells of the second row.
+    let v9: int64 = f7(f3(v7, v2), f3(v8, v2))  # Order of the two cells.
+    let v10: int64 = less(v9, 0)  # Result.
+    list_release(v7)
+    list_release(v8)
+    return v10
+
+fn f18  # Keep the first rows of a table.
+    in  p1: text  # A table.
+    in  p2: int64  # Number of rows kept.
+    out text  # The new table.
+    require greater_equal(p2, 0) else bounds
+    let v1: type1 = f1(p1)  # Rows of the table, names first.
+    let v2: type1 = list_new(type1)  # Rows kept.
+    let v3: int64 = 0  # Position.
+    while less(v3, list_length(v1)):
+        if less_equal(v3, p2):
+            list_push(v2, list_get(v1, v3))
+        v3 = add(v3, 1)
+    let v4: text = f5(v2)  # Result.
+    list_release(v2)
+    list_release(v1)
+    return v4
+
+fn f19  # Pair every row of one table with every row of another; a repeated column name gets _2.
+    in  p1: text  # A table.
+    in  p2: text  # Another table.
+    out text  # The new table.
+    let v1: type1 = f1(p1)  # Rows of the table, names first.
+    let v2: type1 = f1(p2)  # Rows of the table, names first.
+    let v3: type1 = list_new(type1)  # Rows of the result.
+    if and(greater(list_length(v1), 0), greater(list_length(v2), 0)):
+        let v4: type1 = f2(list_get(v1, 0))  # Left names.
+        let v5: type1 = f2(list_get(v2, 0))  # Right names.
+        let v6: int64 = list_length(v4)  # Number of left columns.
+        let v7: int64 = 0  # Position.
+        while less(v7, list_length(v5)):
+            let v8: text = list_get(v5, v7)  # Right name.
+            let v9: int64 = 0  # Position.
+            while less(v9, v6):
+                if s3_8(s3_10(list_get(v4, v9)), s3_10(v8)):
+                    v8 = s3_11(s3_6(s3_10(v8), s3_10("_2")))
+                v9 = add(v9, 1)
+            list_push(v4, v8)
+            v7 = add(v7, 1)
+        list_push(v3, list_join(v4, "\t"))
+        let v10: int64 = 1  # Position.
+        while less(v10, list_length(v1)):
+            let v11: int64 = 1  # Position.
+            while less(v11, list_length(v2)):
+                list_push(v3, s3_11(s3_6(s3_6(s3_10(list_get(v1, v10)), s3_10("\t")), s3_10(list_get(v2, v11)))))
+                v11 = add(v11, 1)
+            v10 = add(v10, 1)
+        list_release(v4)
+        list_release(v5)
+    let v12: text = f5(v3)  # Result.
+    list_release(v3)
+    list_release(v1)
+    list_release(v2)
+    return v12
+
+fn f20  # Count, sum, mean, smallest and largest of the numbers of a column, per value of another.
+    in  p1: text  # A table.
+    in  p2: text  # Column of numbers.
+    in  p3: text  # Grouping column, or empty for the whole table.
+    out text  # A new table.
+    let v1: type1 = f1(p1)  # Rows of the table, names first.
+    let v2: int64 = f4(v1, p2)  # Column summarized.
+    let v3: int64 = greater(s3_3(s3_10(p3)), 0)  # Whether rows are grouped.
+    let v4: int64 = -1  # Grouping column.
+    if v3:
+        v4 = f4(v1, p3)
+    let v5: type5 = map_new(type5)  # Group number by key.
+    let v6: type1 = list_new(type1)  # Keys in order of appearance.
+    let v7: type2 = list_new(type2)  # Numbers counted per group.
+    let v8: type4 = list_new(type4)  # Sum per group.
+    let v9: type4 = list_new(type4)  # Smallest per group.
+    let v10: type4 = list_new(type4)  # Largest per group.
+    let v11: float64 = int64_to_float64(0)  # Zero.
+    if equal(v3, 0):
+        map_set(v5, "", list_length(v6))
+        list_push(v6, "")
+        list_push(v7, 0)
+        list_push(v8, v11)
+        list_push(v9, v11)
+        list_push(v10, v11)
+    let v12: int64 = 1  # Position.
+    while less(v12, list_length(v1)):
+        let v13: type1 = f2(list_get(v1, v12))  # Cells.
+        let v14: text = ""  # Group of the row.
+        if v3:
+            v14 = f3(v13, v4)
+        if equal(map_contains(v5, v14), 0):
+            map_set(v5, v14, list_length(v6))
+            list_push(v6, v14)
+            list_push(v7, 0)
+            list_push(v8, v11)
+            list_push(v9, v11)
+            list_push(v10, v11)
+        let v15: int64 = map_get(v5, v14)  # Group number.
+        let v16: text = f3(v13, v2)  # Cell summarized.
+        if f6(v16):
+            let v17: float64 = s84_14(v16)  # Its number.
+            let v18: int64 = list_get(v7, v15)  # Numbers before it.
+            list_set(v8, v15, add_float64(list_get(v8, v15), v17))
+            if equal(v18, 0):
+                list_set(v9, v15, v17)
+                list_set(v10, v15, v17)
+            else:
+                if less_float64(v17, list_get(v9, v15)):
+                    list_set(v9, v15, v17)
+                if greater_float64(v17, list_get(v10, v15)):
+                    list_set(v10, v15, v17)
+            list_set(v7, v15, add(v18, 1))
+        list_release(v13)
+        v12 = add(v12, 1)
+    let v19: type1 = list_new(type1)  # Rows of the result.
+    let v20: text = "count\tsum\tmean\tmin\tmax"  # Column names.
+    if v3:
+        v20 = s3_11(s3_6(s3_6(s3_10(p3), s3_10("\t")), s3_10(v20)))
+    list_push(v19, v20)
+    let v21: int64 = 0  # Position.
+    while less(v21, list_length(v6)):
+        let v22: int64 = list_get(v7, v21)  # Numbers in the group.
+        let v23: text = ""  # Mean, or empty without numbers.
+        let v24: text = ""  # Smallest, or empty.
+        let v25: text = ""  # Largest, or empty.
+        if greater(v22, 0):
+            v23 = s84_13(divide_float64(list_get(v8, v21), int64_to_float64(v22)))
+            v24 = s84_13(list_get(v9, v21))
+            v25 = s84_13(list_get(v10, v21))
+        let v26: text = s3_11(s3_6(s3_6(s3_6(s3_6(s3_6(s3_6(s3_6(s3_6(s3_10(s84_6(v22)), s3_10("\t")), s3_10(s84_13(list_get(v8, v21)))), s3_10("\t")), s3_10(v23)), s3_10("\t")), s3_10(v24)), s3_10("\t")), s3_10(v25)))  # Result row.
+        if v3:
+            v26 = s3_11(s3_6(s3_6(s3_10(list_get(v6, v21)), s3_10("\t")), s3_10(v26)))
+        list_push(v19, v26)
+        v21 = add(v21, 1)
+    map_release(v5)
+    let v27: text = f5(v19)  # Result.
+    list_release(v19)
+    list_release(v10)
+    list_release(v9)
+    list_release(v8)
+    list_release(v7)
+    list_release(v6)
+    list_release(v1)
+    return v27
+
+fn f21  # Write a table as comma-separated CSV text, quoting fields that need it.
+    in  p1: text  # A table.
+    out text  # The CSV text.
+    let v1: type1 = f1(p1)  # Rows of the table, names first.
+    let v2: type1 = list_new(type1)  # CSV lines.
+    let v3: int64 = 0  # Position.
+    while less(v3, list_length(v1)):
+        let v4: type1 = f2(list_get(v1, v3))  # Cells.
+        let v5: type1 = list_new(type1)  # Fields.
+        let v6: int64 = 0  # Position.
+        while less(v6, list_length(v4)):
+            let v7: text = list_get(v4, v6)  # The field.
+            let v8: int64 = f8(v7, ",")  # Whether to quote it.
+            if f8(v7, "\""):
+                v8 = 1
+            if f8(v7, "\r"):
+                v8 = 1
+            let v9: int64 = and(equal(list_length(v4), 1), equal(s3_3(s3_10(v7)), 0))  # Whether alone and empty.
+            if v9:
+                v8 = 1
+            if v8:
+                let v10: type1 = type1.split(v7, "\"")  # Between quotes.
+                v7 = s3_11(s3_6(s3_6(s3_10("\""), s3_10(list_join(v10, "\"\""))), s3_10("\"")))
+                list_release(v10)
+            list_push(v5, v7)
+            v6 = add(v6, 1)
+        list_push(v2, list_join(v5, ","))
+        list_release(v5)
+        list_release(v4)
+        v3 = add(v3, 1)
+    let v11: text = f5(v2)  # Result.
+    list_release(v2)
+    list_release(v1)
+    return v11
+
+fn f22  # Find a column by name without raising.
+    in  p1: type1  # Column names.
+    in  p2: text  # Name looked for.
+    out int64  # Column number, or -1.
+    let v1: int64 = -1  # Column number, or -1.
+    let v2: int64 = 0  # Position.
+    while less(v2, list_length(p1)):
+        if and(less(v1, 0), s3_8(s3_10(list_get(p1, v2)), s3_10(p2))):
+            v1 = v2
+        v2 = add(v2, 1)
+    return v1
+
+fn f23  # Add a column computed from two columns or numbers; a cell is empty without two numbers.
+    in  p1: text  # A table.
+    in  p2: text  # Name of the new column.
+    in  p3: text  # Column name or number.
+    in  p4: text  # One of + - * /.
+    in  p5: text  # Column name or number.
+    out text  # The new table.
+    let v1: type1 = f1(p1)  # Rows of the table, names first.
+    require greater(list_length(v1), 0) else not_found
+    require greater(s3_3(s3_10(p2)), 0) else bounds
+    require equal(f8(p2, "\t"), 0) else bounds
+    require equal(f8(p2, "\n"), 0) else bounds
+    let v2: type1 = f2(list_get(v1, 0))  # Column names.
+    require less(f22(v2, p2), 0) else already_exists
+    let v3: int64 = -1  # Operator number.
+    if s3_8(s3_10(p4), s3_10("+")):
+        v3 = 0
+    if s3_8(s3_10(p4), s3_10("-")):
+        v3 = 1
+    if s3_8(s3_10(p4), s3_10("*")):
+        v3 = 2
+    if s3_8(s3_10(p4), s3_10("/")):
+        v3 = 3
+    require greater_equal(v3, 0) else not_found
+    let v4: int64 = f22(v2, p3)  # Left column, or -1 for a number.
+    let v5: int64 = f22(v2, p5)  # Right column, or -1 for a number.
+    require or(greater_equal(v4, 0), f6(p3)) else not_found
+    require or(greater_equal(v5, 0), f6(p5)) else not_found
+    let v6: float64 = int64_to_float64(0)  # Zero.
+    let v7: text = s3_11(s3_6(s3_6(s3_10(list_join(v2, "\t")), s3_10("\t")), s3_10(p2)))  # New names.
+    let v8: type1 = list_new(type1)  # Rows of the result.
+    list_push(v8, v7)
+    let v9: int64 = 1  # Position.
+    while less(v9, list_length(v1)):
+        let v10: type1 = f2(list_get(v1, v9))  # Cells.
+        let v11: text = p3  # Left operand.
+        if greater_equal(v4, 0):
+            v11 = f3(v10, v4)
+        let v12: text = p5  # Right operand.
+        if greater_equal(v5, 0):
+            v12 = f3(v10, v5)
+        let v13: text = ""  # Result, or empty.
+        if and(f6(v11), f6(v12)):
+            let v14: float64 = s84_14(v11)  # Left number.
+            let v15: float64 = s84_14(v12)  # Right number.
+            if equal(v3, 0):
+                v13 = s84_13(add_float64(v14, v15))
+            if equal(v3, 1):
+                v13 = s84_13(subtract_float64(v14, v15))
+            if equal(v3, 2):
+                v13 = s84_13(multiply_float64(v14, v15))
+            if equal(v3, 3):
+                if equal(equal_float64(v15, v6), 0):
+                    v13 = s84_13(divide_float64(v14, v15))
+        let v16: type1 = list_new(type1)  # Cells of the new row.
+        let v17: int64 = 0  # Position.
+        while less(v17, list_length(v2)):
+            list_push(v16, f3(v10, v17))
+            v17 = add(v17, 1)
+        list_push(v16, v13)
+        list_push(v8, list_join(v16, "\t"))
+        list_release(v16)
+        list_release(v10)
+        v9 = add(v9, 1)
+    let v18: text = f5(v8)  # Result.
+    list_release(v8)
+    list_release(v2)
+    list_release(v1)
+    return v18
+
+fn f24  # Pair the rows that have the same text in a column; rows with an empty key match nothing.
+    in  p1: text  # A table.
+    in  p2: text  # Another table.
+    in  p3: text  # Column present in both.
+    in  p4: int64  # 1 to keep left rows without a match.
+    out text  # The new table.
+    let v1: type1 = f1(p1)  # Rows of the table, names first.
+    let v2: type1 = f1(p2)  # Rows of the table, names first.
+    let v3: int64 = f4(v1, p3)  # Key column on the left.
+    let v4: int64 = f4(v2, p3)  # Key column on the right.
+    let v5: type1 = f2(list_get(v1, 0))  # Result names.
+    let v6: type1 = f2(list_get(v2, 0))  # Right names.
+    let v7: int64 = list_length(v5)  # Number of left columns.
+    let v8: int64 = list_length(v6)  # Number of right columns.
+    let v9: int64 = 0  # Position.
+    while less(v9, v8):
+        if not_equal(v9, v4):
+            let v10: text = list_get(v6, v9)  # Right name.
+            let v11: int64 = 0  # Position.
+            while less(v11, v7):
+                if s3_8(s3_10(list_get(v5, v11)), s3_10(v10)):
+                    v10 = s3_11(s3_6(s3_10(v10), s3_10("_2")))
+                v11 = add(v11, 1)
+            list_push(v5, v10)
+        v9 = add(v9, 1)
+    let v12: type1 = list_new(type1)  # Rows of the result.
+    list_push(v12, list_join(v5, "\t"))
+    let v13: type5 = map_new(type5)  # First right row by key.
+    let v14: type2 = list_new(type2)  # Next right row with the same key, or 0.
+    let v15: int64 = 0  # Position.
+    while less(v15, list_length(v2)):
+        list_push(v14, 0)
+        v15 = add(v15, 1)
+    let v16: int64 = subtract(list_length(v2), 1)  # Right row, from the last.
+    while greater(v16, 0):
+        let v17: type1 = f2(list_get(v2, v16))  # Cells.
+        let v18: text = f3(v17, v4)  # Its key.
+        if greater(s3_3(s3_10(v18)), 0):
+            if map_contains(v13, v18):
+                list_set(v14, v16, map_get(v13, v18))
+            map_set(v13, v18, v16)
+        list_release(v17)
+        v16 = subtract(v16, 1)
+    let v19: int64 = 1  # Position.
+    while less(v19, list_length(v1)):
+        let v20: type1 = f2(list_get(v1, v19))  # Cells.
+        let v21: text = f3(v20, v3)  # Its key.
+        let v22: int64 = 0  # Matching right row, or 0.
+        if and(greater(s3_3(s3_10(v21)), 0), map_contains(v13, v21)):
+            v22 = map_get(v13, v21)
+        if and(p4, equal(v22, 0)):
+            list_push(v12, f25(v20, v7, v8))
+        while greater(v22, 0):
+            let v23: type1 = f2(list_get(v2, v22))  # Right cells.
+            let v24: type1 = list_new(type1)  # Cells of the new row.
+            let v25: int64 = 0  # Position.
+            while less(v25, v7):
+                list_push(v24, f3(v20, v25))
+                v25 = add(v25, 1)
+            let v26: int64 = 0  # Position.
+            while less(v26, v8):
+                if not_equal(v26, v4):
+                    list_push(v24, f3(v23, v26))
+                v26 = add(v26, 1)
+            list_push(v12, list_join(v24, "\t"))
+            list_release(v24)
+            list_release(v23)
+            v22 = list_get(v14, v22)
+        list_release(v20)
+        v19 = add(v19, 1)
+    map_release(v13)
+    let v27: text = f5(v12)  # Result.
+    list_release(v12)
+    list_release(v14)
+    list_release(v6)
+    list_release(v5)
+    list_release(v2)
+    list_release(v1)
+    return v27
+
+fn f25  # Make the result row of a left row without a match.
+    in  p1: type1  # A left row.
+    in  p2: int64  # Number of left columns.
+    in  p3: int64  # Number of right columns.
+    out text  # The row, with empty cells for the right columns but the key.
+    let v1: type1 = list_new(type1)  # Cells of the row.
+    let v2: int64 = 0  # Position.
+    while less(v2, p2):
+        list_push(v1, f3(p1, v2))
+        v2 = add(v2, 1)
+    v2 = 1
+    while less(v2, p3):
+        list_push(v1, "")
+        v2 = add(v2, 1)
+    let v3: text = list_join(v1, "\t")  # The row.
+    list_release(v1)
+    return v3
+
+fn f26  # Pair the rows that have the same text in a column; rows with an empty key match nothing.
+    in  p1: text  # A table.
+    in  p2: text  # Another table.
+    in  p3: text  # Column present in both.
+    out text  # The new table.
+    return f24(p1, p2, p3, 0)
+
+fn f27  # Put two texts together.
+    in  p1: text  # A text.
+    in  p2: text  # Another text.
+    out text  # The joined text.
+    return s3_11(s3_6(s3_10(p1), s3_10(p2)))
+
+fn f28  # Tell whether two texts are equal.
+    in  p1: text  # A text.
+    in  p2: text  # Another text.
+    out int64  # 1 or 0.
+    return s3_8(s3_10(p1), s3_10(p2))
+
+fn f29  # Read the column names of a table.
+    in  p1: type1  # Rows of a table.
+    out type1  # A new list of the names.
+    if equal(list_length(p1), 0):
+        return list_new(type1)
+    return f2(list_get(p1, 0))
+
+fn f30  # Find several columns by name; an unknown name raises not_found.
+    in  p1: type1  # Rows of a table, names first.
+    in  p2: text  # Column names separated by commas, or empty for every column.
+    out type2  # A new list of column numbers.
+    let v1: type2 = list_new(type2)  # Column numbers.
+    let v2: int64 = 0  # Position.
+    if f28(p2, ""):
+        let v3: type1 = f29(p1)  # Every name.
+        while less(v2, list_length(v3)):
+            list_push(v1, v2)
+            v2 = add(v2, 1)
+        list_release(v3)
+    else:
+        let v4: type1 = type1.split(p2, ",")  # Names asked for.
+        while less(v2, list_length(v4)):
+            list_push(v1, f4(p1, list_get(v4, v2)))
+            v2 = add(v2, 1)
+        list_release(v4)
+    return v1
+
+fn f31  # Keep some cells of a row.
+    in  p1: type1  # Cells of a row.
+    in  p2: type2  # Columns wanted.
+    out type1  # A new list of the cells.
+    let v1: type1 = list_new(type1)  # Cells kept.
+    let v2: int64 = 0  # Position.
+    while less(v2, list_length(p2)):
+        list_push(v1, f3(p1, list_get(p2, v2)))
+        v2 = add(v2, 1)
+    return v1
+
+fn f32  # Make a row from some cells of another.
+    in  p1: type1  # Cells of a row.
+    in  p2: type2  # Columns wanted.
+    out text  # The row.
+    let v1: type1 = f31(p1, p2)  # Cells kept.
+    let v2: text = list_join(v1, "\t")  # The row.
+    list_release(v1)
+    return v2
+
+fn f33  # Sort the rows on several columns; equal rows keep their order.
+    in  p1: text  # A table.
+    in  p2: text  # Column names separated by commas; a leading - sorts that column descending.
+    out text  # The new table.
+    let v1: type1 = f1(p1)  # Rows of the table, names first.
+    let v2: type1 = type1.split(p2, ",")  # Columns asked for.
+    let v3: type2 = list_new(type2)  # Columns sorted on.
+    let v4: type2 = list_new(type2)  # 1 where descending.
+    let v5: int64 = 0  # Position.
+    while less(v5, list_length(v2)):
+        let v6: bytes = s3_10(list_get(v2, v5))  # One column.
+        let v7: int64 = 0  # Whether descending.
+        if greater(s3_3(v6), 0):
+            if equal(s3_4(v6, 0), 45):
+                v7 = 1
+                v6 = s3_5(v6, 1, subtract(s3_3(v6), 1))
+        list_push(v3, f4(v1, s3_11(v6)))
+        list_push(v4, v7)
+        v5 = add(v5, 1)
+    let v8: text = list_get(v1, 0)  # Column names.
+    list_remove(v1, 0)
+    list_sort(v1, &f34:type3)
+    let v9: text = f27(f27(v8, "\n"), f5(v1))  # Result.
+    list_release(v4)
+    list_release(v3)
+    list_release(v2)
+    list_release(v1)
+    return v9
+
+fn f34  # Tell whether a row comes first on the sorted columns.
+    in  p3: text  # A row.
+    in  p4: text  # Another row.
+    out int64  # 1 or 0.
+    let v10: type1 = f2(p3)  # Cells of the first row.
+    let v11: type1 = f2(p4)  # Cells of the second row.
+    let v12: int64 = 0  # Order on the first differing column.
+    let v13: int64 = 0  # Position.
+    while and(equal(v12, 0), less(v13, type2.length(v3))):
+        let v14: int64 = type2.get(v3, v13)  # Column compared.
+        v12 = f7(f3(v10, v14), f3(v11, v14))
+        if type2.get(v4, v13):
+            v12 = subtract(0, v12)
+        v13 = add(v13, 1)
+    list_release(v10)
+    list_release(v11)
+    return less(v12, 0)
+
+fn f35  # Keep the first row of each distinct value.
+    in  p1: text  # A table.
+    in  p2: text  # Columns compared, separated by commas, or empty for all.
+    out text  # The new table.
+    let v1: type1 = f1(p1)  # Rows of the table, names first.
+    let v2: type2 = f30(v1, p2)  # Columns compared.
+    let v3: type5 = map_new(type5)  # Keys met.
+    let v4: type1 = list_new(type1)  # Rows kept.
+    let v5: int64 = 0  # Position.
+    while less(v5, list_length(v1)):
+        let v6: text = list_get(v1, v5)  # One row.
+        let v7: type1 = f2(v6)  # Its cells.
+        let v8: text = f32(v7, v2)  # What is compared.
+        let v9: int64 = 1  # Whether the row is kept.
+        if greater(v5, 0):
+            v9 = equal(map_contains(v3, v8), 0)
+            map_set(v3, v8, 0)
+        if v9:
+            list_push(v4, v6)
+        list_release(v7)
+        v5 = add(v5, 1)
+    let v10: text = f5(v4)  # Result.
+    list_release(v4)
+    map_release(v3)
+    list_release(v2)
+    list_release(v1)
+    return v10
+
+fn f36  # Summarize rows per value of some columns, with several aggregates.
+    in  p1: text  # A table.
+    in  p2: text  # Grouping columns separated by commas, or empty for the whole table.
+    in  p3: text  # Aggregates separated by commas: count, count:COLUMN, sum:COLUMN, mean:COLUMN, min:COLUMN, max:COLUMN.
+    out text  # One row per group, in order of appearance.
+    let v1: type1 = f1(p1)  # Rows of the table, names first.
+    let v2: type2 = list_new(type2)  # Grouping columns.
+    if equal(f28(p2, ""), 0):
+        v2 = f30(v1, p2)
+    let v3: type5 = map_new(type5)  # Group number by key.
+    let v4: type6 = list_new(type6)  # Cells of the data rows.
+    let v5: type2 = list_new(type2)  # Group of each data row.
+    let v6: type6 = list_new(type6)  # Cells of each result row.
+    let v7: int64 = 1  # Position.
+    while less(v7, list_length(v1)):
+        let v8: type1 = f2(list_get(v1, v7))  # Cells.
+        let v9: text = f32(v8, v2)  # Key of the row.
+        if equal(map_contains(v3, v9), 0):
+            map_set(v3, v9, list_length(v6))
+            list_push(v6, f31(v8, v2))
+        list_push(v5, map_get(v3, v9))
+        list_push(v4, v8)
+        v7 = add(v7, 1)
+    if and(equal(list_length(v2), 0), equal(list_length(v6), 0)):
+        list_push(v6, list_new(type1))
+    let v10: type1 = f29(v1)  # Column names.
+    let v11: type1 = f31(v10, v2)  # Result names.
+    let v12: type1 = type1.split(p3, ",")  # Aggregates asked for.
+    let v13: int64 = 0  # Position.
+    while less(v13, list_length(v12)):
+        let v14: type1 = type1.split(list_get(v12, v13), ":")  # Kind and column.
+        let v15: text = list_get(v14, 0)  # Aggregate name.
+        let v16: int64 = -1  # Aggregate number.
+        if f28(v15, "count"):
+            v16 = 0
+        if f28(v15, "sum"):
+            v16 = 1
+        if f28(v15, "mean"):
+            v16 = 2
+        if f28(v15, "min"):
+            v16 = 3
+        if f28(v15, "max"):
+            v16 = 4
+        require greater_equal(v16, 0) else not_found
+        let v17: int64 = -1  # Column aggregated, or -1.
+        let v18: text = v15  # Result name.
+        if greater(list_length(v14), 1):
+            let v19: text = list_get(v14, 1)  # Column name.
+            v17 = f4(v1, v19)
+            v18 = f27(f27(v15, "_"), v19)
+        require or(equal(v16, 0), greater_equal(v17, 0)) else not_found
+        list_push(v11, v18)
+        let v20: type2 = list_new(type2)  # Values per group.
+        let v21: type4 = list_new(type4)  # Sum per group.
+        let v22: type4 = list_new(type4)  # Smallest or largest per group.
+        let v23: int64 = 0  # Position.
+        while less(v23, list_length(v6)):
+            list_push(v20, 0)
+            list_push(v21, 0.0)
+            list_push(v22, 0.0)
+            v23 = add(v23, 1)
+        v23 = 0
+        while less(v23, list_length(v4)):
+            let v24: int64 = list_get(v5, v23)  # Group of the row.
+            let v25: int64 = list_get(v20, v24)  # Values before this row.
+            if less(v17, 0):
+                list_set(v20, v24, add(v25, 1))
+            else:
+                let v26: text = f3(list_get(v4, v23), v17)  # Cell aggregated.
+                if f6(v26):
+                    let v27: float64 = s84_14(v26)  # Its number.
+                    list_set(v21, v24, add_float64(list_get(v21, v24), v27))
+                    let v28: int64 = equal(v25, 0)  # Whether it replaces the best.
+                    if and(equal(v16, 3), less_float64(v27, list_get(v22, v24))):
+                        v28 = 1
+                    if and(equal(v16, 4), greater_float64(v27, list_get(v22, v24))):
+                        v28 = 1
+                    if v28:
+                        list_set(v22, v24, v27)
+                    list_set(v20, v24, add(v25, 1))
+            v23 = add(v23, 1)
+        v23 = 0
+        while less(v23, list_length(v6)):
+            let v29: int64 = list_get(v20, v23)  # Values of the group.
+            let v30: text = ""  # Aggregate as text.
+            if equal(v16, 0):
+                v30 = s84_6(v29)
+            if equal(v16, 1):
+                v30 = s84_13(list_get(v21, v23))
+            if and(equal(v16, 2), greater(v29, 0)):
+                v30 = s84_13(divide_float64(list_get(v21, v23), int64_to_float64(v29)))
+            if and(greater(v16, 2), greater(v29, 0)):
+                v30 = s84_13(list_get(v22, v23))
+            list_push(list_get(v6, v23), v30)
+            v23 = add(v23, 1)
+        list_release(v22)
+        list_release(v21)
+        list_release(v20)
+        list_release(v14)
+        v13 = add(v13, 1)
+    let v31: type1 = list_new(type1)  # Rows of the result.
+    list_push(v31, list_join(v11, "\t"))
+    v7 = 0
+    while less(v7, list_length(v6)):
+        let v32: type1 = list_get(v6, v7)  # One result row.
+        list_push(v31, list_join(v32, "\t"))
+        list_release(v32)
+        v7 = add(v7, 1)
+    v7 = 0
+    while less(v7, list_length(v4)):
+        list_release(list_get(v4, v7))
+        v7 = add(v7, 1)
+    let v33: text = f5(v31)  # Result.
+    list_release(v31)
+    list_release(v12)
+    list_release(v11)
+    list_release(v10)
+    list_release(v6)
+    list_release(v5)
+    list_release(v4)
+    map_release(v3)
+    list_release(v2)
+    list_release(v1)
+    return v33
+
+fn f37  # Like join_on, but keep every left row, with empty cells where nothing matches.
+    in  p1: text  # A table.
+    in  p2: text  # Another table.
+    in  p3: text  # Column present in both.
+    out text  # The new table.
+    return f24(p1, p2, p3, 1)
+
+fn f38  # Rename a column.
+    in  p1: text  # A table.
+    in  p2: text  # Column name.
+    in  p3: text  # New name, without tab or newline.
+    out text  # The new table.
+    require equal(add(f8(p3, "\t"), f8(p3, "\n")), 0) else bounds
+    let v1: type1 = f1(p1)  # Rows of the table, names first.
+    let v2: int64 = f4(v1, p2)  # Column renamed.
+    let v3: type1 = f29(v1)  # Column names.
+    let v4: int64 = f22(v3, p3)  # Column already called so, or -1.
+    require or(less(v4, 0), equal(v4, v2)) else already_exists
+    list_set(v3, v2, p3)
+    list_set(v1, 0, list_join(v3, "\t"))
+    let v5: text = f5(v1)  # Result.
+    list_release(v3)
+    list_release(v1)
+    return v5
+
+fn f39  # Remove some columns.
+    in  p1: text  # A table.
+    in  p2: text  # Column names separated by commas.
+    out text  # The new table.
+    let v1: type1 = f1(p1)  # Rows of the table, names first.
+    let v2: type2 = f30(v1, p2)  # Columns removed.
+    let v3: type1 = f29(v1)  # Column names.
+    let v4: type2 = list_new(type2)  # Columns kept.
+    let v5: int64 = 0  # Position.
+    while less(v5, list_length(v3)):
+        let v6: int64 = 0  # Whether removed.
+        let v7: int64 = 0  # Position.
+        while less(v7, list_length(v2)):
+            if equal(list_get(v2, v7), v5):
+                v6 = 1
+            v7 = add(v7, 1)
+        if equal(v6, 0):
+            list_push(v4, v5)
+        v5 = add(v5, 1)
+    let v8: int64 = 0  # Position.
+    while less(v8, list_length(v1)):
+        let v9: type1 = f2(list_get(v1, v8))  # Cells.
+        list_set(v1, v8, f32(v9, v4))
+        list_release(v9)
+        v8 = add(v8, 1)
+    let v10: text = f5(v1)  # Result.
+    list_release(v4)
+    list_release(v3)
+    list_release(v2)
+    list_release(v1)
+    return v10
+
+fn f40  # Keep a run of rows.
+    in  p1: text  # A table.
+    in  p2: int64  # First data row, from 0.
+    in  p3: int64  # Most rows kept.
+    out text  # The new table.
+    require and(greater_equal(p2, 0), greater_equal(p3, 0)) else bounds
+    let v1: type1 = f1(p1)  # Rows of the table, names first.
+    let v2: type1 = list_new(type1)  # Rows kept.
+    let v3: int64 = 0  # Position.
+    while less(v3, list_length(v1)):
+        if or(equal(v3, 0), and(greater(v3, p2), less_equal(subtract(v3, p2), p3))):
+            list_push(v2, list_get(v1, v3))
+        v3 = add(v3, 1)
+    let v4: text = f5(v2)  # Result.
+    list_release(v2)
+    list_release(v1)
+    return v4
+
+fn f41  # Append the rows of another table; a column of it that the first lacks raises not_found.
+    in  p1: text  # A table.
+    in  p2: text  # Rows to add; its columns are matched by name.
+    out text  # The new table.
+    let v1: type1 = f1(p1)  # Rows of the result.
+    let v2: type1 = f1(p2)  # Rows added.
+    let v3: type1 = f29(v1)  # Column names.
+    let v4: type1 = f29(v2)  # Added names.
+    let v5: type2 = list_new(type2)  # Added column for each column, or -1.
+    let v6: int64 = 0  # Position.
+    while less(v6, list_length(v4)):
+        require greater_equal(f22(v3, list_get(v4, v6)), 0) else not_found
+        v6 = add(v6, 1)
+    v6 = 0
+    while less(v6, list_length(v3)):
+        list_push(v5, f22(v4, list_get(v3, v6)))
+        v6 = add(v6, 1)
+    v6 = 1
+    while less(v6, list_length(v2)):
+        let v7: type1 = f2(list_get(v2, v6))  # Cells.
+        let v8: type1 = list_new(type1)  # New row.
+        let v9: int64 = 0  # Position.
+        while less(v9, list_length(v5)):
+            let v10: int64 = list_get(v5, v9)  # Source column.
+            let v11: text = ""  # The cell.
+            if greater_equal(v10, 0):
+                v11 = f3(v7, v10)
+            list_push(v8, v11)
+            v9 = add(v9, 1)
+        list_push(v1, list_join(v8, "\t"))
+        list_release(v8)
+        list_release(v7)
+        v6 = add(v6, 1)
+    let v12: text = f5(v1)  # Result.
+    list_release(v5)
+    list_release(v4)
+    list_release(v3)
+    list_release(v2)
+    list_release(v1)
+    return v12
+
+export 1 f10
+export 2 f11
+export 3 f12
+export 4 f13
+export 5 f14
+export 6 f15
+export 7 f16
+export 8 f18
+export 9 f19
+export 10 f20
+export 11 f21
+export 12 f23
+export 13 f26
+export 14 f33
+export 15 f35
+export 16 f36
+export 17 f37
+export 18 f38
+export 19 f39
+export 20 f40
+export 21 f41

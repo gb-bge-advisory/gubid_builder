@@ -39,7 +39,7 @@ class WasmTests(unittest.TestCase):
             manifests = []
             for name, needed in LIBRARIES:
                 workspace.gubid("store-init", f"{name}-source")
-                workspace.gubid("graph-apply", f"{name}-source", str(ROOT / "libraries" / f"{name}.json"),
+                workspace.gubid("text-apply", f"{name}-source", str(ROOT / "libraries" / f"{name}.gub"),
                                 "--brief")
                 workspace.gubid("library-build", f"{name}-source", "--name", name, "--link", "static",
                                 "--cc", cc, "--ar", ar, *(

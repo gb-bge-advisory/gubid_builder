@@ -1,5 +1,4 @@
 """The files and picker libraries."""
-import json
 import os
 from pathlib import Path
 import subprocess
@@ -8,7 +7,7 @@ import unittest
 from unittest import mock
 
 from tests.seed import build_gubid
-from tests.test_c_bindings import Workspace, call
+from tests.test_c_bindings import Workspace, call, committed
 from tests.test_graphics_library import AR, CC, ROOT, number, sdl_works
 from tests.test_widgets_library import Program, var
 
@@ -22,9 +21,8 @@ def manifest(name):
 
 
 def build_library(workspace, name, *needed):
-    source = (ROOT / "libraries" / f"{name}.json").read_text(encoding="utf-8")
     workspace.gubid("store-init", name)
-    workspace.apply(name, json.loads(source.replace("build/compiled-data", "out/compiled-data")))
+    workspace.apply(name, committed(name))
     workspace.gubid("library-build", name, "--name", name, "--output", "out",
                     *[part for other in needed for part in ("--library", manifest(other))])
 

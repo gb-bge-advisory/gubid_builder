@@ -1,0 +1,233 @@
+program
+std s84_1 = 84:1 () -> "Count."  # Return the number of command-line arguments after the program name.
+std s84_2 = 84:2 ("Index.") -> "Argument."  # Return the command-line argument at a zero-based index after the program name.
+std s84_3 = 84:3 ("Text.") -> "Result."  # Write text to standard output and return the number of bytes written.
+std s84_6 = 84:6 ("Number.") -> "Result."  # Format an integer as decimal text.
+std s84_7 = 84:7 ("Text.") -> "Result."  # Read a decimal integer with an optional minus sign; reject anything else or an out-of-range value.
+std s3_10 = 3:10 ("Text.") -> "Result."  # View UTF-8 text as its underlying bytes.
+std s3_11 = 3:11 ("UTF-8 bytes.") -> "Result."  # Validate bytes as UTF-8 and view them as text.
+std s3_6 = 3:6 ("First.", "Second.") -> "Result."  # Concatenate two byte sequences into a new sequence.
+std s3_8 = 3:8 ("First.", "Second.") -> "Result."  # Compare byte sequences for equality.
+use "build/compiled-data/text.library.json"
+    import i7206_13 = 13 (_) -> _  # Read a whole file as text: UTF-8, or else Windows-1252 (which includes Latin-1), as spreadsheets write. A UTF-8 byte order mark is dropped.
+use "build/compiled-data/frame.library.json"
+    import i7210_1 = 1 (_, _, _, _) -> type5: list  # Read CSV into typed columns: integer, number, date, datetime, timestamp or else text; empty cells are missing. An unclosed quote raises bounds.
+    import i7210_3 = 3 (type5: list) -> _  # Count the rows.
+    import i7210_4 = 4 (type5: list) -> type1: list  # List the column names.
+    import i7210_6 = 6 (type5: list, _, _) -> _  # Read one cell as text.
+    import i7210_15 = 15 (type5: list, _, _, _) -> type5: list  # Keep the rows that satisfy a condition; a missing cell satisfies only missing.
+    import i7210_16 = 16 (type5: list, type1: list) -> type5: list  # Sort the rows; equal rows keep their order and missing values come last.
+    import i7210_17 = 17 (type5: list, _, _) -> type5: list  # Keep a run of rows; a negative value raises bounds.
+    import i7210_22 = 22 (type5: list) -> _  # Write a frame as the tab-separated text of the table library.
+    import i7210_23 = 23 (type5: list) -> _  # Release a frame and its columns.
+    import i7210_33 = 33 (type5: list) -> type5: list  # Summarize each integer and number column: count, missing, mean, sample standard deviation, minimum, median and maximum.
+use "build/compiled-data/widgets.library.json"
+    import i7213_1 = 1 (_, _, _) -> type11: record  # Open a window to fill with widgets.
+    import i7213_2 = 2 (type11: record) -> _  # Close the window and release the widgets.
+    import i7213_4 = 4 (type11: record, _) -> _  # Add a container that lines its widgets up from left to right.
+    import i7213_6 = 6 (type11: record, _, _) -> _  # Add a line of text.
+    import i7213_8 = 8 (type11: record, _, _, type6: function) -> _  # Add a one-line text input; Return runs its action.
+    import i7213_11 = 11 (type11: record, _) -> _  # Caption or content of a widget; the chosen row of a list box or drop-down list; the number of a spin box.
+    import i7213_12 = 12 (type11: record, _, _) -> _  # Change the caption or content of a widget.
+    import i7213_14 = 14 (type11: record, _, _) -> _  # Check or uncheck a check box or radio button, or select a row of a list (-1 none). The action is not run.
+    import i7213_18 = 18 (type11: record, _, _) -> _  # Make a widget take the room left over, or not.
+    import i7213_19 = 19 (type11: record) -> _  # Lay out, draw and show the window.
+    import i7213_21 = 21 (type11: record) -> _  # Show the window and react to events until quit or close; the window stays open.
+    import i7213_23 = 23 (type11: record, _, _) -> _  # Where a widget is after layout: 0 left, 1 top, 2 width, 3 height.
+    import i7213_25 = 25 (type11: record) -> _  # The window handle.
+    import i7213_28 = 28 (type11: record, _) -> _  # Draw the window, save it as a PNG file and show it.
+    import i7213_36 = 36 (type11: record, _, _, type6: function) -> _  # Add a table with column titles; choosing a row runs its action, a title sorts by it.
+    import i7213_37 = 37 (type11: record, _, _, _) -> _  # One cell of a table, as shown: rows follow the current sort order.
+    import i7213_38 = 38 (type11: record, _, _, _) -> _  # Sort a table by one of its columns, or keep the rows as they are with column -1.
+    import i7213_49 = 49 (type11: record, _, type6: function) -> _  # Add an area the program draws itself: the action runs at every redraw, clipped to the area, and gets the widget so it can ask its bounds. It takes no input.
+    import i7213_52 = 52 (type11: record, _, type6: function) -> _  # Add a row of tabs with their pages below; add each page with tab. The action runs when the user chooses another tab.
+    import i7213_53 = 53 (type11: record, _, _) -> _  # Add a page with its title to tabs.
+    import i7213_69 = 69 (type11: record, _, _, _, type7: function, type6: function) -> _  # Make a table show rows that a function gives when they are needed, so that large data is not copied; a title click stores the sort and runs the sort action.
+    import i7213_70 = 70 (type11: record, _) -> _  # Sorted column + 1 of a table, negative when descending, 0 when unsorted.
+    import i7213_71 = 71 (type11: record, _, _) -> _  # Tell a model table that its rows changed: give their new number and show them from the first; no row is chosen.
+use "build/compiled-data/charts.library.json"
+    import i7214_1 = 1 (_, _, _, _, _, _, _, _) -> _  # Draw a chart of a table of text in a rectangle of a window: the first column names the rows, each other column holding numbers is a series.
+type type12 = list[type5]  # The rows shown, shared by the callbacks.
+type type13 = list[type6]  # Callbacks made after the widgets that run them.
+
+fn f1  # Explore a CSV file (first argument) or sample data in a window: a table of all rows, a summary and a chart, with a filter such as people > 5. Options: --filter TEXT, --sort COLUMN (a leading - sorts descending), --page N (0 rows, 1 summary, 2 chart) and --shot PATH, which only prints the row count and first row and saves a picture.
+    out int64  # Status.
+    let v1: text = ""  # CSV file.
+    let v2: text = ""  # Starting filter.
+    let v3: text = ""  # Starting sort column.
+    let v4: text = ""  # Picture to save.
+    let v5: int64 = -1  # Starting page: 0 rows, 1 summary, 2 chart.
+    let v6: int64 = 0  # Argument.
+    while less(v6, s84_1()):
+        let v7: text = s84_2(v6)  # Argument.
+        let v8: int64 = 0  # 1 filter, 2 sort, 3 shot.
+        if s3_8(s3_10(v7), s3_10("--filter")):
+            v8 = 1
+        if s3_8(s3_10(v7), s3_10("--sort")):
+            v8 = 2
+        if s3_8(s3_10(v7), s3_10("--shot")):
+            v8 = 3
+        if s3_8(s3_10(v7), s3_10("--page")):
+            v8 = 4
+        if equal(v8, 0):
+            v1 = v7
+        else:
+            v6 = add(v6, 1)
+            require less(v6, s84_1()) else bounds
+            if equal(v8, 1):
+                v2 = s84_2(v6)
+            if equal(v8, 2):
+                v3 = s84_2(v6)
+            if equal(v8, 3):
+                v4 = s84_2(v6)
+            if equal(v8, 4):
+                v5 = s84_7(s84_2(v6))
+        v6 = add(v6, 1)
+    let v9: text = "city,country,people,area,founded\nLyon,France,522,47.9,-43-10-09\nTurin,Italy,841,130.2,-28-01-01\nPorto,Portugal,231,41.4,1123-01-01\nGhent,Belgium,265,156.2,630-01-01\nGraz,Austria,294,127.6,1128-01-01\nBergen,Norway,285,465.6,1070-01-01\nTartu,Estonia,97,38.8,1030-01-01\nDelft,Netherlands,104,24.1,1246-04-15\n"  # CSV text.
+    if not(s3_8(s3_10(v1), s3_10(""))):
+        v9 = i7206_13(v1)
+    let v10: type5 = i7210_1(v9, "", ".", "ymd")  # All rows.
+    let v11: type1 = i7210_4(v10)  # Columns.
+    let v12: int64 = i7210_3(v10)  # All rows.
+    let v13: type12 = list_new(type12)  # The rows shown.
+    list_push(v13, i7210_17(v10, 0, v12))
+    let v14: text = ""  # Column titles.
+    let v15: int64 = 0  # Column.
+    while less(v15, list_length(v11)):
+        if greater(v15, 0):
+            v14 = s3_11(s3_6(s3_10(v14), s3_10("\t")))
+        v14 = s3_11(s3_6(s3_10(v14), s3_10(list_get(v11, v15))))
+        v15 = add(v15, 1)
+    let v16: type11 = i7213_1("GUBID explorer", 720, 480)  # Window.
+    let v17: int64 = i7213_4(v16, 0)  # Filter line.
+    let v18: int64 = i7213_6(v16, v17, "Filter:")  # Caption.
+    let v19: type13 = list_new(type13)  # Holds refresh, which needs widgets added after the field.
+    let v20: int64 = i7213_8(v16, v17, v2, &f4:type6)  # Column, comparison and value.
+    let v21: int64 = i7213_18(v16, v20, 1)  # Wide.
+    let v22: int64 = i7213_6(v16, v17, "")  # Row count.
+    let v23: int64 = i7213_52(v16, 0, &f3:type6)  # Pages.
+    let v24: int64 = i7213_53(v16, v23, "Rows")  # Page.
+    let v25: int64 = i7213_53(v16, v23, "Summary")  # Page.
+    let v26: int64 = i7213_53(v16, v23, "Chart")  # Page.
+    let v27: int64 = i7213_36(v16, v24, v14, &f3:type6)  # All rows.
+    let v28: int64 = i7213_18(v16, v27, 1)  # Fills the window.
+    let v29: int64 = i7213_36(v16, v25, "column", &f3:type6)  # Statistics.
+    let v30: int64 = i7213_18(v16, v29, 1)  # Fills the window.
+    let v31: int64 = i7213_49(v16, v26, &f5:type6)  # Chart.
+    let v32: int64 = i7213_18(v16, v31, 1)  # Fills the window.
+    let v33: int64 = i7213_69(v16, v27, v14, v12, &f2:type7, &f6:type6)  # Rows on demand.
+    list_push(v19, &f6:type6)
+    let v34: type6 = &f6:type6  # Refresh.
+    let v35: int64 = v34(v20)  # Shown rows.
+    v15 = 0
+    let v36: int64 = 0  # Descending.
+    if not(s3_8(s3_10(v3), s3_10(""))):
+        let v37: int64 = -1  # Column sorted on.
+        while less(v15, list_length(v11)):
+            let v38: text = list_get(v11, v15)  # Name.
+            if s3_8(s3_10(v3), s3_10(v38)):
+                v37 = v15
+            if s3_8(s3_10(v3), s3_6(s3_10("-"), s3_10(v38))):
+                v37 = v15
+                v36 = 1
+            v15 = add(v15, 1)
+        require greater_equal(v37, 0) else not_found
+        v35 = i7213_38(v16, v27, v37, v36)
+    if greater_equal(v5, 0):
+        v35 = i7213_14(v16, v23, v5)
+    if s3_8(s3_10(v4), s3_10("")):
+        v35 = i7213_21(v16)
+    else:
+        v35 = i7213_19(v16)
+        let v39: int64 = i7210_3(list_get(v13, 0))  # Rows shown.
+        s84_3(s3_11(s3_6(s3_10(i7213_11(v16, v22)), s3_10("\n"))))
+        if greater(v39, 0):
+            s84_3(i7213_37(v16, v27, 0, 0))
+            s84_3("\n")
+        v35 = i7213_28(v16, v4)
+    v35 = i7213_2(v16)
+    return 0
+
+fn f2  # One shown row as tab-separated cells.
+    in  p1: int64  # Row.
+    out text  # The row.
+    let v40: text = ""  # Cells.
+    let v41: int64 = 0  # Column.
+    while less(v41, type1.length(v11)):
+        if greater(v41, 0):
+            v40 = s3_11(s3_6(s3_10(v40), s3_10("\t")))
+        v40 = s3_11(s3_6(s3_10(v40), s3_10(i7210_6(type12.get(v13, 0), type1.get(v11, v41), p1))))
+        v41 = add(v41, 1)
+    return v40
+
+fn f3  # Nothing to do.
+    in  p1: int64  # Widget.
+    out int64  # 0.
+    return 0
+
+fn f4  # Enter in the filter applies it.
+    in  p2: int64  # Field.
+    out int64  # 0.
+    let v42: type6 = type13.get(v19, 0)  # Refresh.
+    let v43: int64 = v42(p2)  # Shown rows.
+    return 0
+
+fn f5  # Chart the numbers of the first 30 shown rows.
+    in  p3: int64  # Canvas.
+    out int64  # Series drawn.
+    let v44: type5 = i7210_17(type12.get(v13, 0), 0, 30)  # First rows.
+    let v45: text = i7210_22(v44)  # As text.
+    i7210_23(v44)
+    return i7214_1(i7213_25(v16), i7213_23(v16, p3, 0), i7213_23(v16, p3, 1), i7213_23(v16, p3, 2), i7213_23(v16, p3, 3), v45, 0, 0)
+
+fn f6  # Filter and sort all rows again, then show them and their summary.
+    in  p4: int64  # Widget that asked.
+    out int64  # Shown rows.
+    let v46: type5 = i7210_17(v10, 0, v12)  # Rows.
+    let v47: text = i7213_11(v16, v20)  # Filter.
+    let v48: text = ""  # Problem.
+    let v49: type1 = type1.split(v47, " ")  # Column, comparison, value.
+    let v50: int64 = list_length(v49)  # Parts.
+    if greater(v50, 1):
+        let v51: text = ""  # The rest.
+        let v52: int64 = 2  # Part.
+        while less(v52, v50):
+            if greater(v52, 2):
+                v51 = s3_11(s3_6(s3_10(v51), s3_10(" ")))
+            v51 = s3_11(s3_6(s3_10(v51), s3_10(list_get(v49, v52))))
+            v52 = add(v52, 1)
+        try:
+            let v53: type5 = i7210_15(v46, list_get(v49, 0), list_get(v49, 1), v51)  # Matching rows.
+            i7210_23(v46)
+            v46 = v53
+        catch exception:
+            v48 = " (unknown column, comparison or value)"
+    if equal(v50, 1):
+        if not(s3_8(s3_10(v47), s3_10(""))):
+            v48 = " (write: column comparison value)"
+    let v54: int64 = i7213_70(v16, v27)  # Sorted column + 1.
+    if not_equal(v54, 0):
+        let v55: text = ""  # Column sorted on.
+        if less(v54, 0):
+            v54 = subtract(0, v54)
+            v55 = "-"
+        v55 = s3_11(s3_6(s3_10(v55), s3_10(type1.get(v11, subtract(v54, 1)))))
+        let v56: type1 = list_new(type1)  # Sort keys.
+        list_push(v56, v55)
+        let v57: type5 = i7210_16(v46, v56)  # Sorted rows.
+        list_release(v56)
+        i7210_23(v46)
+        v46 = v57
+    list_release(v49)
+    let v58: type5 = type12.get(v13, 0)  # Rows shown before.
+    type12.set(v13, 0, v46)
+    i7210_23(v58)
+    let v59: int64 = i7210_3(v46)  # Rows shown.
+    let v60: int64 = i7213_71(v16, v27, v59)  # Table told.
+    let v61: type5 = i7210_33(v46)  # Statistics.
+    v60 = i7213_12(v16, v29, i7210_22(v61))
+    i7210_23(v61)
+    v60 = i7213_12(v16, v22, s3_11(s3_6(s3_6(s3_10("Rows: "), s3_10(s84_6(v59))), s3_10(v48))))
+    return v59
+
+entry f1

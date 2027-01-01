@@ -1,12 +1,11 @@
-"""The CSV and table library shipped in libraries/table.json."""
-import json
+"""The CSV and table library shipped in libraries/table.gub."""
 from pathlib import Path
 import shutil
 import tempfile
 import unittest
 
 from tests.seed import build_gubid
-from tests.test_c_bindings import Workspace, call, program, say
+from tests.test_c_bindings import Workspace, call, committed, program, say
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -156,7 +155,7 @@ class TableLibraryTests(unittest.TestCase):
     def test_csv_and_table_operations(self):
         with tempfile.TemporaryDirectory() as directory:
             workspace = Workspace(directory, build_gubid(Path(directory, "tool"), cc=CC, ar=AR))
-            library = json.loads((ROOT / "libraries" / "table.json").read_text(encoding="utf-8"))
+            library = committed("table")
             workspace.library("table", library)
             workspace.gubid("store-init", "app")
             workspace.apply("app", client())

@@ -1,4 +1,4 @@
-"""The dialogs library shipped in libraries/dialogs.json, driven by posted keys without a display."""
+"""The dialogs library shipped in libraries/dialogs.gub, driven by posted keys without a display."""
 import os
 from pathlib import Path
 import tempfile

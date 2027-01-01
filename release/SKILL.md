@@ -22,7 +22,8 @@ an intention: why it exists, not what it does.
    line, internet downloads, CSV tables, dates and time zones, typed data frames
    for data analysis (as with pandas), binary serialization, numeric arrays,
    full-screen programs, windows or drawing, build the libraries in
-   [libraries](libraries) and import them, as AUTHORING.md explains.
+   [libraries](libraries) (`.gub` files, applied with `gubid text-apply`) and
+   import them, as AUTHORING.md explains.
 
 Work in small steps: `gubid text-apply DIRECTORY change.gub --preview` (or
 `gubid graph-apply DIRECTORY batch.json --preview --brief`) checks without

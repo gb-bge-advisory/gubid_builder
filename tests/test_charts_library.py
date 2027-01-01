@@ -1,5 +1,4 @@
-"""The chart library shipped in libraries/charts.json, drawn without a display."""
-import json
+"""The chart library shipped in libraries/charts.gub, drawn without a display."""
 import os
 from pathlib import Path
 import subprocess
@@ -8,7 +7,7 @@ import unittest
 from unittest import mock
 
 from tests.seed import build_gubid
-from tests.test_c_bindings import Workspace, call, line, program
+from tests.test_c_bindings import Workspace, call, committed, line, program
 from tests.test_graphics_library import AR, CC, ROOT, number, png_pixels, sdl_works
 
 
@@ -52,11 +51,9 @@ class ChartLibraryTests(unittest.TestCase):
                        "SDL_VIDEO_DRIVER": "dummy", "SDL_RENDER_DRIVER": "software"}
         with tempfile.TemporaryDirectory() as directory, mock.patch.dict(os.environ, environment):
             workspace = Workspace(directory, build_gubid(Path(directory, "tool"), cc=CC, ar=AR))
-            workspace.library("graphics", json.loads(
-                (ROOT / "libraries" / "graphics.json").read_text(encoding="utf-8")))
-            source = (ROOT / "libraries" / "charts.json").read_text(encoding="utf-8")
+            workspace.library("graphics", committed("graphics"))
             workspace.gubid("store-init", "charts")
-            workspace.apply("charts", json.loads(source.replace("build/compiled-data", "out/compiled-data")))
+            workspace.apply("charts", committed("charts"))
             workspace.gubid("library-build", "charts", "--name", "charts", "--output", "out",
                             "--library", GRAPHICS)
             workspace.gubid("store-init", "client")
@@ -99,14 +96,12 @@ class ChartLibraryTests(unittest.TestCase):
 
             # The chart application draws in a canvas widget; the text column of the file is no series.
             for name in ("widgets", "text", "table"):
-                source = (ROOT / "libraries" / f"{name}.json").read_text(encoding="utf-8")
                 workspace.gubid("store-init", name)
-                workspace.apply(name, json.loads(source.replace("build/compiled-data", "out/compiled-data")))
+                workspace.apply(name, committed(name))
                 extra = ["--library", GRAPHICS] if name == "widgets" else []
                 workspace.gubid("library-build", name, "--name", name, "--output", "out", *extra)
-            viewer = (ROOT / "applications" / "chart.json").read_text(encoding="utf-8")
             workspace.gubid("store-init", "viewer")
-            workspace.apply("viewer", json.loads(viewer.replace("build/compiled-data", "out/compiled-data")))
+            workspace.apply("viewer", committed("chart"))
             manifests = [GRAPHICS, CHARTS] + [f"out/compiled-data/{name}.library.json"
                                               for name in ("widgets", "text", "table")]
             workspace.gubid("build", "viewer", "--name", "viewer", "--output", "out",
@@ -135,14 +130,12 @@ class ChartLibraryTests(unittest.TestCase):
                                  ("calendar", [GRAPHICS, "out/compiled-data/widgets.library.json",
                                                "out/compiled-data/dates.library.json"]),
                                  ("richtext", [GRAPHICS, "out/compiled-data/widgets.library.json"])):
-                source = (ROOT / "libraries" / f"{name}.json").read_text(encoding="utf-8")
                 workspace.gubid("store-init", name)
-                workspace.apply(name, json.loads(source.replace("build/compiled-data", "out/compiled-data")))
+                workspace.apply(name, committed(name))
                 workspace.gubid("library-build", name, "--name", name, "--output", "out",
                                 *[part for manifest in needed for part in ("--library", manifest)])
-            showcase = (ROOT / "applications" / "showcase.json").read_text(encoding="utf-8")
             workspace.gubid("store-init", "showcase")
-            workspace.apply("showcase", json.loads(showcase.replace("build/compiled-data", "out/compiled-data")))
+            workspace.apply("showcase", committed("showcase"))
             manifests = [manifest for manifest in manifests if "table." not in manifest]
             manifests += [f"out/compiled-data/{name}.library.json"
                           for name in ("files", "picker", "dates", "calendar", "richtext")]
@@ -164,14 +157,12 @@ class ChartLibraryTests(unittest.TestCase):
             self.assertIn(SECOND, {value for row in pictures[4] for value in row})
 
             # The explorer: a model table over a frame, filtered and sorted from the command line.
-            source = (ROOT / "libraries" / "frame.json").read_text(encoding="utf-8")
             workspace.gubid("store-init", "frame")
-            workspace.apply("frame", json.loads(source.replace("build/compiled-data", "out/compiled-data")))
+            workspace.apply("frame", committed("frame"))
             workspace.gubid("library-build", "frame", "--name", "frame", "--output", "out",
                             "--library", "out/compiled-data/dates.library.json")
-            explorer = (ROOT / "applications" / "explorer.json").read_text(encoding="utf-8")
             workspace.gubid("store-init", "explorer")
-            workspace.apply("explorer", json.loads(explorer.replace("build/compiled-data", "out/compiled-data")))
+            workspace.apply("explorer", committed("explorer"))
             manifests = [GRAPHICS, CHARTS] + [f"out/compiled-data/{name}.library.json"
                                               for name in ("widgets", "text", "dates", "frame")]
             workspace.gubid("build", "explorer", "--name", "explorer", "--output", "out",

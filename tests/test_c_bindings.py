@@ -140,6 +140,13 @@ def line(name, value):
     return say(name, {"call": "format", "args": [value]})
 
 
+def committed(name):
+    """The committed text of a library or application, for a workspace that builds into out/."""
+    folder = "libraries" if (ROOT / "libraries" / f"{name}.gub").exists() else "applications"
+    return (ROOT / folder / f"{name}.gub").read_text(encoding="utf-8").replace("build/compiled-data",
+                                                                               "out/compiled-data")
+
+
 class Workspace:
     """Run the native `gubid`, which alone knows `c_call`, in one directory."""
 
@@ -152,6 +159,10 @@ class Workspace:
                               capture_output=True, text=True)
 
     def apply(self, name, batch, check=True):
+        """Apply a graph batch (dict) or compact text (str)."""
+        if isinstance(batch, str):
+            Path(self.directory, "code.gub").write_text(batch, encoding="utf-8")
+            return self.gubid("text-apply", name, "code.gub", check=check)
         Path(self.directory, "batch.json").write_text(json.dumps(batch), encoding="utf-8")
         return self.gubid("graph-apply", name, "batch.json", check=check)
 

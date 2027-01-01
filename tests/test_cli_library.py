@@ -1,5 +1,4 @@
-"""The command-line library shipped in libraries/cli.json, used by an interactive program."""
-import json
+"""The command-line library shipped in libraries/cli.gub, used by an interactive program."""
 from pathlib import Path
 import shutil
 import subprocess
@@ -7,7 +6,7 @@ import tempfile
 import unittest
 
 from tests.seed import build_gubid
-from tests.test_c_bindings import Workspace, call, program, say
+from tests.test_c_bindings import Workspace, call, committed, program, say
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -65,8 +64,7 @@ class CliLibraryTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             tool = build_gubid(Path(directory, "tool"), cc=CC, ar=AR)
             workspace = Workspace(directory, tool)
-            library = json.loads((ROOT / "libraries" / "cli.json").read_text(encoding="utf-8"))
-            manifest = workspace.library("cli", library)
+            manifest = workspace.library("cli", committed("cli"))
             workspace.gubid("store-init", "app")
             workspace.apply("app", repl())
             workspace.gubid("build", "app", "--name", "app", "--output", "out", "--library", manifest)
@@ -89,8 +87,7 @@ class CliLibraryTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             tool = build_gubid(Path(directory, "tool"), cc=CC, ar=AR)
             workspace = Workspace(directory, tool)
-            library = json.loads((ROOT / "libraries" / "cli.json").read_text(encoding="utf-8"))
-            manifest = workspace.library("cli", library)
+            manifest = workspace.library("cli", committed("cli"))
             workspace.gubid("store-init", "app")
             line = {"var": "line"}
             statements = [

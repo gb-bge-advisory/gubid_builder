@@ -1,0 +1,142 @@
+library 7211
+std s3_10 = 3:10 ("Text.") -> "Result."  # View UTF-8 text as its underlying bytes.
+std s3_8 = 3:8 ("First.", "Second.") -> "Result."  # Compare byte sequences for equality.
+use "build/compiled-data/frame.library.json"
+    import i7210_1 = 1 (_, _, _, _) -> type5: list  # Read CSV into typed columns: integer, number, date, datetime, timestamp or else text; empty cells are missing. An unclosed quote raises bounds.
+    import i7210_3 = 3 (type5: list) -> _  # Count the rows.
+    import i7210_4 = 4 (type5: list) -> type1: list  # List the column names.
+    import i7210_5 = 5 (type5: list, _) -> _  # Tell the kind of a column: 1 text, 2 integer, 3 number, 4 date, 5 datetime, 6 timestamp.
+    import i7210_6 = 6 (type5: list, _, _) -> _  # Read one cell as text.
+    import i7210_7 = 7 (type5: list, _, _) -> _  # Tell whether a cell has no value.
+    import i7210_8 = 8 (type5: list, _, _) -> _  # Read an integer cell or the value of a date; a missing cell raises not_found, another kind of column bounds.
+    import i7210_9 = 9 (type5: list, _, _) -> _  # Read a numeric cell; a missing cell raises not_found, another kind of column bounds.
+    import i7210_10 = 10 (type5: list, _, type1: list) -> type5: list  # Add or replace a text column.
+    import i7210_11 = 11 (type5: list, _, _, type2: list) -> type5: list  # Add or replace a column of integers or dates.
+    import i7210_12 = 12 (type5: list, _, type3: list) -> type5: list  # Add or replace a number column.
+    import i7210_23 = 23 (type5: list) -> _  # Release a frame and its columns.
+    import i7210_24 = 24 (type5: list, _, type2: list) -> type5: list  # Copy a frame with some cells of a column made missing; an unknown row raises bounds.
+    import i7210_25 = 25 (type5: list, type5: list) -> _  # Move every column of one frame to the end of another without copying cells; another length raises bounds and a name already used already_exists.
+use "build/compiled-data/pack.library.json"
+    import i7209_1 = 1 () -> _  # Start writing values.
+    import i7209_2 = 2 (_) -> _  # Write a null.
+    import i7209_4 = 4 (_, _) -> _  # Write an integer.
+    import i7209_5 = 5 (_, _) -> _  # Write a float64 bit for bit.
+    import i7209_6 = 6 (_, _) -> _  # Write a text.
+    import i7209_8 = 8 (_, _) -> _  # Start a list; the next count values are its items.
+    import i7209_10 = 10 (_) -> _  # Give the data and release the writer. An incomplete list or map raises binary_format and keeps the writer.
+    import i7209_11 = 11 (_) -> _  # Validate all data, then make a reader. Bad data raises binary_format.
+    import i7209_12 = 12 (_) -> _  # Kind of the next value without consuming it.
+    import i7209_13 = 13 (_) -> _  # Read a null.
+    import i7209_15 = 15 (_) -> _  # Read an integer.
+    import i7209_16 = 16 (_) -> _  # Read a float64.
+    import i7209_17 = 17 (_) -> _  # Read a text.
+    import i7209_19 = 19 (_) -> _  # Enter a list.
+    import i7209_22 = 22 (_) -> _  # Release the reader, read or not.
+
+fn f1  # Write a frame as packed bytes that keep names, kinds and missing cells.
+    in  p1: type5  # A frame.
+    out bytes  # The bytes.
+    let v1: int64 = i7209_1()  # Writer.
+    let v2: type1 = i7210_4(p1)  # Column names.
+    let v3: int64 = i7210_3(p1)  # Row count.
+    i7209_8(v1, 3)
+    i7209_6(v1, "gubid.frame")
+    i7209_4(v1, 1)
+    i7209_8(v1, list_length(v2))
+    let v4: int64 = 0  # Column.
+    while less(v4, list_length(v2)):
+        let v5: text = list_get(v2, v4)  # Name.
+        let v6: int64 = i7210_5(p1, v5)  # Kind.
+        i7209_8(v1, 3)
+        i7209_6(v1, v5)
+        i7209_4(v1, v6)
+        i7209_8(v1, v3)
+        let v7: int64 = 0  # Row.
+        while less(v7, v3):
+            if i7210_7(p1, v5, v7):
+                i7209_2(v1)
+            else:
+                if equal(v6, 1):
+                    i7209_6(v1, i7210_6(p1, v5, v7))
+                else:
+                    if equal(v6, 3):
+                        i7209_5(v1, i7210_9(p1, v5, v7))
+                    else:
+                        i7209_4(v1, i7210_8(p1, v5, v7))
+            v7 = add(v7, 1)
+        v4 = add(v4, 1)
+    list_release(v2)
+    return i7209_10(v1)
+
+fn f2  # Make a frame with no columns.
+    out type5  # Frame.
+    return i7210_1("", ",", ".", "ymd")
+
+fn f3  # Read one packed column as a frame of its own.
+    in  p1: int64  # Reader.
+    out type5  # A frame with one column.
+    require equal(i7209_19(p1), 3) else binary_format
+    let v1: text = i7209_17(p1)  # Name.
+    let v2: int64 = i7209_15(p1)  # Kind.
+    require and(greater_equal(v2, 1), less_equal(v2, 6)) else binary_format
+    let v3: int64 = i7209_19(p1)  # Rows.
+    let v4: type1 = list_new(type1)  # Texts.
+    let v5: type2 = list_new(type2)  # Integers.
+    let v6: type3 = list_new(type3)  # Numbers.
+    let v7: type2 = list_new(type2)  # Missing rows.
+    let v8: int64 = 0  # Row.
+    while less(v8, v3):
+        let v9: text = ""  # Text value.
+        let v10: int64 = 0  # Integer value.
+        let v11: float64 = 0.0  # Number value.
+        if equal(i7209_12(p1), 1):
+            i7209_13(p1)
+            list_push(v7, v8)
+        else:
+            if equal(v2, 1):
+                v9 = i7209_17(p1)
+            else:
+                if equal(v2, 3):
+                    v11 = i7209_16(p1)
+                else:
+                    v10 = i7209_15(p1)
+        list_push(v4, v9)
+        list_push(v5, v10)
+        list_push(v6, v11)
+        v8 = add(v8, 1)
+    let v12: type5 = f2()  # Start.
+    let v13: type5 = v12  # With the column.
+    if equal(v2, 1):
+        v13 = i7210_10(v12, v1, v4)
+    else:
+        if equal(v2, 3):
+            v13 = i7210_12(v12, v1, v6)
+        else:
+            v13 = i7210_11(v12, v1, v2, v5)
+    let v14: type5 = i7210_24(v13, v1, v7)  # With the missing cells.
+    i7210_23(v12)
+    i7210_23(v13)
+    list_release(v4)
+    list_release(v5)
+    list_release(v6)
+    list_release(v7)
+    return v14
+
+fn f4  # Read a packed frame; bytes that are no frame raise binary_format.
+    in  p1: bytes  # Bytes written by to_bytes.
+    out type5  # A new frame.
+    let v1: int64 = i7209_11(p1)  # Reader.
+    require equal(i7209_19(v1), 3) else binary_format
+    require s3_8(s3_10(i7209_17(v1)), s3_10("gubid.frame")) else binary_format
+    require equal(i7209_15(v1), 1) else binary_format
+    let v2: int64 = i7209_19(v1)  # Columns.
+    let v3: type5 = f2()  # Result.
+    let v4: int64 = 0  # Column.
+    while less(v4, v2):
+        i7210_25(v3, f3(v1))
+        v4 = add(v4, 1)
+    i7209_22(v1)
+    return v3
+
+export 1 f1
+export 2 f4

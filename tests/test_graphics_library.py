@@ -1,8 +1,7 @@
-"""The graphics library shipped in libraries/graphics.json, on SDL3 without a display.
+"""The graphics library shipped in libraries/graphics.gub, on SDL3 without a display.
 
 SDL3 is found through CPATH, LIBRARY_PATH and, to run, LD_LIBRARY_PATH (PATH on Windows).
 """
-import json
 import os
 from pathlib import Path
 import shutil
@@ -15,7 +14,7 @@ from unittest import mock
 import zlib
 
 from tests.seed import build_gubid
-from tests.test_c_bindings import Workspace, call, line, program, say
+from tests.test_c_bindings import Workspace, call, committed, line, program, say
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -266,8 +265,7 @@ class GraphicsLibraryTests(unittest.TestCase):
                        "SDL_VIDEO_DRIVER": "dummy", "SDL_RENDER_DRIVER": "software"}
         with tempfile.TemporaryDirectory() as directory, mock.patch.dict(os.environ, environment):
             workspace = Workspace(directory, build_gubid(Path(directory, "tool"), cc=CC, ar=AR))
-            workspace.library("graphics", json.loads(
-                (ROOT / "libraries" / "graphics.json").read_text(encoding="utf-8")))
+            workspace.library("graphics", committed("graphics"))
 
             def run(name, batch):
                 workspace.gubid("store-init", name)

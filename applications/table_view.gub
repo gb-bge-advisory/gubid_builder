@@ -1,0 +1,53 @@
+program
+std s84_1 = 84:1 () -> "Count."  # Return the number of command-line arguments after the program name.
+std s84_2 = 84:2 ("Index.") -> "Argument."  # Return the command-line argument at a zero-based index after the program name.
+use "build/compiled-data/text.library.json"
+    import i7206_1 = 1 (_, _) -> _  # The two texts, one after the other.
+    import i7206_13 = 13 (_) -> _  # Read a whole file as text: UTF-8, or else Windows-1252 (which includes Latin-1), as spreadsheets write. A UTF-8 byte order mark is dropped.
+use "build/compiled-data/table.library.json"
+    import i7202_1 = 1 (_, _) -> _  # Read CSV with optional double quotes into a table; blank lines are skipped and every row gets as many cells as the first.
+use "build/compiled-data/widgets.library.json"
+    import i7213_1 = 1 (_, _, _) -> type8: record  # Open a window to fill with widgets.
+    import i7213_2 = 2 (type8: record) -> _  # Close the window and release the widgets.
+    import i7213_6 = 6 (type8: record, _, _) -> _  # Add a line of text.
+    import i7213_13 = 13 (type8: record, _) -> _  # Checked state, selected row or cursor.
+    import i7213_12 = 12 (type8: record, _, _) -> _  # Change the caption or content of a widget.
+    import i7213_21 = 21 (type8: record) -> _  # Show the window and react to events until quit or close; the window stays open.
+    import i7213_28 = 28 (type8: record, _) -> _  # Draw the window, save it as a PNG file and show it.
+    import i7213_36 = 36 (type8: record, _, _, type2: function) -> _  # Add a table with column titles; choosing a row runs its action, a title sorts by it.
+    import i7213_37 = 37 (type8: record, _, _, _) -> _  # One cell of a table, as shown: rows follow the current sort order.
+    import i7213_45 = 45 (type8: record, _, type2: function) -> _  # Let the user edit the cells of a table; the action runs after a cell changed.
+    import i7213_46 = 46 (type8: record, _) -> _  # The current column of an editable table.
+
+fn f1  # Show a CSV file (first argument) or a sample as a sortable table; with --shot PATH, only save a picture of the window.
+    out int64  # Status.
+    let v1: int64 = s84_1()  # Arguments.
+    let v2: text = "city\tcountry\tpeople\tarea\nParis\tFrance\t2102650\t105.4\nLyon\tFrance\t522250\t47.9\nGeneva\tSwitzerland\t203856\t15.9\nZurich\tSwitzerland\t434008\t87.9\nTurin\tItaly\t841600\t130\nMilan\tItaly\t1366155\t181.7\nPorto\tPortugal\t231800\t41.4\nGhent\tBelgium\t267709\t156.2\nBrno\tCzechia\t400566\t230.2\nBilbao\tSpain\t346405\t40.6\n"  # Rows shown: a header line then tab-separated cells.
+    if or(equal(v1, 1), equal(v1, 3)):
+        v2 = i7202_1(i7206_13(s84_2(0)), "")
+    let v3: type8 = i7213_1("GUBID table", 520, 340)  # Window.
+    let v4: int64 = i7213_6(v3, 0, "Click a title to sort, a cell twice to change it.")  # Line above the table.
+    let v5: int64 = i7213_36(v3, 0, v2, &f2:type2)  # Table.
+    let v6: int64 = i7213_45(v3, v5, &f3:type2)  # Cells can be changed.
+    let v7: int64 = 0  # Last result.
+    if greater_equal(v1, 2):
+        v7 = i7213_28(v3, s84_2(subtract(v1, 1)))
+    else:
+        v7 = i7213_21(v3)
+    v7 = i7213_2(v3)
+    return 0
+
+fn f2  # Show the first two cells of the chosen row.
+    in  p1: int64  # Table.
+    out int64  # 0.
+    let v8: int64 = i7213_13(v3, p1)  # Chosen.
+    return i7213_12(v3, v4, i7206_1(i7206_1(i7213_37(v3, p1, v8, 0), ": "), i7213_37(v3, p1, v8, 1)))
+
+fn f3  # Show the new text of the changed cell.
+    in  p2: int64  # Table.
+    out int64  # 0.
+    let v9: int64 = i7213_13(v3, p2)  # Changed row.
+    let v10: int64 = i7213_46(v3, p2)  # Changed column.
+    return i7213_12(v3, v4, i7206_1("Changed to ", i7213_37(v3, p2, v9, v10)))
+
+entry f1

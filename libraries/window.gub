@@ -1,0 +1,138 @@
+library 7205
+std s84_4 = 84:4 ("Text to write.") -> "Result."  # Write text to standard error and return the number of bytes written.
+std s84_6 = 84:6 ("Number.") -> "Result."  # Format an integer as decimal text.
+type type1 = list[text]  # Texts.
+
+fn f1  # Run one operation of the Tcl side and return its result.
+    in  p1: int64  # Window.
+    in  p2: text  # Operation.
+    in  p3: text  # Widget name.
+    in  p4: text  # Text given to it.
+    out text  # The result.
+    let v1: text = c_call<text>("tcl8.6/tcl.h|tcl.h", "linux:tcl8.6 windows:tcl86 macos:tcl8.6", "Tcl_SetVar2", "text", "handle:Tcl_Interp", p1, "text", "gb_name", "const:NULL", "text", p3, "const:TCL_GLOBAL_ONLY")  # Copy of the name.
+    let v2: text = c_call<text>("tcl8.6/tcl.h|tcl.h", "linux:tcl8.6 windows:tcl86 macos:tcl8.6", "Tcl_SetVar2", "text", "handle:Tcl_Interp", p1, "text", "gb_value", "const:NULL", "text", p4, "const:TCL_GLOBAL_ONLY")  # Copy of the text.
+    let v3: type1 = list_new(type1)  # Words of the script.
+    list_push(v3, "gb_do")
+    list_push(v3, p2)
+    list_push(v3, "$gb_name $gb_value")
+    let v4: text = list_join(v3, " ")  # Script naming the variables.
+    list_release(v3)
+    let v5: int64 = c_call<int64>("tcl8.6/tcl.h|tcl.h", "linux:tcl8.6 windows:tcl86 macos:tcl8.6", "Tcl_Eval", "value", "handle:Tcl_Interp", p1, "text", v4)  # 0 when it succeeded.
+    let v6: text = c_call<text>("tcl8.6/tcl.h|tcl.h", "linux:tcl8.6 windows:tcl86 macos:tcl8.6", "Tcl_GetStringResult", "text", "handle:Tcl_Interp", p1)  # Result or message.
+    if not(equal(v5, 0)):
+        s84_4("window: ")
+        s84_4(v6)
+        s84_4("\n")
+        require equal(0, 1) else bounds
+    return v6
+
+fn f2  # Open a window and return it. Needs Tcl/Tk. Pair with close.
+    in  p1: text  # Title of the window.
+    out int64  # The window.
+    let v1: int64 = c_call<int64>("tcl8.6/tcl.h|tcl.h", "linux:tcl8.6 windows:tcl86 macos:tcl8.6", "Tcl_FindExecutable", "void", "const:NULL")  # Zero.
+    let v2: int64 = c_call<int64>("tcl8.6/tcl.h|tcl.h", "linux:tcl8.6 windows:tcl86 macos:tcl8.6", "Tcl_CreateInterp", "handle:Tcl_Interp")  # The window.
+    let v3: int64 = c_call<int64>("tcl8.6/tcl.h|tcl.h", "linux:tcl8.6 windows:tcl86 macos:tcl8.6", "Tcl_Init", "value", "handle:Tcl_Interp", v2)  # 0 when loaded.
+    if equal(v3, 0):
+        v3 = c_call<int64>("tcl8.6/tcl.h|tcl.h", "linux:tcl8.6 windows:tcl86 macos:tcl8.6", "Tcl_Eval", "value", "handle:Tcl_Interp", v2, "text", "package require Tk\nset gb_events {}\nset gb_signal 0\nset gb_count 0\nset gb_current {}\narray set gb_widgets {}\nproc gb_event {name} {\n  global gb_events gb_signal\n  lappend gb_events $name\n  incr gb_signal\n}\nproc gb_row {} {\n  global gb_count gb_current\n  set gb_current [frame .r[incr gb_count]]\n  pack $gb_current -fill x -padx 6 -pady 3\n}\nproc gb_widget {name} {\n  global gb_widgets\n  if {![info exists gb_widgets($name)]} {error \"no widget named $name\"}\n  return $gb_widgets($name)\n}\nproc gb_add {kind name} {\n  global gb_count gb_current gb_widgets\n  if {[info exists gb_widgets($name)]} {error \"a widget is already named $name\"}\n  if {$gb_current eq {}} gb_row\n  set widget [$kind $gb_current.w[incr gb_count]]\n  set gb_widgets($name) $widget\n  return $widget\n}\nproc gb_fill {widget value} {\n  switch [winfo class $widget] {\n    Entry {$widget delete 0 end; $widget insert 0 $value}\n    Listbox {\n      $widget delete 0 end\n      set lines [split $value \\n]\n      if {[lindex $lines end] eq {}} {set lines [lrange $lines 0 end-1]}\n      foreach line $lines {$widget insert end $line}\n    }\n    default {$widget configure -text $value}\n  }\n}\nproc gb_value {widget} {\n  switch [winfo class $widget] {\n    Entry {return [$widget get]}\n    Listbox {\n      set chosen [$widget curselection]\n      if {$chosen eq {}} {return {}}\n      return [$widget get [lindex $chosen 0]]\n    }\n    default {return [$widget cget -text]}\n  }\n}\nproc gb_do {command name value} {\n  global gb_current gb_events gb_signal\n  switch $command {\n    title {wm title . $value}\n    row gb_row\n    label {set w [gb_add label $name]; gb_fill $w $value; pack $w -side left}\n    button {set w [gb_add button $name]; gb_fill $w $value; $w configure -command [list gb_event $name]; pack $w -side left -padx 2}\n    entry {set w [gb_add entry $name]; gb_fill $w $value; bind $w <Return> [list gb_event $name]; pack $w -side left -fill x -expand 1}\n    list {\n      set w [gb_add listbox $name]\n      $w configure -height 12 -width 60 -font TkFixedFont -exportselection 0\n      gb_fill $w $value\n      bind $w <<ListboxSelect>> [list gb_event $name]\n      pack [scrollbar $w-bar -command [list $w yview]] -side right -fill y\n      $w configure -yscrollcommand [list $w-bar set]\n      pack $w -side left -fill both -expand 1\n      pack configure $gb_current -fill both -expand 1\n    }\n    get {return [gb_value [gb_widget $name]]}\n    set {gb_fill [gb_widget $name] $value}\n    press {if {$name ne \"close\"} {gb_widget $name}; gb_event $name}\n    select {\n      set w [gb_widget $name]\n      $w selection clear 0 end\n      $w selection set $value\n      gb_event $name\n    }\n    wait {\n      while {![llength $gb_events]} {vwait gb_signal}\n      set gb_events [lassign $gb_events event]\n      return $event\n    }\n  }\n  update\n  return {}\n}\nwm protocol . WM_DELETE_WINDOW {gb_event close}\n")
+    if not(equal(v3, 0)):
+        let v4: text = c_call<text>("tcl8.6/tcl.h|tcl.h", "linux:tcl8.6 windows:tcl86 macos:tcl8.6", "Tcl_GetStringResult", "text", "handle:Tcl_Interp", v2)  # Why Tk could not start.
+        s84_4("window: ")
+        s84_4(v4)
+        s84_4("\n")
+        let v5: int64 = c_call<int64>("tcl8.6/tcl.h|tcl.h", "linux:tcl8.6 windows:tcl86 macos:tcl8.6", "Tcl_DeleteInterp", "void", "close:Tcl_Interp", v2)  # Zero.
+        require equal(0, 1) else other_io
+    let v6: text = f1(v2, "title", "", p1)  # Empty reply.
+    return v2
+
+fn f3  # Add a line of text to the current row.
+    in  p1: int64  # Window from open.
+    in  p2: text  # Name of the widget.
+    in  p3: text  # Text shown.
+    out int64  # Zero.
+    let v1: text = f1(p1, "label", p2, p3)  # Empty reply.
+    return 0
+
+fn f4  # Add a button; pressing it gives the event of its name.
+    in  p1: int64  # Window from open.
+    in  p2: text  # Name of the widget.
+    in  p3: text  # Text on the button.
+    out int64  # Zero.
+    let v1: text = f1(p1, "button", p2, p3)  # Empty reply.
+    return 0
+
+fn f5  # Add a one-line input field; Enter in it gives the event of its name.
+    in  p1: int64  # Window from open.
+    in  p2: text  # Name of the widget.
+    in  p3: text  # First content.
+    out int64  # Zero.
+    let v1: text = f1(p1, "entry", p2, p3)  # Empty reply.
+    return 0
+
+fn f6  # Add a scrolling list; choosing an item gives the event of its name.
+    in  p1: int64  # Window from open.
+    in  p2: text  # Name of the widget.
+    in  p3: text  # Items, one per line.
+    out int64  # Zero.
+    let v1: text = f1(p1, "list", p2, p3)  # Empty reply.
+    return 0
+
+fn f7  # Put the widgets added next on a new row below.
+    in  p1: int64  # Window from open.
+    out int64  # Zero.
+    let v1: text = f1(p1, "row", "", "")  # Empty reply.
+    return 0
+
+fn f8  # The content of a widget: the text of a label, button or input field, or the chosen item of a list (empty when none).
+    in  p1: int64  # Window from open.
+    in  p2: text  # Name of the widget.
+    out text  # The content.
+    return f1(p1, "get", p2, "")
+
+fn f9  # Replace the content of a widget.
+    in  p1: int64  # Window from open.
+    in  p2: text  # Name of the widget.
+    in  p3: text  # New content; one item per line for a list.
+    out int64  # Zero.
+    let v1: text = f1(p1, "set", p2, p3)  # Empty reply.
+    return 0
+
+fn f10  # Wait for the next event and return the name of its widget, or close when the user closes the window.
+    in  p1: int64  # Window from open.
+    out text  # The event.
+    return f1(p1, "wait", "", "")
+
+fn f11  # Choose an item of a list as a user would, giving its event.
+    in  p1: int64  # Window from open.
+    in  p2: text  # Name of the widget.
+    in  p3: int64  # Item from 0.
+    out int64  # Zero.
+    let v1: text = s84_6(p3)  # Position as text.
+    let v2: text = f1(p1, "select", p2, v1)  # Empty reply.
+    return 0
+
+fn f12  # Give the event of a widget as if the user had used it.
+    in  p1: int64  # Window from open.
+    in  p2: text  # Name of the widget.
+    out int64  # Zero.
+    let v1: text = f1(p1, "press", p2, "")  # Empty reply.
+    return 0
+
+fn f13  # Close the window and release it.
+    in  p1: int64  # Window from open.
+    out int64  # 0 when all went well.
+    let v1: int64 = c_call<int64>("tcl8.6/tcl.h|tcl.h", "linux:tcl8.6 windows:tcl86 macos:tcl8.6", "Tcl_Eval", "value", "handle:Tcl_Interp", p1, "text", "destroy .; update")  # 0 when destroyed.
+    let v2: int64 = c_call<int64>("tcl8.6/tcl.h|tcl.h", "linux:tcl8.6 windows:tcl86 macos:tcl8.6", "Tcl_DeleteInterp", "void", "close:Tcl_Interp", p1)  # Zero.
+    return v1
+
+export 1 f2
+export 2 f3
+export 3 f4
+export 4 f5
+export 5 f6
+export 6 f7
+export 7 f8
+export 8 f9
+export 9 f10
+export 10 f11
+export 11 f12
+export 12 f13

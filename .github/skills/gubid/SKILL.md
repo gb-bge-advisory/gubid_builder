@@ -131,7 +131,13 @@ shared or static GUBID libraries. Registry versions and exact grammar:
 ## Authoring libraries
 
 Follow the size rules in `Human-AI/CodingInGubid.md`. `gubid text-render`
-writes a whole program as text (to read or review it). The committed JSON
+writes a whole program as text (to read or review it). The libraries and
+programs in `libraries/` and `applications/` are committed as that `.gub` text:
+build a database with `gubid store-init` and `gubid text-apply`, change it with
+helpers, then rewrite the file with
+`gubid text-render DATABASE [--library MANIFEST]... > libraries/NAME.gub`
+(run from the repository root; manifests are `build/compiled-data/...`, named as
+the file's `use` lines). The committed JSON
 programs (`gubid/data/stdlib`, `gubid/data/tools`) are the source: `gubid import`,
 `gubid text-apply` (write and change functions as text) or `gubid graph-apply`
 (`replace_body` rewrites a function, `delete_body` empties one before

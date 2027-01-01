@@ -1,0 +1,400 @@
+library 7212
+type type1 = record  # One input event of the window.
+    kind: int64  # 0 none, 1 close request, 2 key down, 3 key up, 4 typed text, 5 mouse moved, 6 button down, 7 button up, 8 wheel, 9 resized, 10 file dropped.
+    x: int64  # Pointer column, or the new width after a resize.
+    y: int64  # Pointer line, or the new height after a resize.
+    button: int64  # Mouse button (1 left, 2 middle, 3 right), wheel steps (up positive), or for a key the held modifiers added up: 1 Shift, 2 Ctrl or Command, 4 AltGr.
+    key: text  # Key name such as A, Return, Escape or Left, the typed text, or the path of a dropped file.
+
+fn f1  # Open the window of the program; only one at a time.
+    in  p1: text  # Title.
+    in  p2: int64  # Width in pixels, 1 to 16384.
+    in  p3: int64  # Height in pixels, 1 to 16384.
+    out int64  # Window handle.
+    return c_call<int64>("gubid_gfx.h", "SDL3", "gfx_open", "handle:gubid_window", "text", p1, "value", p2, "value", p3)
+
+fn f2  # Close the window.
+    in  p1: int64  # Window.
+    out int64  # 0.
+    return c_call<int64>("gubid_gfx.h", "SDL3", "gfx_close", "status", "close:gubid_window", p1)
+
+fn f3  # Wait for the next event of the window.
+    in  p1: int64  # Window.
+    in  p2: int64  # Milliseconds to wait; -1 waits without limit, 0 only reads queued events.
+    out type1  # The event; kind 0 when none came in time.
+    let v1: int64 = c_call<int64>("gubid_gfx.h", "SDL3", "gfx_next_event", "value", "handle:gubid_window", p1, "value", p2)  # Kind of the event.
+    return new type1(v1, c_call<int64>("gubid_gfx.h", "SDL3", "gfx_event_x", "value", "handle:gubid_window", p1), c_call<int64>("gubid_gfx.h", "SDL3", "gfx_event_y", "value", "handle:gubid_window", p1), c_call<int64>("gubid_gfx.h", "SDL3", "gfx_event_button", "value", "handle:gubid_window", p1), c_call<text>("gubid_gfx.h", "SDL3", "gfx_event_key", "text", "handle:gubid_window", p1))
+
+fn f4  # Queue an event as if the user made it, for tests and automation.
+    in  p1: int64  # Window.
+    in  p2: type1  # Event to queue.
+    out int64  # 0.
+    return c_call<int64>("gubid_gfx.h", "SDL3", "gfx_post_event", "status", "handle:gubid_window", p1, "value", aggregate_get(p2, .kind), "value", aggregate_get(p2, .x), "value", aggregate_get(p2, .y), "value", aggregate_get(p2, .button), "text", aggregate_get(p2, .key))
+
+fn f5  # Paint the whole window.
+    in  p1: int64  # Window.
+    in  p2: int64  # Color 0xRRGGBB.
+    out int64  # 0.
+    return c_call<int64>("gubid_gfx.h", "SDL3", "gfx_clear", "status", "handle:gubid_window", p1, "value", p2)
+
+fn f6  # Draw a filled rectangle.
+    in  p1: int64  # Window.
+    in  p2: int64  # Left.
+    in  p3: int64  # Top.
+    in  p4: int64  # Width; nothing is drawn when not positive.
+    in  p5: int64  # Height.
+    in  p6: int64  # Color 0xRRGGBB.
+    out int64  # 0.
+    return c_call<int64>("gubid_gfx.h", "SDL3", "gfx_fill_rect", "status", "handle:gubid_window", p1, "value", p2, "value", p3, "value", p4, "value", p5, "value", p6)
+
+fn f7  # Draw the outline of a rectangle, one pixel wide.
+    in  p1: int64  # Window.
+    in  p2: int64  # Left.
+    in  p3: int64  # Top.
+    in  p4: int64  # Width.
+    in  p5: int64  # Height.
+    in  p6: int64  # Color 0xRRGGBB.
+    out int64  # 0.
+    return c_call<int64>("gubid_gfx.h", "SDL3", "gfx_draw_rect", "status", "handle:gubid_window", p1, "value", p2, "value", p3, "value", p4, "value", p5, "value", p6)
+
+fn f8  # Draw a line, both ends included.
+    in  p1: int64  # Window.
+    in  p2: int64  # Start column.
+    in  p3: int64  # Start line.
+    in  p4: int64  # End column.
+    in  p5: int64  # End line.
+    in  p6: int64  # Color 0xRRGGBB.
+    out int64  # 0.
+    return c_call<int64>("gubid_gfx.h", "SDL3", "gfx_line", "status", "handle:gubid_window", p1, "value", p2, "value", p3, "value", p4, "value", p5, "value", p6)
+
+fn f9  # Draw a filled circle.
+    in  p1: int64  # Window.
+    in  p2: int64  # Center column.
+    in  p3: int64  # Center line.
+    in  p4: int64  # Radius, up to 16384.
+    in  p5: int64  # Color 0xRRGGBB.
+    out int64  # 0.
+    return c_call<int64>("gubid_gfx.h", "SDL3", "gfx_fill_circle", "status", "handle:gubid_window", p1, "value", p2, "value", p3, "value", p4, "value", p5)
+
+fn f10  # Draw one line of text in the embedded font, its top left corner at (x, y).
+    in  p1: int64  # Window.
+    in  p2: int64  # Left.
+    in  p3: int64  # Top.
+    in  p4: text  # Text.
+    in  p5: int64  # Color 0xRRGGBB.
+    in  p6: int64  # Pixels of one em, 4 to 256.
+    out int64  # 0.
+    return c_call<int64>("gubid_gfx.h", "SDL3", "gfx_text", "status", "handle:gubid_window", p1, "value", p2, "value", p3, "text", p4, "value", p5, "value", p6)
+
+fn f11  # Show what was drawn; then draw the next frame from a clear.
+    in  p1: int64  # Window.
+    out int64  # 0.
+    return c_call<int64>("gubid_gfx.h", "SDL3", "gfx_present", "status", "handle:gubid_window", p1)
+
+fn f12  # Drawing width of the window.
+    in  p1: int64  # Window.
+    out int64  # Pixels.
+    return c_call<int64>("gubid_gfx.h", "SDL3", "gfx_width", "value", "handle:gubid_window", p1)
+
+fn f13  # Drawing height of the window.
+    in  p1: int64  # Window.
+    out int64  # Pixels.
+    return c_call<int64>("gubid_gfx.h", "SDL3", "gfx_height", "value", "handle:gubid_window", p1)
+
+fn f14  # Color drawn at a point, read before present.
+    in  p1: int64  # Window.
+    in  p2: int64  # Column.
+    in  p3: int64  # Line.
+    out int64  # Color 0xRRGGBB, or -1 outside the window.
+    return c_call<int64>("gubid_gfx.h", "SDL3", "gfx_pixel", "value", "handle:gubid_window", p1, "value", p2, "value", p3)
+
+fn f15  # Save what was drawn as a PNG file, before present.
+    in  p1: int64  # Window.
+    in  p2: text  # File path.
+    out int64  # 0.
+    return c_call<int64>("gubid_gfx.h", "SDL3", "gfx_save_png", "status", "handle:gubid_window", p1, "text", p2)
+
+fn f16  # Read a PNG file as an image of the window.
+    in  p1: int64  # Window.
+    in  p2: text  # File path.
+    out int64  # Image handle.
+    return c_call<int64>("gubid_gfx.h", "SDL3", "gfx_load_png", "handle:gubid_image", "handle:gubid_window", p1, "text", p2)
+
+fn f17  # Width of an image.
+    in  p1: int64  # Image.
+    out int64  # Pixels.
+    return c_call<int64>("gubid_gfx.h", "SDL3", "gfx_image_width", "value", "handle:gubid_image", p1)
+
+fn f18  # Height of an image.
+    in  p1: int64  # Image.
+    out int64  # Pixels.
+    return c_call<int64>("gubid_gfx.h", "SDL3", "gfx_image_height", "value", "handle:gubid_image", p1)
+
+fn f19  # Draw an image, scaled to a rectangle.
+    in  p1: int64  # Window.
+    in  p2: int64  # Image loaded in this window.
+    in  p3: int64  # Left.
+    in  p4: int64  # Top.
+    in  p5: int64  # Width.
+    in  p6: int64  # Height.
+    out int64  # 0.
+    return c_call<int64>("gubid_gfx.h", "SDL3", "gfx_draw_image", "status", "handle:gubid_window", p1, "handle:gubid_image", p2, "value", p3, "value", p4, "value", p5, "value", p6)
+
+fn f20  # Release an image.
+    in  p1: int64  # Image.
+    out int64  # 0.
+    return c_call<int64>("gubid_gfx.h", "SDL3", "gfx_free_image", "status", "close:gubid_image", p1)
+
+fn f21  # Time since the window system started, for animations.
+    out int64  # Milliseconds.
+    return c_call<int64>("gubid_gfx.h", "SDL3", "gfx_ticks", "value")
+
+fn f22  # Put a text on the system clipboard.
+    in  p1: text  # Text.
+    out int64  # 0.
+    return c_call<int64>("gubid_gfx.h", "SDL3", "gfx_set_clipboard", "status", "text", p1)
+
+fn f23  # Read the text on the system clipboard.
+    out text  # The text, empty when there is none.
+    return c_call<text>("gubid_gfx.h", "SDL3", "gfx_get_clipboard", "text")
+
+fn f24  # Width that draw_text would use for a line.
+    in  p1: text  # Text.
+    in  p2: int64  # Pixels of one em, 4 to 256.
+    out int64  # Pixels.
+    return c_call<int64>("gubid_gfx.h", "SDL3", "gfx_text_width", "value", "text", p1, "value", p2)
+
+fn f25  # Height of one line of text, for laying out.
+    in  p1: int64  # Pixels of one em, 4 to 256.
+    out int64  # Pixels.
+    return c_call<int64>("gubid_gfx.h", "SDL3", "gfx_line_height", "value", "value", p1)
+
+fn f26  # Find where the next line starts when a text wraps at a width.
+    in  p1: text  # Text.
+    in  p2: int64  # Byte position where the line starts.
+    in  p3: int64  # Room in pixels.
+    in  p4: int64  # Pixels of one em, 4 to 256.
+    out int64  # Byte position; the length of the text when the rest fits.
+    return c_call<int64>("gubid_gfx.h", "SDL3", "gfx_wrap_line", "value", "text", p1, "value", p2, "value", p3, "value", p4)
+
+fn f27  # Width of the bytes of a text between two character starts.
+    in  p1: text  # Text.
+    in  p2: int64  # First byte.
+    in  p3: int64  # End of the bytes.
+    in  p4: int64  # Pixels of one em, 4 to 256.
+    out int64  # Pixels.
+    return c_call<int64>("gubid_gfx.h", "SDL3", "gfx_span_width", "value", "text", p1, "value", p2, "value", p3, "value", p4)
+
+fn f28  # Find the character boundary of a part of a text nearest to a column.
+    in  p1: text  # Text.
+    in  p2: int64  # First byte.
+    in  p3: int64  # End of the bytes.
+    in  p4: int64  # Pixels of one em, 4 to 256.
+    in  p5: int64  # Pixels after the first byte.
+    out int64  # Byte position, before a line break.
+    return c_call<int64>("gubid_gfx.h", "SDL3", "gfx_span_index", "value", "text", p1, "value", p2, "value", p3, "value", p4, "value", p5)
+
+fn f29  # Draw the bytes of a text between two character starts.
+    in  p1: int64  # Window.
+    in  p2: int64  # Left.
+    in  p3: int64  # Top.
+    in  p4: text  # Text.
+    in  p5: int64  # First byte.
+    in  p6: int64  # End of the bytes.
+    in  p7: int64  # Color 0xRRGGBB.
+    in  p8: int64  # Pixels of one em, 4 to 256.
+    out int64  # 0.
+    return c_call<int64>("gubid_gfx.h", "SDL3", "gfx_draw_span", "status", "handle:gubid_window", p1, "value", p2, "value", p3, "text", p4, "value", p5, "value", p6, "value", p7, "value", p8)
+
+fn f30  # Fill a rectangle with smooth round corners.
+    in  p1: int64  # Window.
+    in  p2: int64  # Left.
+    in  p3: int64  # Top.
+    in  p4: int64  # Width.
+    in  p5: int64  # Height.
+    in  p6: int64  # Corner radius, at most half a side.
+    in  p7: int64  # Color 0xRRGGBB.
+    out int64  # 0.
+    return c_call<int64>("gubid_gfx.h", "SDL3", "gfx_fill_round_rect", "status", "handle:gubid_window", p1, "value", p2, "value", p3, "value", p4, "value", p5, "value", p6, "value", p7)
+
+fn f31  # Draw a see-through rectangle, to dim what is under a dialog.
+    in  p1: int64  # Window.
+    in  p2: int64  # Left.
+    in  p3: int64  # Top.
+    in  p4: int64  # Width.
+    in  p5: int64  # Height.
+    in  p6: int64  # Color 0xRRGGBB.
+    in  p7: int64  # Strength, 0 to 255.
+    out int64  # 0.
+    return c_call<int64>("gubid_gfx.h", "SDL3", "gfx_shade", "status", "handle:gubid_window", p1, "value", p2, "value", p3, "value", p4, "value", p5, "value", p6, "value", p7)
+
+fn f32  # Keep drawing inside a rectangle, for scrolling views and widgets.
+    in  p1: int64  # Window.
+    in  p2: int64  # Left.
+    in  p3: int64  # Top.
+    in  p4: int64  # Width; negative removes the limit.
+    in  p5: int64  # Height.
+    out int64  # 0.
+    return c_call<int64>("gubid_gfx.h", "SDL3", "gfx_clip", "status", "handle:gubid_window", p1, "value", p2, "value", p3, "value", p4, "value", p5)
+
+fn f33  # Keep all drawing, also after later clip calls, inside a rectangle, for containers that scroll.
+    in  p1: int64  # Window.
+    in  p2: int64  # Left.
+    in  p3: int64  # Top.
+    in  p4: int64  # Width; negative removes the limit.
+    in  p5: int64  # Height.
+    out int64  # 0.
+    return c_call<int64>("gubid_gfx.h", "SDL3", "gfx_limit", "status", "handle:gubid_window", p1, "value", p2, "value", p3, "value", p4, "value", p5)
+
+fn f34  # Start an empty drawing path; release it with free_path.
+    out int64  # Path handle.
+    return c_call<int64>("gubid_gfx.h", "SDL3", "gfx_path", "handle:gubid_path")
+
+fn f35  # Start a new figure of a path at a point.
+    in  p1: int64  # Path.
+    in  p2: int64  # Column.
+    in  p3: int64  # Line.
+    out int64  # 0.
+    return c_call<int64>("gubid_gfx.h", "SDL3", "gfx_move_to", "status", "handle:gubid_path", p1, "value", p2, "value", p3)
+
+fn f36  # Add a straight line to a point.
+    in  p1: int64  # Path.
+    in  p2: int64  # Column.
+    in  p3: int64  # Line.
+    out int64  # 0.
+    return c_call<int64>("gubid_gfx.h", "SDL3", "gfx_line_to", "status", "handle:gubid_path", p1, "value", p2, "value", p3)
+
+fn f37  # Add a curve with one control point.
+    in  p1: int64  # Path.
+    in  p2: int64  # Control column.
+    in  p3: int64  # Control line.
+    in  p4: int64  # End column.
+    in  p5: int64  # End line.
+    out int64  # 0.
+    return c_call<int64>("gubid_gfx.h", "SDL3", "gfx_quad_to", "status", "handle:gubid_path", p1, "value", p2, "value", p3, "value", p4, "value", p5)
+
+fn f38  # Add a curve with two control points.
+    in  p1: int64  # Path.
+    in  p2: int64  # First control column.
+    in  p3: int64  # First control line.
+    in  p4: int64  # Second control column.
+    in  p5: int64  # Second control line.
+    in  p6: int64  # End column.
+    in  p7: int64  # End line.
+    out int64  # 0.
+    return c_call<int64>("gubid_gfx.h", "SDL3", "gfx_cubic_to", "status", "handle:gubid_path", p1, "value", p2, "value", p3, "value", p4, "value", p5, "value", p6, "value", p7)
+
+fn f39  # Close the current figure with a line to its start.
+    in  p1: int64  # Path.
+    out int64  # 0.
+    return c_call<int64>("gubid_gfx.h", "SDL3", "gfx_close_path", "status", "handle:gubid_path", p1)
+
+fn f40  # Add an ellipse as a figure of its own.
+    in  p1: int64  # Path.
+    in  p2: int64  # Center column.
+    in  p3: int64  # Center line.
+    in  p4: int64  # Half width.
+    in  p5: int64  # Half height.
+    out int64  # 0.
+    return c_call<int64>("gubid_gfx.h", "SDL3", "gfx_ellipse", "status", "handle:gubid_path", p1, "value", p2, "value", p3, "value", p4, "value", p5)
+
+fn f41  # Add part of a circle, joined to the figure by a line.
+    in  p1: int64  # Path.
+    in  p2: int64  # Center column.
+    in  p3: int64  # Center line.
+    in  p4: int64  # Radius.
+    in  p5: int64  # Degrees clockwise from three o'clock.
+    in  p6: int64  # Degrees to turn, clockwise when positive, at most 360.
+    out int64  # 0.
+    return c_call<int64>("gubid_gfx.h", "SDL3", "gfx_arc", "status", "handle:gubid_path", p1, "value", p2, "value", p3, "value", p4, "value", p5, "value", p6)
+
+fn f42  # Add a rectangle with round corners as a figure of its own.
+    in  p1: int64  # Path.
+    in  p2: int64  # Left.
+    in  p3: int64  # Top.
+    in  p4: int64  # Width.
+    in  p5: int64  # Height.
+    in  p6: int64  # Corner radius.
+    out int64  # 0.
+    return c_call<int64>("gubid_gfx.h", "SDL3", "gfx_add_round_rect", "status", "handle:gubid_path", p1, "value", p2, "value", p3, "value", p4, "value", p5, "value", p6)
+
+fn f43  # Fill the figures of a path, anti-aliased.
+    in  p1: int64  # Window.
+    in  p2: int64  # Path.
+    in  p3: int64  # Color 0xRRGGBB.
+    in  p4: int64  # Opacity, 0 to 255.
+    out int64  # 0.
+    return c_call<int64>("gubid_gfx.h", "SDL3", "gfx_fill_path", "status", "handle:gubid_window", p1, "handle:gubid_path", p2, "value", p3, "value", p4)
+
+fn f44  # Fill a path with colors blending from one point to another.
+    in  p1: int64  # Window.
+    in  p2: int64  # Path.
+    in  p3: int64  # First column.
+    in  p4: int64  # First line.
+    in  p5: int64  # Color at the first point.
+    in  p6: int64  # Second column.
+    in  p7: int64  # Second line.
+    in  p8: int64  # Color at the second point.
+    out int64  # 0.
+    return c_call<int64>("gubid_gfx.h", "SDL3", "gfx_fill_gradient", "status", "handle:gubid_window", p1, "handle:gubid_path", p2, "value", p3, "value", p4, "value", p5, "value", p6, "value", p7, "value", p8)
+
+fn f45  # Draw a wide anti-aliased line along a path, with round joins and ends.
+    in  p1: int64  # Window.
+    in  p2: int64  # Path.
+    in  p3: int64  # Line width in pixels.
+    in  p4: int64  # Color 0xRRGGBB.
+    in  p5: int64  # Opacity, 0 to 255.
+    out int64  # 0.
+    return c_call<int64>("gubid_gfx.h", "SDL3", "gfx_stroke_path", "status", "handle:gubid_window", p1, "handle:gubid_path", p2, "value", p3, "value", p4, "value", p5)
+
+fn f46  # Release a path.
+    in  p1: int64  # Path.
+    out int64  # 0.
+    return c_call<int64>("gubid_gfx.h", "SDL3", "gfx_free_path", "status", "close:gubid_path", p1)
+
+export 1 f1
+export 2 f2
+export 3 f3
+export 4 f4
+export 5 f5
+export 6 f6
+export 7 f7
+export 8 f8
+export 9 f9
+export 10 f10
+export 11 f11
+export 12 f12
+export 13 f13
+export 14 f14
+export 15 f15
+export 16 f16
+export 17 f17
+export 18 f18
+export 19 f19
+export 20 f20
+export 21 f21
+export 22 f24
+export 23 f25
+export 24 f30
+export 25 f32
+export 26 f22
+export 27 f23
+export 28 f26
+export 29 f27
+export 30 f28
+export 31 f29
+export 32 f31
+export 33 f34
+export 34 f35
+export 35 f36
+export 36 f37
+export 37 f38
+export 38 f39
+export 39 f40
+export 40 f41
+export 41 f42
+export 42 f43
+export 43 f44
+export 44 f45
+export 45 f46
+export 46 f33

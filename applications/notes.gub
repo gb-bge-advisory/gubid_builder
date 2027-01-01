@@ -1,0 +1,141 @@
+program
+std s84_1 = 84:1 () -> "Count."  # Return the number of command-line arguments after the program name.
+std s84_2 = 84:2 ("Index.") -> "Argument."  # Return the command-line argument at a zero-based index after the program name.
+std s3_3 = 3:3 ("Bytes.") -> "Length."  # Return the number of bytes, rejecting an unrepresentable length.
+std s3_10 = 3:10 ("Text.") -> "Bytes."  # View UTF-8 text as its underlying bytes.
+use "build/compiled-data/widgets.library.json"
+    import i7213_1 = 1 (_, _, _) -> type8: record  # Open a window to fill with widgets.
+    import i7213_2 = 2 (type8: record) -> _  # Close the window and release the widgets.
+    import i7213_4 = 4 (type8: record, _) -> _  # Add a container that lines its widgets up from left to right.
+    import i7213_6 = 6 (type8: record, _, _) -> _  # Add a line of text.
+    import i7213_7 = 7 (type8: record, _, _, type2: function) -> _  # Add a button; a click, Return or Space runs its action.
+    import i7213_8 = 8 (type8: record, _, _, type2: function) -> _  # Add a one-line text input; Return runs its action.
+    import i7213_9 = 9 (type8: record, _, _, _, type2: function) -> _  # Add a box that a click or Space checks and unchecks.
+    import i7213_10 = 10 (type8: record, _, type1: list, type2: function) -> _  # Add a scrolling list of rows; choosing a row runs its action.
+    import i7213_11 = 11 (type8: record, _) -> _  # Caption or content of a widget; the chosen row of a list box or drop-down list; the number of a spin box.
+    import i7213_12 = 12 (type8: record, _, _) -> _  # Change the caption or content of a widget.
+    import i7213_13 = 13 (type8: record, _) -> _  # Checked state, selected row or cursor.
+    import i7213_15 = 15 (type8: record, _, type1: list) -> _  # Replace the rows of a list box, drop-down list or table; nothing is selected afterwards.
+    import i7213_19 = 19 (type8: record) -> _  # Lay out, draw and show the window.
+    import i7213_21 = 21 (type8: record) -> _  # Show the window and react to events until quit or close; the window stays open.
+    import i7213_22 = 22 (type8: record) -> _  # Make run return.
+    import i7213_24 = 24 (type8: record, _) -> _  # Choose the dark or the light look.
+    import i7213_28 = 28 (type8: record, _) -> _  # Draw the window, save it as a PNG file and show it.
+    import i7213_27 = 27 (type8: record, _) -> _  # Choose the widget taking keys.
+    import i7213_32 = 32 (type8: record, _, _, type1: list, type2: function) -> _  # Add a menu: a title that opens rows to choose from. A row of menus is a menu bar.
+    import i7213_33 = 33 (type8: record, _) -> _  # Make a hidden dialog: a column that open_dialog shows over the window.
+    import i7213_34 = 34 (type8: record, _) -> _  # Show a dialog over the window; only its widgets take input until it closes.
+    import i7213_35 = 35 (type8: record) -> _  # Close the open dialog and give the keys back.
+
+fn f1  # Keep a list of notes; with --shot PATH, only save a picture of the window.
+    out int64  # Status.
+    list_new(type1)
+    let v1: type1 = list_new(type1)  # Notes.
+    list_push(v1, "Try the dark theme")
+    let v2: type8 = i7213_1("GUBID notes", 420, 360)  # Window.
+    let v3: int64 = i7213_4(v2, 0)  # Menu bar, filled once the widgets it uses exist.
+    let v4: int64 = i7213_4(v2, 0)  # Field and button.
+    let v5: int64 = i7213_10(v2, 0, v1, &f2:type2)  # List of notes.
+    let v6: int64 = i7213_8(v2, v4, "", &f4:type2)  # New note.
+    let v7: int64 = i7213_7(v2, v4, "Add", &f5:type2)  # Add button.
+    let v8: int64 = i7213_4(v2, 0)  # Bottom line.
+    let v9: int64 = i7213_7(v2, v8, "Remove", &f7:type2)  # Remove button.
+    let v10: int64 = i7213_9(v2, v8, "Dark", 0, &f8:type2)  # Theme box.
+    let v11: int64 = i7213_7(v2, v8, "Quit", &f9:type2)  # Quit button.
+    let v12: int64 = i7213_33(v2, "About GUBID notes")  # About box.
+    let v13: int64 = i7213_6(v2, v12, "A small demo written in GUBID.")  # About text.
+    let v14: int64 = i7213_7(v2, v12, "Close", &f10:type2)  # Close button.
+    list_new(type1)
+    let v15: type1 = list_new(type1)  # File menu.
+    list_push(v15, "New note\tCtrl+N")
+    list_push(v15, "Remove note")
+    list_push(v15, "-")
+    list_push(v15, "Quit\tCtrl+Q")
+    let v16: int64 = i7213_32(v2, v3, "File", v15, &f11:type2)  # File menu.
+    list_new(type1)
+    let v17: type1 = list_new(type1)  # Help menu.
+    list_push(v17, "About\tF1")
+    let v18: int64 = i7213_32(v2, v3, "Help", v17, &f12:type2)  # Help menu.
+    let v19: int64 = 0  # Last result.
+    if equal(s84_1(), 2):
+        v19 = i7213_28(v2, s84_2(1))
+    else:
+        v19 = i7213_21(v2)
+    v19 = i7213_2(v2)
+    return 0
+
+fn f2  # A selected note needs no action.
+    in  p1: int64  # Widget.
+    out int64  # 0.
+    return 0
+
+fn f3  # Move the text of a field into the list.
+    in  p1: type8  # Window.
+    in  p2: int64  # Field.
+    in  p3: int64  # List box.
+    in  p4: type1  # Notes.
+    out int64  # 0.
+    let v1: text = i7213_11(p1, p2)  # Typed.
+    if greater(s3_3(s3_10(v1)), 0):
+        list_push(p4, v1)
+        let v2: int64 = i7213_15(p1, p3, p4)  # Shown.
+        v2 = i7213_12(p1, p2, "")
+    return 0
+
+fn f4  # Enter in the field adds its note.
+    in  p1: int64  # Field.
+    out int64  # 0.
+    return f3(v2, p1, v5, v1)
+
+fn f5  # Add the typed note.
+    in  p2: int64  # Button.
+    out int64  # 0.
+    return f3(v2, v6, v5, v1)
+
+fn f6  # Remove the selected note.
+    in  p1: type8  # Window.
+    in  p2: int64  # List box.
+    in  p3: type1  # Notes.
+    out int64  # 0.
+    let v1: int64 = i7213_13(p1, p2)  # Selected row.
+    if greater_equal(v1, 0):
+        list_remove(p3, v1)
+        let v2: int64 = i7213_15(p1, p2, p3)  # Shown.
+    return 0
+
+fn f7  # The Remove button.
+    in  p3: int64  # Button.
+    out int64  # 0.
+    return f6(v2, v5, v1)
+
+fn f8  # Follow the Dark box.
+    in  p4: int64  # Check box.
+    out int64  # 0.
+    return i7213_24(v2, i7213_13(v2, p4))
+
+fn f9  # End the program.
+    in  p5: int64  # Button.
+    out int64  # 0.
+    return i7213_22(v2)
+
+fn f10  # Close the about box.
+    in  p6: int64  # Button.
+    out int64  # 0.
+    return i7213_35(v2)
+
+fn f11  # Do the chosen File command.
+    in  p7: int64  # Menu.
+    out int64  # 0.
+    let v20: int64 = i7213_13(v2, p7)  # Command.
+    if equal(v20, 0):
+        return i7213_27(v2, v6)
+    if equal(v20, 1):
+        return f6(v2, v5, v1)
+    return i7213_22(v2)
+
+fn f12  # Show the about box.
+    in  p8: int64  # Menu.
+    out int64  # 0.
+    return i7213_34(v2, v12)
+
+entry f1

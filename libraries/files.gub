@@ -1,0 +1,58 @@
+library 7215
+
+fn f1  # List a folder: one name per line, folders first and ending with /, each group in byte order. A path that is not a folder raises other_io.
+    in  p1: text  # Folder.
+    out text  # Listing.
+    let v1: int64 = c_call<int64>("gubid_files.h", "", "gfiles_scan", "status", "text", p1)  # Read.
+    return c_call<text>("gubid_files.h", "", "gfiles_listing", "text")
+
+fn f2  # Tell what a path names.
+    in  p1: text  # Path.
+    out int64  # 0 nothing, 1 file, 2 folder, 3 something else.
+    return c_call<int64>("gubid_files.h", "", "gfiles_kind", "value", "text", p1)
+
+fn f3  # Bytes of a file.
+    in  p1: text  # Path.
+    out int64  # Bytes, or -1 when the path is not a file.
+    return c_call<int64>("gubid_files.h", "", "gfiles_size", "value", "text", p1)
+
+fn f4  # Create a folder; its parent must exist and the path must not.
+    in  p1: text  # Folder.
+    out int64  # 0.
+    return c_call<int64>("gubid_files.h", "", "gfiles_make_folder", "status", "text", p1)
+
+fn f5  # Remove a file or an empty folder.
+    in  p1: text  # Path.
+    out int64  # 0.
+    return c_call<int64>("gubid_files.h", "", "gfiles_remove", "status", "text", p1)
+
+fn f6  # Rename or move a file or folder; an existing destination is never replaced.
+    in  p1: text  # Old path.
+    in  p2: text  # New path.
+    out int64  # 0.
+    return c_call<int64>("gubid_files.h", "", "gfiles_rename", "status", "text", p1, "text", p2)
+
+fn f7  # The folder the program runs in, with / separators.
+    out text  # Path.
+    return c_call<text>("gubid_files.h", "", "gfiles_current", "text")
+
+fn f8  # The path of a name inside a folder; a rooted name stands for itself.
+    in  p1: text  # Folder.
+    in  p2: text  # Name.
+    out text  # Path.
+    return c_call<text>("gubid_files.h", "", "gfiles_join", "text", "text", p1, "text", p2)
+
+fn f9  # The folder holding a path; a root is its own parent and a bare name is in ".".
+    in  p1: text  # Path.
+    out text  # Path.
+    return c_call<text>("gubid_files.h", "", "gfiles_parent", "text", "text", p1)
+
+export 1 f1
+export 2 f2
+export 3 f3
+export 4 f4
+export 5 f5
+export 6 f6
+export 7 f7
+export 8 f8
+export 9 f9

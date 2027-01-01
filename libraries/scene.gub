@@ -1,0 +1,429 @@
+library 7219
+use "build/compiled-data/widgets.library.json"
+    import i7213_49 = 49 (type8: record, _, type2: function) -> _  # Add an area the program draws itself: the action runs at every redraw, clipped to the area, and gets the widget so it can ask its bounds. It takes no input.
+    import i7213_23 = 23 (type8: record, _, _) -> _  # Where a widget is after layout: 0 left, 1 top, 2 width, 3 height.
+    import i7213_25 = 25 (type8: record) -> _  # The window handle.
+    import i7213_62 = 62 (type8: record, _, type2: function) -> _  # Run an action when a mouse button is pressed or the wheel turned over a widget, such as a canvas.
+    import i7213_63 = 63 (type8: record, _) -> _  # About the last press or wheel of a widget that takes the pointer: 0 x, 1 y, 2 button (0 for the wheel), 3 wheel steps, 4 phase (0 press or wheel, 1 moved while pressed, 2 let go).
+    import i7213_65 = 65 (type8: record, _, type2: function) -> _  # Run an action every so many milliseconds while events are pumped.
+    import i7213_66 = 66 (type8: record, _, _) -> _  # Change how often a timer runs, starting from now; 0 stops it.
+    import i7213_67 = 67 (type8: record, _, _) -> _  # After a button press on a widget that takes the pointer, also tell it when the pointer moves and when the button is let go.
+use "build/compiled-data/graphics.library.json"
+    import i7212_6 = 6 (_, _, _, _, _, _) -> _  # Draw a filled rectangle.
+    import i7212_8 = 8 (_, _, _, _, _, _) -> _  # Draw a line, both ends included.
+    import i7212_9 = 9 (_, _, _, _, _) -> _  # Draw a filled circle.
+    import i7212_10 = 10 (_, _, _, _, _, _) -> _  # Draw one line of text in the embedded font, its top left corner at (x, y).
+    import i7212_21 = 21 () -> _  # Time since the window system started, for animations.
+    import i7212_22 = 22 (_, _) -> _  # Width that draw_text would use for a line.
+    import i7212_23 = 23 (_) -> _  # Height of one line of text, for laying out.
+type type9 = list[int64]  # Integers.
+type type10 = record  # One item of a scene.
+    kind: int64  # 0 removed, 1 rectangle, 2 circle, 3 line, 4 text.
+    x: int64  # Left, center column or start column.
+    y: int64  # Top, center line or start line.
+    w: int64  # Width, radius or columns to the end of a line.
+    h: int64  # Height or lines to the end of a line.
+    color: int64  # 0xRRGGBB.
+    draggable: int64  # 1 when the user may drag it.
+    text: text  # Content of a text.
+    from_x: int64  # Column an animation starts at.
+    from_y: int64  # Line an animation starts at.
+    to_x: int64  # Column it ends at.
+    to_y: int64  # Line it ends at.
+    start: int64  # When it started.
+    duration: int64  # Milliseconds it takes; 0 when still.
+type type11 = list[type10]  # Items, drawn in order.
+type type12 = record  # Items drawn on a canvas.
+    ui: type8  # User interface.
+    items: type11  # Items; item 1 is the first.
+    state: type9  # 0 pressed item, 1 and 2 offset of the pointer in it, 3 dragged, 4 event kind, 5 and 6 its column and line, 7 and 8 press point, 9 timer, 10 canvas, 11 timer running.
+    action: type2  # Run after a click or a drop.
+
+fn f1  # One number of the state.
+    in  p1: type12  # Scene.
+    in  p2: int64  # Which.
+    out int64  # Value.
+    return list_get(aggregate_get(p1, .state), p2)
+
+fn f2  # Change one number of the state.
+    in  p1: type12  # Scene.
+    in  p2: int64  # Which.
+    in  p3: int64  # Value.
+    out int64  # 0.
+    list_set(aggregate_get(p1, .state), p2, p3)
+    return 0
+
+fn f3  # How many items were added, removed ones included.
+    in  p1: type12  # Scene.
+    out int64  # Count.
+    return list_length(aggregate_get(p1, .items))
+
+fn f4  # The record of an item.
+    in  p1: type12  # Scene.
+    in  p2: int64  # Item.
+    out type10  # Record.
+    require and(greater_equal(p2, 1), less_equal(p2, f3(p1))) else bounds
+    return list_get(aggregate_get(p1, .items), subtract(p2, 1))
+
+fn f5  # Store the record of an item.
+    in  p1: type12  # Scene.
+    in  p2: int64  # Item.
+    in  p3: type10  # Record.
+    out int64  # 0.
+    list_set(aggregate_get(p1, .items), subtract(p2, 1), p3)
+    return 0
+
+fn f6  # Add an item on top of the others.
+    in  p1: type12  # Scene.
+    in  p2: int64  # Kind.
+    in  p3: int64  # Column.
+    in  p4: int64  # Line.
+    in  p5: int64  # Width.
+    in  p6: int64  # Height.
+    in  p7: int64  # Color.
+    in  p8: text  # Text.
+    out int64  # The item.
+    list_push(aggregate_get(p1, .items), new type10(p2, p3, p4, p5, p6, p7, 0, p8, 0, 0, 0, 0, 0, 0))
+    return f3(p1)
+
+fn f7  # Add a filled rectangle.
+    in  p1: type12  # Scene.
+    in  p2: int64  # Left.
+    in  p3: int64  # Top.
+    in  p4: int64  # Width.
+    in  p5: int64  # Height.
+    in  p6: int64  # 0xRRGGBB.
+    out int64  # The item.
+    return f6(p1, 1, p2, p3, p4, p5, p6, "")
+
+fn f8  # Add a filled circle.
+    in  p1: type12  # Scene.
+    in  p2: int64  # Center column.
+    in  p3: int64  # Center line.
+    in  p4: int64  # Radius.
+    in  p5: int64  # 0xRRGGBB.
+    out int64  # The item.
+    return f6(p1, 2, p2, p3, p4, p4, p5, "")
+
+fn f9  # Add a line between two points.
+    in  p1: type12  # Scene.
+    in  p2: int64  # Start column.
+    in  p3: int64  # Start line.
+    in  p4: int64  # End column.
+    in  p5: int64  # End line.
+    in  p6: int64  # 0xRRGGBB.
+    out int64  # The item.
+    return f6(p1, 3, p2, p3, subtract(p4, p2), subtract(p5, p3), p6, "")
+
+fn f10  # Add one line of text.
+    in  p1: type12  # Scene.
+    in  p2: int64  # Left.
+    in  p3: int64  # Top.
+    in  p4: text  # Text.
+    in  p5: int64  # 0xRRGGBB.
+    out int64  # The item.
+    return f6(p1, 4, p2, p3, 0, 0, p5, p4)
+
+fn f11  # Put an item somewhere, keeping its animation.
+    in  p1: type12  # Scene.
+    in  p2: int64  # Item.
+    in  p3: int64  # Column.
+    in  p4: int64  # Line.
+    out int64  # 0.
+    return f5(p1, p2, aggregate_set(aggregate_set(f4(p1, p2), .x, p3), .y, p4))
+
+fn f12  # Stop the animation of an item where it is.
+    in  p1: type12  # Scene.
+    in  p2: int64  # Item.
+    out int64  # 0.
+    return f5(p1, p2, aggregate_set(f4(p1, p2), .duration, 0))
+
+fn f13  # Move an item now, ending its animation.
+    in  p1: type12  # Scene.
+    in  p2: int64  # Item.
+    in  p3: int64  # Column.
+    in  p4: int64  # Line.
+    out int64  # 0.
+    let v1: int64 = f12(p1, p2)  # Still.
+    return f11(p1, p2, p3, p4)
+
+fn f14  # Where an item is: 0 column, 1 line, 2 width, 3 height, 4 color.
+    in  p1: type12  # Scene.
+    in  p2: int64  # Item.
+    in  p3: int64  # Which number.
+    out int64  # Number.
+    let v1: type10 = f4(p1, p2)  # Item.
+    if equal(p3, 0):
+        return aggregate_get(v1, .x)
+    if equal(p3, 1):
+        return aggregate_get(v1, .y)
+    if equal(p3, 2):
+        return aggregate_get(v1, .w)
+    if equal(p3, 3):
+        return aggregate_get(v1, .h)
+    require equal(p3, 4) else bounds
+    return aggregate_get(v1, .color)
+
+fn f15  # Paint an item another color.
+    in  p1: type12  # Scene.
+    in  p2: int64  # Item.
+    in  p3: int64  # 0xRRGGBB.
+    out int64  # 0.
+    return f5(p1, p2, aggregate_set(f4(p1, p2), .color, p3))
+
+fn f16  # Change the content of a text item.
+    in  p1: type12  # Scene.
+    in  p2: int64  # Item.
+    in  p3: text  # Text.
+    out int64  # 0.
+    return f5(p1, p2, aggregate_set(f4(p1, p2), .text, p3))
+
+fn f17  # Take an item out of the scene; other numbers stay.
+    in  p1: type12  # Scene.
+    in  p2: int64  # Item.
+    out int64  # 0.
+    return f5(p1, p2, aggregate_set(aggregate_set(f4(p1, p2), .kind, 0), .duration, 0))
+
+fn f18  # Let the user drag an item.
+    in  p1: type12  # Scene.
+    in  p2: int64  # Item.
+    in  p3: int64  # 1 or 0.
+    out int64  # 0.
+    return f5(p1, p2, aggregate_set(f4(p1, p2), .draggable, p3))
+
+fn f19  # Tell whether an item is under a point.
+    in  p1: type10  # Item.
+    in  p2: int64  # Column.
+    in  p3: int64  # Line.
+    out int64  # 1 or 0.
+    let v1: int64 = subtract(p2, aggregate_get(p1, .x))  # From the left.
+    let v2: int64 = subtract(p3, aggregate_get(p1, .y))  # From the top.
+    let v3: int64 = aggregate_get(p1, .w)  # Width.
+    let v4: int64 = aggregate_get(p1, .h)  # Height.
+    if equal(aggregate_get(p1, .kind), 4):
+        v3 = i7212_22(aggregate_get(p1, .text), 16)
+        v4 = i7212_23(16)
+    if or(equal(aggregate_get(p1, .kind), 1), equal(aggregate_get(p1, .kind), 4)):
+        if and(and(greater_equal(v1, 0), less(v1, v3)), and(greater_equal(v2, 0), less(v2, v4))):
+            return 1
+    if equal(aggregate_get(p1, .kind), 2):
+        if less_equal(add(multiply(v1, v1), multiply(v2, v2)), multiply(v3, v3)):
+            return 1
+    if equal(aggregate_get(p1, .kind), 3):
+        let v5: int64 = add(multiply(v3, v3), multiply(v4, v4))  # Length squared.
+        let v6: int64 = add(multiply(v1, v3), multiply(v2, v4))  # Along the line.
+        if less(v6, 0):
+            v6 = 0
+        if greater(v6, v5):
+            v6 = v5
+        if greater(v5, 0):
+            v1 = subtract(v1, divide(multiply(v3, v6), v5))
+            v2 = subtract(v2, divide(multiply(v4, v6), v5))
+        if less_equal(add(multiply(v1, v1), multiply(v2, v2)), 16):
+            return 1
+    return 0
+
+fn f20  # The topmost item at a point of the scene.
+    in  p1: type12  # Scene.
+    in  p2: int64  # Column.
+    in  p3: int64  # Line.
+    out int64  # The item, or 0.
+    let v1: int64 = f3(p1)  # Item.
+    while greater(v1, 0):
+        if f19(f4(p1, v1), p2, p3):
+            return v1
+        v1 = subtract(v1, 1)
+    return 0
+
+fn f21  # Glide an item to a point in a given time, easing in and out.
+    in  p1: type12  # Scene.
+    in  p2: int64  # Item.
+    in  p3: int64  # Column.
+    in  p4: int64  # Line.
+    in  p5: int64  # Milliseconds, at least 1.
+    out int64  # 0.
+    require greater(p5, 0) else bounds
+    let v1: type10 = f4(p1, p2)  # Item.
+    let v2: int64 = f5(p1, p2, aggregate_set(aggregate_set(aggregate_set(aggregate_set(aggregate_set(aggregate_set(v1, .from_x, aggregate_get(v1, .x)), .from_y, aggregate_get(v1, .y)), .to_x, p3), .to_y, p4), .start, i7212_21()), .duration, p5))  # Kept.
+    if equal(f1(p1, 11), 0):
+        v2 = f2(p1, 11, 1)
+        v2 = i7213_66(aggregate_get(p1, .ui), f1(p1, 9), 15)
+    return 0
+
+fn f22  # Tell whether an item is still gliding.
+    in  p1: type12  # Scene.
+    in  p2: int64  # Item.
+    out int64  # 1 or 0.
+    if greater(aggregate_get(f4(p1, p2), .duration), 0):
+        return 1
+    return 0
+
+fn f23  # Move gliding items to where they are now.
+    in  p1: type12  # Scene.
+    out int64  # How many still glide.
+    let v1: int64 = i7212_21()  # Time.
+    let v2: int64 = 0  # Gliding.
+    let v3: int64 = 1  # Item.
+    let v4: int64 = f3(p1)  # Items.
+    while less_equal(v3, v4):
+        let v5: type10 = f4(p1, v3)  # Item.
+        if greater(aggregate_get(v5, .duration), 0):
+            let v6: int64 = divide(multiply(subtract(v1, aggregate_get(v5, .start)), 1000), aggregate_get(v5, .duration))  # Thousandths done.
+            if greater(v6, 1000):
+                v6 = 1000
+            let v7: int64 = divide(multiply(multiply(v6, v6), subtract(3000, multiply(2, v6))), 1000000)  # Eased.
+            let v8: int64 = f11(p1, v3, add(aggregate_get(v5, .from_x), divide(multiply(subtract(aggregate_get(v5, .to_x), aggregate_get(v5, .from_x)), v7), 1000)), add(aggregate_get(v5, .from_y), divide(multiply(subtract(aggregate_get(v5, .to_y), aggregate_get(v5, .from_y)), v7), 1000)))  # Moved.
+            if greater_equal(v6, 1000):
+                v8 = f12(p1, v3)
+            else:
+                v2 = add(v2, 1)
+        v3 = add(v3, 1)
+    if and(equal(v2, 0), equal(f1(p1, 11), 1)):
+        let v9: int64 = f2(p1, 11, 0)  # Stopped.
+        v9 = i7213_66(aggregate_get(p1, .ui), f1(p1, 9), 0)
+    return v2
+
+fn f24  # Draw one item at the place of the canvas.
+    in  p1: int64  # Window.
+    in  p2: type10  # Item.
+    in  p3: int64  # Canvas left.
+    in  p4: int64  # Canvas top.
+    out int64  # 0.
+    let v1: int64 = add(p3, aggregate_get(p2, .x))  # Column.
+    let v2: int64 = add(p4, aggregate_get(p2, .y))  # Line.
+    let v3: int64 = 0  # Drawn.
+    if equal(aggregate_get(p2, .kind), 1):
+        v3 = i7212_6(p1, v1, v2, aggregate_get(p2, .w), aggregate_get(p2, .h), aggregate_get(p2, .color))
+    if equal(aggregate_get(p2, .kind), 2):
+        v3 = i7212_9(p1, v1, v2, aggregate_get(p2, .w), aggregate_get(p2, .color))
+    if equal(aggregate_get(p2, .kind), 3):
+        v3 = i7212_8(p1, v1, v2, add(v1, aggregate_get(p2, .w)), add(v2, aggregate_get(p2, .h)), aggregate_get(p2, .color))
+    if equal(aggregate_get(p2, .kind), 4):
+        v3 = i7212_10(p1, v1, v2, aggregate_get(p2, .text), aggregate_get(p2, .color), 16)
+    return 0
+
+fn f25  # Draw every item on the canvas.
+    in  p1: type12  # Scene.
+    out int64  # 0.
+    let v1: int64 = f1(p1, 10)  # Canvas.
+    let v2: int64 = i7213_23(aggregate_get(p1, .ui), v1, 0)  # Left.
+    let v3: int64 = i7213_23(aggregate_get(p1, .ui), v1, 1)  # Top.
+    let v4: int64 = i7213_25(aggregate_get(p1, .ui))  # Window.
+    let v5: int64 = 1  # Item.
+    while less_equal(v5, f3(p1)):
+        let v6: int64 = f24(v4, f4(p1, v5), v2, v3)  # Drawn.
+        v5 = add(v5, 1)
+    return 0
+
+fn f26  # Keep what happened and run the action.
+    in  p1: type12  # Scene.
+    in  p2: int64  # Item.
+    in  p3: int64  # 1 clicked, 2 dropped.
+    in  p4: int64  # Column.
+    in  p5: int64  # Line.
+    out int64  # Result of the action.
+    let v1: int64 = f2(p1, 4, p3)  # Kept.
+    v1 = f2(p1, 5, p4)
+    v1 = f2(p1, 6, p5)
+    let v2: type2 = aggregate_get(p1, .action)  # Callback.
+    return v2(p2)
+
+fn f27  # React to a press, a move and a release on the canvas.
+    in  p1: type12  # Scene.
+    out int64  # 0.
+    let v1: int64 = f1(p1, 10)  # Canvas.
+    let v2: int64 = subtract(i7213_63(aggregate_get(p1, .ui), 0), i7213_23(aggregate_get(p1, .ui), v1, 0))  # In the scene.
+    let v3: int64 = subtract(i7213_63(aggregate_get(p1, .ui), 1), i7213_23(aggregate_get(p1, .ui), v1, 1))  # In the scene.
+    let v4: int64 = i7213_63(aggregate_get(p1, .ui), 4)  # Phase.
+    let v5: int64 = 0  # Done.
+    if equal(v4, 0):
+        if not_equal(i7213_63(aggregate_get(p1, .ui), 2), 1):
+            return 0
+        let v6: int64 = f20(p1, v2, v3)  # Item.
+        v5 = f2(p1, 0, v6)
+        v5 = f2(p1, 3, 0)
+        v5 = f2(p1, 7, v2)
+        v5 = f2(p1, 8, v3)
+        if greater(v6, 0):
+            v5 = f2(p1, 1, subtract(v2, f14(p1, v6, 0)))
+            v5 = f2(p1, 2, subtract(v3, f14(p1, v6, 1)))
+        return 0
+    let v7: int64 = f1(p1, 0)  # Pressed item.
+    if less_equal(v7, 0):
+        return 0
+    let v8: int64 = subtract(v2, f1(p1, 7))  # Moved sideways.
+    let v9: int64 = subtract(v3, f1(p1, 8))  # Moved down.
+    if and(not_equal(aggregate_get(f4(p1, v7), .draggable), 0), or(greater(add(multiply(v8, v8), multiply(v9, v9)), 16), equal(f1(p1, 3), 1))):
+        v5 = f2(p1, 3, 1)
+        v5 = f13(p1, v7, subtract(v2, f1(p1, 1)), subtract(v3, f1(p1, 2)))
+    if equal(v4, 2):
+        v5 = f2(p1, 0, 0)
+        if equal(f1(p1, 3), 1):
+            return f26(p1, v7, 2, v2, v3)
+        if equal(f20(p1, v2, v3), v7):
+            return f26(p1, v7, 1, v2, v3)
+    return 0
+
+fn f28  # About the last click or drop: 0 kind (1 click, 2 drop), 1 column, 2 line.
+    in  p1: type12  # Scene.
+    in  p2: int64  # Which number.
+    out int64  # Number.
+    require and(greater_equal(p2, 0), less_equal(p2, 2)) else bounds
+    return f1(p1, add(4, p2))
+
+fn f29  # The canvas widget of a scene, to size it.
+    in  p1: type12  # Scene.
+    out int64  # Widget.
+    return f1(p1, 10)
+
+fn f30  # Add a scene to a container: a canvas whose items can be moved, dragged, clicked and animated.
+    in  p1: type8  # User interface.
+    in  p2: int64  # Container.
+    in  p3: type2  # Run after a click or a drop, with the item.
+    out type12  # The scene.
+    let v1: type11 = list_new(type11)  # Items.
+    let v2: type9 = list_new(type9)  # State.
+    let v3: int64 = 0  # Entry.
+    while less(v3, 12):
+        list_push(v2, 0)
+        v3 = add(v3, 1)
+    let v4: type12 = new type12(p1, v1, v2, p3)  # Scene.
+    let v5: int64 = i7213_49(p1, p2, &f31:type2)  # Area.
+    let v6: int64 = f2(v4, 10, v5)  # Kept.
+    v6 = i7213_62(p1, v5, &f32:type2)
+    v6 = i7213_67(p1, v5, 1)
+    v6 = f2(v4, 9, i7213_65(p1, 0, &f33:type2))
+    return v4
+
+fn f31  # Draw.
+    in  p4: int64  # Canvas.
+    out int64  # 0.
+    return f25(v4)
+
+fn f32  # Take input.
+    in  p5: int64  # Canvas.
+    out int64  # 0.
+    return f27(v4)
+
+fn f33  # Animate.
+    in  p6: int64  # Timer.
+    out int64  # 0.
+    return f23(v4)
+
+export 1 f30
+export 2 f7
+export 3 f8
+export 4 f9
+export 5 f10
+export 6 f13
+export 7 f14
+export 8 f15
+export 9 f17
+export 10 f20
+export 11 f18
+export 12 f21
+export 13 f22
+export 14 f29
+export 15 f16
+export 16 f23
+export 17 f28

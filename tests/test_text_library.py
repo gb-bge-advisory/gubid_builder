@@ -1,12 +1,11 @@
-"""The core text library shipped in libraries/text.json."""
-import json
+"""The core text library shipped in libraries/text.gub."""
 from pathlib import Path
 import shutil
 import tempfile
 import unittest
 
 from tests.seed import build_gubid
-from tests.test_c_bindings import ProgramFailed, Workspace, call, program, say
+from tests.test_c_bindings import ProgramFailed, Workspace, call, committed, program, say
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -101,7 +100,7 @@ class TextLibraryTests(unittest.TestCase):
         ]
         with tempfile.TemporaryDirectory() as directory:
             workspace = Workspace(directory, build_gubid(Path(directory, "tool"), cc=CC, ar=AR))
-            workspace.library("text", json.loads((ROOT / "libraries" / "text.json").read_text(encoding="utf-8")))
+            workspace.library("text", committed("text"))
 
             def run(name, selected):
                 workspace.gubid("store-init", name)

@@ -1,0 +1,1734 @@
+library 7210
+std s3_3 = 3:3 ("Bytes.") -> "Result."  # Return the number of bytes, rejecting an unrepresentable length.
+std s3_4 = 3:4 ("Bytes.", "Offset.") -> "Result."  # Read one unsigned byte at a checked offset.
+std s3_5 = 3:5 ("Bytes.", "Offset.", "Length.") -> "Result."  # Return a checked immutable view of a byte range.
+std s3_6 = 3:6 ("First.", "Second.") -> "Result."  # Concatenate two byte sequences into a new sequence.
+std s3_8 = 3:8 ("First.", "Second.") -> "Result."  # Compare byte sequences for equality.
+std s3_9 = 3:9 ("First.", "Second.") -> "Result."  # Compare byte sequences in unsigned lexicographic order.
+std s3_10 = 3:10 ("Text.") -> "Result."  # View UTF-8 text as its underlying bytes.
+std s3_11 = 3:11 ("UTF-8 bytes.") -> "Result."  # Validate bytes as UTF-8 and view them as text.
+std s84_6 = 84:6 ("Number.") -> "Result."  # Format an integer as decimal text.
+std s84_7 = 84:7 ("Text.") -> "Result."  # Read a decimal integer with an optional minus sign; reject anything else or an out-of-range value.
+std s84_13 = 84:13 ("Number.") -> "Result."  # Format a float64 as the shortest decimal text that reads back as the same value, such as 0.1 or 1e+16.
+std s85_1 = 85:1 ("Number.") -> "Square root."  # Return the square root; negative input raises numeric_range.
+std s84_14 = 84:14 ("Text.") -> "Result."  # Read a decimal number with optional sign, fraction and exponent; reject anything else or a value too large.
+use "build/compiled-data/dates.library.json"
+    import i7208_7 = 7 (_) -> _  # Read a date; other text raises numeric_range.
+    import i7208_8 = 8 (_) -> _  # Write a date as YYYY-MM-DD.
+    import i7208_12 = 12 (_) -> _  # Read a date and time without a zone; other text raises numeric_range.
+    import i7208_13 = 13 (_) -> _  # Write a datetime as YYYY-MM-DDTHH:MM:SS, with six decimals when the microseconds are not zero.
+    import i7208_14 = 14 (_) -> _  # Read an instant; text without a zone raises numeric_range.
+    import i7208_15 = 15 (_, _) -> _  # Write an instant as seen at an offset from UTC.
+    import i7208_17 = 17 (_) -> _  # Tell what a text holds.
+type type1 = list[text]  # Texts.
+type type2 = list[int64]  # Integers.
+type type3 = list[float64]  # Numbers.
+type type4 = list[type1]  # Cells of rows.
+type type5 = map[text, int64]  # Number by key.
+type type6 = map[text, type2]  # Rows by key.
+type type7 = record  # One column; only the list of its kind holds the values.
+    name: text  # Column name.
+    kind: int64  # 1 text, 2 integer, 3 number, 4 date, 5 datetime, 6 timestamp.
+    texts: type1  # Values of a text column.
+    ints: type2  # Values of integer and date columns.
+    numbers: type3  # Values of a number column.
+    missing: type2  # 1 where the cell has no value.
+type type8 = list[type7]  # Columns of equal length.
+type type9 = fn(int64, int64) -> int64  # Tell whether the first row comes before the second.
+type type10 = fn(float64, float64) -> int64  # Tell whether the first number comes before the second.
+
+fn f1  # Count the bytes.
+    in  p1: text  # A text.
+    out int64  # Byte count.
+    return s3_3(s3_10(p1))
+
+fn f2  # Read one byte.
+    in  p1: text  # A text.
+    in  p2: int64  # Position.
+    out int64  # The byte, or -1 outside the text.
+    if less(p2, 0):
+        return -1
+    if less(p2, f1(p1)):
+        return s3_4(s3_10(p1), p2)
+    return -1
+
+fn f3  # Take part of a text.
+    in  p1: text  # A text.
+    in  p2: int64  # Start.
+    in  p3: int64  # Bytes.
+    out text  # The part.
+    return s3_11(s3_5(s3_10(p1), p2, p3))
+
+fn f4  # Join two texts.
+    in  p1: text  # A text.
+    in  p2: text  # A text.
+    out text  # Both.
+    return s3_11(s3_6(s3_10(p1), s3_10(p2)))
+
+fn f5  # Compare for equality.
+    in  p1: text  # A text.
+    in  p2: text  # A text.
+    out int64  # 1 or 0.
+    return s3_8(s3_10(p1), s3_10(p2))
+
+fn f6  # Replace every occurrence of one byte.
+    in  p1: text  # A text.
+    in  p2: int64  # Byte to replace.
+    in  p3: text  # Its replacement.
+    out text  # The new text.
+    let v1: type1 = list_new(type1)  # Pieces.
+    let v2: int64 = 0  # Start of the piece.
+    let v3: int64 = 0  # Position.
+    while less(v3, f1(p1)):
+        if equal(f2(p1, v3), p2):
+            list_push(v1, f3(p1, v2, subtract(v3, v2)))
+            list_push(v1, p3)
+            v2 = add(v3, 1)
+        v3 = add(v3, 1)
+    let v4: text = p1  # Result.
+    if greater(v2, 0):
+        list_push(v1, f3(p1, v2, subtract(f1(p1), v2)))
+        v4 = list_join(v1, "")
+    list_release(v1)
+    return v4
+
+fn f7  # Tell whether the rest of a text is all digits.
+    in  p1: text  # A text.
+    in  p2: int64  # Start.
+    out int64  # 1 or 0.
+    let v1: int64 = p2  # Position.
+    if greater_equal(v1, f1(p1)):
+        return 0
+    while less(v1, f1(p1)):
+        let v2: int64 = f2(p1, v1)  # Byte.
+        if or(less(v2, 48), greater(v2, 57)):
+            return 0
+        v1 = add(v1, 1)
+    return 1
+
+fn f8  # Tell whether a number starts with a needless zero, as codes such as 007 do.
+    in  p1: text  # A text.
+    out int64  # 1 or 0.
+    let v1: int64 = equal(f2(p1, 0), 45)  # First digit.
+    let v2: int64 = f2(p1, add(v1, 1))  # Second digit.
+    return and(equal(f2(p1, v1), 48), and(greater_equal(v2, 48), less_equal(v2, 57)))
+
+fn f9  # Write a number cell with a decimal point.
+    in  p1: text  # A cell.
+    in  p2: text  # . or , as decimal mark.
+    out text  # The text, or empty when the mark is wrong.
+    if not(f5(p2, ",")):
+        return p1
+    let v1: text = f6(p1, 46, "?")  # Points are not allowed.
+    return f6(v1, 44, ".")
+
+fn f10  # Tell whether a cell reads as a number.
+    in  p1: text  # A cell with a decimal point.
+    out int64  # 1 or 0.
+    let v1: int64 = f2(p1, 0)  # First byte.
+    if and(not_equal(v1, 45), and(not_equal(v1, 46), or(less(v1, 48), greater(v1, 57)))):
+        return 0
+    if f8(p1):
+        return 0
+    if f7(p1, equal(v1, 45)):
+        return less_equal(f1(p1), 18)
+    let v2: int64 = 1  # Result.
+    try:
+        let v3: float64 = s84_14(p1)  # Parsed.
+    catch numeric_range:
+        v2 = 0
+    return v2
+
+fn f11  # Write a date cell as YYYY-MM-DD with T before the time.
+    in  p1: text  # A cell.
+    in  p2: text  # ymd, or dmy for DD/MM/YYYY.
+    out text  # The rewritten text.
+    let v1: text = p1  # Result.
+    if and(f5(p2, "dmy"), and(equal(f2(p1, 2), 47), and(equal(f2(p1, 5), 47), greater_equal(f1(p1), 10)))):
+        let v2: int64 = f2(p1, 10)  # What follows the date.
+        if or(equal(v2, -1), or(equal(v2, 32), equal(v2, 84))):
+            v1 = f4(f3(p1, 6, 4), f4("-", f4(f3(p1, 3, 2), f4("-", f4(f3(p1, 0, 2), f3(p1, 10, subtract(f1(p1), 10)))))))
+    if equal(f2(v1, 10), 32):
+        v1 = f4(f3(v1, 0, 10), f4("T", f3(v1, 11, subtract(f1(v1), 11))))
+    return v1
+
+fn f12  # Tell the kind of one cell.
+    in  p1: text  # A cell that is not empty.
+    in  p2: text  # Decimal mark.
+    in  p3: text  # Date order.
+    out int64  # A column kind.
+    let v1: text = f9(p1, p2)  # With a point.
+    if f10(v1):
+        let v2: int64 = equal(f2(v1, 0), 45)  # Signed.
+        if f7(v1, v2):
+            return 2
+        return 3
+    let v3: int64 = i7208_17(f11(p1, p3))  # Date kind.
+    if greater(v3, 0):
+        return add(v3, 3)
+    return 1
+
+fn f13  # Read the name.
+    in  p1: type7  # A column.
+    out text  # Name.
+    return aggregate_get(p1, .name)
+
+fn f14  # Read the kind.
+    in  p1: type7  # A column.
+    out int64  # Kind.
+    return aggregate_get(p1, .kind)
+
+fn f15  # Read the text values.
+    in  p1: type7  # A column.
+    out type1  # The list itself.
+    return aggregate_get(p1, .texts)
+
+fn f16  # Read the integer values.
+    in  p1: type7  # A column.
+    out type2  # The list itself.
+    return aggregate_get(p1, .ints)
+
+fn f17  # Read the number values.
+    in  p1: type7  # A column.
+    out type3  # The list itself.
+    return aggregate_get(p1, .numbers)
+
+fn f18  # Read the missing marks.
+    in  p1: type7  # A column.
+    out type2  # The list itself.
+    return aggregate_get(p1, .missing)
+
+fn f19  # Tell whether a cell is missing.
+    in  p1: type7  # A column.
+    in  p2: int64  # Row.
+    out int64  # 1 or 0.
+    return list_get(f18(p1), p2)
+
+fn f20  # Make an empty column.
+    in  p1: text  # Name.
+    in  p2: int64  # Kind.
+    out type7  # Column.
+    return new type7(p1, p2, list_new(type1), list_new(type2), list_new(type3), list_new(type2))
+
+fn f21  # Add a missing cell.
+    in  p1: type7  # A column.
+    out int64  # 0.
+    let v1: int64 = f14(p1)  # Kind.
+    if equal(v1, 1):
+        list_push(f15(p1), "")
+    else:
+        if equal(v1, 3):
+            list_push(f17(p1), 0.0)
+        else:
+            list_push(f16(p1), 0)
+    list_push(f18(p1), 1)
+    return 0
+
+fn f22  # Read a cell into a column.
+    in  p1: type7  # A column.
+    in  p2: text  # A cell; empty is missing.
+    in  p3: text  # Decimal mark.
+    in  p4: text  # Date order.
+    out int64  # 0.
+    if equal(f1(p2), 0):
+        return f21(p1)
+    let v1: int64 = f14(p1)  # Kind.
+    if equal(v1, 1):
+        list_push(f15(p1), p2)
+    if equal(v1, 2):
+        list_push(f16(p1), s84_7(p2))
+    if equal(v1, 3):
+        list_push(f17(p1), s84_14(f9(p2, p3)))
+    if equal(v1, 4):
+        list_push(f16(p1), i7208_7(f11(p2, p4)))
+    if equal(v1, 5):
+        list_push(f16(p1), i7208_12(f11(p2, p4)))
+    if equal(v1, 6):
+        list_push(f16(p1), i7208_14(f11(p2, p4)))
+    list_push(f18(p1), 0)
+    return 0
+
+fn f23  # Copy one cell to the end of a column.
+    in  p1: type7  # Column filled.
+    in  p2: type7  # Column read, of the same kind.
+    in  p3: int64  # Row, or -1 for a missing cell.
+    out int64  # 0.
+    if less(p3, 0):
+        return f21(p1)
+    if f19(p2, p3):
+        return f21(p1)
+    let v1: int64 = f14(p1)  # Kind.
+    if equal(v1, 1):
+        list_push(f15(p1), list_get(f15(p2), p3))
+    else:
+        if equal(v1, 3):
+            list_push(f17(p1), list_get(f17(p2), p3))
+        else:
+            list_push(f16(p1), list_get(f16(p2), p3))
+    list_push(f18(p1), 0)
+    return 0
+
+fn f24  # Write one cell as text.
+    in  p1: type7  # A column.
+    in  p2: int64  # Row.
+    in  p3: text  # Decimal mark.
+    in  p4: text  # Date order.
+    out text  # The text; empty when missing.
+    if f19(p1, p2):
+        return ""
+    let v1: int64 = f14(p1)  # Kind.
+    if equal(v1, 1):
+        return list_get(f15(p1), p2)
+    if equal(v1, 3):
+        let v2: text = s84_13(list_get(f17(p1), p2))  # Digits.
+        if f5(p3, ","):
+            return f6(v2, 46, ",")
+        return v2
+    let v3: int64 = list_get(f16(p1), p2)  # Integer.
+    if equal(v1, 2):
+        return s84_6(v3)
+    if equal(v1, 6):
+        return i7208_15(v3, 0)
+    let v4: text = ""  # Date text.
+    if equal(v1, 4):
+        v4 = i7208_8(v3)
+    else:
+        v4 = i7208_13(v3)
+    if not(f5(p4, "dmy")):
+        return v4
+    return f4(f3(v4, 8, 2), f4("/", f4(f3(v4, 5, 2), f4("/", f4(f3(v4, 0, 4), f3(v4, 10, subtract(f1(v4), 10)))))))
+
+fn f25  # Order two cells; missing ones come last.
+    in  p1: type7  # A column.
+    in  p2: int64  # Its row.
+    in  p3: type7  # A column of the same kind.
+    in  p4: int64  # Its row.
+    out int64  # -1, 0 or 1.
+    let v1: int64 = f19(p1, p2)  # Left missing.
+    let v2: int64 = f19(p3, p4)  # Right missing.
+    if or(v1, v2):
+        return subtract(v1, v2)
+    let v3: int64 = f14(p1)  # Kind.
+    if equal(v3, 1):
+        return s3_9(s3_10(list_get(f15(p1), p2)), s3_10(list_get(f15(p3), p4)))
+    if equal(v3, 3):
+        let v4: float64 = list_get(f17(p1), p2)  # Left.
+        let v5: float64 = list_get(f17(p3), p4)  # Right.
+        return subtract(greater_float64(v4, v5), less_float64(v4, v5))
+    let v6: int64 = list_get(f16(p1), p2)  # Left.
+    let v7: int64 = list_get(f16(p3), p4)  # Right.
+    return subtract(greater(v6, v7), less(v6, v7))
+
+fn f26  # Get a column by position.
+    in  p1: type8  # A frame.
+    in  p2: int64  # Position.
+    out type7  # Column.
+    return list_get(p1, p2)
+
+fn f27  # Count the columns.
+    in  p1: type8  # A frame.
+    out int64  # Count.
+    return list_length(p1)
+
+fn f28  # Count the rows.
+    in  p1: type8  # A frame.
+    out int64  # Count.
+    if equal(f27(p1), 0):
+        return 0
+    return list_length(f18(f26(p1, 0)))
+
+fn f29  # Find a column.
+    in  p1: type8  # A frame.
+    in  p2: text  # Column name.
+    out int64  # Position, or -1.
+    let v1: int64 = 0  # Position.
+    while less(v1, f27(p1)):
+        if f5(f13(f26(p1, v1)), p2):
+            return v1
+        v1 = add(v1, 1)
+    return -1
+
+fn f30  # Get a column by name; an unknown name raises not_found.
+    in  p1: type8  # A frame.
+    in  p2: text  # Column name.
+    out type7  # Column.
+    let v1: int64 = f29(p1, p2)  # Position.
+    require greater_equal(v1, 0) else not_found
+    return f26(p1, v1)
+
+fn f31  # Copy some rows of a column.
+    in  p1: type7  # A column.
+    in  p2: type2  # Rows kept; -1 gives a missing cell.
+    in  p3: text  # New name.
+    out type7  # A new column.
+    let v1: type7 = f20(p3, f14(p1))  # Result.
+    let v2: int64 = 0  # Position.
+    while less(v2, list_length(p2)):
+        f23(v1, p1, list_get(p2, v2))
+        v2 = add(v2, 1)
+    return v1
+
+fn f32  # Keep the rows listed.
+    in  p1: type8  # A frame.
+    in  p2: type2  # Row numbers, in the order wanted; -1 gives a row of missing cells.
+    out type8  # A new frame.
+    let v1: type8 = list_new(type8)  # Result.
+    let v2: int64 = 0  # Column.
+    while less(v2, f27(p1)):
+        let v3: type7 = f26(p1, v2)  # Column.
+        list_push(v1, f31(v3, p2, f13(v3)))
+        v2 = add(v2, 1)
+    return v1
+
+fn f33  # List a run of row numbers.
+    in  p1: int64  # First.
+    in  p2: int64  # After the last.
+    out type2  # A new list.
+    let v1: type2 = list_new(type2)  # Result.
+    let v2: int64 = p1  # Row.
+    while less(v2, p2):
+        list_push(v1, v2)
+        v2 = add(v2, 1)
+    return v1
+
+fn f34  # Release a frame and its columns.
+    in  p1: type8  # A frame.
+    out int64  # 0.
+    let v1: int64 = 0  # Column.
+    while less(v1, f27(p1)):
+        let v2: type7 = f26(p1, v1)  # Column.
+        list_release(f15(v2))
+        list_release(f16(v2))
+        list_release(f17(v2))
+        list_release(f18(v2))
+        v1 = add(v1, 1)
+    list_release(p1)
+    return 0
+
+fn f35  # Guess the separator from the first line: the most frequent of ; tab and comma outside quotes.
+    in  p1: text  # CSV text.
+    out text  # The separator.
+    let v1: int64 = 0  # Commas.
+    let v2: int64 = 0  # Semicolons.
+    let v3: int64 = 0  # Tabs.
+    let v4: int64 = 0  # Inside quotes.
+    let v5: int64 = 0  # Position.
+    let v6: int64 = f2(p1, 0)  # Byte.
+    while and(greater_equal(v6, 0), or(v4, not_equal(v6, 10))):
+        if equal(v6, 34):
+            v4 = not(v4)
+        if not(v4):
+            v1 = add(v1, equal(v6, 44))
+            v2 = add(v2, equal(v6, 59))
+            v3 = add(v3, equal(v6, 9))
+        v5 = add(v5, 1)
+        v6 = f2(p1, v5)
+    if and(greater(v2, v1), greater_equal(v2, v3)):
+        return ";"
+    if greater(v3, v1):
+        return "\t"
+    return ","
+
+fn f36  # Cut CSV into rows of cells; blank lines are skipped.
+    in  p1: text  # CSV text.
+    in  p2: int64  # Separator byte.
+    out type4  # A new list of new lists.
+    let v1: type4 = list_new(type4)  # Result.
+    let v2: type1 = list_new(type1)  # Current row.
+    let v3: type1 = list_new(type1)  # Pieces of the current cell.
+    let v4: int64 = f1(p1)  # Bytes.
+    let v5: int64 = 0  # Position.
+    if equal(f2(p1, 0), 239):
+        v5 = 3
+    let v6: int64 = v5  # Start of the piece.
+    let v7: int64 = 0  # Inside quotes.
+    let v8: int64 = 0  # Whether the row holds anything.
+    while less_equal(v5, v4):
+        let v9: int64 = f2(p1, v5)  # Byte.
+        let v10: int64 = equal(v9, -1)  # Whether a cell ends.
+        let v11: int64 = v10  # Whether a row ends.
+        let v12: int64 = 0  # Whether this byte is left out.
+        if v7:
+            if equal(v9, 34):
+                v12 = 1
+                if equal(f2(p1, add(v5, 1)), 34):
+                    list_push(v3, f3(p1, v6, subtract(add(v5, 1), v6)))
+                    v5 = add(v5, 1)
+                    v6 = add(v5, 1)
+                    v12 = 0
+                else:
+                    v7 = 0
+        else:
+            if equal(v9, 34):
+                v7 = 1
+                v8 = 1
+                v12 = 1
+            if equal(v9, p2):
+                v10 = 1
+                v8 = 1
+            if equal(v9, 10):
+                v10 = 1
+                v11 = 1
+            if and(equal(v9, 13), equal(f2(p1, add(v5, 1)), 10)):
+                v12 = 1
+        if or(v12, v10):
+            if greater(v5, v6):
+                list_push(v3, f3(p1, v6, subtract(v5, v6)))
+                v8 = 1
+            v6 = add(v5, 1)
+        if v10:
+            list_push(v2, list_join(v3, ""))
+            list_release(v3)
+            v3 = list_new(type1)
+        if v11:
+            if v8:
+                list_push(v1, v2)
+            else:
+                list_release(v2)
+            v2 = list_new(type1)
+            v8 = 0
+        v5 = add(v5, 1)
+    require not(v7) else bounds
+    list_release(v2)
+    list_release(v3)
+    return v1
+
+fn f37  # Get a cell of a row that may be short.
+    in  p1: type1  # Cells of a row.
+    in  p2: int64  # Column.
+    out text  # The cell, or empty.
+    if less(p2, list_length(p1)):
+        return list_get(p1, p2)
+    return ""
+
+fn f38  # Read CSV into typed columns: integer, number, date, datetime, timestamp or else text; empty cells are missing. An unclosed quote raises bounds.
+    in  p1: text  # CSV text, column names first.
+    in  p2: text  # One character, or empty to detect it.
+    in  p3: text  # . or , as decimal mark.
+    in  p4: text  # ymd, or dmy to also read DD/MM/YYYY.
+    out type8  # A new frame; release it.
+    let v1: text = p2  # Separator.
+    if equal(f1(v1), 0):
+        v1 = f35(p1)
+    let v2: type4 = f36(p1, f2(v1, 0))  # Cells.
+    let v3: type8 = list_new(type8)  # Result.
+    let v4: int64 = list_length(v2)  # Rows with the names.
+    let v5: int64 = 0  # Columns.
+    if greater(v4, 0):
+        v5 = list_length(list_get(v2, 0))
+    let v6: int64 = 0  # Column.
+    while less(v6, v5):
+        let v7: int64 = 0  # Kind seen so far.
+        let v8: int64 = 1  # Row.
+        while less(v8, v4):
+            let v9: text = f37(list_get(v2, v8), v6)  # Cell.
+            if and(greater(f1(v9), 0), not_equal(v7, 1)):
+                let v10: int64 = f12(v9, p3, p4)  # Kind of the cell.
+                if equal(v7, 0):
+                    v7 = v10
+                else:
+                    if not_equal(v7, v10):
+                        if equal(add(v7, v10), 5):
+                            v7 = 3
+                        else:
+                            v7 = 1
+            v8 = add(v8, 1)
+        if equal(v7, 0):
+            v7 = 1
+        let v11: type7 = f20(list_get(list_get(v2, 0), v6), v7)  # Column.
+        v8 = 1
+        while less(v8, v4):
+            f22(v11, f37(list_get(v2, v8), v6), p3, p4)
+            v8 = add(v8, 1)
+        list_push(v3, v11)
+        v6 = add(v6, 1)
+    let v12: int64 = 0  # Rows released.
+    while less(v12, v4):
+        list_release(list_get(v2, v12))
+        v12 = add(v12, 1)
+    list_release(v2)
+    return v3
+
+fn f39  # Quote a cell when CSV needs it.
+    in  p1: text  # A cell.
+    in  p2: int64  # Separator byte.
+    out text  # The field.
+    let v1: int64 = 0  # Whether to quote.
+    let v2: int64 = 0  # Position.
+    while less(v2, f1(p1)):
+        let v3: int64 = f2(p1, v2)  # Byte.
+        if or(equal(v3, p2), or(equal(v3, 34), or(equal(v3, 10), equal(v3, 13)))):
+            v1 = 1
+        v2 = add(v2, 1)
+    if not(v1):
+        return p1
+    return f4("\"", f4(f6(p1, 34, "\"\""), "\""))
+
+fn f40  # Remove tabs and line ends.
+    in  p1: text  # A cell.
+    out text  # The cell on one line.
+    let v1: text = f6(p1, 9, " ")  # No tabs.
+    let v2: text = f6(v1, 13, " ")  # No returns.
+    return f6(v2, 10, " ")
+
+fn f41  # Write names and cells as lines.
+    in  p1: type8  # A frame.
+    in  p2: text  # Text between cells.
+    in  p3: text  # Decimal mark.
+    in  p4: text  # Date order.
+    in  p5: int64  # 1 for CSV quoting, 0 for table text.
+    out text  # The text.
+    let v1: type1 = list_new(type1)  # Lines.
+    let v2: int64 = -1  # Row; -1 is the names.
+    if equal(f27(p1), 0):
+        v2 = 0
+    while less(v2, f28(p1)):
+        let v3: type1 = list_new(type1)  # Cells.
+        let v4: int64 = 0  # Column.
+        while less(v4, f27(p1)):
+            let v5: type7 = f26(p1, v4)  # Column.
+            let v6: text = ""  # Cell.
+            if less(v2, 0):
+                v6 = f13(v5)
+            else:
+                v6 = f24(v5, v2, p3, p4)
+            if p5:
+                v6 = f39(v6, f2(p2, 0))
+            else:
+                v6 = f40(v6)
+            list_push(v3, v6)
+            v4 = add(v4, 1)
+        let v7: text = list_join(v3, p2)  # Line.
+        if and(p5, equal(f1(v7), 0)):
+            v7 = "\"\""
+        list_push(v1, f4(v7, "\n"))
+        list_release(v3)
+        v2 = add(v2, 1)
+    let v8: text = list_join(v1, "")  # Result.
+    list_release(v1)
+    return v8
+
+fn f42  # Write a frame as CSV text.
+    in  p1: type8  # A frame.
+    in  p2: text  # One character.
+    in  p3: text  # . or ,.
+    in  p4: text  # ymd or dmy.
+    out text  # The CSV.
+    return f41(p1, p2, p3, p4, 1)
+
+fn f43  # Write a frame as the tab-separated text of the table library.
+    in  p1: type8  # A frame.
+    out text  # The table text.
+    return f41(p1, "\t", ".", "ymd", 0)
+
+fn f44  # List the column names.
+    in  p1: type8  # A frame.
+    out type1  # A new list; release it.
+    let v1: type1 = list_new(type1)  # Names.
+    let v2: int64 = 0  # Column.
+    while less(v2, f27(p1)):
+        list_push(v1, f13(f26(p1, v2)))
+        v2 = add(v2, 1)
+    return v1
+
+fn f45  # Tell the kind of a column: 1 text, 2 integer, 3 number, 4 date, 5 datetime, 6 timestamp.
+    in  p1: type8  # A frame.
+    in  p2: text  # Column.
+    out int64  # Kind.
+    return f14(f30(p1, p2))
+
+fn f46  # Read one cell as text.
+    in  p1: type8  # A frame.
+    in  p2: text  # Column.
+    in  p3: int64  # Row from 0.
+    out text  # The text; empty when missing.
+    return f24(f30(p1, p2), p3, ".", "ymd")
+
+fn f47  # Tell whether a cell has no value.
+    in  p1: type8  # A frame.
+    in  p2: text  # Column.
+    in  p3: int64  # Row from 0.
+    out int64  # 1 or 0.
+    return f19(f30(p1, p2), p3)
+
+fn f48  # Read an integer cell or the value of a date; a missing cell raises not_found, another kind of column bounds.
+    in  p1: type8  # A frame.
+    in  p2: text  # An integer, date, datetime or timestamp column.
+    in  p3: int64  # Row from 0.
+    out int64  # The value.
+    let v1: type7 = f30(p1, p2)  # Column.
+    let v2: int64 = f14(v1)  # Kind.
+    require and(not_equal(v2, 1), not_equal(v2, 3)) else bounds
+    require not(f19(v1, p3)) else not_found
+    return list_get(f16(v1), p3)
+
+fn f49  # Read a numeric cell; another kind of column raises bounds.
+    in  p1: type7  # An integer or number column.
+    in  p2: int64  # A row with a value.
+    out float64  # The value.
+    let v1: int64 = f14(p1)  # Kind.
+    if equal(v1, 3):
+        return list_get(f17(p1), p2)
+    require equal(v1, 2) else bounds
+    return int64_to_float64(list_get(f16(p1), p2))
+
+fn f50  # Read a numeric cell; a missing cell raises not_found, another kind of column bounds.
+    in  p1: type8  # A frame.
+    in  p2: text  # An integer or number column.
+    in  p3: int64  # Row from 0.
+    out float64  # The value.
+    let v1: type7 = f30(p1, p2)  # Column.
+    require not(f19(v1, p3)) else not_found
+    return f49(v1, p3)
+
+fn f51  # Copy a frame with one column more or replaced; a wrong length raises bounds.
+    in  p1: type8  # A frame.
+    in  p2: type7  # Column to add, or to put in place of the one with its name.
+    out type8  # A new frame.
+    if greater(f27(p1), 0):
+        require equal(list_length(f18(p2)), f28(p1)) else bounds
+    let v1: type2 = f33(0, f28(p1))  # Every row.
+    let v2: type8 = f32(p1, v1)  # Result.
+    list_release(v1)
+    let v3: int64 = f29(v2, f13(p2))  # Column replaced.
+    if less(v3, 0):
+        list_push(v2, p2)
+    else:
+        list_set(v2, v3, p2)
+    return v2
+
+fn f52  # Add or replace a text column.
+    in  p1: type8  # A frame.
+    in  p2: text  # Column name.
+    in  p3: type1  # One value per row; empty is missing.
+    out type8  # A new frame.
+    let v1: type7 = f20(p2, 1)  # Column.
+    let v2: int64 = 0  # Row.
+    while less(v2, list_length(p3)):
+        f22(v1, list_get(p3, v2), ".", "ymd")
+        v2 = add(v2, 1)
+    return f51(p1, v1)
+
+fn f53  # Add or replace a column of integers or dates.
+    in  p1: type8  # A frame.
+    in  p2: text  # Column name.
+    in  p3: int64  # 2 integer, 4 date, 5 datetime or 6 timestamp.
+    in  p4: type2  # One value per row.
+    out type8  # A new frame.
+    require or(equal(p3, 2), and(greater_equal(p3, 4), less_equal(p3, 6))) else bounds
+    let v1: type7 = f20(p2, p3)  # Column.
+    let v2: int64 = 0  # Row.
+    while less(v2, list_length(p4)):
+        list_push(f16(v1), list_get(p4, v2))
+        list_push(f18(v1), 0)
+        v2 = add(v2, 1)
+    return f51(p1, v1)
+
+fn f54  # Add or replace a number column.
+    in  p1: type8  # A frame.
+    in  p2: text  # Column name.
+    in  p3: type3  # One value per row.
+    out type8  # A new frame.
+    let v1: type7 = f20(p2, 3)  # Column.
+    let v2: int64 = 0  # Row.
+    while less(v2, list_length(p3)):
+        list_push(f17(v1), list_get(p3, v2))
+        list_push(f18(v1), 0)
+        v2 = add(v2, 1)
+    return f51(p1, v1)
+
+fn f55  # Copy a frame with some cells of a column made missing; an unknown row raises bounds.
+    in  p1: type8  # A frame.
+    in  p2: text  # Column.
+    in  p3: type2  # Rows whose cells lose their value.
+    out type8  # A new frame.
+    let v1: type2 = f33(0, f28(p1))  # Every row.
+    let v2: type8 = f32(p1, v1)  # Result.
+    list_release(v1)
+    let v3: type7 = f30(v2, p2)  # Column changed.
+    let v4: int64 = f14(v3)  # Kind.
+    let v5: int64 = 0  # Position in the rows.
+    while less(v5, list_length(p3)):
+        let v6: int64 = list_get(p3, v5)  # Row.
+        list_set(f18(v3), v6, 1)
+        if equal(v4, 1):
+            list_set(f15(v3), v6, "")
+        else:
+            if equal(v4, 3):
+                list_set(f17(v3), v6, 0.0)
+            else:
+                list_set(f16(v3), v6, 0)
+        v5 = add(v5, 1)
+    return v2
+
+fn f56  # Tell the kind to compute with: a text column with no value counts as integers.
+    in  p1: type7  # A column.
+    out int64  # The kind.
+    let v1: int64 = f14(p1)  # Kind.
+    if not_equal(v1, 1):
+        return v1
+    let v2: int64 = 0  # Row.
+    while less(v2, list_length(f18(p1))):
+        if not(f19(p1, v2)):
+            return 1
+        v2 = add(v2, 1)
+    return 2
+
+fn f57  # Read a cell into a column; one that does not fit its kind raises bounds.
+    in  p1: type7  # A column.
+    in  p2: text  # A cell with a decimal point and ISO dates; empty is missing.
+    out int64  # 0.
+    let v1: int64 = f14(p1)  # Kind wanted.
+    if greater(v1, 1):
+        if greater(f1(p2), 0):
+            let v2: int64 = f12(p2, ".", "ymd")  # Kind of the cell.
+            if equal(v1, 3):
+                if equal(v2, 2):
+                    v2 = 3
+            require equal(v2, v1) else bounds
+    return f22(p1, p2, ".", "ymd")
+
+fn f58  # Compute a column from another and a column or number; missing cells and division by zero give missing cells.
+    in  p1: type8  # A frame.
+    in  p2: text  # Column added or replaced.
+    in  p3: text  # Left column.
+    in  p4: text  # + - * or /.
+    in  p5: text  # Right column, or else a number.
+    out type8  # A new frame.
+    let v1: int64 = 0  # 1 add, 2 subtract, 3 multiply, 4 divide.
+    if f5(p4, "+"):
+        v1 = 1
+    if f5(p4, "-"):
+        v1 = 2
+    if f5(p4, "*"):
+        v1 = 3
+    if f5(p4, "/"):
+        v1 = 4
+    require greater(v1, 0) else not_found
+    let v2: type7 = f30(p1, p3)  # Left values.
+    let v3: type8 = list_new(type8)  # Columns made here, to release.
+    let v4: type7 = f20("", 2)  # Right values.
+    list_push(v3, v4)
+    if greater_equal(f29(p1, p5), 0):
+        v4 = f30(p1, p5)
+    else:
+        let v5: int64 = f12(p5, ".", "ymd")  # Kind of the number.
+        require or(equal(v5, 2), equal(v5, 3)) else not_found
+        v4 = f20("", v5)
+        list_push(v3, v4)
+        let v6: int64 = 0  # Row.
+        while less(v6, f28(p1)):
+            f22(v4, p5, ".", "ymd")
+            v6 = add(v6, 1)
+    let v7: int64 = f56(v2)  # Left kind.
+    let v8: int64 = f56(v4)  # Right kind.
+    let v9: int64 = 0  # Kind of the result.
+    if or(equal(v7, 2), equal(v7, 3)):
+        if or(equal(v8, 2), equal(v8, 3)):
+            v9 = 2
+            if or(equal(v7, 3), or(equal(v8, 3), equal(v1, 4))):
+                v9 = 3
+    if greater_equal(v7, 4):
+        if equal(v8, v7):
+            if equal(v1, 2):
+                v9 = 2
+        if equal(v8, 2):
+            if less_equal(v1, 2):
+                v9 = v7
+    require greater(v9, 0) else bounds
+    let v10: type7 = f20(p2, v9)  # Result.
+    let v11: int64 = 0  # Row.
+    while less(v11, f28(p1)):
+        let v12: int64 = not(f19(v2, v11))  # Whether both cells have a value.
+        if f19(v4, v11):
+            v12 = 0
+        if v12:
+            if equal(v9, 3):
+                let v13: float64 = f49(v2, v11)  # Left.
+                let v14: float64 = f49(v4, v11)  # Right.
+                if equal(v1, 1):
+                    v13 = add_float64(v13, v14)
+                if equal(v1, 2):
+                    v13 = subtract_float64(v13, v14)
+                if equal(v1, 3):
+                    v13 = multiply_float64(v13, v14)
+                if equal(v1, 4):
+                    if equal_float64(v14, 0.0):
+                        v12 = 0
+                    else:
+                        v13 = divide_float64(v13, v14)
+                if v12:
+                    list_push(f17(v10), v13)
+            else:
+                let v15: int64 = list_get(f16(v2), v11)  # Left.
+                let v16: int64 = list_get(f16(v4), v11)  # Right.
+                if equal(v1, 1):
+                    v15 = add(v15, v16)
+                if equal(v1, 2):
+                    v15 = subtract(v15, v16)
+                if equal(v1, 3):
+                    v15 = multiply(v15, v16)
+                list_push(f16(v10), v15)
+        if v12:
+            list_push(f18(v10), 0)
+        else:
+            f21(v10)
+        v11 = add(v11, 1)
+    f34(v3)
+    return f51(p1, v10)
+
+fn f59  # Change the kind of a column; a cell that does not fit raises bounds.
+    in  p1: type8  # A frame.
+    in  p2: text  # Column.
+    in  p3: int64  # Kind wanted, 1 to 6.
+    out type8  # A new frame.
+    require and(greater_equal(p3, 1), less_equal(p3, 6)) else bounds
+    let v1: type7 = f30(p1, p2)  # Column read.
+    let v2: type7 = f20(p2, p3)  # Result.
+    let v3: int64 = 0  # Whether numbers become integers.
+    if equal(p3, 2):
+        v3 = equal(f14(v1), 3)
+    let v4: int64 = 0  # Row.
+    while less(v4, f28(p1)):
+        let v5: text = f24(v1, v4, ".", "ymd")  # Text of the cell.
+        if v3:
+            let v6: int64 = f1(v5)  # Bytes.
+            if greater(v6, 2):
+                if equal(f2(v5, subtract(v6, 2)), 46):
+                    if equal(f2(v5, subtract(v6, 1)), 48):
+                        v5 = f3(v5, 0, subtract(v6, 2))
+        f57(v2, v5)
+        v4 = add(v4, 1)
+    return f51(p1, v2)
+
+fn f60  # Give the missing cells of a column a value; one that does not fit its kind raises bounds.
+    in  p1: type8  # A frame.
+    in  p2: text  # Column.
+    in  p3: text  # Value with a decimal point and ISO dates.
+    out type8  # A new frame.
+    require greater(f1(p3), 0) else bounds
+    let v1: type7 = f30(p1, p2)  # Column read.
+    let v2: type7 = f20(p2, f14(v1))  # Result.
+    let v3: int64 = 0  # Row.
+    while less(v3, f28(p1)):
+        if f19(v1, v3):
+            f57(v2, p3)
+        else:
+            f23(v2, v1, v3)
+        v3 = add(v3, 1)
+    return f51(p1, v2)
+
+fn f61  # Keep some columns.
+    in  p1: type8  # A frame.
+    in  p2: type1  # Columns, in the order wanted.
+    out type8  # A new frame.
+    let v1: type2 = f33(0, f28(p1))  # Every row.
+    let v2: type8 = list_new(type8)  # Result.
+    let v3: int64 = 0  # Name.
+    while less(v3, list_length(p2)):
+        let v4: text = list_get(p2, v3)  # Name.
+        list_push(v2, f31(f30(p1, v4), v1, v4))
+        v3 = add(v3, 1)
+    list_release(v1)
+    return v2
+
+fn f62  # Rename a column; a name already used raises already_exists.
+    in  p1: type8  # A frame.
+    in  p2: text  # Current name.
+    in  p3: text  # New name.
+    out type8  # A new frame.
+    let v1: int64 = f29(p1, p2)  # Column.
+    require greater_equal(v1, 0) else not_found
+    require less(f29(p1, p3), 0) else already_exists
+    let v2: type2 = f33(0, f28(p1))  # Every row.
+    let v3: type8 = f32(p1, v2)  # Result.
+    list_set(v3, v1, f31(f26(p1, v1), v2, p3))
+    list_release(v2)
+    return v3
+
+fn f63  # Apply a comparison; an unknown operator raises not_found.
+    in  p1: int64  # -1, 0 or 1.
+    in  p2: text  # == != < <= > or >=.
+    out int64  # 1 or 0.
+    if f5(p2, "=="):
+        return equal(p1, 0)
+    if f5(p2, "!="):
+        return not_equal(p1, 0)
+    if f5(p2, "<"):
+        return less(p1, 0)
+    if f5(p2, "<="):
+        return less_equal(p1, 0)
+    if f5(p2, ">"):
+        return greater(p1, 0)
+    require f5(p2, ">=") else not_found
+    return greater_equal(p1, 0)
+
+fn f64  # Tell whether a text holds another.
+    in  p1: text  # A text.
+    in  p2: text  # Text looked for.
+    out int64  # 1 or 0.
+    let v1: int64 = 0  # Position.
+    while less_equal(add(v1, f1(p2)), f1(p1)):
+        let v2: int64 = 0  # Bytes matched.
+        while less(v2, f1(p2)):
+            if equal(f2(p1, add(v1, v2)), f2(p2, v2)):
+                v2 = add(v2, 1)
+            else:
+                v2 = add(f1(p2), 1)
+        if equal(v2, f1(p2)):
+            return 1
+        v1 = add(v1, 1)
+    return 0
+
+fn f65  # Keep the rows that satisfy a condition; a missing cell satisfies only missing.
+    in  p1: type8  # A frame.
+    in  p2: text  # Column.
+    in  p3: text  # == != < <= > >=, contains (text columns), missing or present.
+    in  p4: text  # Value written as in the column, with a decimal point and ISO dates.
+    out type8  # A new frame.
+    let v1: type7 = f30(p1, p2)  # Column.
+    let v2: int64 = f14(v1)  # Kind.
+    let v3: int64 = 0  # 0 compare, 1 missing, 2 present, 3 contains.
+    if f5(p3, "missing"):
+        v3 = 1
+    if f5(p3, "present"):
+        v3 = 2
+    if f5(p3, "contains"):
+        v3 = 3
+        require equal(v2, 1) else bounds
+    let v4: type7 = f20("", v2)  # The value, typed as the column.
+    if equal(v3, 0):
+        if equal(v2, 2):
+            if not(f7(p4, equal(f2(p4, 0), 45))):
+                v4 = f20("", 3)
+        f22(v4, p4, ".", "ymd")
+    let v5: type2 = list_new(type2)  # Rows kept.
+    let v6: int64 = 0  # Row.
+    while less(v6, f28(p1)):
+        let v7: int64 = f19(v1, v6)  # Missing.
+        let v8: int64 = 0  # Whether kept.
+        if equal(v3, 1):
+            v8 = v7
+        if equal(v3, 2):
+            v8 = not(v7)
+        if and(equal(v3, 3), not(v7)):
+            v8 = f64(f24(v1, v6, ".", "ymd"), p4)
+        if and(equal(v3, 0), not(v7)):
+            let v9: int64 = 0  # Order.
+            if equal(f14(v4), v2):
+                v9 = f25(v1, v6, v4, 0)
+            else:
+                let v10: float64 = f49(v1, v6)  # Cell.
+                let v11: float64 = f49(v4, 0)  # Value.
+                v9 = subtract(greater_float64(v10, v11), less_float64(v10, v11))
+            v8 = f63(v9, p3)
+        if v8:
+            list_push(v5, v6)
+        v6 = add(v6, 1)
+    let v12: type8 = f32(p1, v5)  # Result.
+    list_release(v5)
+    return v12
+
+fn f66  # Sort the rows; equal rows keep their order and missing values come last.
+    in  p1: type8  # A frame.
+    in  p2: type1  # Columns sorted on; a leading - sorts descending.
+    out type8  # A new frame.
+    let v1: type8 = list_new(type8)  # Columns sorted on.
+    let v2: type2 = list_new(type2)  # 1 where descending.
+    let v3: int64 = 0  # Name.
+    while less(v3, list_length(p2)):
+        let v4: text = list_get(p2, v3)  # Name.
+        let v5: int64 = equal(f2(v4, 0), 45)  # Descending.
+        if v5:
+            v4 = f3(v4, 1, subtract(f1(v4), 1))
+        list_push(v1, f30(p1, v4))
+        list_push(v2, v5)
+        v3 = add(v3, 1)
+    let v6: type9 = &f67:type9  # Comparison.
+    let v7: type2 = f33(0, f28(p1))  # Rows.
+    list_sort(v7, v6)
+    let v8: type8 = f32(p1, v7)  # Result.
+    list_release(v6)
+    list_release(v7)
+    list_release(v2)
+    list_release(v1)
+    return v8
+
+fn f67  # Tell whether a row comes first.
+    in  p3: int64  # A row.
+    in  p4: int64  # Another row.
+    out int64  # 1 or 0.
+    let v9: int64 = 0  # Key.
+    while less(v9, type8.length(v1)):
+        let v10: type7 = f26(v1, v9)  # Column.
+        let v11: int64 = f25(v10, p3, v10, p4)  # Order.
+        if not_equal(v11, 0):
+            if and(type2.get(v2, v9), not(or(f19(v10, p3), f19(v10, p4)))):
+                return greater(v11, 0)
+            return less(v11, 0)
+        v9 = add(v9, 1)
+    return 0
+
+fn f68  # Keep a run of rows; a negative value raises bounds.
+    in  p1: type8  # A frame.
+    in  p2: int64  # First row.
+    in  p3: int64  # Rows at most.
+    out type8  # A new frame.
+    require and(greater_equal(p2, 0), greater_equal(p3, 0)) else bounds
+    let v1: int64 = f28(p1)  # After the last row.
+    if less(p3, subtract(v1, p2)):
+        v1 = add(p2, p3)
+    let v2: type2 = f33(p2, v1)  # Rows.
+    let v3: type8 = f32(p1, v2)  # Result.
+    list_release(v2)
+    return v3
+
+fn f69  # Make a text that is equal for rows with equal keys.
+    in  p1: type8  # Key columns.
+    in  p2: int64  # Row.
+    out text  # The key.
+    let v1: type1 = list_new(type1)  # Parts.
+    let v2: int64 = 0  # Column.
+    while less(v2, list_length(p1)):
+        let v3: text = f24(f26(p1, v2), p2, ".", "ymd")  # Cell.
+        list_push(v1, s84_6(f1(v3)))
+        list_push(v1, v3)
+        v2 = add(v2, 1)
+    let v4: text = list_join(v1, ":")  # Key.
+    list_release(v1)
+    return v4
+
+fn f70  # List columns by name, without copying them.
+    in  p1: type8  # A frame.
+    in  p2: type1  # Names.
+    out type8  # A new list; release only the list.
+    let v1: type8 = list_new(type8)  # Columns.
+    let v2: int64 = 0  # Name.
+    while less(v2, list_length(p2)):
+        list_push(v1, f30(p1, list_get(p2, v2)))
+        v2 = add(v2, 1)
+    return v1
+
+fn f71  # Compute one aggregate per group, ignoring missing cells.
+    in  p1: type8  # The frame grouped.
+    in  p2: text  # count, or sum: mean: min: max: first: count: followed by a column.
+    in  p3: type2  # Group of each row.
+    in  p4: int64  # Number of groups.
+    out type7  # A new column.
+    let v1: int64 = 0  # Position of the colon.
+    while and(less(v1, f1(p2)), not_equal(f2(p2, v1), 58)):
+        v1 = add(v1, 1)
+    let v2: text = f3(p2, 0, v1)  # Aggregate.
+    let v3: text = ""  # Column name.
+    let v4: text = v2  # Result name.
+    let v5: int64 = 0  # 1 count rows, 2 count, 3 sum, 4 mean, 5 min, 6 max, 7 first.
+    if less(v1, f1(p2)):
+        v3 = f3(p2, add(v1, 1), subtract(f1(p2), add(v1, 1)))
+        v4 = f4(v2, f4("_", v3))
+        if f5(v2, "count"):
+            v5 = 2
+        if f5(v2, "sum"):
+            v5 = 3
+        if f5(v2, "mean"):
+            v5 = 4
+        if f5(v2, "min"):
+            v5 = 5
+        if f5(v2, "max"):
+            v5 = 6
+        if f5(v2, "first"):
+            v5 = 7
+    else:
+        if f5(v2, "count"):
+            v5 = 1
+    require greater(v5, 0) else not_found
+    let v6: type2 = list_new(type2)  # Cells counted per group.
+    let v7: type2 = list_new(type2)  # Integer sums.
+    let v8: type3 = list_new(type3)  # Number sums.
+    let v9: type2 = list_new(type2)  # Row chosen per group.
+    let v10: int64 = 0  # Group or row.
+    while less(v10, p4):
+        list_push(v6, 0)
+        list_push(v7, 0)
+        list_push(v8, 0.0)
+        list_push(v9, -1)
+        v10 = add(v10, 1)
+    let v11: type7 = f20("", 2)  # Column aggregated.
+    let v12: int64 = greater(v5, 1)  # Whether a column is read.
+    if v12:
+        v11 = f30(p1, v3)
+    let v13: int64 = f14(v11)  # Its kind.
+    v10 = 0
+    while less(v10, list_length(p3)):
+        let v14: int64 = list_get(p3, v10)  # Group.
+        let v15: int64 = 1  # Whether the row counts.
+        if v12:
+            v15 = not(f19(v11, v10))
+        if v15:
+            if or(equal(v5, 3), equal(v5, 4)):
+                require or(equal(v13, 2), equal(v13, 3)) else bounds
+            list_set(v6, v14, add(list_get(v6, v14), 1))
+            if and(equal(v5, 3), equal(v13, 2)):
+                list_set(v7, v14, add(list_get(v7, v14), list_get(f16(v11), v10)))
+            if or(equal(v5, 4), and(equal(v5, 3), equal(v13, 3))):
+                list_set(v8, v14, add_float64(list_get(v8, v14), f49(v11, v10)))
+            if greater_equal(v5, 5):
+                let v16: int64 = list_get(v9, v14)  # Row held.
+                let v17: int64 = less(v16, 0)  # Whether this row replaces it.
+                if and(greater_equal(v16, 0), less(v5, 7)):
+                    let v18: int64 = f25(v11, v10, v11, v16)  # Order.
+                    if equal(v5, 5):
+                        v17 = less(v18, 0)
+                    else:
+                        v17 = greater(v18, 0)
+                if v17:
+                    list_set(v9, v14, v10)
+        v10 = add(v10, 1)
+    let v19: int64 = 2  # Kind of the result.
+    if or(equal(v5, 4), and(equal(v5, 3), equal(v13, 3))):
+        v19 = 3
+    let v20: type7 = f20(v4, v19)  # Result.
+    if greater_equal(v5, 5):
+        v20 = f31(v11, v9, v4)
+    else:
+        v10 = 0
+        while less(v10, p4):
+            let v21: int64 = list_get(v6, v10)  # Cells.
+            if less_equal(v5, 2):
+                list_push(f16(v20), v21)
+            if and(equal(v5, 3), equal(v19, 2)):
+                list_push(f16(v20), list_get(v7, v10))
+            let v22: int64 = 0  # Whether the mean has no value.
+            if equal(v19, 3):
+                let v23: float64 = list_get(v8, v10)  # Sum.
+                if equal(v5, 4):
+                    if equal(v21, 0):
+                        v22 = 1
+                    else:
+                        v23 = divide_float64(v23, int64_to_float64(v21))
+                list_push(f17(v20), v23)
+            list_push(f18(v20), v22)
+            v10 = add(v10, 1)
+    list_release(v6)
+    list_release(v7)
+    list_release(v8)
+    list_release(v9)
+    return v20
+
+fn f72  # Aggregate the rows of each group, in order of first appearance.
+    in  p1: type8  # A frame.
+    in  p2: type1  # Grouping columns; none gives one group for all rows.
+    in  p3: type1  # count, or sum: mean: min: max: first: count: followed by a column.
+    out type8  # A new frame: the keys, then one column per aggregate.
+    let v1: type8 = f70(p1, p2)  # Key columns.
+    let v2: type5 = map_new(type5)  # Group by key.
+    let v3: type2 = list_new(type2)  # Group of each row.
+    let v4: type2 = list_new(type2)  # First row of each group.
+    let v5: int64 = 0  # Row.
+    while less(v5, f28(p1)):
+        let v6: text = f69(v1, v5)  # Key.
+        if not(map_contains(v2, v6)):
+            map_set(v2, v6, list_length(v4))
+            list_push(v4, v5)
+        list_push(v3, map_get(v2, v6))
+        v5 = add(v5, 1)
+    let v7: type8 = f32(v1, v4)  # Result.
+    v5 = 0
+    while less(v5, list_length(p3)):
+        list_push(v7, f71(p1, list_get(p3, v5), v3, list_length(v4)))
+        v5 = add(v5, 1)
+    list_release(v1)
+    map_release(v2)
+    list_release(v3)
+    list_release(v4)
+    return v7
+
+fn f73  # Tell whether a row misses one of these cells.
+    in  p1: type8  # Columns.
+    in  p2: int64  # Row.
+    out int64  # 1 or 0.
+    let v1: int64 = 0  # Column.
+    while less(v1, list_length(p1)):
+        if f19(f26(p1, v1), p2):
+            return 1
+        v1 = add(v1, 1)
+    return 0
+
+fn f74  # Pair the rows with equal keys; a missing key matches nothing. Other right columns with a left name get _2.
+    in  p1: type8  # Left frame.
+    in  p2: type8  # Right frame.
+    in  p3: type1  # Columns that both have, of the same kinds.
+    in  p4: text  # inner, left to keep every left row, or outer to keep every row of both.
+    out type8  # A new frame.
+    let v1: int64 = f5(p4, "outer")  # Keep unmatched right rows.
+    let v2: int64 = or(v1, f5(p4, "left"))  # Keep unmatched left rows.
+    require or(v2, f5(p4, "inner")) else not_found
+    let v3: type8 = f70(p1, p3)  # Left keys.
+    let v4: type8 = f70(p2, p3)  # Right keys.
+    let v5: int64 = 0  # Position.
+    while less(v5, list_length(v3)):
+        require equal(f14(f26(v3, v5)), f14(f26(v4, v5))) else bounds
+        v5 = add(v5, 1)
+    let v6: type6 = map_new(type6)  # Right rows by key.
+    v5 = 0
+    while less(v5, f28(p2)):
+        if not(f73(v4, v5)):
+            let v7: text = f69(v4, v5)  # Key.
+            if not(map_contains(v6, v7)):
+                map_set(v6, v7, list_new(type2))
+            list_push(map_get(v6, v7), v5)
+        v5 = add(v5, 1)
+    let v8: type2 = list_new(type2)  # Left row of each result row.
+    let v9: type2 = list_new(type2)  # Right row, or -1.
+    let v10: type2 = list_new(type2)  # 1 for each right row that was paired.
+    v5 = 0
+    while less(v5, f28(p2)):
+        list_push(v10, 0)
+        v5 = add(v5, 1)
+    v5 = 0
+    while less(v5, f28(p1)):
+        let v11: int64 = 0  # Whether a pair was found.
+        if not(f73(v3, v5)):
+            let v12: text = f69(v3, v5)  # Key.
+            if map_contains(v6, v12):
+                let v13: type2 = map_get(v6, v12)  # Right rows.
+                let v14: int64 = 0  # Position.
+                while less(v14, list_length(v13)):
+                    list_push(v8, v5)
+                    list_push(v9, list_get(v13, v14))
+                    list_set(v10, list_get(v13, v14), 1)
+                    v14 = add(v14, 1)
+                v11 = 1
+        if and(v2, not(v11)):
+            list_push(v8, v5)
+            list_push(v9, -1)
+        v5 = add(v5, 1)
+    v5 = 0
+    while and(v1, less(v5, f28(p2))):
+        if equal(list_get(v10, v5), 0):
+            list_push(v8, -1)
+            list_push(v9, v5)
+        v5 = add(v5, 1)
+    let v15: type8 = f32(p1, v8)  # Result.
+    let v16: int64 = 0  # Key column.
+    while and(v1, less(v16, list_length(v3))):
+        let v17: text = f13(f26(v3, v16))  # Its name.
+        let v18: type7 = f20(v17, f14(f26(v3, v16)))  # Key from either side.
+        let v19: int64 = 0  # Result row.
+        while less(v19, list_length(v8)):
+            let v20: int64 = list_get(v8, v19)  # Left row.
+            if greater_equal(v20, 0):
+                f23(v18, f26(v3, v16), v20)
+            else:
+                f23(v18, f26(v4, v16), list_get(v9, v19))
+            v19 = add(v19, 1)
+        list_set(v15, f29(v15, v17), v18)
+        v16 = add(v16, 1)
+    list_release(v10)
+    v5 = 0
+    while less(v5, f27(p2)):
+        let v21: type7 = f26(p2, v5)  # Right column.
+        let v22: text = f13(v21)  # Its name.
+        if less(f29(v4, v22), 0):
+            while greater_equal(f29(v15, v22), 0):
+                v22 = f4(v22, "_2")
+            list_push(v15, f31(v21, v9, v22))
+        v5 = add(v5, 1)
+    v5 = 0
+    while less(v5, map_length(v6)):
+        list_release(map_get(v6, map_key_at(v6, v5)))
+        v5 = add(v5, 1)
+    map_release(v6)
+    list_release(v8)
+    list_release(v9)
+    list_release(v3)
+    list_release(v4)
+    return v15
+
+fn f75  # Append the rows of another frame; a column it lacks raises not_found, another kind bounds.
+    in  p1: type8  # A frame.
+    in  p2: type8  # Rows added; columns are matched by name.
+    out type8  # A new frame.
+    let v1: type2 = f33(0, f28(p1))  # Rows.
+    let v2: type8 = f32(p1, v1)  # Result.
+    let v3: int64 = 0  # Column.
+    while less(v3, f27(v2)):
+        let v4: type7 = f26(v2, v3)  # Column.
+        let v5: type7 = f30(p2, f13(v4))  # Its match.
+        require equal(f14(v4), f14(v5)) else bounds
+        let v6: int64 = 0  # Row.
+        while less(v6, f28(p2)):
+            f23(v4, v5, v6)
+            v6 = add(v6, 1)
+        v3 = add(v3, 1)
+    list_release(v1)
+    return v2
+
+fn f76  # Move every column of one frame to the end of another without copying cells; another length raises bounds and a name already used already_exists.
+    in  p1: type8  # A frame that receives the columns.
+    in  p2: type8  # A frame that gives its columns and is released.
+    out int64  # 0.
+    let v1: int64 = 0  # Column.
+    while less(v1, f27(p2)):
+        let v2: type7 = f26(p2, v1)  # Column.
+        require less(f29(p1, f13(v2)), 0) else already_exists
+        if greater(f27(p1), 0):
+            require equal(list_length(f18(v2)), f28(p1)) else bounds
+        v1 = add(v1, 1)
+    v1 = 0
+    while less(v1, f27(p2)):
+        list_push(p1, f26(p2, v1))
+        v1 = add(v1, 1)
+    list_release(p2)
+    return 0
+
+fn f77  # Keep the first row of each group of equal rows.
+    in  p1: type8  # A frame.
+    in  p2: type1  # Columns that make rows equal; none means all columns.
+    out type8  # A new frame.
+    let v1: type1 = f44(p1)  # Every name.
+    let v2: type1 = p2  # Names compared.
+    if equal(list_length(p2), 0):
+        v2 = v1
+    let v3: type8 = f70(p1, v2)  # Columns compared.
+    let v4: type5 = map_new(type5)  # Keys met.
+    let v5: type2 = list_new(type2)  # Rows kept.
+    let v6: int64 = 0  # Row.
+    while less(v6, f28(p1)):
+        let v7: text = f69(v3, v6)  # Key.
+        if not(map_contains(v4, v7)):
+            map_set(v4, v7, v6)
+            list_push(v5, v6)
+        v6 = add(v6, 1)
+    let v8: type8 = f32(p1, v5)  # Result.
+    map_release(v4)
+    list_release(v5)
+    list_release(v3)
+    list_release(v1)
+    return v8
+
+fn f78  # Take a part of each date as an integer.
+    in  p1: type8  # A frame.
+    in  p2: text  # Date, datetime or timestamp column.
+    in  p3: text  # Column added or replaced.
+    in  p4: text  # year, month, day, weekday (Monday is 1), hour, minute or second.
+    out type8  # A new frame.
+    let v1: type7 = f30(p1, p2)  # Column read.
+    let v2: int64 = f14(v1)  # Its kind.
+    require greater_equal(v2, 4) else bounds
+    let v3: int64 = -1  # Position of the part in ISO text.
+    let v4: int64 = 2  # Its length.
+    let v5: int64 = f5(p4, "weekday")  # Day of the week asked.
+    if f5(p4, "year"):
+        v3 = 0
+        v4 = 4
+    if f5(p4, "month"):
+        v3 = 5
+    if f5(p4, "day"):
+        v3 = 8
+    if f5(p4, "hour"):
+        v3 = 11
+    if f5(p4, "minute"):
+        v3 = 14
+    if f5(p4, "second"):
+        v3 = 17
+    require or(v5, greater_equal(v3, 0)) else not_found
+    require or(less(v3, 11), greater(v2, 4)) else bounds
+    let v6: type7 = f20(p3, 2)  # Result.
+    let v7: int64 = 0  # Row.
+    while less(v7, f28(p1)):
+        if f19(v1, v7):
+            f21(v6)
+        else:
+            let v8: text = f24(v1, v7, ".", "ymd")  # ISO text.
+            let v9: int64 = 0  # The part.
+            if v5:
+                let v10: int64 = i7208_7(f3(v8, 0, 10))  # Days since 1970-01-01.
+                v9 = add(remainder(add(remainder(v10, 7), 10), 7), 1)
+            else:
+                v9 = s84_7(f3(v8, v3, v4))
+            list_push(f16(v6), v9)
+            list_push(f18(v6), 0)
+        v7 = add(v7, 1)
+    return f51(p1, v6)
+
+fn f79  # Power of ten; other digits raise bounds.
+    in  p1: int64  # 0 to 12.
+    out float64  # 10 to the digits.
+    require and(greater_equal(p1, 0), less_equal(p1, 12)) else bounds
+    let v1: float64 = 1.0  # Power.
+    let v2: int64 = 0  # Step.
+    while less(v2, p1):
+        v1 = multiply_float64(v1, 10.0)
+        v2 = add(v2, 1)
+    return v1
+
+fn f80  # Nearest integer, halves away from zero.
+    in  p1: float64  # Magnitude below 9e15.
+    out int64  # The integer.
+    let v1: int64 = float64_to(p1)  # Truncated.
+    let v2: float64 = subtract_float64(p1, int64_to_float64(v1))  # Fraction.
+    if greater_equal_float64(v2, 0.5):
+        v1 = add(v1, 1)
+    if less_equal_float64(v2, -0.5):
+        v1 = subtract(v1, 1)
+    return v1
+
+fn f81  # Round a column, halves away from zero.
+    in  p1: type8  # A frame.
+    in  p2: text  # Integer or number column.
+    in  p3: int64  # Decimals kept, 0 to 12.
+    out type8  # A new frame.
+    let v1: type7 = f30(p1, p2)  # Column read.
+    let v2: int64 = f14(v1)  # Its kind.
+    require or(equal(v2, 2), equal(v2, 3)) else bounds
+    let v3: float64 = f79(p3)  # Power of ten.
+    let v4: type7 = f20(p2, v2)  # Result.
+    let v5: int64 = 0  # Row.
+    while less(v5, f28(p1)):
+        if or(equal(v2, 2), f19(v1, v5)):
+            f23(v4, v1, v5)
+        else:
+            let v6: float64 = f49(v1, v5)  # Value.
+            let v7: float64 = multiply_float64(v6, v3)  # Scaled.
+            if less_float64(absolute_float64(v7), 4500000000000000.0):
+                v6 = divide_float64(int64_to_float64(f80(v7)), v3)
+            list_push(f17(v4), v6)
+            list_push(f18(v4), 0)
+        v5 = add(v5, 1)
+    return f51(p1, v4)
+
+fn f82  # Write a scaled integer with a decimal point.
+    in  p1: int64  # The value times 10 to the digits, rounded.
+    in  p2: int64  # Decimals.
+    out text  # Such as -12.50.
+    let v1: int64 = less(p1, 0)  # Negative.
+    let v2: int64 = p1  # Magnitude.
+    if v1:
+        v2 = subtract(0, v2)
+    let v3: text = s84_6(v2)  # Digits.
+    while less_equal(f1(v3), p2):
+        v3 = f4("0", v3)
+    if greater(p2, 0):
+        let v4: int64 = subtract(f1(v3), p2)  # Where the point goes.
+        v3 = f4(f3(v3, 0, v4), f4(".", f3(v3, v4, p2)))
+    if v1:
+        v3 = f4("-", v3)
+    return v3
+
+fn f83  # Turn a numeric column into text with a fixed number of decimals.
+    in  p1: type8  # A frame.
+    in  p2: text  # Integer or number column.
+    in  p3: int64  # Decimals shown, 0 to 12.
+    out type8  # A new frame.
+    let v1: type7 = f30(p1, p2)  # Column read.
+    let v2: int64 = f14(v1)  # Its kind.
+    require or(equal(v2, 2), equal(v2, 3)) else bounds
+    let v3: float64 = f79(p3)  # Power of ten.
+    let v4: type7 = f20(p2, 1)  # Result.
+    let v5: int64 = 0  # Row.
+    while less(v5, f28(p1)):
+        let v6: text = ""  # Cell.
+        if not(f19(v1, v5)):
+            if equal(v2, 2):
+                v6 = f24(v1, v5, ".", "ymd")
+                if greater(p3, 0):
+                    let v7: text = f82(0, p3)  # 0.000
+                    v6 = f4(v6, f3(v7, 1, add(p3, 1)))
+            else:
+                let v8: float64 = f49(v1, v5)  # Value.
+                let v9: float64 = multiply_float64(v8, v3)  # Scaled.
+                if less_float64(absolute_float64(v9), 9000000000000000.0):
+                    v6 = f82(f80(v9), p3)
+                else:
+                    v6 = s84_13(v8)
+        f22(v4, v6, ".", "ymd")
+        v5 = add(v5, 1)
+    return f51(p1, v4)
+
+fn f84  # Add one number, or a missing cell.
+    in  p1: type7  # Number column.
+    in  p2: int64  # 0 for a missing cell.
+    in  p3: float64  # Value.
+    out int64  # 0.
+    if p2:
+        list_push(f17(p1), p3)
+        list_push(f18(p1), 0)
+    else:
+        f21(p1)
+    return 0
+
+fn f85  # Summarize each integer and number column: count, missing, mean, sample standard deviation, minimum, median and maximum.
+    in  p1: type8  # A frame.
+    out type8  # A new frame with one row per numeric column.
+    let v1: type7 = f20("column", 1)  # Name of each.
+    let v2: type7 = f20("count", 2)  # Values.
+    let v3: type7 = f20("missing", 2)  # Missing cells.
+    let v4: type7 = f20("mean", 3)  # Average.
+    let v5: type7 = f20("std", 3)  # Spread.
+    let v6: type7 = f20("min", 3)  # Smallest.
+    let v7: type7 = f20("median", 3)  # Middle.
+    let v8: type7 = f20("max", 3)  # Largest.
+    let v9: type10 = &f86:type10  # Ordering.
+    let v10: int64 = 0  # Column.
+    while less(v10, f27(p1)):
+        let v11: type7 = f26(p1, v10)  # Column.
+        let v12: int64 = f14(v11)  # Its kind.
+        if or(equal(v12, 2), equal(v12, 3)):
+            let v13: type3 = list_new(type3)  # Present values.
+            let v14: float64 = 0.0  # Sum.
+            let v15: int64 = 0  # Row.
+            while less(v15, f28(p1)):
+                if not(f19(v11, v15)):
+                    let v16: float64 = f49(v11, v15)  # Value.
+                    list_push(v13, v16)
+                    v14 = add_float64(v14, v16)
+                v15 = add(v15, 1)
+            list_sort(v13, v9)
+            let v17: int64 = list_length(v13)  # How many.
+            let v18: int64 = greater(v17, 0)  # Some value.
+            let v19: float64 = 0.0  # Mean.
+            let v20: float64 = 0.0  # Minimum.
+            let v21: float64 = 0.0  # Median.
+            let v22: float64 = 0.0  # Maximum.
+            let v23: float64 = 0.0  # Standard deviation.
+            if v18:
+                v19 = divide_float64(v14, int64_to_float64(v17))
+                v20 = list_get(v13, 0)
+                v22 = list_get(v13, subtract(v17, 1))
+                v21 = multiply_float64(add_float64(list_get(v13, divide(subtract(v17, 1), 2)), list_get(v13, divide(v17, 2))), 0.5)
+            if greater(v17, 1):
+                let v24: float64 = 0.0  # Squared distances.
+                v15 = 0
+                while less(v15, v17):
+                    let v25: float64 = subtract_float64(list_get(v13, v15), v19)  # Distance.
+                    v24 = add_float64(v24, multiply_float64(v25, v25))
+                    v15 = add(v15, 1)
+                v23 = s85_1(divide_float64(v24, int64_to_float64(subtract(v17, 1))))
+            f22(v1, f13(v11), ".", "ymd")
+            list_push(f16(v2), v17)
+            list_push(f18(v2), 0)
+            list_push(f16(v3), subtract(f28(p1), v17))
+            list_push(f18(v3), 0)
+            f84(v4, v18, v19)
+            f84(v5, greater(v17, 1), v23)
+            f84(v6, v18, v20)
+            f84(v7, v18, v21)
+            f84(v8, v18, v22)
+            list_release(v13)
+        v10 = add(v10, 1)
+    let v26: type8 = list_new(type8)  # Result.
+    list_push(v26, v1)
+    list_push(v26, v2)
+    list_push(v26, v3)
+    list_push(v26, v4)
+    list_push(v26, v5)
+    list_push(v26, v6)
+    list_push(v26, v7)
+    list_push(v26, v8)
+    return v26
+
+fn f86  # Tell whether a value comes first.
+    in  p1: float64  # A value.
+    in  p2: float64  # Another.
+    out int64  # 1 or 0.
+    return less_float64(p1, p2)
+
+fn f87  # Make a table with one row per index value and one column per value of another column.
+    in  p1: type8  # A frame.
+    in  p2: type1  # Columns that name the rows.
+    in  p3: text  # Column whose values name the new columns.
+    in  p4: text  # Column aggregated into the cells.
+    in  p5: text  # count, sum, mean, min, max or first.
+    out type8  # A new frame; combinations with no row are missing.
+    let v1: type1 = list_new(type1)  # Group keys.
+    let v2: int64 = 0  # Step.
+    while less(v2, list_length(p2)):
+        list_push(v1, list_get(p2, v2))
+        v2 = add(v2, 1)
+    list_push(v1, p3)
+    let v3: type1 = list_new(type1)  # Aggregate.
+    list_push(v3, f4(p5, f4(":", p4)))
+    let v4: type8 = f72(p1, v1, v3)  # One row per cell.
+    let v5: type8 = f70(v4, p2)  # Index columns.
+    let v6: type7 = f26(v4, list_length(p2))  # Column labels.
+    let v7: type1 = list_new(type1)  # Labels met.
+    let v8: type5 = map_new(type5)  # Label numbers.
+    let v9: type5 = map_new(type5)  # Index keys met.
+    let v10: type5 = map_new(type5)  # Grouped row of each cell.
+    let v11: type2 = list_new(type2)  # A row of each index value.
+    v2 = 0
+    while less(v2, f28(v4)):
+        if not(f19(v6, v2)):
+            let v12: text = f24(v6, v2, ".", "ymd")  # Label.
+            if not(map_contains(v8, v12)):
+                map_set(v8, v12, list_length(v7))
+                list_push(v7, v12)
+            let v13: text = f69(v5, v2)  # Index key.
+            if not(map_contains(v9, v13)):
+                map_set(v9, v13, v2)
+                list_push(v11, v2)
+            map_set(v10, f4(s84_6(map_get(v8, v12)), f4("#", v13)), v2)
+        v2 = add(v2, 1)
+    let v14: type8 = f32(v5, v11)  # Result.
+    let v15: type7 = f26(v4, subtract(f27(v4), 1))  # Aggregated values.
+    let v16: int64 = 0  # New column.
+    while less(v16, list_length(v7)):
+        let v17: text = list_get(v7, v16)  # Its name.
+        require less(f29(v14, v17), 0) else already_exists
+        let v18: type2 = list_new(type2)  # Grouped row for each index value.
+        let v19: int64 = 0  # Index row.
+        while less(v19, list_length(v11)):
+            let v20: text = f4(s84_6(v16), f4("#", f69(v5, list_get(v11, v19))))  # Cell key.
+            let v21: int64 = -1  # Grouped row, or none.
+            if map_contains(v10, v20):
+                v21 = map_get(v10, v20)
+            list_push(v18, v21)
+            v19 = add(v19, 1)
+        list_push(v14, f31(v15, v18, v17))
+        list_release(v18)
+        v16 = add(v16, 1)
+    map_release(v8)
+    map_release(v9)
+    map_release(v10)
+    list_release(v11)
+    list_release(v7)
+    list_release(v1)
+    list_release(v3)
+    list_release(v5)
+    f34(v4)
+    return v14
+
+export 1 f38
+export 2 f42
+export 3 f28
+export 4 f44
+export 5 f45
+export 6 f46
+export 7 f47
+export 8 f48
+export 9 f50
+export 10 f52
+export 11 f53
+export 12 f54
+export 13 f61
+export 14 f62
+export 15 f65
+export 16 f66
+export 17 f68
+export 18 f32
+export 19 f72
+export 20 f74
+export 21 f75
+export 22 f43
+export 23 f34
+export 24 f55
+export 25 f76
+export 26 f58
+export 27 f59
+export 28 f60
+export 29 f77
+export 30 f78
+export 31 f81
+export 32 f83
+export 33 f85
+export 34 f87

@@ -1,5 +1,4 @@
-"""The scene library shipped in libraries/scene.json, driven by posted events without a display."""
-import json
+"""The scene library shipped in libraries/scene.gub, driven by posted events without a display."""
 import os
 from pathlib import Path
 import tempfile
@@ -7,7 +6,7 @@ import unittest
 from unittest import mock
 
 from tests.seed import build_gubid
-from tests.test_c_bindings import Workspace, call
+from tests.test_c_bindings import Workspace, call, committed
 from tests.test_graphics_library import AR, CC, ROOT, png_pixels, sdl_works
 from tests.test_widgets_library import GRAPHICS, MANIFEST, Program, add, add_send, arg, concat, number
 
@@ -125,12 +124,10 @@ class SceneLibraryTests(unittest.TestCase):
                        "SDL_VIDEO_DRIVER": "dummy", "SDL_RENDER_DRIVER": "software"}
         with tempfile.TemporaryDirectory() as directory, mock.patch.dict(os.environ, environment):
             workspace = Workspace(directory, build_gubid(Path(directory, "tool"), cc=CC, ar=AR))
-            workspace.library("graphics", json.loads(
-                (ROOT / "libraries" / "graphics.json").read_text(encoding="utf-8")))
+            workspace.library("graphics", committed("graphics"))
             for name, needed in (("widgets", [GRAPHICS]), ("scene", [MANIFEST, GRAPHICS])):
-                source = (ROOT / "libraries" / f"{name}.json").read_text(encoding="utf-8")
                 workspace.gubid("store-init", name)
-                workspace.apply(name, json.loads(source.replace("build/compiled-data", "out/compiled-data")))
+                workspace.apply(name, committed(name))
                 workspace.gubid("library-build", name, "--name", name, "--output", "out",
                                 *[part for manifest in needed for part in ("--library", manifest)])
             workspace.gubid("store-init", "app")

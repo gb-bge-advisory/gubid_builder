@@ -1,0 +1,179 @@
+library 7220
+use "build/compiled-data/widgets.library.json"
+    import i7213_4 = 4 (type8: record, _) -> _  # Add a container that lines its widgets up from left to right.
+    import i7213_5 = 5 (type8: record, _, _) -> _  # Add a container that places its widgets in columns, filling rows in order.
+    import i7213_6 = 6 (type8: record, _, _) -> _  # Add a line of text.
+    import i7213_7 = 7 (type8: record, _, _, type2: function) -> _  # Add a button; a click, Return or Space runs its action.
+    import i7213_8 = 8 (type8: record, _, _, type2: function) -> _  # Add a one-line text input; Return runs its action.
+    import i7213_10 = 10 (type8: record, _, type1: list, type2: function) -> _  # Add a scrolling list of rows; choosing a row runs its action.
+    import i7213_11 = 11 (type8: record, _) -> _  # Caption or content of a widget; the chosen row of a list box or drop-down list; the number of a spin box.
+    import i7213_12 = 12 (type8: record, _, _) -> _  # Change the caption or content of a widget.
+    import i7213_13 = 13 (type8: record, _) -> _  # Checked state, selected row or cursor.
+    import i7213_14 = 14 (type8: record, _, _) -> _  # Check or uncheck a check box or radio button, or select a row of a list (-1 none). The action is not run.
+    import i7213_17 = 17 (type8: record, _, _) -> _  # Show or hide a widget and what it contains.
+    import i7213_23 = 23 (type8: record, _, _) -> _  # Where a widget is after layout: 0 left, 1 top, 2 width, 3 height.
+    import i7213_25 = 25 (type8: record) -> _  # The window handle.
+    import i7213_27 = 27 (type8: record, _) -> _  # Choose the widget taking keys.
+    import i7213_33 = 33 (type8: record, _) -> _  # Make a hidden dialog: a column that open_dialog shows over the window.
+    import i7213_34 = 34 (type8: record, _) -> _  # Show a dialog over the window; only its widgets take input until it closes.
+    import i7213_35 = 35 (type8: record) -> _  # Close the open dialog and give the keys back.
+    import i7213_49 = 49 (type8: record, _, type2: function) -> _  # Add an area the program draws itself: the action runs at every redraw, clipped to the area, and gets the widget so it can ask its bounds. It takes no input.
+    import i7213_51 = 51 (type8: record, _, _, _, _, type2: function) -> _  # Add a slider choosing an integer between two limits; the action runs when the user changes it.
+use "build/compiled-data/graphics.library.json"
+    import i7212_6 = 6 (_, _, _, _, _, _) -> _  # Draw a filled rectangle.
+use "build/compiled-data/text.library.json"
+    import i7206_4 = 4 (_, _, _) -> _  # The bytes from start; raises bounds outside the text and invalid_utf8 when a character is cut.
+    import i7206_1 = 1 (_, _) -> _  # The two texts, one after the other.
+
+fn f1  # Make a hidden message dialog with one button per caption; open_dialog shows it. A button closes it, then the action runs with the dialog.
+    in  p1: type8  # User interface.
+    in  p2: text  # Title.
+    in  p3: text  # Message.
+    in  p4: type1  # Button captions, such as Yes and No.
+    in  p5: type2  # Called with the dialog once a button is chosen.
+    out int64  # The dialog.
+    let v1: int64 = i7213_33(p1, p2)  # The dialog; its widgets follow it in number.
+    let v2: int64 = i7213_6(p1, v1, p3)  # Dialog + 1: message.
+    let v3: int64 = i7213_6(p1, v1, "")  # Dialog + 2: chosen caption, not shown.
+    let v4: int64 = i7213_17(p1, v3, 0)  # Hidden.
+    let v5: int64 = i7213_4(p1, v1)  # Buttons.
+    let v6: int64 = 0  # Caption.
+    while less(v6, list_length(p4)):
+        let v7: int64 = i7213_7(p1, v5, list_get(p4, v6), &f2:type2)  # One button.
+        v6 = add(v6, 1)
+    return v1
+
+fn f2  # Keep the chosen caption, close and report.
+    in  p6: int64  # Button.
+    out int64  # What the action returns.
+    let v8: int64 = i7213_12(p1, add(v1, 2), i7213_11(p1, p6))  # Kept for message_choice.
+    v8 = i7213_35(p1)
+    let v9: type2 = p5  # The program's callback.
+    return v9(v1)
+
+fn f3  # The caption chosen in a message dialog.
+    in  p1: type8  # User interface.
+    in  p2: int64  # Message dialog.
+    out text  # Caption, or empty before a choice.
+    return i7213_11(p1, add(p2, 2))
+
+fn f4  # Make a hidden dialog asking for one line of text; Enter or OK closes it and runs the action, Cancel only closes it.
+    in  p1: type8  # User interface.
+    in  p2: text  # Title.
+    in  p3: text  # Question.
+    in  p4: type2  # Called with the dialog once the text is accepted.
+    out int64  # The dialog.
+    let v1: int64 = i7213_33(p1, p2)  # The dialog.
+    let v2: int64 = i7213_6(p1, v1, p3)  # Dialog + 1: question.
+    let v3: int64 = i7213_8(p1, v1, "", &f5:type2)  # Dialog + 2: answer.
+    let v4: int64 = i7213_4(p1, v1)  # Buttons.
+    let v5: int64 = i7213_7(p1, v4, "OK", &f5:type2)  # Accept.
+    let v6: int64 = i7213_7(p1, v4, "Cancel", &f6:type2)  # Leave.
+    return v1
+
+fn f5  # Close and report.
+    in  p5: int64  # Field or button.
+    out int64  # What the action returns.
+    let v7: int64 = i7213_35(p1)  # Closed.
+    let v8: type2 = p4  # The program's callback.
+    return v8(v1)
+
+fn f6  # Close without reporting.
+    in  p6: int64  # Button.
+    out int64  # 0.
+    return i7213_35(p1)
+
+fn f7  # Show an input dialog with a starting text.
+    in  p1: type8  # User interface.
+    in  p2: int64  # Input dialog.
+    in  p3: text  # Starting text.
+    out int64  # 0.
+    let v1: int64 = i7213_12(p1, add(p2, 2), p3)  # Filled.
+    v1 = i7213_34(p1, p2)
+    return i7213_27(p1, add(p2, 2))
+
+fn f8  # The text of an input dialog.
+    in  p1: type8  # User interface.
+    in  p2: int64  # Input dialog.
+    out text  # Text.
+    return i7213_11(p1, add(p2, 2))
+
+fn f9  # The color set in a color dialog.
+    in  p1: type8  # User interface.
+    in  p2: int64  # Color dialog.
+    out int64  # 0xRRGGBB.
+    return add(add(multiply(i7213_13(p1, add(p2, 4)), 65536), multiply(i7213_13(p1, add(p2, 6)), 256)), i7213_13(p1, add(p2, 8)))
+
+fn f10  # Write the color of a color dialog as #RRGGBB.
+    in  p1: type8  # User interface.
+    in  p2: int64  # Color dialog.
+    out int64  # 0.
+    let v1: int64 = f9(p1, p2)  # Color.
+    let v2: text = "#"  # Written.
+    let v3: int64 = 1048576  # Value of the next hexadecimal digit.
+    while greater(v3, 0):
+        v2 = i7206_1(v2, i7206_4("0123456789ABCDEF", remainder(divide(v1, v3), 16), 1))
+        v3 = divide(v3, 16)
+    return i7213_12(p1, add(p2, 9), v2)
+
+fn f11  # Make a hidden color chooser: a sample, red, green and blue sliders and the code; OK closes it and runs the action.
+    in  p1: type8  # User interface.
+    in  p2: text  # Title.
+    in  p3: type2  # Called with the dialog once a color is chosen.
+    out int64  # The dialog.
+    let v1: int64 = i7213_33(p1, p2)  # The dialog.
+    let v2: int64 = i7213_49(p1, v1, &f12:type2)  # Dialog + 1: sample.
+    let v3: int64 = i7213_5(p1, v1, 2)  # Dialog + 2: names and sliders.
+    let v4: int64 = i7213_6(p1, v3, "Red")  # Dialog + 3.
+    let v5: int64 = i7213_51(p1, v3, 0, 255, 0, &f13:type2)  # Dialog + 4.
+    let v6: int64 = i7213_6(p1, v3, "Green")  # Dialog + 5.
+    let v7: int64 = i7213_51(p1, v3, 0, 255, 0, &f13:type2)  # Dialog + 6.
+    let v8: int64 = i7213_6(p1, v3, "Blue")  # Dialog + 7.
+    let v9: int64 = i7213_51(p1, v3, 0, 255, 0, &f13:type2)  # Dialog + 8.
+    let v10: int64 = i7213_6(p1, v1, "#000000")  # Dialog + 9: code.
+    let v11: int64 = i7213_4(p1, v1)  # Buttons.
+    let v12: int64 = i7213_7(p1, v11, "OK", &f14:type2)  # Accept.
+    let v13: int64 = i7213_7(p1, v11, "Cancel", &f15:type2)  # Leave.
+    return v1
+
+fn f12  # Paint the sample.
+    in  p4: int64  # Canvas.
+    out int64  # 0.
+    return i7212_6(i7213_25(p1), i7213_23(p1, p4, 0), i7213_23(p1, p4, 1), i7213_23(p1, p4, 2), i7213_23(p1, p4, 3), f9(p1, v1))
+
+fn f13  # Show the code of the new color.
+    in  p5: int64  # Slider.
+    out int64  # 0.
+    return f10(p1, v1)
+
+fn f14  # Close and report.
+    in  p6: int64  # Button.
+    out int64  # What the action returns.
+    let v14: int64 = i7213_35(p1)  # Closed.
+    let v15: type2 = p3  # The program's callback.
+    return v15(v1)
+
+fn f15  # Close without reporting.
+    in  p7: int64  # Button.
+    out int64  # 0.
+    return i7213_35(p1)
+
+fn f16  # Show a color dialog set to a color.
+    in  p1: type8  # User interface.
+    in  p2: int64  # Color dialog.
+    in  p3: int64  # 0xRRGGBB.
+    out int64  # 0.
+    let v1: int64 = i7213_14(p1, add(p2, 4), remainder(divide(p3, 65536), 256))  # Red.
+    v1 = i7213_14(p1, add(p2, 6), remainder(divide(p3, 256), 256))
+    v1 = i7213_14(p1, add(p2, 8), remainder(p3, 256))
+    v1 = f10(p1, p2)
+    return i7213_34(p1, p2)
+
+export 1 f1
+export 2 f3
+export 3 f4
+export 4 f7
+export 5 f8
+export 6 f11
+export 7 f16
+export 8 f9

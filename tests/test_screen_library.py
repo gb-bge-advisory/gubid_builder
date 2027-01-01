@@ -1,5 +1,4 @@
-"""The full-screen library shipped in libraries/screen.json."""
-import json
+"""The full-screen library shipped in libraries/screen.gub."""
 from pathlib import Path
 import re
 import shutil
@@ -8,7 +7,7 @@ import tempfile
 import unittest
 
 from tests.seed import build_gubid
-from tests.test_c_bindings import Workspace, call, program, say
+from tests.test_c_bindings import Workspace, call, committed, program, say
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -64,7 +63,7 @@ class ScreenLibraryTests(unittest.TestCase):
         keys = DOWN * 3 + UP + "\r" + "q" + DOWN + PAGE_DOWN + UP + END + RIGHT + HOME + "q" + "q" + "z"
         with tempfile.TemporaryDirectory() as directory:
             workspace = Workspace(directory, build_gubid(Path(directory, "tool"), cc=CC, ar=AR))
-            library = json.loads((ROOT / "libraries" / "screen.json").read_text(encoding="utf-8"))
+            library = committed("screen")
             workspace.library("screen", library)
             workspace.gubid("store-init", "app")
             workspace.apply("app", client())

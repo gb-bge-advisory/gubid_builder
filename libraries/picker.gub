@@ -1,0 +1,112 @@
+library 7216
+use "build/compiled-data/widgets.library.json"
+    import i7213_4 = 4 (type8: record, _) -> _  # Add a container that lines its widgets up from left to right.
+    import i7213_27 = 27 (type8: record, _) -> _  # Choose the widget taking keys.
+    import i7213_7 = 7 (type8: record, _, _, type2: function) -> _  # Add a button; a click, Return or Space runs its action.
+    import i7213_8 = 8 (type8: record, _, _, type2: function) -> _  # Add a one-line text input; Return runs its action.
+    import i7213_10 = 10 (type8: record, _, type1: list, type2: function) -> _  # Add a scrolling list of rows; choosing a row runs its action.
+    import i7213_11 = 11 (type8: record, _) -> _  # Caption or content of a widget; the chosen row of a list box or drop-down list; the number of a spin box.
+    import i7213_12 = 12 (type8: record, _, _) -> _  # Change the caption or content of a widget.
+    import i7213_15 = 15 (type8: record, _, type1: list) -> _  # Replace the rows of a list box, drop-down list or table; nothing is selected afterwards.
+    import i7213_33 = 33 (type8: record, _) -> _  # Make a hidden dialog: a column that open_dialog shows over the window.
+    import i7213_34 = 34 (type8: record, _) -> _  # Show a dialog over the window; only its widgets take input until it closes.
+    import i7213_35 = 35 (type8: record) -> _  # Close the open dialog and give the keys back.
+use "build/compiled-data/files.library.json"
+    import i7215_1 = 1 (_) -> _  # List a folder: one name per line, folders first and ending with /, each group in byte order. A path that is not a folder raises other_io.
+    import i7215_2 = 2 (_) -> _  # Tell what a path names.
+    import i7215_7 = 7 () -> _  # The folder the program runs in, with / separators.
+    import i7215_8 = 8 (_, _) -> _  # The path of a name inside a folder; a rooted name stands for itself.
+    import i7215_9 = 9 (_) -> _  # The folder holding a path; a root is its own parent and a bare name is in ".".
+use "build/compiled-data/text.library.json"
+    import i7206_3 = 3 (_) -> _  # Size in UTF-8 bytes (a character outside ASCII has several).
+    import i7206_4 = 4 (_, _, _) -> _  # The bytes from start; raises bounds outside the text and invalid_utf8 when a character is cut.
+    import i7206_5 = 5 (_, _, _) -> _  # Byte position of the first occurrence at or after from; raises bounds when from is outside the text.
+    import i7206_2 = 2 (_, _) -> _  # Compare two texts.
+
+fn f1  # Open a file dialog on a folder, relative to the current folder; an unreadable folder shows no files.
+    in  p1: type8  # User interface.
+    in  p2: int64  # File dialog.
+    in  p3: text  # Folder; empty is the current one.
+    out int64  # 0.
+    let v1: text = i7215_7()  # Where the program runs.
+    if and(greater(i7206_3(p3), 0), not(i7206_2(p3, "."))):
+        v1 = i7215_8(v1, p3)
+    let v2: text = i7215_9(i7215_8(v1, "_"))  # Without a trailing separator.
+    let v3: text = ""  # One name per line.
+    try:
+        v3 = i7215_1(v2)
+    catch other_io:
+        v3 = ""
+    let v4: type1 = list_new(type1)  # Rows shown.
+    if not(i7206_2(i7215_9(v2), v2)):
+        list_push(v4, "../")
+    let v5: int64 = 0  # Start of a line.
+    while less(v5, i7206_3(v3)):
+        let v6: int64 = i7206_5(v3, "\n", v5)  # Its end.
+        list_push(v4, i7206_4(v3, v5, subtract(v6, v5)))
+        v5 = add(v6, 1)
+    let v7: int64 = i7213_12(p1, add(p2, 1), v2)  # Folder shown.
+    v7 = i7213_15(p1, add(p2, 2), v4)
+    v7 = i7213_12(p1, add(p2, 3), "")
+    list_release(v4)
+    let v8: int64 = i7213_34(p1, p2)  # Shown.
+    return i7213_27(p1, add(p2, 2))
+
+fn f2  # Make a hidden dialog to choose a file: the folder, its entries, a name field and two buttons. Folders end with /; choosing one and pressing the button goes into it.
+    in  p1: type8  # User interface.
+    in  p2: text  # Title.
+    in  p3: text  # Caption of the button that chooses, such as Open or Save.
+    in  p4: type2  # Called with the dialog once a file is chosen.
+    out int64  # The dialog.
+    let v1: int64 = i7213_33(p1, p2)  # The dialog; its widgets follow it in number.
+    let v2: int64 = i7213_8(p1, v1, "", &f3:type2)  # Dialog + 1: folder shown; Enter shows a typed one.
+    let v3: type1 = list_new(type1)  # No entries yet.
+    let v4: int64 = i7213_10(p1, v1, v3, &f4:type2)  # Dialog + 2: entries.
+    list_release(v3)
+    let v5: int64 = i7213_8(p1, v1, "", &f5:type2)  # Dialog + 3: name.
+    let v6: int64 = i7213_4(p1, v1)  # Buttons.
+    let v7: int64 = i7213_7(p1, v6, p3, &f5:type2)  # Choose.
+    let v8: int64 = i7213_7(p1, v6, "Cancel", &f6:type2)  # Leave.
+    return v1
+
+fn f3  # Show the typed folder.
+    in  p5: int64  # Folder field.
+    out int64  # 0.
+    return f1(p1, v1, i7213_11(p1, p5))
+
+fn f4  # Put the chosen entry in the name field.
+    in  p6: int64  # Entries.
+    out int64  # 0.
+    return i7213_12(p1, add(p6, 1), i7213_11(p1, p6))
+
+fn f5  # Go into a folder, or choose the file named in the field.
+    in  p7: int64  # Field or button.
+    out int64  # 0, or what the action returns.
+    let v9: text = i7213_11(p1, add(v1, 3))  # Typed or chosen name.
+    if equal(i7206_3(v9), 0):
+        return 0
+    let v10: text = i7213_11(p1, add(v1, 1))  # Folder shown.
+    let v11: text = i7215_8(v10, v9)  # What the name means.
+    if or(i7206_2(v9, "../"), i7206_2(v9, "..")):
+        v11 = i7215_9(v10)
+    if equal(i7215_2(v11), 2):
+        return f1(p1, v1, v11)
+    let v12: int64 = i7213_12(p1, add(v1, 3), v11)  # Kept for chosen_path.
+    v12 = i7213_35(p1)
+    let v13: type2 = p4  # The program's callback.
+    return v13(v1)
+
+fn f6  # Close the dialog without choosing.
+    in  p8: int64  # Button.
+    out int64  # 0.
+    return i7213_35(p1)
+
+fn f7  # The file chosen in a file dialog.
+    in  p1: type8  # User interface.
+    in  p2: int64  # File dialog.
+    out text  # Full path, valid in the action and until the dialog is shown again.
+    return i7213_11(p1, add(p2, 3))
+
+export 1 f2
+export 2 f1
+export 3 f7

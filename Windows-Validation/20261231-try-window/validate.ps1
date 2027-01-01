@@ -1,5 +1,5 @@
 # Try the window library on a real screen: build gubid, the window and text libraries and
-# applications/expenses.json from this working tree, start the window and record what you saw.
+# applications/expenses.gub from this working tree, start the window and record what you saw.
 # -Check builds, starts the window, closes it after it appeared and asks nothing (used by CI).
 param(
     [string]$ToolchainBin,
@@ -54,11 +54,11 @@ try {
     Set-Location $work
     foreach ($library in "window", "text") {
         Run "Library $library (store)" $gubid @("store-init", "$library-source")
-        Run "Library $library (source)" $gubid @("graph-apply", "$library-source", (Join-Path $root "libraries/$library.json"), "--brief")
+        Run "Library $library (source)" $gubid @("text-apply", "$library-source", (Join-Path $root "libraries/$library.gub"), "--brief")
         Run "Library $library (build)" $gubid @("library-build", "$library-source", "--name", $library)
     }
     Run "Program (store)" $gubid @("store-init", "expenses-source")
-    Run "Program (source)" $gubid @("graph-apply", "expenses-source", (Join-Path $root "applications/expenses.json"), "--brief")
+    Run "Program (source)" $gubid @("text-apply", "expenses-source", (Join-Path $root "applications/expenses.gub"), "--brief")
     Run "Program (build)" $gubid @("build", "expenses-source", "--name", "expenses",
         "--library", "build/compiled-data/window.library.json",
         "--library", "build/compiled-data/text.library.json")

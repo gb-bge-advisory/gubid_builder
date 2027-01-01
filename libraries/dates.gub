@@ -1,0 +1,758 @@
+library 7208
+std s3_3 = 3:3 ("Bytes.") -> "Result."  # Return the number of bytes, rejecting an unrepresentable length.
+std s3_4 = 3:4 ("Bytes.", "Position.") -> "Result."  # Read one unsigned byte at a checked offset.
+std s3_5 = 3:5 ("Bytes.", "Start.", "Length.") -> "Result."  # Return a checked immutable view of a byte range.
+std s3_6 = 3:6 ("First.", "Second.") -> "Result."  # Concatenate two byte sequences into a new sequence.
+std s3_10 = 3:10 ("Text.") -> "Result."  # View UTF-8 text as its underlying bytes.
+std s3_11 = 3:11 ("UTF-8 bytes.") -> "Result."  # Validate bytes as UTF-8 and view them as text.
+std s4_1 = 4:1 ("Path.") -> "Result."  # Read an entire binary file without interpreting its bytes as text.
+std s3_15 = 3:15 ("Bytes.", "Position.") -> "Result."  # Read a checked unsigned 32-bit big-endian integer.
+std s3_26 = 3:26 ("Bytes.", "Position.") -> "Result."  # Read a checked signed 32-bit big-endian integer.
+std s3_17 = 3:17 ("Bytes.", "Position.") -> "Result."  # Read a checked signed 64-bit big-endian integer.
+std s84_9 = 84:9 ("Name.") -> "Result."  # Return the value of an environment variable, or empty text when it is not set.
+std s84_16 = 84:16 () -> "Result."  # Return the absolute path of the running program.
+
+fn f1  # Count the bytes of a text.
+    in  p1: text  # A text.
+    out int64  # Byte count.
+    return s3_3(s3_10(p1))
+
+fn f2  # Read one byte of a text.
+    in  p1: text  # A text.
+    in  p2: int64  # Byte position.
+    out int64  # The byte, or -1 past the end.
+    if less(p2, f1(p1)):
+        return s3_4(s3_10(p1), p2)
+    return -1
+
+fn f3  # Join two texts.
+    in  p1: text  # A text.
+    in  p2: text  # Another text.
+    out text  # Both texts.
+    return s3_11(s3_6(s3_10(p1), s3_10(p2)))
+
+fn f4  # Write a number with leading zeros.
+    in  p1: int64  # A number, not negative.
+    in  p2: int64  # Digits to write.
+    out text  # The digits.
+    let v1: text = ""  # Digits written.
+    let v2: int64 = p1  # Number left to write.
+    let v3: int64 = 0  # Digits written.
+    while less(v3, p2):
+        v1 = f3(s3_11(s3_5(s3_10("0123456789"), remainder(v2, 10), 1)), v1)
+        v2 = divide(v2, 10)
+        v3 = add(v3, 1)
+    return v1
+
+fn f5  # Read a fixed number of digits.
+    in  p1: text  # A text.
+    in  p2: int64  # Start.
+    in  p3: int64  # Digits expected.
+    out int64  # Their value, or -1 when one is not a digit.
+    let v1: int64 = 0  # Value read.
+    let v2: int64 = 0  # Digits read.
+    while less(v2, p3):
+        let v3: int64 = f2(p1, add(p2, v2))  # Next byte.
+        if or(less(v3, 48), greater(v3, 57)):
+            return -1
+        v1 = add(multiply(v1, 10), subtract(v3, 48))
+        v2 = add(v2, 1)
+    return v1
+
+fn f6  # A value no date or time has, marking text that is not one.
+    out int64  # The mark.
+    return 4611686018427387904
+
+fn f7  # Count the days of a month.
+    in  p1: int64  # A year.
+    in  p2: int64  # A month, 1 to 12.
+    out int64  # Days.
+    if equal(p2, 2):
+        if and(equal(remainder(p1, 4), 0), or(not_equal(remainder(p1, 100), 0), equal(remainder(p1, 400), 0))):
+            return 29
+        return 28
+    if or(or(equal(p2, 4), equal(p2, 6)), or(equal(p2, 9), equal(p2, 11))):
+        return 30
+    return 31
+
+fn f8  # Tell whether a year, month and day exist, from year 1 to 9999.
+    in  p1: int64  # A year.
+    in  p2: int64  # A month.
+    in  p3: int64  # A day.
+    out int64  # 1 or 0.
+    if or(less(p1, 1), greater(p1, 9999)):
+        return 0
+    if or(less(p2, 1), greater(p2, 12)):
+        return 0
+    if or(less(p3, 1), greater(p3, f7(p1, p2))):
+        return 0
+    return 1
+
+fn f9  # Count the days from 1970-01-01 to a calendar day.
+    in  p1: int64  # An existing year.
+    in  p2: int64  # An existing month.
+    in  p3: int64  # An existing day.
+    out int64  # The date.
+    let v1: int64 = p1  # Year counted from March.
+    let v2: int64 = -3  # Month counted from March.
+    if less_equal(p2, 2):
+        v1 = subtract(v1, 1)
+        v2 = 9
+    let v3: int64 = divide(v1, 400)  # 400 year cycle.
+    let v4: int64 = subtract(v1, multiply(v3, 400))  # Year in the cycle.
+    let v5: int64 = subtract(add(divide(add(multiply(153, add(p2, v2)), 2), 5), p3), 1)  # Day in the year from March.
+    let v6: int64 = add(subtract(add(multiply(v4, 365), divide(v4, 4)), divide(v4, 100)), v5)  # Day in the cycle.
+    return subtract(add(multiply(v3, 146097), v6), 719468)
+
+fn f10  # Split a date into its calendar parts; a date outside years 1 to 9999 raises numeric_range.
+    in  p1: int64  # A date.
+    out int64  # year * 10000 + month * 100 + day.
+    require and(greater_equal(p1, -719162), less_equal(p1, 2932896)) else numeric_range
+    let v1: int64 = add(p1, 719468)  # Days from 0000-03-01.
+    let v2: int64 = divide(v1, 146097)  # 400 year cycle.
+    let v3: int64 = subtract(v1, multiply(v2, 146097))  # Day in the cycle.
+    let v4: int64 = divide(subtract(add(subtract(v3, divide(v3, 1460)), divide(v3, 36524)), divide(v3, 146096)), 365)  # Year in the cycle.
+    let v5: int64 = subtract(v3, subtract(add(multiply(365, v4), divide(v4, 4)), divide(v4, 100)))  # Day in the year from March.
+    let v6: int64 = divide(add(multiply(5, v5), 2), 153)  # Month from March.
+    let v7: int64 = add(subtract(v5, divide(add(multiply(153, v6), 2), 5)), 1)  # Day of the month.
+    let v8: int64 = add(v6, 3)  # Month.
+    let v9: int64 = add(v4, multiply(v2, 400))  # Year.
+    if greater_equal(v6, 10):
+        v8 = subtract(v6, 9)
+        v9 = add(v9, 1)
+    return add(add(multiply(v9, 10000), multiply(v8, 100)), v7)
+
+fn f11  # Make a date; a day that does not exist raises numeric_range.
+    in  p1: int64  # Year.
+    in  p2: int64  # Month.
+    in  p3: int64  # Day.
+    out int64  # Days since 1970-01-01.
+    require f8(p1, p2, p3) else numeric_range
+    return f9(p1, p2, p3)
+
+fn f12  # Read the year of a date.
+    in  p1: int64  # A date.
+    out int64  # Year.
+    return divide(f10(p1), 10000)
+
+fn f13  # Read the month of a date.
+    in  p1: int64  # A date.
+    out int64  # 1 to 12.
+    return remainder(divide(f10(p1), 100), 100)
+
+fn f14  # Read the day of the month of a date.
+    in  p1: int64  # A date.
+    out int64  # 1 to 31.
+    return remainder(f10(p1), 100)
+
+fn f15  # Read the day of the week of a date.
+    in  p1: int64  # A date.
+    out int64  # 1 Monday to 7 Sunday.
+    let v1: int64 = remainder(add(p1, 3), 7)  # 1970-01-01 was a Thursday.
+    if less(v1, 0):
+        v1 = add(v1, 7)
+    return add(v1, 1)
+
+fn f16  # Move a date by months, keeping the day or the last day of a shorter month.
+    in  p1: int64  # A date.
+    in  p2: int64  # Months to add, possibly negative.
+    out int64  # The new date.
+    let v1: int64 = f10(p1)  # Calendar parts.
+    let v2: int64 = add(add(multiply(divide(v1, 10000), 12), subtract(remainder(divide(v1, 100), 100), 1)), p2)  # Months since year 0.
+    require greater_equal(v2, 12) else numeric_range
+    let v3: int64 = divide(v2, 12)  # New year.
+    let v4: int64 = add(remainder(v2, 12), 1)  # New month.
+    let v5: int64 = remainder(v1, 100)  # Day kept.
+    let v6: int64 = f7(v3, v4)  # Last day of the new month.
+    if greater(v5, v6):
+        v5 = v6
+    return f11(v3, v4, v5)
+
+fn f17  # Read YYYY-MM-DD at the start of a text.
+    in  p1: text  # A text.
+    out int64  # The date, or the mark of bad text.
+    let v1: int64 = f5(p1, 0, 4)  # Year.
+    let v2: int64 = f5(p1, 5, 2)  # Month.
+    let v3: int64 = f5(p1, 8, 2)  # Day.
+    if or(not_equal(f2(p1, 4), 45), not_equal(f2(p1, 7), 45)):
+        return f6()
+    if not(f8(v1, v2, v3)):
+        return f6()
+    return f9(v1, v2, v3)
+
+fn f18  # Read HH:MM, HH:MM:SS or HH:MM:SS with up to six decimals.
+    in  p1: text  # A text.
+    in  p2: int64  # First byte of the time.
+    in  p3: int64  # Byte after the time.
+    out int64  # Microseconds after midnight, or the mark of bad text.
+    let v1: int64 = subtract(p3, p2)  # Bytes of the time.
+    let v2: int64 = f5(p1, p2, 2)  # Hour.
+    let v3: int64 = f5(p1, add(p2, 3), 2)  # Minute.
+    let v4: int64 = 0  # Second.
+    let v5: int64 = 0  # Microsecond.
+    let v6: int64 = equal(f2(p1, add(p2, 2)), 58)  # Whether the text is a time so far.
+    if not_equal(v1, 5):
+        v4 = f5(p1, add(p2, 6), 2)
+        if or(less(v1, 8), not_equal(f2(p1, add(p2, 5)), 58)):
+            v6 = 0
+        if greater(v1, 8):
+            let v7: int64 = subtract(v1, 9)  # Decimals.
+            if or(or(less(v7, 1), greater(v7, 6)), not_equal(f2(p1, add(p2, 8)), 46)):
+                return f6()
+            v5 = f5(p1, add(p2, 9), v7)
+            if less(v5, 0):
+                return f6()
+            while less(v7, 6):
+                v5 = multiply(v5, 10)
+                v7 = add(v7, 1)
+    if or(not(v6), or(less(v2, 0), greater(v2, 23))):
+        return f6()
+    if or(or(less(v3, 0), greater(v3, 59)), or(less(v4, 0), greater(v4, 59))):
+        return f6()
+    return add(multiply(add(add(multiply(v2, 3600), multiply(v3, 60)), v4), 1000000), v5)
+
+fn f19  # Read a date and a time separated by T or a space.
+    in  p1: text  # A text.
+    in  p2: int64  # Byte after the date and time.
+    out int64  # The datetime, or the mark of bad text.
+    let v1: int64 = f17(p1)  # Date.
+    let v2: int64 = f2(p1, 10)  # Separator.
+    if or(equal(v1, f6()), and(not_equal(v2, 84), not_equal(v2, 32))):
+        return f6()
+    let v3: int64 = f18(p1, 11, p2)  # Time of day.
+    if equal(v3, f6()):
+        return f6()
+    return add(multiply(v1, 86400000000), v3)
+
+fn f20  # Read a date and time followed by Z or an offset such as +02:00.
+    in  p1: text  # A text.
+    out int64  # The timestamp, or the mark of bad text.
+    let v1: int64 = subtract(f1(p1), 1)  # Where the zone starts.
+    let v2: int64 = 0  # Offset in minutes.
+    if less(v1, 10):
+        return f6()
+    if not_equal(f2(p1, v1), 90):
+        v1 = subtract(v1, 5)
+        let v3: int64 = f2(p1, v1)  # Sign.
+        let v4: int64 = f5(p1, add(v1, 1), 2)  # Hours of the offset.
+        let v5: int64 = f5(p1, add(v1, 4), 2)  # Minutes of the offset.
+        if or(and(not_equal(v3, 43), not_equal(v3, 45)), not_equal(f2(p1, add(v1, 3)), 58)):
+            return f6()
+        if or(or(less(v4, 0), greater(v4, 23)), or(less(v5, 0), greater(v5, 59))):
+            return f6()
+        v2 = add(multiply(v4, 60), v5)
+        if equal(v3, 45):
+            v2 = negate(v2)
+    let v6: int64 = f19(p1, v1)  # Date and time.
+    if equal(v6, f6()):
+        return f6()
+    return subtract(v6, multiply(v2, 60000000))
+
+fn f21  # Read a date; other text raises numeric_range.
+    in  p1: text  # YYYY-MM-DD.
+    out int64  # The date.
+    let v1: int64 = f17(p1)  # Value read.
+    require and(equal(f1(p1), 10), not_equal(v1, f6())) else numeric_range
+    return v1
+
+fn f22  # Write a date as YYYY-MM-DD.
+    in  p1: int64  # A date.
+    out text  # The text.
+    let v1: int64 = f10(p1)  # Calendar parts.
+    let v2: text = f3(f4(divide(v1, 10000), 4), "-")  # Text.
+    v2 = f3(v2, f4(remainder(divide(v1, 100), 100), 2))
+    v2 = f3(v2, "-")
+    return f3(v2, f4(remainder(v1, 100), 2))
+
+fn f23  # Take the date of a datetime, or the UTC date of a timestamp.
+    in  p1: int64  # A datetime or timestamp.
+    out int64  # The date.
+    let v1: int64 = divide(p1, 86400000000)  # Days, rounded toward zero.
+    if less(remainder(p1, 86400000000), 0):
+        v1 = subtract(v1, 1)
+    return v1
+
+fn f24  # Take the time of day.
+    in  p1: int64  # A datetime or timestamp.
+    out int64  # Microseconds after midnight.
+    return subtract(p1, multiply(f23(p1), 86400000000))
+
+fn f25  # Make a datetime; a part out of range raises numeric_range.
+    in  p1: int64  # A date.
+    in  p2: int64  # 0 to 23.
+    in  p3: int64  # 0 to 59.
+    in  p4: int64  # 0 to 59.
+    in  p5: int64  # 0 to 999999.
+    out int64  # Microseconds on a calendar with no time zone.
+    require and(greater_equal(p1, -719162), less_equal(p1, 2932896)) else numeric_range
+    require and(greater_equal(p2, 0), less_equal(p2, 23)) else numeric_range
+    require and(greater_equal(p3, 0), less_equal(p3, 59)) else numeric_range
+    require and(greater_equal(p4, 0), less_equal(p4, 59)) else numeric_range
+    require and(greater_equal(p5, 0), less_equal(p5, 999999)) else numeric_range
+    let v1: int64 = add(add(multiply(p2, 3600), multiply(p3, 60)), p4)  # Seconds after midnight.
+    return add(add(multiply(p1, 86400000000), multiply(v1, 1000000)), p5)
+
+fn f26  # Read a date and time without a zone; other text raises numeric_range.
+    in  p1: text  # YYYY-MM-DD HH:MM[:SS[.ffffff]], or with T.
+    out int64  # The datetime.
+    let v1: int64 = f19(p1, f1(p1))  # Value read.
+    require not_equal(v1, f6()) else numeric_range
+    return v1
+
+fn f27  # Write a datetime as YYYY-MM-DDTHH:MM:SS, with six decimals when the microseconds are not zero.
+    in  p1: int64  # A datetime.
+    out text  # The text.
+    let v1: int64 = f24(p1)  # Microseconds after midnight.
+    let v2: int64 = divide(v1, 1000000)  # Seconds after midnight.
+    let v3: text = f3(f22(f23(p1)), "T")  # Text.
+    v3 = f3(v3, f4(divide(v2, 3600), 2))
+    v3 = f3(v3, ":")
+    v3 = f3(v3, f4(remainder(divide(v2, 60), 60), 2))
+    v3 = f3(v3, ":")
+    v3 = f3(v3, f4(remainder(v2, 60), 2))
+    if not_equal(remainder(v1, 1000000), 0):
+        v3 = f3(v3, ".")
+        v3 = f3(v3, f4(remainder(v1, 1000000), 6))
+    return v3
+
+fn f28  # Read an instant; text without a zone raises numeric_range.
+    in  p1: text  # A date and time followed by Z or +HH:MM.
+    out int64  # Microseconds since 1970-01-01 UTC.
+    let v1: int64 = f20(p1)  # Value read.
+    require not_equal(v1, f6()) else numeric_range
+    return v1
+
+fn f29  # Write an instant as seen at an offset from UTC.
+    in  p1: int64  # A timestamp.
+    in  p2: int64  # Offset from UTC in minutes, such as 120.
+    out text  # The text, ending in Z or +HH:MM.
+    require and(greater_equal(p2, -1439), less_equal(p2, 1439)) else numeric_range
+    let v1: text = f27(add(p1, multiply(p2, 60000000)))  # Local date and time.
+    if equal(p2, 0):
+        return f3(v1, "Z")
+    let v2: int64 = absolute(p2)  # Size of the offset.
+    let v3: text = "+"  # Sign.
+    if less(p2, 0):
+        v3 = "-"
+    v1 = f3(v1, v3)
+    v1 = f3(v1, f4(divide(v2, 60), 2))
+    v1 = f3(v1, ":")
+    return f3(v1, f4(remainder(v2, 60), 2))
+
+fn f30  # Read the clock of the system, to the second.
+    out int64  # The current timestamp.
+    return multiply(c_call<int64>("time.h", "", "time", "value", "const:NULL"), 1000000)
+
+fn f31  # Tell what a text holds.
+    in  p1: text  # A text.
+    out int64  # 1 date, 2 datetime, 3 timestamp, 0 none of them.
+    if and(equal(f1(p1), 10), not_equal(f17(p1), f6())):
+        return 1
+    if not_equal(f19(p1, f1(p1)), f6()):
+        return 2
+    if not_equal(f20(p1), f6()):
+        return 3
+    return 0
+
+fn f32  # Read a zone file if the folder has it.
+    in  p1: text  # A folder.
+    in  p2: text  # A zone name.
+    out bytes  # The file, or nothing.
+    let v1: bytes = s3_10("")  # File.
+    let v2: text = f3(f3(p1, "/"), p2)  # Path.
+    try:
+        v1 = s4_1(v2)
+    catch not_found:
+    catch other_io:
+    catch invalid_path:
+    return v1
+
+fn f33  # Find the folder of the running program.
+    out text  # The folder.
+    let v1: bytes = s3_10(s84_16())  # Program file.
+    let v2: int64 = subtract(s3_3(v1), 1)  # Position.
+    while greater(v2, 0):
+        let v3: int64 = s3_4(v1, v2)  # Byte.
+        if or(equal(v3, 47), equal(v3, 92)):
+            return s3_11(s3_5(v1, 0, v2))
+        v2 = subtract(v2, 1)
+    return "."
+
+fn f34  # Read a named time zone: from TZDIR when set, else zoneinfo near the program, else the system.
+    in  p1: text  # Such as Europe/Paris.
+    out bytes  # The zone data.
+    let v1: int64 = 0  # Position.
+    require greater(f1(p1), 0) else invalid_path
+    require not_equal(f2(p1, 0), 47) else invalid_path
+    while less(v1, f1(p1)):
+        let v2: int64 = f2(p1, v1)  # Byte.
+        require and(and(not_equal(v2, 0), not_equal(v2, 58)), and(not_equal(v2, 92), or(not_equal(v2, 46), not_equal(f2(p1, add(v1, 1)), 46)))) else invalid_path
+        v1 = add(v1, 1)
+    let v3: text = s84_9("TZDIR")  # Chosen folder.
+    let v4: bytes = s3_10("")  # Zone file.
+    if greater(f1(v3), 0):
+        v4 = f32(v3, p1)
+    else:
+        let v5: text = f33()  # Program folder.
+        v4 = f32(f3(v5, "/zoneinfo"), p1)
+        if equal(s3_3(v4), 0):
+            v4 = f32(f3(v5, "/../../zoneinfo"), p1)
+        if equal(s3_3(v4), 0):
+            v4 = f32("/usr/share/zoneinfo", p1)
+        if equal(s3_3(v4), 0):
+            v4 = f32("/usr/lib/zoneinfo", p1)
+        if equal(s3_3(v4), 0):
+            v4 = f32("/usr/share/lib/zoneinfo", p1)
+        if equal(s3_3(v4), 0):
+            v4 = f32("C:/msys64/ucrt64/share/zoneinfo", p1)
+    require greater(s3_3(v4), 0) else not_found
+    require and(greater(s3_3(v4), 44), equal(s3_15(v4, 0), 1415211366)) else binary_format
+    require greater_equal(s3_4(v4, 4), 50) else binary_format
+    return v4
+
+fn f35  # Read a count of a header.
+    in  p1: bytes  # Zone.
+    in  p2: int64  # Header position.
+    in  p3: int64  # 0 ut, 1 std, 2 leap, 3 time, 4 type, 5 char.
+    out int64  # The count.
+    return s3_15(p1, add(p2, add(20, multiply(p3, 4))))
+
+fn f36  # Skip the 32-bit data.
+    in  p1: bytes  # Zone.
+    out int64  # Position of the 64-bit header.
+    let v1: int64 = multiply(f35(p1, 0, 3), 5)  # Times.
+    let v2: int64 = add(multiply(f35(p1, 0, 4), 6), f35(p1, 0, 5))  # Types and names.
+    let v3: int64 = add(multiply(f35(p1, 0, 2), 8), add(f35(p1, 0, 1), f35(p1, 0, 0)))  # Leap seconds and flags.
+    return add(add(44, v1), add(v2, v3))
+
+fn f37  # Count the transitions.
+    in  p1: bytes  # Zone.
+    out int64  # Count.
+    return f35(p1, f36(p1), 3)
+
+fn f38  # Read a transition.
+    in  p1: bytes  # Zone.
+    in  p2: int64  # Index.
+    out int64  # Seconds since 1970.
+    return s3_17(p1, add(add(f36(p1), 44), multiply(p2, 8)))
+
+fn f39  # Read the type a transition starts.
+    in  p1: bytes  # Zone.
+    in  p2: int64  # Index.
+    out int64  # Type index.
+    return s3_4(p1, add(add(add(f36(p1), 44), multiply(f37(p1), 8)), p2))
+
+fn f40  # Find the type records.
+    in  p1: bytes  # Zone.
+    out int64  # Position.
+    return add(add(f36(p1), 44), multiply(f37(p1), 9))
+
+fn f41  # Find the rule after the data.
+    in  p1: bytes  # Zone.
+    out int64  # Position of the first byte of the rule.
+    let v1: int64 = f36(p1)  # Header.
+    let v2: int64 = add(f40(p1), add(multiply(f35(p1, v1, 4), 6), f35(p1, v1, 5)))  # End of names.
+    let v3: int64 = add(multiply(f35(p1, v1, 2), 12), add(f35(p1, v1, 1), f35(p1, v1, 0)))  # Leap seconds and flags.
+    return add(add(v2, v3), 1)
+
+fn f42  # Read a byte.
+    in  p1: bytes  # Zone.
+    in  p2: int64  # Position.
+    out int64  # The byte, or -1 past the end.
+    if less(p2, s3_3(p1)):
+        return s3_4(p1, p2)
+    return -1
+
+fn f43  # Tell a digit.
+    in  p1: int64  # Byte.
+    out int64  # 1 or 0.
+    if and(greater_equal(p1, 48), less_equal(p1, 57)):
+        return 1
+    return 0
+
+fn f44  # Skip digits.
+    in  p1: bytes  # Zone.
+    in  p2: int64  # Position.
+    out int64  # Position after them.
+    let v1: int64 = p2  # Position.
+    while equal(f43(f42(p1, v1)), 1):
+        v1 = add(v1, 1)
+    return v1
+
+fn f45  # Read digits.
+    in  p1: bytes  # Zone.
+    in  p2: int64  # Position.
+    out int64  # The number.
+    let v1: int64 = p2  # Position.
+    let v2: int64 = 0  # Value.
+    while equal(f43(f42(p1, v1)), 1):
+        v2 = add(multiply(v2, 10), subtract(f42(p1, v1), 48))
+        v1 = add(v1, 1)
+    return v2
+
+fn f46  # Skip a signed hh:mm:ss.
+    in  p1: bytes  # Zone.
+    in  p2: int64  # Position.
+    out int64  # Position after it.
+    let v1: int64 = p2  # Position.
+    if or(equal(f42(p1, v1), 43), equal(f42(p1, v1), 45)):
+        v1 = add(v1, 1)
+    v1 = f44(p1, v1)
+    while equal(f42(p1, v1), 58):
+        v1 = f44(p1, add(v1, 1))
+    return v1
+
+fn f47  # Read a signed hh:mm:ss.
+    in  p1: bytes  # Zone.
+    in  p2: int64  # Position.
+    out int64  # Seconds.
+    let v1: int64 = p2  # Position.
+    let v2: int64 = 1  # Sign.
+    if equal(f42(p1, v1), 45):
+        v2 = -1
+    if equal(f43(f42(p1, v1)), 0):
+        v1 = add(v1, 1)
+    let v3: int64 = multiply(f45(p1, v1), 3600)  # Seconds.
+    let v4: int64 = 60  # Size of the next part.
+    v1 = f44(p1, v1)
+    while equal(f42(p1, v1), 58):
+        v3 = add(v3, multiply(f45(p1, add(v1, 1)), v4))
+        v4 = 1
+        v1 = f44(p1, add(v1, 1))
+    return multiply(v2, v3)
+
+fn f48  # Skip an abbreviation of a rule.
+    in  p1: bytes  # Zone.
+    in  p2: int64  # Position.
+    out int64  # Position after it.
+    let v1: int64 = p2  # Position.
+    if equal(f42(p1, v1), 60):
+        while not_equal(f42(p1, v1), 62):
+            v1 = add(v1, 1)
+        return add(v1, 1)
+    while greater_equal(bit_or(f42(p1, v1), 32), 97):
+        v1 = add(v1, 1)
+    return v1
+
+fn f49  # Read the winter offset of the rule.
+    in  p1: bytes  # Zone.
+    out int64  # Seconds east of UTC.
+    return negate(f47(p1, f48(p1, f41(p1))))
+
+fn f50  # Find the summer part of the rule.
+    in  p1: bytes  # Zone.
+    out int64  # Position of its name.
+    return f46(p1, f48(p1, f41(p1)))
+
+fn f51  # Read the summer offset of the rule.
+    in  p1: bytes  # Zone.
+    out int64  # Seconds east of UTC.
+    let v1: int64 = f48(p1, f50(p1))  # Position.
+    if equal(f42(p1, v1), 44):
+        return add(f49(p1), 3600)
+    return negate(f47(p1, v1))
+
+fn f52  # Skip the date of a change.
+    in  p1: bytes  # Zone.
+    in  p2: int64  # Start of a rule date.
+    out int64  # Position after it.
+    let v1: int64 = p2  # Position.
+    if equal(f43(f42(p1, v1)), 0):
+        v1 = add(v1, 1)
+    v1 = f44(p1, v1)
+    while equal(f42(p1, v1), 46):
+        v1 = f44(p1, add(v1, 1))
+    return v1
+
+fn f53  # Skip a change.
+    in  p1: bytes  # Zone.
+    in  p2: int64  # Start of a change.
+    out int64  # Position after it.
+    let v1: int64 = f52(p1, p2)  # Position.
+    if equal(f42(p1, v1), 47):
+        return f46(p1, add(v1, 1))
+    return v1
+
+fn f54  # Apply a Mm.w.d, Jn or n change to a year.
+    in  p1: bytes  # Zone.
+    in  p2: int64  # Start of a change.
+    in  p3: int64  # Year.
+    out int64  # Local seconds since 1970.
+    let v1: int64 = 0  # 1 in a leap year.
+    if and(equal(remainder(p3, 4), 0), or(not_equal(remainder(p3, 100), 0), equal(remainder(p3, 400), 0))):
+        v1 = 1
+    let v2: int64 = f11(p3, 1, 1)  # Date.
+    let v3: int64 = f42(p1, p2)  # Kind of date.
+    if equal(v3, 77):
+        let v4: int64 = f45(p1, add(p2, 1))  # Month.
+        let v5: int64 = f44(p1, add(p2, 1))  # First dot.
+        let v6: int64 = f45(p1, add(v5, 1))  # Week, 5 is the last.
+        let v7: int64 = f45(p1, add(f44(p1, add(v5, 1)), 1))  # 0 is Sunday.
+        let v8: int64 = 31  # Days of the month.
+        if or(or(equal(v4, 4), equal(v4, 6)), or(equal(v4, 9), equal(v4, 11))):
+            v8 = 30
+        if equal(v4, 2):
+            v8 = add(28, v1)
+        v2 = f11(p3, v4, 1)
+        let v9: int64 = add(remainder(add(subtract(v7, remainder(f15(v2), 7)), 7), 7), multiply(subtract(v6, 1), 7))  # Days after the first.
+        while greater_equal(v9, v8):
+            v9 = subtract(v9, 7)
+        v2 = add(v2, v9)
+    else:
+        if equal(v3, 74):
+            let v10: int64 = f45(p1, add(p2, 1))  # Day 1 to 365, never 29 February.
+            v2 = add(v2, subtract(v10, 1))
+            if greater_equal(v10, 60):
+                v2 = add(v2, v1)
+        else:
+            v2 = add(v2, f45(p1, p2))
+    let v11: int64 = f52(p1, p2)  # Where a time may follow.
+    let v12: int64 = 7200  # Time of the change.
+    if equal(f42(p1, v11), 47):
+        v12 = f47(p1, add(v11, 1))
+    return add(multiply(v2, 86400), v12)
+
+fn f55  # Tell whether the rule gives summer time.
+    in  p1: bytes  # Zone.
+    in  p2: int64  # Seconds since 1970.
+    out int64  # 1 or 0.
+    let v1: int64 = f50(p1)  # Summer part.
+    let v2: int64 = f42(p1, v1)  # Its first byte.
+    if or(equal(v2, 10), equal(v2, -1)):
+        return 0
+    let v3: int64 = f48(p1, v1)  # First change.
+    if not_equal(f42(p1, v3), 44):
+        v3 = f46(p1, v3)
+    v3 = add(v3, 1)
+    let v4: int64 = add(f53(p1, v3), 1)  # Second change.
+    let v5: int64 = f12(f23(multiply(p2, 1000000)))  # Year.
+    let v6: int64 = subtract(f54(p1, v3, v5), f49(p1))  # Summer begins.
+    let v7: int64 = subtract(f54(p1, v4, v5), f51(p1))  # Summer ends.
+    if less(v6, v7):
+        if and(greater_equal(p2, v6), less(p2, v7)):
+            return 1
+    else:
+        if or(greater_equal(p2, v6), less(p2, v7)):
+            return 1
+    return 0
+
+fn f56  # Find the type in force.
+    in  p1: bytes  # Zone.
+    in  p2: int64  # Seconds since 1970.
+    out int64  # Type index, or -1 when the rule applies.
+    let v1: int64 = f37(p1)  # Transitions.
+    let v2: int64 = f42(p1, f41(p1))  # First byte of the rule.
+    let v3: int64 = 0  # First candidate.
+    if equal(v1, 0):
+        if and(not_equal(v2, 10), not_equal(v2, -1)):
+            return -1
+        return 0
+    if less(p2, f38(p1, 0)):
+        return 0
+    let v4: int64 = subtract(v1, 1)  # Last candidate.
+    if and(greater_equal(p2, f38(p1, v4)), and(not_equal(v2, 10), not_equal(v2, -1))):
+        return -1
+    while less(v3, v4):
+        let v5: int64 = divide(add(add(v3, v4), 1), 2)  # Middle.
+        if less_equal(f38(p1, v5), p2):
+            v3 = v5
+        else:
+            v4 = subtract(v5, 1)
+    return f39(p1, v3)
+
+fn f57  # Find the offset in force.
+    in  p1: bytes  # Zone.
+    in  p2: int64  # Seconds since 1970.
+    out int64  # Seconds east of UTC.
+    let v1: int64 = f56(p1, p2)  # Type.
+    if greater_equal(v1, 0):
+        return s3_26(p1, add(f40(p1), multiply(v1, 6)))
+    if equal(f55(p1, p2), 1):
+        return f51(p1)
+    return f49(p1)
+
+fn f58  # Turn microseconds into seconds, rounded down.
+    in  p1: int64  # Microseconds.
+    out int64  # Seconds.
+    let v1: int64 = divide(p1, 1000000)  # Toward zero.
+    if less(remainder(p1, 1000000), 0):
+        v1 = subtract(v1, 1)
+    return v1
+
+fn f59  # Tell how far the zone is ahead of UTC at an instant.
+    in  p1: bytes  # A zone from load_zone.
+    in  p2: int64  # A timestamp.
+    out int64  # Seconds.
+    return f57(p1, f58(p2))
+
+fn f60  # See an instant on the clocks of a zone.
+    in  p1: bytes  # A zone from load_zone.
+    in  p2: int64  # A timestamp.
+    out int64  # A datetime.
+    return add(p2, multiply(f59(p1, p2), 1000000))
+
+fn f61  # Find the instant of a local time; a repeated time gives the first, a skipped time uses the offset before the change.
+    in  p1: bytes  # A zone from load_zone.
+    in  p2: int64  # A datetime read on the clocks of the zone.
+    out int64  # A timestamp.
+    let v1: int64 = f58(p2)  # Seconds.
+    let v2: int64 = f57(p1, subtract(v1, 86400))  # Offset a day earlier.
+    let v3: int64 = f57(p1, add(v1, 86400))  # Offset a day later.
+    if and(not_equal(f57(p1, subtract(v1, v2)), v2), equal(f57(p1, subtract(v1, v3)), v3)):
+        v2 = v3
+    return subtract(p2, multiply(v2, 1000000))
+
+fn f62  # Give the short name in force, such as CET or CEST.
+    in  p1: bytes  # A zone from load_zone.
+    in  p2: int64  # A timestamp.
+    out text  # The abbreviation.
+    let v1: int64 = f58(p2)  # Seconds.
+    let v2: int64 = f56(p1, v1)  # Type.
+    let v3: int64 = 0  # First byte of the name.
+    let v4: int64 = 0  # Byte that ends it.
+    if greater_equal(v2, 0):
+        let v5: int64 = f36(p1)  # Header.
+        let v6: int64 = f40(p1)  # Types.
+        v3 = add(add(v6, multiply(f35(p1, v5, 4), 6)), s3_4(p1, add(add(v6, multiply(v2, 6)), 5)))
+        v4 = v3
+        while not_equal(f42(p1, v4), 0):
+            v4 = add(v4, 1)
+    else:
+        v3 = f41(p1)
+        if equal(f55(p1, v1), 1):
+            v3 = f50(p1)
+        v4 = f48(p1, v3)
+        if equal(f42(p1, v3), 60):
+            v3 = add(v3, 1)
+            v4 = subtract(v4, 1)
+    return s3_11(s3_5(p1, v3, subtract(v4, v3)))
+
+fn f63  # Write an instant as the clocks of a zone show it, with the offset in whole minutes.
+    in  p1: bytes  # A zone from load_zone.
+    in  p2: int64  # A timestamp.
+    out text  # The text.
+    return f29(p2, divide(f59(p1, p2), 60))
+
+export 1 f11
+export 2 f12
+export 3 f13
+export 4 f14
+export 5 f15
+export 6 f16
+export 7 f21
+export 8 f22
+export 9 f25
+export 10 f23
+export 11 f24
+export 12 f26
+export 13 f27
+export 14 f28
+export 15 f29
+export 16 f30
+export 17 f31
+export 18 f34
+export 19 f59
+export 20 f60
+export 21 f61
+export 22 f62
+export 23 f63

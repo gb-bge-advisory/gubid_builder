@@ -1,0 +1,302 @@
+program
+std s84_1 = 84:1 () -> "Count."  # Return the number of command-line arguments after the program name.
+std s84_2 = 84:2 ("Index.") -> "Argument."  # Return the command-line argument at a zero-based index after the program name.
+std s84_6 = 84:6 ("Number.") -> "Text."  # Format an integer as decimal text.
+use "build/compiled-data/widgets.library.json"
+    import i7213_72 = 72 (type8: record, _, _) -> _  # Add a framed container with a title that stacks its widgets from top to bottom.
+    import i7213_73 = 73 (type8: record, _) -> _  # Add a container that stacks its widgets and scrolls them when they do not fit.
+    import i7213_1 = 1 (_, _, _) -> type8: record  # Open a window to fill with widgets.
+    import i7213_2 = 2 (type8: record) -> _  # Close the window and release the widgets.
+    import i7213_4 = 4 (type8: record, _) -> _  # Add a container that lines its widgets up from left to right.
+    import i7213_5 = 5 (type8: record, _, _) -> _  # Add a container that places its widgets in columns, filling rows in order.
+    import i7213_6 = 6 (type8: record, _, _) -> _  # Add a line of text.
+    import i7213_7 = 7 (type8: record, _, _, type2: function) -> _  # Add a button; a click, Return or Space runs its action.
+    import i7213_8 = 8 (type8: record, _, _, type2: function) -> _  # Add a one-line text input; Return runs its action.
+    import i7213_9 = 9 (type8: record, _, _, _, type2: function) -> _  # Add a box that a click or Space checks and unchecks.
+    import i7213_10 = 10 (type8: record, _, type1: list, type2: function) -> _  # Add a scrolling list of rows; choosing a row runs its action.
+    import i7213_11 = 11 (type8: record, _) -> _  # Caption or content of a widget; the chosen row of a list box or drop-down list; the number of a spin box.
+    import i7213_12 = 12 (type8: record, _, _) -> _  # Change the caption or content of a widget.
+    import i7213_13 = 13 (type8: record, _) -> _  # Checked state, selected row or cursor.
+    import i7213_14 = 14 (type8: record, _, _) -> _  # Check or uncheck a check box or radio button, or select a row of a list (-1 none). The action is not run.
+    import i7213_19 = 19 (type8: record) -> _  # Lay out, draw and show the window.
+    import i7213_21 = 21 (type8: record) -> _  # Show the window and react to events until quit or close; the window stays open.
+    import i7213_22 = 22 (type8: record) -> _  # Make run return.
+    import i7213_23 = 23 (type8: record, _, _) -> _  # Where a widget is after layout: 0 left, 1 top, 2 width, 3 height.
+    import i7213_24 = 24 (type8: record, _) -> _  # Choose the dark or the light look.
+    import i7213_25 = 25 (type8: record) -> _  # The window handle.
+    import i7213_28 = 28 (type8: record, _) -> _  # Draw the window, save it as a PNG file and show it.
+    import i7213_29 = 29 (type8: record, _, _, _, type2: function) -> _  # Add a radio button; checking it unchecks the others of the same container.
+    import i7213_30 = 30 (type8: record, _, type1: list, _, type2: function) -> _  # Add a drop-down list: a box showing the chosen row, which opens the others on a click, Return or Space.
+    import i7213_31 = 31 (type8: record, _, _, type2: function) -> _  # Add a text of several lines, wrapped and scrollable; the action runs after each change the user makes.
+    import i7213_32 = 32 (type8: record, _, _, type1: list, type2: function) -> _  # Add a menu: a title that opens rows to choose from. A row of menus is a menu bar.
+    import i7213_33 = 33 (type8: record, _) -> _  # Make a hidden dialog: a column that open_dialog shows over the window.
+    import i7213_34 = 34 (type8: record, _) -> _  # Show a dialog over the window; only its widgets take input until it closes.
+    import i7213_35 = 35 (type8: record) -> _  # Close the open dialog and give the keys back.
+    import i7213_36 = 36 (type8: record, _, _, type2: function) -> _  # Add a table with column titles; choosing a row runs its action, a title sorts by it.
+    import i7213_37 = 37 (type8: record, _, _, _) -> _  # One cell of a table, as shown: rows follow the current sort order.
+    import i7213_40 = 40 (type8: record, _, _, type2: function) -> _  # Add a tree of nodes that open and close; choosing a node runs its action.
+    import i7213_41 = 41 (type8: record, _) -> _  # The selected node of a tree.
+    import i7213_44 = 44 (type8: record, _, _) -> _  # The label of a tree node.
+    import i7213_45 = 45 (type8: record, _, type2: function) -> _  # Let the user edit the cells of a table; the action runs after a cell changed.
+    import i7213_49 = 49 (type8: record, _, type2: function) -> _  # Add an area the program draws itself: the action runs at every redraw, clipped to the area, and gets the widget so it can ask its bounds. It takes no input.
+    import i7213_50 = 50 (type8: record, _, _) -> _  # Add a progress bar showing a percentage. It takes no input.
+    import i7213_51 = 51 (type8: record, _, _, _, _, type2: function) -> _  # Add a slider choosing an integer between two limits; the action runs when the user changes it.
+    import i7213_52 = 52 (type8: record, _, type2: function) -> _  # Add a row of tabs with their pages below; add each page with tab. The action runs when the user chooses another tab.
+    import i7213_53 = 53 (type8: record, _, _) -> _  # Add a page with its title to tabs.
+    import i7213_54 = 54 (type8: record, _, _, _, _, type2: function) -> _  # Add a spin box: a number between two limits with arrows to raise and lower it; the action runs when the user changes it.
+    import i7213_55 = 55 (type8: record, _, _, _) -> _  # Add two panes with a divider the user drags; fill them through pane.
+    import i7213_56 = 56 (type8: record, _, _) -> _  # One pane of a split.
+    import i7213_57 = 57 (type8: record, _, _) -> _  # Give a widget that takes input a tooltip, shown while the pointer is over it; empty removes it.
+    import i7213_58 = 58 (type8: record, _, _) -> _  # Let the user drag the rows of a list box to widgets that accept drops.
+    import i7213_59 = 59 (type8: record, _, type2: function) -> _  # Accept dropped rows and files on a widget and run an action for each; on widget 0 the whole window accepts them.
+    import i7213_60 = 60 (type8: record) -> _  # The dragged row or the path of the dropped file of the last drop.
+use "build/compiled-data/text.library.json"
+    import i7206_1 = 1 (_, _) -> _  # The two texts, one after the other.
+use "build/compiled-data/picker.library.json"
+    import i7216_1 = 1 (type8: record, _, _, type2: function) -> _  # Make a hidden dialog to choose a file: the folder, its entries, a name field and two buttons. Folders end with /; choosing one and pressing the button goes into it.
+    import i7216_2 = 2 (type8: record, _, _) -> _  # Open a file dialog on a folder, relative to the current folder; an unreadable folder shows no files.
+    import i7216_3 = 3 (type8: record, _) -> _  # The file chosen in a file dialog.
+use "build/compiled-data/charts.library.json"
+    import i7214_1 = 1 (_, _, _, _, _, _, _, _) -> _  # Draw a chart of a table of text in a rectangle of a window: the first column names the rows, each other column holding numbers is a series.
+use "build/compiled-data/calendar.library.json"
+    import i7217_1 = 1 (type8: record, _, _, type2: function) -> _  # Add a month calendar: arrows change the month, a click chooses a day and runs the action.
+    import i7217_2 = 2 (type8: record, _) -> _  # The chosen date of a calendar.
+use "build/compiled-data/richtext.library.json"
+    import i7218_1 = 1 (type8: record, _, _, type2: function) -> _  # Add a scrolling view of a Markdown subset: # and ## headings, - bullets, **bold**, `code` and [label](address) links.
+    import i7218_3 = 3 (type8: record, _) -> _  # The address of the last clicked link.
+use "build/compiled-data/dates.library.json"
+    import i7208_1 = 1 (_, _, _) -> _  # Make a date; a day that does not exist raises numeric_range.
+    import i7208_8 = 8 (_) -> _  # Write a date as YYYY-MM-DD.
+
+fn f1  # Show every widget of the toolkit, one page per family; with --shot PATH..., only save a picture of page 1, 2, ... to each path.
+    out int64  # Status.
+    let v1: type8 = i7213_1("GUBID showcase", 640, 460)  # Window.
+    let v2: int64 = i7213_4(v1, 0)  # Menu bar.
+    let v3: int64 = i7213_6(v1, 0, "Choose a page and try the widgets.")  # What happened last.
+    let v4: int64 = i7213_52(v1, 0, &f3:type2)  # Pages.
+    let v5: int64 = i7213_53(v1, v4, "Inputs")  # First page.
+    let v6: int64 = i7213_53(v1, v4, "Lists")  # Second page.
+    let v7: int64 = i7213_53(v1, v4, "Table")  # Third page.
+    let v8: int64 = i7213_53(v1, v4, "Text")  # Fourth page.
+    let v9: int64 = i7213_53(v1, v4, "Chart")  # Fifth page.
+    let v10: int64 = i7213_5(v1, v5, 2)  # Labels and inputs.
+    let v11: int64 = i7213_6(v1, v10, "Name")  # Caption.
+    let v12: int64 = i7213_8(v1, v10, "World", &f4:type2)  # Name.
+    let v13: int64 = i7213_6(v1, v10, "Size")  # Caption.
+    list_new(type1)
+    let v14: type1 = list_new(type1)  # Choices.
+    list_push(v14, "Small")
+    list_push(v14, "Medium")
+    list_push(v14, "Large")
+    let v15: int64 = i7213_30(v1, v10, v14, 1, &f5:type2)  # Size.
+    let v16: int64 = i7213_6(v1, v10, "Progress")  # Caption.
+    let v17: int64 = i7213_50(v1, v10, 40)  # Follows the level below.
+    let v18: int64 = i7213_6(v1, v10, "Level")  # Caption.
+    let v19: int64 = i7213_51(v1, v10, 0, 100, 40, &f6:type2)  # Level.
+    let v20: int64 = i7213_4(v1, v5)  # Boxes.
+    let v21: int64 = i7213_9(v1, v20, "Dark", 0, &f7:type2)  # Theme box.
+    let v22: int64 = i7213_29(v1, v20, "Tea", 1, &f8:type2)  # Radio.
+    let v23: int64 = i7213_29(v1, v20, "Coffee", 0, &f8:type2)  # Radio.
+    let v24: int64 = i7213_7(v1, v5, "Greet", &f9:type2)  # Button.
+    let v25: int64 = i7213_4(v1, v6)  # List and tree side by side.
+    list_new(type1)
+    let v26: type1 = list_new(type1)  # Rows.
+    list_push(v26, "Apple")
+    list_push(v26, "Banana")
+    list_push(v26, "Cherry")
+    let v27: int64 = i7213_10(v1, v25, v26, &f10:type2)  # List.
+    let v28: int64 = i7213_40(v1, v25, "Animals\n\tMammals\n\t\tCat\n\t\tWhale\n\tBirds\nPlants\n\tTrees\n\tGrasses\n", &f11:type2)  # Tree.
+    let v29: int64 = i7213_36(v1, v7, "city\tcountry\tpeople\nParis\tFrance\t2102650\nLyon\tFrance\t522250\nGeneva\tSwitzerland\t203856\nTurin\tItaly\t841600\nPorto\tPortugal\t231800\nGhent\tBelgium\t267709\n", &f12:type2)  # Table.
+    let v30: int64 = i7213_45(v1, v29, &f12:type2)  # Cells can be changed.
+    let v31: int64 = i7213_31(v1, v8, "A text area wraps long lines and scrolls.\n\nSelect with Shift and the arrows or by dragging; copy, cut and paste with Ctrl+C, Ctrl+X and Ctrl+V.", &f13:type2)  # Text.
+    let v32: int64 = i7213_4(v1, v9)  # Choice of chart.
+    let v33: int64 = i7213_29(v1, v32, "Bars", 1, &f14:type2)  # Bars.
+    let v34: int64 = i7213_29(v1, v32, "Lines", 0, &f14:type2)  # Lines.
+    let v35: int64 = i7213_29(v1, v32, "Pie", 0, &f14:type2)  # Pie.
+    let v36: int64 = i7213_49(v1, v9, &f15:type2)  # Chart.
+    let v37: int64 = i7213_33(v1, "About the showcase")  # About box.
+    let v38: int64 = i7213_6(v1, v37, "Every widget of the GUBID toolkit.")  # About text.
+    let v39: int64 = i7213_7(v1, v37, "Close", &f16:type2)  # Close button.
+    let v40: int64 = i7216_1(v1, "Open a file", "Open", &f17:type2)  # File dialog.
+    list_new(type1)
+    let v41: type1 = list_new(type1)  # Commands.
+    list_push(v41, "Open...\tCtrl+O")
+    list_push(v41, "About\tF1")
+    list_push(v41, "Quit\tCtrl+Q")
+    let v42: int64 = i7213_32(v1, v2, "File", v41, &f18:type2)  # File menu.
+    let v43: int64 = i7213_53(v1, v4, "More")  # Sixth page.
+    let v44: int64 = f21(v43, v1, &f19:type2, &f20:type2)  # Its widgets.
+    let v45: int64 = i7213_53(v1, v4, "Reading")  # Seventh page.
+    let v46: int64 = i7213_10(v1, v45, v26, &f10:type2)  # Rows to drag.
+    let v47: int64 = i7213_58(v1, v46, 1)  # Can be dragged.
+    let v48: int64 = i7213_6(v1, v45, "Drag a fruit, or a file, onto this line.")  # Drop target.
+    let v49: int64 = i7213_59(v1, v48, &f22:type2)  # Accepts drops.
+    let v50: int64 = i7218_1(v1, v45, "# Rich text\nHeadings, **bold**, `code` and [links](https://github.com/gb-bge-advisory/gubid_builder) in a small Markdown subset.\n## Lists\n- drag a row of the list onto the line above\n- drop a file from the desktop there\n- scroll this text with the mouse wheel\n", &f23:type2)  # Rich text.
+    let v51: int64 = i7213_53(v1, v4, "Panels")  # Eighth page.
+    let v52: int64 = f25(v51, v1, &f24:type2)  # Its widgets.
+    let v53: int64 = s84_1()  # Arguments.
+    let v54: int64 = 1  # Path argument.
+    let v55: int64 = 0  # Last result.
+    if greater(v53, 1):
+        while less(v54, v53):
+            v55 = i7213_14(v1, v4, subtract(v54, 1))
+            v55 = i7213_28(v1, s84_2(v54))
+            v54 = add(v54, 1)
+    else:
+        v55 = i7213_21(v1)
+    v55 = i7213_2(v1)
+    return 0
+
+fn f2  # Show what happened on the status line.
+    in  p1: type8  # Window.
+    in  p2: int64  # Status label.
+    in  p3: text  # Kind of event.
+    in  p4: text  # Its value.
+    out int64  # 0.
+    return i7213_12(p1, p2, i7206_1(p3, p4))
+
+fn f3  # Name the chosen page.
+    in  p1: int64  # Tabs.
+    out int64  # 0.
+    return f2(v1, v3, "Another page", ".")
+
+fn f4  # Greet the typed name.
+    in  p2: int64  # Field.
+    out int64  # 0.
+    return f2(v1, v3, "Hello ", i7213_11(v1, p2))
+
+fn f5  # Tell the chosen size.
+    in  p3: int64  # Drop-down.
+    out int64  # 0.
+    return f2(v1, v3, "Size: ", i7213_11(v1, p3))
+
+fn f6  # Follow the slider with the progress bar.
+    in  p4: int64  # Slider.
+    out int64  # 0.
+    return i7213_14(v1, v17, i7213_13(v1, p4))
+
+fn f7  # Follow the Dark box.
+    in  p5: int64  # Check box.
+    out int64  # 0.
+    return i7213_24(v1, i7213_13(v1, p5))
+
+fn f8  # Tell the chosen radio button.
+    in  p6: int64  # Button.
+    out int64  # 0.
+    return f2(v1, v3, "Chosen: ", i7213_11(v1, p6))
+
+fn f9  # Greet the name in the field.
+    in  p7: int64  # Button.
+    out int64  # 0.
+    return f2(v1, v3, "Hello ", i7213_11(v1, v12))
+
+fn f10  # Tell the chosen row.
+    in  p8: int64  # List.
+    out int64  # 0.
+    return f2(v1, v3, "Row: ", i7213_11(v1, p8))
+
+fn f11  # Tell the chosen node.
+    in  p9: int64  # Tree.
+    out int64  # 0.
+    return f2(v1, v3, "Node: ", i7213_44(v1, p9, i7213_41(v1, p9)))
+
+fn f12  # Tell the first cell of the chosen or changed row.
+    in  p10: int64  # Table.
+    out int64  # 0.
+    return f2(v1, v3, "Row of ", i7213_37(v1, p10, i7213_13(v1, p10), 0))
+
+fn f13  # Say that the text changed.
+    in  p11: int64  # Text area.
+    out int64  # 0.
+    return f2(v1, v3, "Text changed", ".")
+
+fn f14  # Nothing to do: the window is redrawn after every choice.
+    in  p1: int64  # Button.
+    out int64  # 0.
+    return 0
+
+fn f15  # Draw the chosen chart over the canvas.
+    in  p12: int64  # Canvas.
+    out int64  # Series drawn.
+    return i7214_1(i7213_25(v1), i7213_23(v1, p12, 0), i7213_23(v1, p12, 1), i7213_23(v1, p12, 2), i7213_23(v1, p12, 3), "month\tsales\tcosts\nJan\t120\t90\nFeb\t135\t98\nMar\t150\t102\nApr\t142\t111\nMay\t171\t108\nJun\t188\t117\n", add(i7213_13(v1, v34), multiply(2, i7213_13(v1, v35))), i7213_13(v1, v21))
+
+fn f16  # Close the about box.
+    in  p13: int64  # Button.
+    out int64  # 0.
+    return i7213_35(v1)
+
+fn f17  # Report the chosen file.
+    in  p14: int64  # File dialog.
+    out int64  # 0.
+    return f2(v1, v3, "Opened ", i7216_3(v1, p14))
+
+fn f18  # Do the chosen command.
+    in  p15: int64  # Menu.
+    out int64  # 0.
+    let v56: int64 = i7213_13(v1, p15)  # Command.
+    if equal(v56, 0):
+        return i7216_2(v1, v40, "")
+    if equal(v56, 1):
+        return i7213_34(v1, v37)
+    return i7213_22(v1)
+
+fn f19  # Tell the number of the spin box.
+    in  p16: int64  # Spin box.
+    out int64  # 0.
+    return f2(v1, v3, "Copies: ", i7213_11(v1, p16))
+
+fn f20  # Tell the chosen day.
+    in  p17: int64  # Calendar.
+    out int64  # 0.
+    return f2(v1, v3, "Day: ", i7208_8(i7217_2(v1, p17)))
+
+fn f21  # Fill the page with the spin box, the split pane, tooltips and the calendar.
+    in  p1: int64  # Page.
+    in  p2: type8  # Window.
+    in  p3: type2  # Run when the number changes.
+    in  p4: type2  # Run when a day is chosen.
+    out int64  # 0.
+    let v1: int64 = i7213_55(p2, p1, 1, 180)  # Two panes.
+    let v2: int64 = i7213_56(p2, v1, 0)  # Left.
+    let v3: int64 = i7213_56(p2, v1, 1)  # Right.
+    let v4: int64 = i7213_6(p2, v2, "Copies")  # Caption.
+    let v5: int64 = i7213_54(p2, v2, 1, 99, 2, p3)  # Number.
+    let v6: int64 = i7213_57(p2, v5, "Arrows, wheel or keys")  # Help.
+    let v7: int64 = i7213_6(p2, v2, "Drag the divider.")  # Hint.
+    let v8: int64 = i7217_1(p2, v3, i7208_1(2027, 1, 15), p4)  # Days.
+    return 0
+
+fn f22  # Tell what was dropped.
+    in  p18: int64  # Target.
+    out int64  # 0.
+    return f2(v1, v3, "Dropped: ", i7213_60(v1))
+
+fn f23  # Tell the clicked link.
+    in  p19: int64  # Rich text.
+    out int64  # 0.
+    return f2(v1, v3, "Link: ", i7218_3(v1, p19))
+
+fn f24  # Tell the clicked option.
+    in  p20: int64  # Check box.
+    out int64  # 0.
+    return f2(v1, v3, "Changed: ", i7213_11(v1, p20))
+
+fn f25  # Fill the page with group boxes and a scrolling list of check boxes.
+    in  p1: int64  # Page.
+    in  p2: type8  # Window.
+    in  p3: type2  # Run on each click.
+    out int64  # 0.
+    let v1: int64 = i7213_4(p2, p1)  # Side by side.
+    let v2: int64 = i7213_72(p2, v1, "Options")  # Left box.
+    let v3: int64 = i7213_73(p2, v2)  # Scrolls.
+    let v4: int64 = 1  # Option.
+    let v5: int64 = 0  # Added.
+    while less_equal(v4, 20):
+        v5 = i7213_9(p2, v3, i7206_1("Option ", s84_6(v4)), 0, p3)
+        v4 = add(v4, 1)
+    let v6: int64 = i7213_72(p2, v1, "How to use")  # Right box.
+    let v7: int64 = i7213_6(p2, v6, "Turn the wheel over the list.")  # Hint.
+    let v8: int64 = i7213_6(p2, v6, "Tab scrolls to hidden options.")  # Hint.
+    return 0
+
+entry f1

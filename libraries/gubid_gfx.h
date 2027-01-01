@@ -1,5 +1,5 @@
 /*
- * The C layer of the GUBID graphics library (libraries/graphics.json): a thin
+ * The C layer of the GUBID graphics library (libraries/graphics.gub): a thin
  * wrapper over SDL3 (zlib licence, https://libsdl.org), 3.4 or newer. It only
  * opens a window, reads input and draws; widgets are written in GUBID.
  *

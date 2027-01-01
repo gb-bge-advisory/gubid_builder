@@ -1,0 +1,50 @@
+program
+std s84_5 = 84:5 () -> "All of standard input."  # Read all of standard input as UTF-8 text.
+std s84_3 = 84:3 ("Text to write.") -> "Bytes written."  # Write text to standard output and return the number of bytes written.
+std s3_10 = 3:10 ("Text.") -> "Its UTF-8 bytes."  # View UTF-8 text as its underlying bytes.
+std s3_11 = 3:11 ("UTF-8 bytes.") -> "Text."  # Validate bytes as UTF-8 and view them as text.
+use "build/compiled-data/json.library.json"
+    import i1000_1 = 1 (_) -> _  # Parse JSON text into a new document. Check json_error before using it.
+    import i1000_2 = 2 (_) -> _  # Return 0 when parsing succeeded, else the reason number.
+    import i1000_5 = 5 () -> _  # Create an empty document; its root is null.
+    import i1000_6 = 6 (_) -> _  # Release a document.
+    import i1000_7 = 7 (_) -> _  # Return the root node of a document.
+    import i1000_8 = 8 (_, _) -> _  # Make a detached node the root of the document.
+    import i1000_11 = 11 (_, _) -> _  # Return the first element or member of a node, or 0.
+    import i1000_12 = 12 (_, _) -> _  # Return the element or member after a node, or 0.
+    import i1000_14 = 14 (_, _, _) -> _  # Return the member of an object with a name, or 0.
+    import i1000_19 = 19 (_, _) -> _  # Add a detached node: null, false, true, empty string, array or object, or the number 0.
+    import i1000_21 = 21 (_, _, _) -> _  # Make a node an integer number.
+    import i1000_24 = 24 (_, _, _, _) -> _  # Set a member of an object, replacing one with the same name.
+    import i1000_26 = 26 (_, _, _) -> _  # Return a value as JSON text in UTF-8.
+    import i1000_28 = 28 (_, _) -> _  # Return a number as the nearest float64; raises numeric range for another kind of node or a number too large.
+    import i1000_29 = 29 (_, _, _) -> _  # Make a node a number with the shortest text that reads back as the value.
+
+fn f1  # Summarize a JSON array of orders such as [{"amount": 12.5}] read from standard input.
+    out int64  # Exit status.
+    let v1: int64 = i1000_1(s3_10(s84_5()))  # The parsed input document.
+    require equal(i1000_2(v1), 0) else binary_format
+    let v2: float64 = 0.0  # Sum of the amounts.
+    let v3: int64 = 0  # Number of orders.
+    let v4: int64 = i1000_11(v1, i1000_7(v1))  # Order being read, 0 past the last.
+    while not_equal(v4, 0):
+        let v5: int64 = i1000_14(v1, v4, s3_10("amount"))  # The amount node of this order.
+        v2 = add_float64(v2, i1000_28(v1, v5))
+        v3 = add(v3, 1)
+        v4 = i1000_12(v1, v4)
+    let v6: int64 = i1000_5()  # The document to print.
+    let v7: int64 = i1000_19(v6, 6)  # An empty object.
+    i1000_8(v6, v7)
+    let v8: int64 = i1000_19(v6, 3)  # Number node for the count.
+    i1000_21(v6, v8, v3)
+    i1000_24(v6, v7, s3_10("orders"), v8)
+    let v9: int64 = i1000_19(v6, 3)  # Number node for the total.
+    i1000_29(v6, v9, v2)
+    i1000_24(v6, v7, s3_10("total"), v9)
+    s84_3(s3_11(i1000_26(v6, v7, -1)))
+    s84_3("\n")
+    i1000_6(v6)
+    i1000_6(v1)
+    return 0
+
+entry f1

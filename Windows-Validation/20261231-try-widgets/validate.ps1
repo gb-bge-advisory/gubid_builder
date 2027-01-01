@@ -1,9 +1,9 @@
 # Try the widgets library on a real screen: build gubid, the graphics and widgets libraries and
-# applications/notes.json from this working tree, start the window and record what you saw.
+# applications/notes.gub from this working tree, start the window and record what you saw.
 # SDL3 comes from the toolchain when it has it, else the official package is downloaded into
 # build/sdl3 (nothing is installed). -DownloadSdl forces the download.
 # -Check builds, saves a picture, starts the window, closes it and asks nothing (used by CI).
-# -App showcase tries applications/showcase.json (every widget) instead of the notes program.
+# -App showcase tries applications/showcase.gub (every widget) instead of the notes program.
 param(
     [ValidateSet("notes", "showcase")]
     [string]$App = "notes",
@@ -98,17 +98,17 @@ try {
 
     Set-Location $work
     Run "Library graphics (store)" $gubid @("store-init", "graphics-source")
-    Run "Library graphics (source)" $gubid @("graph-apply", "graphics-source", (Join-Path $root "libraries/graphics.json"), "--brief")
+    Run "Library graphics (source)" $gubid @("text-apply", "graphics-source", (Join-Path $root "libraries/graphics.gub"), "--brief")
     Run "Library graphics (build)" $gubid @("library-build", "graphics-source", "--name", "graphics")
     Run "Library widgets (store)" $gubid @("store-init", "widgets-source")
-    Run "Library widgets (source)" $gubid @("graph-apply", "widgets-source", (Join-Path $root "libraries/widgets.json"), "--brief")
+    Run "Library widgets (source)" $gubid @("text-apply", "widgets-source", (Join-Path $root "libraries/widgets.gub"), "--brief")
     Run "Library widgets (build)" $gubid @("library-build", "widgets-source", "--name", "widgets",
         "--library", "build/compiled-data/graphics.library.json")
     $libraries = @("widgets", "graphics")
     if ($App -eq "showcase") {
         foreach ($name in "text", "charts", "files", "dates", "picker", "calendar", "richtext") {
             Run "Library $name (store)" $gubid @("store-init", "$name-source")
-            Run "Library $name (source)" $gubid @("graph-apply", "$name-source", (Join-Path $root "libraries/$name.json"), "--brief")
+            Run "Library $name (source)" $gubid @("text-apply", "$name-source", (Join-Path $root "libraries/$name.gub"), "--brief")
             $needed = @()
             if ($name -eq "charts") { $needed = @("graphics") }
             if ($name -eq "picker") { $needed = @("graphics", "widgets", "text", "files") }
@@ -121,7 +121,7 @@ try {
         $libraries = @("charts", "richtext", "calendar", "dates", "picker", "files", "widgets", "text", "graphics")
     }
     Run "Program (store)" $gubid @("store-init", "$App-source")
-    Run "Program (source)" $gubid @("graph-apply", "$App-source", (Join-Path $root "applications/$App.json"), "--brief")
+    Run "Program (source)" $gubid @("text-apply", "$App-source", (Join-Path $root "applications/$App.gub"), "--brief")
     $manifests = @()
     foreach ($name in $libraries) { $manifests += @("--library", "build/compiled-data/$name.library.json") }
     Run "Program (build)" $gubid (@("build", "$App-source", "--name", $App) + $manifests)

@@ -1,0 +1,973 @@
+library 7203
+std s5_1 = 5:1 ("Number of elements.") -> "Result."  # Allocate a zero-initialized checked buffer of int64 elements.
+std s5_2 = 5:2 ("Buffer.") -> "Result."  # Return the number of elements in a live numeric buffer.
+std s5_3 = 5:3 ("Buffer.", "Index.") -> "Result."  # Read an int64 element at a checked index.
+std s5_4 = 5:4 ("Buffer.", "Index.", "Value.") -> "Result."  # Write an int64 element at a checked index.
+std s5_6 = 5:6 ("Source.", "Source index.", "Destination.", "Destination index.", "Count.") -> "Result."  # Copy a checked range of elements, allowing overlapping ranges.
+std s5_7 = 5:7 ("Buffer.") -> "Result."  # Release a numeric buffer and invalidate its handle.
+std s3_10 = 3:10 ("Text.") -> "Result."  # View UTF-8 text as its underlying bytes.
+std s3_8 = 3:8 ("First.", "Second.") -> "Result."  # Compare byte sequences for equality.
+std s3_3 = 3:3 ("Bytes.") -> "Result."  # Return the number of bytes, rejecting an unrepresentable length.
+std s84_13 = 84:13 ("Number.") -> "Result."  # Format a float64 as the shortest decimal text that reads back as the same value, such as 0.1 or 1e+16.
+std s84_14 = 84:14 ("Text.") -> "Result."  # Read a decimal number with optional sign, fraction and exponent; reject anything else or a value too large.
+std s85_1 = 85:1 ("Number.") -> "Result."  # Return the square root; negative input raises numeric_range.
+std s85_2 = 85:2 ("Number.") -> "Result."  # Return the largest whole value not above the argument.
+std s85_3 = 85:3 ("Number.") -> "Result."  # Return the smallest whole value not below the argument.
+std s85_4 = 85:4 ("Number.") -> "Result."  # Return the nearest whole value, halves away from zero.
+std s85_13 = 85:13 ("Number.") -> "Result."  # Return e raised to the argument.
+std s85_14 = 85:14 ("Number.") -> "Result."  # Return the natural logarithm of a positive value.
+std s85_18 = 85:18 ("Number.") -> "Result."  # Return the 64 bits of the value as an int64.
+std s85_19 = 85:19 ("Bits.") -> "Result."  # Return the float64 having these 64 bits; infinity and not-a-number raise numeric_range.
+type type1 = list[text]  # Texts.
+
+fn f1  # Whether the first sorts before the second; missing elements sort last.
+    in  p1: int64  # Bits of an element.
+    in  p2: int64  # Bits of another.
+    out int64  # One or zero.
+    if equal(p1, 9221120237041090560):
+        return 0
+    if equal(p2, 9221120237041090560):
+        return 1
+    let v1: int64 = less_float64(s85_19(p1), s85_19(p2))  # Whether smaller.
+    return v1
+
+fn f2  # The bits of the number written, missing when it is not one.
+    in  p1: text  # A number as text.
+    out int64  # The bits.
+    let v1: int64 = 9221120237041090560  # The bits.
+    try:
+        v1 = s85_18(s84_14(p1))
+    catch exception:
+        v1 = 9221120237041090560
+    return v1
+
+fn f3  # Number of elements that are not missing.
+    in  p1: int64  # Array.
+    out int64  # The number.
+    let v1: int64 = 0  # Number found.
+    let v2: int64 = 0  # Index.
+    while less(v2, s5_2(p1)):
+        if equal(s5_3(p1, v2), 9221120237041090560):
+        else:
+            v1 = add(v1, 1)
+        v2 = add(v2, 1)
+    return v1
+
+fn f4  # A new array of zeros.
+    in  p1: int64  # Number of elements.
+    out int64  # The array.
+    return s5_1(p1)
+
+fn f5  # Number of elements.
+    in  p1: int64  # Array.
+    out int64  # The number.
+    return s5_2(p1)
+
+fn f6  # Read one element.
+    in  p1: int64  # Array.
+    in  p2: int64  # Position from 0.
+    out float64  # The element.
+    return s85_19(s5_3(p1, p2))
+
+fn f7  # Change one element.
+    in  p1: int64  # Array.
+    in  p2: int64  # Position from 0.
+    in  p3: float64  # New value.
+    out int64  # Zero.
+    s5_4(p1, p2, s85_18(p3))
+    return 0
+
+fn f8  # Free an array.
+    in  p1: int64  # Array.
+    out int64  # Zero.
+    return s5_7(p1)
+
+fn f9  # Evenly spaced values.
+    in  p1: float64  # First value.
+    in  p2: float64  # Difference between elements.
+    in  p3: int64  # Number of elements.
+    out int64  # A new array.
+    let v1: int64 = s5_1(p3)  # Result.
+    let v2: int64 = 0  # Index.
+    while less(v2, p3):
+        s5_4(v1, v2, s85_18(add_float64(p1, multiply_float64(int64_to_float64(v2), p2))))
+        v2 = add(v2, 1)
+    return v1
+
+fn f10  # Read numbers written with a separator; an empty piece is missing, an empty text has no elements.
+    in  p1: text  # Numbers.
+    in  p2: text  # Text between numbers.
+    out int64  # A new array.
+    if equal(s3_3(s3_10(p1)), 0):
+        return s5_1(0)
+    let v1: type1 = type1.split(p1, p2)  # Pieces.
+    let v2: int64 = list_length(v1)  # Number of elements.
+    let v3: int64 = s5_1(v2)  # Result.
+    let v4: int64 = 0  # Index.
+    while less(v4, v2):
+        let v5: text = list_get(v1, v4)  # One piece.
+        let v6: int64 = 9221120237041090560  # Element bits.
+        if equal(s3_3(s3_10(v5)), 0):
+        else:
+            v6 = s85_18(s84_14(v5))
+        s5_4(v3, v4, v6)
+        v4 = add(v4, 1)
+    list_release(v1)
+    return v3
+
+fn f11  # Write the numbers in their shortest exact form.
+    in  p1: int64  # Array.
+    in  p2: text  # Text between numbers.
+    out text  # The text.
+    let v1: type1 = list_new(type1)  # Pieces.
+    let v2: int64 = 0  # Index.
+    while less(v2, s5_2(p1)):
+        let v3: int64 = s5_3(p1, v2)  # Element bits.
+        let v4: text = ""  # Its text, empty when missing.
+        if equal(v3, 9221120237041090560):
+        else:
+            v4 = s84_13(s85_19(v3))
+        list_push(v1, v4)
+        v2 = add(v2, 1)
+    let v5: text = list_join(v1, p2)  # The text.
+    list_release(v1)
+    return v5
+
+fn f12  # Add element by element.
+    in  p1: int64  # Array.
+    in  p2: int64  # Second array.
+    out int64  # A new array.
+    let v1: int64 = s5_2(p1)  # Number of elements.
+    let v2: int64 = s5_1(v1)  # Result.
+    require equal(s5_2(p2), v1) else bounds
+    let v3: int64 = 0  # Index.
+    while less(v3, v1):
+        let v4: int64 = s5_3(p1, v3)  # First bits.
+        let v5: int64 = s5_3(p2, v3)  # Second bits.
+        s5_4(v2, v3, 9221120237041090560)
+        if equal(v4, 9221120237041090560):
+        else:
+            if equal(v5, 9221120237041090560):
+            else:
+                s5_4(v2, v3, s85_18(add_float64(s85_19(v4), s85_19(v5))))
+        v3 = add(v3, 1)
+    return v2
+
+fn f13  # Subtract element by element.
+    in  p1: int64  # Array.
+    in  p2: int64  # Second array.
+    out int64  # A new array.
+    let v1: int64 = s5_2(p1)  # Number of elements.
+    let v2: int64 = s5_1(v1)  # Result.
+    require equal(s5_2(p2), v1) else bounds
+    let v3: int64 = 0  # Index.
+    while less(v3, v1):
+        let v4: int64 = s5_3(p1, v3)  # First bits.
+        let v5: int64 = s5_3(p2, v3)  # Second bits.
+        s5_4(v2, v3, 9221120237041090560)
+        if equal(v4, 9221120237041090560):
+        else:
+            if equal(v5, 9221120237041090560):
+            else:
+                s5_4(v2, v3, s85_18(subtract_float64(s85_19(v4), s85_19(v5))))
+        v3 = add(v3, 1)
+    return v2
+
+fn f14  # Multiply element by element.
+    in  p1: int64  # Array.
+    in  p2: int64  # Second array.
+    out int64  # A new array.
+    let v1: int64 = s5_2(p1)  # Number of elements.
+    let v2: int64 = s5_1(v1)  # Result.
+    require equal(s5_2(p2), v1) else bounds
+    let v3: int64 = 0  # Index.
+    while less(v3, v1):
+        let v4: int64 = s5_3(p1, v3)  # First bits.
+        let v5: int64 = s5_3(p2, v3)  # Second bits.
+        s5_4(v2, v3, 9221120237041090560)
+        if equal(v4, 9221120237041090560):
+        else:
+            if equal(v5, 9221120237041090560):
+            else:
+                s5_4(v2, v3, s85_18(multiply_float64(s85_19(v4), s85_19(v5))))
+        v3 = add(v3, 1)
+    return v2
+
+fn f15  # Divide element by element.
+    in  p1: int64  # Array.
+    in  p2: int64  # Second array.
+    out int64  # A new array.
+    let v1: int64 = s5_2(p1)  # Number of elements.
+    let v2: int64 = s5_1(v1)  # Result.
+    require equal(s5_2(p2), v1) else bounds
+    let v3: int64 = 0  # Index.
+    while less(v3, v1):
+        let v4: int64 = s5_3(p1, v3)  # First bits.
+        let v5: int64 = s5_3(p2, v3)  # Second bits.
+        s5_4(v2, v3, 9221120237041090560)
+        if equal(v4, 9221120237041090560):
+        else:
+            if equal(v5, 9221120237041090560):
+            else:
+                s5_4(v2, v3, s85_18(divide_float64(s85_19(v4), s85_19(v5))))
+        v3 = add(v3, 1)
+    return v2
+
+fn f16  # Add a number to every element.
+    in  p1: int64  # Array.
+    in  p2: float64  # Number applied to every element.
+    out int64  # A new array.
+    let v1: int64 = s5_2(p1)  # Number of elements.
+    let v2: int64 = s5_1(v1)  # Result.
+    let v3: int64 = 0  # Index.
+    while less(v3, v1):
+        s5_4(v2, v3, 9221120237041090560)
+        let v4: int64 = s5_3(p1, v3)  # Element bits.
+        if equal(v4, 9221120237041090560):
+        else:
+            let v5: float64 = s85_19(v4)  # Element.
+            s5_4(v2, v3, s85_18(add_float64(v5, p2)))
+        v3 = add(v3, 1)
+    return v2
+
+fn f17  # Multiply every element by a number.
+    in  p1: int64  # Array.
+    in  p2: float64  # Number applied to every element.
+    out int64  # A new array.
+    let v1: int64 = s5_2(p1)  # Number of elements.
+    let v2: int64 = s5_1(v1)  # Result.
+    let v3: int64 = 0  # Index.
+    while less(v3, v1):
+        s5_4(v2, v3, 9221120237041090560)
+        let v4: int64 = s5_3(p1, v3)  # Element bits.
+        if equal(v4, 9221120237041090560):
+        else:
+            let v5: float64 = s85_19(v4)  # Element.
+            s5_4(v2, v3, s85_18(multiply_float64(v5, p2)))
+        v3 = add(v3, 1)
+    return v2
+
+fn f18  # Sum of the elements, 0 when none.
+    in  p1: int64  # Array.
+    out float64  # The sum.
+    let v1: float64 = 0.0  # Sum so far.
+    let v2: int64 = 0  # Index.
+    while less(v2, s5_2(p1)):
+        let v3: int64 = s5_3(p1, v2)  # Element bits.
+        if equal(v3, 9221120237041090560):
+        else:
+            let v4: float64 = s85_19(v3)  # Element.
+            v1 = add_float64(v1, v4)
+        v2 = add(v2, 1)
+    return v1
+
+fn f19  # Mean of the elements.
+    in  p1: int64  # Array.
+    out float64  # The mean.
+    let v1: int64 = f3(p1)  # Number of elements.
+    require less(0, v1) else bounds
+    return divide_float64(f18(p1), int64_to_float64(v1))
+
+fn f20  # Smallest element.
+    in  p1: int64  # Array.
+    out float64  # The element.
+    require less(0, f3(p1)) else bounds
+    let v1: float64 = 0.0  # Best so far.
+    let v2: int64 = 0  # Whether there is one.
+    let v3: int64 = 0  # Index.
+    while less(v3, s5_2(p1)):
+        let v4: int64 = s5_3(p1, v3)  # Element bits.
+        if equal(v4, 9221120237041090560):
+        else:
+            let v5: float64 = s85_19(v4)  # Element.
+            let v6: int64 = less_float64(v5, v1)  # Whether it replaces the best.
+            if equal(v2, 0):
+                v6 = 1
+            if v6:
+                v1 = v5
+                v2 = 1
+        v3 = add(v3, 1)
+    return v1
+
+fn f21  # Largest element.
+    in  p1: int64  # Array.
+    out float64  # The element.
+    require less(0, f3(p1)) else bounds
+    let v1: float64 = 0.0  # Best so far.
+    let v2: int64 = 0  # Whether there is one.
+    let v3: int64 = 0  # Index.
+    while less(v3, s5_2(p1)):
+        let v4: int64 = s5_3(p1, v3)  # Element bits.
+        if equal(v4, 9221120237041090560):
+        else:
+            let v5: float64 = s85_19(v4)  # Element.
+            let v6: int64 = greater_float64(v5, v1)  # Whether it replaces the best.
+            if equal(v2, 0):
+                v6 = 1
+            if v6:
+                v1 = v5
+                v2 = 1
+        v3 = add(v3, 1)
+    return v1
+
+fn f22  # Sum of the element products.
+    in  p1: int64  # Array.
+    in  p2: int64  # Second array.
+    out float64  # The product.
+    let v1: int64 = s5_2(p1)  # Number of elements.
+    require equal(s5_2(p2), v1) else bounds
+    let v2: float64 = 0.0  # Sum so far.
+    let v3: int64 = 0  # Index.
+    while less(v3, v1):
+        let v4: int64 = s5_3(p1, v3)  # Element bits.
+        if equal(v4, 9221120237041090560):
+        else:
+            let v5: float64 = s85_19(v4)  # Element.
+            let v6: int64 = s5_3(p2, v3)  # Second bits.
+            if equal(v6, 9221120237041090560):
+            else:
+                v2 = add_float64(v2, multiply_float64(v5, s85_19(v6)))
+        v3 = add(v3, 1)
+    return v2
+
+fn f23  # Population standard deviation.
+    in  p1: int64  # Array.
+    out float64  # The deviation.
+    let v1: float64 = f19(p1)  # Mean.
+    let v2: float64 = 0.0  # Sum of squared differences.
+    let v3: int64 = 0  # Index.
+    while less(v3, s5_2(p1)):
+        let v4: int64 = s5_3(p1, v3)  # Element bits.
+        if equal(v4, 9221120237041090560):
+        else:
+            let v5: float64 = s85_19(v4)  # Element.
+            let v6: float64 = subtract_float64(v5, v1)  # Difference.
+            v2 = add_float64(v2, multiply_float64(v6, v6))
+        v3 = add(v3, 1)
+    return s85_1(divide_float64(v2, int64_to_float64(f3(p1))))
+
+fn f24  # Running totals.
+    in  p1: int64  # Array.
+    out int64  # A new array.
+    let v1: float64 = 0.0  # Sum so far.
+    let v2: int64 = s5_2(p1)  # Number of elements.
+    let v3: int64 = s5_1(v2)  # Result.
+    let v4: int64 = 0  # Index.
+    while less(v4, v2):
+        s5_4(v3, v4, 9221120237041090560)
+        let v5: int64 = s5_3(p1, v4)  # Element bits.
+        if equal(v5, 9221120237041090560):
+        else:
+            let v6: float64 = s85_19(v5)  # Element.
+            v1 = add_float64(v1, v6)
+            s5_4(v3, v4, s85_18(v1))
+        v4 = add(v4, 1)
+    return v3
+
+fn f25  # A copy of consecutive elements.
+    in  p1: int64  # Array.
+    in  p2: int64  # First position.
+    in  p3: int64  # Number of elements.
+    out int64  # A new array.
+    require and(greater_equal(p2, 0), greater_equal(p3, 0)) else bounds
+    require greater_equal(subtract(s5_2(p1), p2), p3) else bounds
+    let v1: int64 = s5_1(p3)  # Result.
+    s5_6(p1, p2, v1, 0, p3)
+    return v1
+
+fn f26  # Move an element down until the largest is on top.
+    in  p1: int64  # Array.
+    in  p2: int64  # Root of the heap to repair.
+    in  p3: int64  # Number of heap elements.
+    out int64  # Zero.
+    let v1: int64 = p2  # Position of the element.
+    let v2: int64 = s5_3(p1, p2)  # Element moved down.
+    let v3: int64 = 1  # Whether to continue.
+    while and(v3, less(add(multiply(v1, 2), 1), p3)):
+        let v4: int64 = add(multiply(v1, 2), 1)  # Larger child.
+        if less(add(v4, 1), p3):
+            if f1(s5_3(p1, v4), s5_3(p1, add(v4, 1))):
+                v4 = add(v4, 1)
+        if f1(v2, s5_3(p1, v4)):
+            s5_4(p1, v1, s5_3(p1, v4))
+            v1 = v4
+        else:
+            v3 = 0
+    s5_4(p1, v1, v2)
+    return 0
+
+fn f27  # The elements in ascending order, missing ones last.
+    in  p1: int64  # Array.
+    out int64  # A new array.
+    let v1: int64 = s5_2(p1)  # Number of elements.
+    let v2: int64 = s5_1(v1)  # Result.
+    s5_6(p1, 0, v2, 0, v1)
+    let v3: int64 = divide(v1, 2)  # Next root.
+    while less(0, v3):
+        v3 = subtract(v3, 1)
+        f26(v2, v3, v1)
+    let v4: int64 = v1  # Heap size.
+    while less(1, v4):
+        v4 = subtract(v4, 1)
+        let v5: int64 = s5_3(v2, 0)  # Largest.
+        s5_4(v2, 0, s5_3(v2, v4))
+        s5_4(v2, v4, v5)
+        f26(v2, 0, v4)
+    return v2
+
+fn f28  # 1 where the comparison with a number is true, else 0 (also for missing elements).
+    in  p1: int64  # Array.
+    in  p2: text  # One of = != < <= > >=.
+    in  p3: float64  # Compared with.
+    out int64  # A new array.
+    let v1: int64 = -1  # Number of the operator.
+    if s3_8(s3_10(p2), s3_10("=")):
+        v1 = 0
+    else:
+        if s3_8(s3_10(p2), s3_10("!=")):
+            v1 = 1
+        else:
+            if s3_8(s3_10(p2), s3_10("<")):
+                v1 = 2
+            else:
+                if s3_8(s3_10(p2), s3_10("<=")):
+                    v1 = 3
+                else:
+                    if s3_8(s3_10(p2), s3_10(">")):
+                        v1 = 4
+                    else:
+                        if s3_8(s3_10(p2), s3_10(">=")):
+                            v1 = 5
+    require greater_equal(v1, 0) else not_found
+    let v2: int64 = s5_2(p1)  # Number of elements.
+    let v3: int64 = s5_1(v2)  # Result.
+    let v4: int64 = 0  # Index.
+    while less(v4, v2):
+        let v5: int64 = s5_3(p1, v4)  # Element bits.
+        let v6: int64 = 0  # Whether it matches.
+        if equal(v5, 9221120237041090560):
+        else:
+            let v7: float64 = s85_19(v5)  # Element.
+            if equal(v1, 0):
+                v6 = equal_float64(v7, p3)
+            else:
+                if equal(v1, 1):
+                    v6 = not_equal_float64(v7, p3)
+                else:
+                    if equal(v1, 2):
+                        v6 = less_float64(v7, p3)
+                    else:
+                        if equal(v1, 3):
+                            v6 = less_equal_float64(v7, p3)
+                        else:
+                            if equal(v1, 4):
+                                v6 = greater_float64(v7, p3)
+                            else:
+                                v6 = greater_equal_float64(v7, p3)
+        s5_4(v3, v4, s85_18(int64_to_float64(v6)))
+        v4 = add(v4, 1)
+    return v3
+
+fn f29  # The elements chosen by a mask.
+    in  p1: int64  # Array.
+    in  p2: int64  # Mask: elements kept where a number other than 0.
+    out int64  # A new array.
+    let v1: int64 = s5_2(p1)  # Number of elements.
+    require equal(s5_2(p2), v1) else bounds
+    let v2: int64 = 0  # Number kept.
+    let v3: int64 = 0  # Index.
+    while less(v3, v1):
+        let v4: int64 = s5_3(p2, v3)  # Mask element bits.
+        let v5: int64 = 0  # Whether it is kept.
+        if equal(v4, 9221120237041090560):
+        else:
+            v5 = not_equal_float64(s85_19(v4), 0.0)
+        if v5:
+            v2 = add(v2, 1)
+        v3 = add(v3, 1)
+    let v6: int64 = s5_1(v2)  # Result.
+    let v7: int64 = 0  # Next position.
+    let v8: int64 = 0  # Index.
+    while less(v8, v1):
+        let v9: int64 = s5_3(p2, v8)  # Mask element bits.
+        let v10: int64 = 0  # Whether it is kept.
+        if equal(v9, 9221120237041090560):
+        else:
+            v10 = not_equal_float64(s85_19(v9), 0.0)
+        if v10:
+            s5_4(v6, v7, s5_3(p1, v8))
+            v7 = add(v7, 1)
+        v8 = add(v8, 1)
+    return v6
+
+fn f30  # Apply a function to every element.
+    in  p1: int64  # Array.
+    in  p2: text  # negate, abs, sqrt, exp, log, floor, ceiling or round.
+    out int64  # A new array.
+    let v1: int64 = -1  # Number of the function.
+    if s3_8(s3_10(p2), s3_10("negate")):
+        v1 = 0
+    else:
+        if s3_8(s3_10(p2), s3_10("abs")):
+            v1 = 1
+        else:
+            if s3_8(s3_10(p2), s3_10("sqrt")):
+                v1 = 2
+            else:
+                if s3_8(s3_10(p2), s3_10("exp")):
+                    v1 = 3
+                else:
+                    if s3_8(s3_10(p2), s3_10("log")):
+                        v1 = 4
+                    else:
+                        if s3_8(s3_10(p2), s3_10("floor")):
+                            v1 = 5
+                        else:
+                            if s3_8(s3_10(p2), s3_10("ceiling")):
+                                v1 = 6
+                            else:
+                                if s3_8(s3_10(p2), s3_10("round")):
+                                    v1 = 7
+    require greater_equal(v1, 0) else not_found
+    let v2: int64 = s5_2(p1)  # Number of elements.
+    let v3: int64 = s5_1(v2)  # Result.
+    let v4: int64 = 0  # Index.
+    while less(v4, v2):
+        s5_4(v3, v4, 9221120237041090560)
+        let v5: int64 = s5_3(p1, v4)  # Element bits.
+        if equal(v5, 9221120237041090560):
+        else:
+            let v6: float64 = s85_19(v5)  # Element.
+            if equal(v1, 0):
+                v6 = negate_float64(v6)
+            else:
+                if equal(v1, 1):
+                    v6 = absolute_float64(v6)
+                else:
+                    if equal(v1, 2):
+                        v6 = s85_1(v6)
+                    else:
+                        if equal(v1, 3):
+                            v6 = s85_13(v6)
+                        else:
+                            if equal(v1, 4):
+                                v6 = s85_14(v6)
+                            else:
+                                if equal(v1, 5):
+                                    v6 = s85_2(v6)
+                                else:
+                                    if equal(v1, 6):
+                                        v6 = s85_3(v6)
+                                    else:
+                                        v6 = s85_4(v6)
+            s5_4(v3, v4, s85_18(v6))
+        v4 = add(v4, 1)
+    return v3
+
+fn f31  # A column of a table as numbers; cells that are not numbers are missing.
+    in  p1: text  # Tab-separated table whose first row names the columns.
+    in  p2: text  # Column name.
+    out int64  # A new array.
+    let v1: type1 = type1.split(p1, "\n")  # Rows of the table.
+    let v2: int64 = subtract(list_length(v1), 2)  # Number of rows, names excluded.
+    require greater_equal(v2, 0) else bounds
+    let v3: text = list_get(v1, 0)  # Row of names.
+    let v4: type1 = type1.split(v3, "\t")  # Column names.
+    let v5: int64 = -1  # Position of the column.
+    let v6: int64 = 0  # Index.
+    while less(v6, list_length(v4)):
+        let v7: text = list_get(v4, v6)  # One name.
+        if s3_8(s3_10(v7), s3_10(p2)):
+            v5 = v6
+        v6 = add(v6, 1)
+    list_release(v4)
+    require greater_equal(v5, 0) else not_found
+    let v8: int64 = s5_1(v2)  # Result.
+    let v9: int64 = 0  # Index.
+    while less(v9, v2):
+        let v10: text = list_get(v1, add(v9, 1))  # One row.
+        let v11: type1 = type1.split(v10, "\t")  # Its cells.
+        let v12: text = list_get(v11, v5)  # The cell of the column.
+        s5_4(v8, v9, f2(v12))
+        list_release(v11)
+        v9 = add(v9, 1)
+    list_release(v1)
+    return v8
+
+fn f32  # The table with one more column of numbers; missing elements are empty cells.
+    in  p1: text  # Tab-separated table whose first row names the columns.
+    in  p2: text  # Column name.
+    in  p3: int64  # Array.
+    out text  # The table.
+    let v1: type1 = type1.split(p1, "\n")  # Rows of the table.
+    let v2: int64 = subtract(list_length(v1), 2)  # Number of rows, names excluded.
+    require greater_equal(v2, 0) else bounds
+    let v3: text = list_get(v1, 0)  # Row of names.
+    let v4: type1 = type1.split(v3, "\t")  # Column names.
+    let v5: int64 = -1  # Position of the column.
+    let v6: int64 = 0  # Index.
+    while less(v6, list_length(v4)):
+        let v7: text = list_get(v4, v6)  # One name.
+        if s3_8(s3_10(v7), s3_10(p2)):
+            v5 = v6
+        v6 = add(v6, 1)
+    list_release(v4)
+    require equal(s5_2(p3), v2) else bounds
+    require less(v5, 0) else already_exists
+    let v8: type1 = list_new(type1)  # Pieces of the new table.
+    list_push(v8, v3)
+    list_push(v8, "\t")
+    list_push(v8, p2)
+    list_push(v8, "\n")
+    let v9: int64 = 0  # Index.
+    while less(v9, v2):
+        let v10: text = list_get(v1, add(v9, 1))  # One row.
+        let v11: int64 = s5_3(p3, v9)  # Element bits.
+        let v12: text = ""  # Its text, empty when missing.
+        if equal(v11, 9221120237041090560):
+        else:
+            v12 = s84_13(s85_19(v11))
+        list_push(v8, v10)
+        list_push(v8, "\t")
+        list_push(v8, v12)
+        list_push(v8, "\n")
+        v9 = add(v9, 1)
+    let v13: text = list_join(v8, "")  # The table.
+    list_release(v8)
+    list_release(v1)
+    return v13
+
+fn f33  # Mask of the elements that are not missing.
+    in  p1: int64  # Array.
+    out int64  # A new array.
+    let v1: int64 = s5_2(p1)  # Number of elements.
+    let v2: int64 = s5_1(v1)  # Result.
+    let v3: int64 = 0  # Index.
+    while less(v3, v1):
+        let v4: int64 = not_equal(s5_3(p1, v3), 9221120237041090560)  # Whether it is there.
+        s5_4(v2, v3, s85_18(int64_to_float64(v4)))
+        v3 = add(v3, 1)
+    return v2
+
+fn f34  # Population variance of the elements present.
+    in  p1: int64  # Array.
+    out float64  # The variance.
+    let v1: float64 = f23(p1)  # Standard deviation.
+    return multiply_float64(v1, v1)
+
+fn f35  # Value below which a fraction of the elements present lies, interpolating between neighbours.
+    in  p1: int64  # Array.
+    in  p2: float64  # Fraction from 0 to 1.
+    out float64  # The value.
+    require greater_equal_float64(p2, 0.0) else bounds
+    require less_equal_float64(p2, 1.0) else bounds
+    let v1: int64 = f3(p1)  # Elements present.
+    require greater(v1, 0) else bounds
+    let v2: int64 = f27(p1)  # Ascending copy, missing elements last.
+    let v3: float64 = multiply_float64(p2, int64_to_float64(subtract(v1, 1)))  # Position between elements.
+    let v4: int64 = float64_to(s85_2(v3))  # Element below the position.
+    let v5: int64 = v4  # Element above the position.
+    if less(v4, subtract(v1, 1)):
+        v5 = add(v4, 1)
+    let v6: float64 = f6(v2, v4)  # Lower value.
+    let v7: float64 = subtract_float64(f6(v2, v5), v6)  # Distance to the upper value.
+    let v8: float64 = add_float64(v6, multiply_float64(v7, subtract_float64(v3, int64_to_float64(v4))))  # Interpolated value.
+    s5_7(v2)
+    return v8
+
+fn f36  # Middle value of the elements present.
+    in  p1: int64  # Array.
+    out float64  # The median.
+    return f35(p1, 0.5)
+
+fn f37  # Position of the first extreme element present.
+    in  p1: int64  # Array.
+    in  p2: float64  # 1 for the largest, -1 for the smallest.
+    out int64  # The position.
+    let v1: int64 = -1  # Best position so far.
+    let v2: float64 = 0.0  # Best signed value so far.
+    let v3: int64 = 0  # Element read.
+    while less(v3, s5_2(p1)):
+        if not_equal(s5_3(p1, v3), 9221120237041090560):
+            let v4: float64 = multiply_float64(p2, f6(p1, v3))  # Signed element.
+            if or(less(v1, 0), greater_float64(v4, v2)):
+                v1 = v3
+                v2 = v4
+        v3 = add(v3, 1)
+    require greater_equal(v1, 0) else bounds
+    return v1
+
+fn f38  # Position of the smallest element.
+    in  p1: int64  # Array.
+    out int64  # The position.
+    return f37(p1, -1.0)
+
+fn f39  # Position of the largest element.
+    in  p1: int64  # Array.
+    out int64  # The position.
+    return f37(p1, 1.0)
+
+fn f40  # A copy in the opposite order.
+    in  p1: int64  # Array.
+    out int64  # The array.
+    let v1: int64 = s5_2(p1)  # Length.
+    let v2: int64 = s5_1(v1)  # The copy.
+    let v3: int64 = 0  # Element written.
+    while less(v3, v1):
+        s5_4(v2, v3, s5_3(p1, subtract(subtract(v1, 1), v3)))
+        v3 = add(v3, 1)
+    return v2
+
+fn f41  # The elements of the first array followed by those of the second.
+    in  p1: int64  # First array.
+    in  p2: int64  # Second array.
+    out int64  # The array.
+    let v1: int64 = s5_2(p1)  # Length of the first.
+    let v2: int64 = s5_2(p2)  # Length of the second.
+    let v3: int64 = s5_1(add(v1, v2))  # The result.
+    s5_6(p1, 0, v3, 0, v1)
+    s5_6(p2, 0, v3, v1, v2)
+    return v3
+
+fn f42  # Each element minus the one before; one element fewer.
+    in  p1: int64  # Array.
+    out int64  # The array.
+    let v1: int64 = subtract(s5_2(p1), 1)  # Number of differences.
+    if less(v1, 0):
+        v1 = 0
+    let v2: int64 = s5_1(v1)  # The result.
+    let v3: int64 = 0  # Difference written.
+    while less(v3, v1):
+        let v4: int64 = s5_3(p1, v3)  # Bits of the earlier element.
+        let v5: int64 = s5_3(p1, add(v3, 1))  # Bits of the later element.
+        let v6: int64 = 9221120237041090560  # Missing unless both exist.
+        if and(not_equal(v4, 9221120237041090560), not_equal(v5, 9221120237041090560)):
+            v6 = s85_18(subtract_float64(s85_19(v5), s85_19(v4)))
+        s5_4(v2, v3, v6)
+        v3 = add(v3, 1)
+    return v2
+
+fn f43  # Running products; missing elements stay missing.
+    in  p1: int64  # Array.
+    out int64  # The array.
+    let v1: int64 = s5_2(p1)  # Length.
+    let v2: int64 = s5_1(v1)  # The result.
+    let v3: float64 = 1.0  # Product so far.
+    let v4: int64 = 0  # Element.
+    while less(v4, v1):
+        let v5: int64 = s5_3(p1, v4)  # Bits to write.
+        if not_equal(v5, 9221120237041090560):
+            v3 = multiply_float64(v3, s85_19(v5))
+            v5 = s85_18(v3)
+        s5_4(v2, v4, v5)
+        v4 = add(v4, 1)
+    return v2
+
+fn f44  # The distinct values present, ascending.
+    in  p1: int64  # Array.
+    out int64  # The array.
+    let v1: int64 = f27(p1)  # Ascending copy.
+    let v2: int64 = f3(p1)  # Elements present.
+    let v3: int64 = 0  # Distinct values kept at the start of the copy.
+    let v4: int64 = 0  # Element read.
+    while less(v4, v2):
+        let v5: int64 = 1  # Whether the value differs from the last kept.
+        if greater(v3, 0):
+            v5 = not_equal_float64(f6(v1, v4), f6(v1, subtract(v3, 1)))
+        if v5:
+            s5_4(v1, v3, s5_3(v1, v4))
+            v3 = add(v3, 1)
+        v4 = add(v4, 1)
+    let v6: int64 = f25(v1, 0, v3)  # The result.
+    s5_7(v1)
+    return v6
+
+fn f45  # Pearson correlation over the positions where both elements exist.
+    in  p1: int64  # First array.
+    in  p2: int64  # Second array, same length.
+    out float64  # From -1 to 1.
+    let v1: int64 = s5_2(p1)  # Length.
+    require equal(v1, s5_2(p2)) else bounds
+    let v2: int64 = 0  # Complete pairs.
+    let v3: float64 = 0.0  # Mean of the first.
+    let v4: float64 = 0.0  # Mean of the second.
+    let v5: float64 = 0.0  # Squared spread of the first.
+    let v6: float64 = 0.0  # Squared spread of the second.
+    let v7: float64 = 0.0  # Joint spread.
+    let v8: int64 = 0  # Position.
+    while less(v8, v1):
+        if and(not_equal(s5_3(p1, v8), 9221120237041090560), not_equal(s5_3(p2, v8), 9221120237041090560)):
+            v2 = add(v2, 1)
+            let v9: float64 = subtract_float64(f6(p1, v8), v3)  # Distance to the earlier first mean.
+            let v10: float64 = subtract_float64(f6(p2, v8), v4)  # Distance to the earlier second mean.
+            v3 = add_float64(v3, divide_float64(v9, int64_to_float64(v2)))
+            v4 = add_float64(v4, divide_float64(v10, int64_to_float64(v2)))
+            v5 = add_float64(v5, multiply_float64(v9, subtract_float64(f6(p1, v8), v3)))
+            v6 = add_float64(v6, multiply_float64(v10, subtract_float64(f6(p2, v8), v4)))
+            v7 = add_float64(v7, multiply_float64(v9, subtract_float64(f6(p2, v8), v4)))
+        v8 = add(v8, 1)
+    require greater(v2, 1) else bounds
+    return divide_float64(v7, s85_1(multiply_float64(v5, v6)))
+
+fn f46  # Rows of a matrix, refusing a length that does not fit.
+    in  p1: int64  # Matrix stored row after row.
+    in  p2: int64  # Columns of the matrix.
+    out int64  # The rows.
+    require greater(p2, 0) else bounds
+    require equal(remainder(s5_2(p1), p2), 0) else bounds
+    return divide(s5_2(p1), p2)
+
+fn f47  # The matrix with rows and columns exchanged.
+    in  p1: int64  # Matrix stored row after row.
+    in  p2: int64  # Columns of the matrix.
+    out int64  # The new matrix.
+    let v1: int64 = f46(p1, p2)  # Rows of the matrix.
+    let v2: int64 = s5_2(p1)  # Elements.
+    let v3: int64 = s5_1(v2)  # The result.
+    let v4: int64 = 0  # Element of the source.
+    while less(v4, v2):
+        s5_4(v3, add(multiply(remainder(v4, p2), v1), divide(v4, p2)), s5_3(p1, v4))
+        v4 = add(v4, 1)
+    return v3
+
+fn f48  # Matrix product.
+    in  p1: int64  # Left matrix.
+    in  p2: int64  # Right matrix.
+    in  p3: int64  # Columns of the left matrix and rows of the right one.
+    out int64  # The new matrix.
+    let v1: int64 = f46(p1, p3)  # Rows of the result.
+    let v2: int64 = s5_2(p2)  # Elements of the right matrix.
+    require equal(remainder(v2, p3), 0) else bounds
+    let v3: int64 = divide(v2, p3)  # Columns of the result.
+    let v4: int64 = s5_1(multiply(v1, v3))  # The result.
+    let v5: int64 = 0  # Element of the result.
+    while less(v5, multiply(v1, v3)):
+        let v6: float64 = 0.0  # Sum of products.
+        let v7: int64 = 0  # Inner position.
+        while less(v7, p3):
+            v6 = add_float64(v6, multiply_float64(f6(p1, add(multiply(divide(v5, v3), p3), v7)), f6(p2, add(multiply(v7, v3), remainder(v5, v3)))))
+            v7 = add(v7, 1)
+        s5_4(v4, v5, s85_18(v6))
+        v5 = add(v5, 1)
+    return v4
+
+fn f49  # The identity matrix.
+    in  p1: int64  # Rows and columns.
+    out int64  # The new matrix.
+    require greater_equal(p1, 0) else bounds
+    let v1: int64 = s5_1(multiply(p1, p1))  # The result, all zeros.
+    let v2: int64 = 0  # Diagonal position.
+    while less(v2, p1):
+        s5_4(v1, multiply(v2, add(p1, 1)), s85_18(1.0))
+        v2 = add(v2, 1)
+    return v1
+
+fn f50  # Exchange two elements.
+    in  p1: int64  # Array.
+    in  p2: int64  # Position.
+    in  p3: int64  # Other position.
+    out int64  # 0.
+    let v1: int64 = s5_3(p1, p2)  # First element.
+    s5_4(p1, p2, s5_3(p1, p3))
+    s5_4(p1, p3, v1)
+    return 0
+
+fn f51  # Solve matrix * x = right by elimination with row pivoting.
+    in  p1: int64  # Square matrix stored row after row.
+    in  p2: int64  # Right-hand side.
+    out int64  # The solution x.
+    let v1: int64 = s5_2(p2)  # Unknowns.
+    require equal(s5_2(p1), multiply(v1, v1)) else bounds
+    let v2: int64 = f25(p1, 0, multiply(v1, v1))  # Working copy of the matrix.
+    let v3: int64 = f25(p2, 0, v1)  # Working right-hand side, then the solution.
+    let v4: int64 = 0  # Column eliminated.
+    while less(v4, v1):
+        let v5: int64 = v4  # Row with the largest element of the column.
+        let v6: int64 = add(v4, 1)  # Row examined.
+        while less(v6, v1):
+            if greater_float64(absolute_float64(f6(v2, add(multiply(v6, v1), v4))), absolute_float64(f6(v2, add(multiply(v5, v1), v4)))):
+                v5 = v6
+            v6 = add(v6, 1)
+        let v7: int64 = 0  # Column of a row.
+        while less(v7, v1):
+            f50(v2, add(multiply(v4, v1), v7), add(multiply(v5, v1), v7))
+            v7 = add(v7, 1)
+        f50(v3, v4, v5)
+        let v8: float64 = f6(v2, multiply(v4, add(v1, 1)))  # Pivot value.
+        let v9: int64 = 0  # Row cleared.
+        while less(v9, v1):
+            if not_equal(v9, v4):
+                let v10: float64 = divide_float64(f6(v2, add(multiply(v9, v1), v4)), v8)  # Multiple of the pivot row.
+                let v11: int64 = v4  # Column updated.
+                while less(v11, v1):
+                    f7(v2, add(multiply(v9, v1), v11), subtract_float64(f6(v2, add(multiply(v9, v1), v11)), multiply_float64(v10, f6(v2, add(multiply(v4, v1), v11)))))
+                    v11 = add(v11, 1)
+                f7(v3, v9, subtract_float64(f6(v3, v9), multiply_float64(v10, f6(v3, v4))))
+            v9 = add(v9, 1)
+        v4 = add(v4, 1)
+    let v12: int64 = 0  # Unknown computed.
+    while less(v12, v1):
+        f7(v3, v12, divide_float64(f6(v3, v12), f6(v2, multiply(v12, add(v1, 1)))))
+        v12 = add(v12, 1)
+    s5_7(v2)
+    return v3
+
+fn f52  # Sum of each column, skipping missing elements.
+    in  p1: int64  # Matrix stored row after row.
+    in  p2: int64  # Columns of the matrix.
+    out int64  # One sum for each column.
+    let v1: int64 = f46(p1, p2)  # Rows of the matrix.
+    let v2: int64 = s5_1(p2)  # The sums, starting at zero.
+    let v3: int64 = 0  # Element.
+    while less(v3, multiply(v1, p2)):
+        if not_equal(s5_3(p1, v3), 9221120237041090560):
+            let v4: int64 = remainder(v3, p2)  # Its column.
+            f7(v2, v4, add_float64(f6(v2, v4), f6(p1, v3)))
+        v3 = add(v3, 1)
+    return v2
+
+export 1 f4
+export 2 f5
+export 3 f6
+export 4 f7
+export 5 f8
+export 6 f9
+export 7 f10
+export 8 f11
+export 9 f12
+export 10 f13
+export 11 f14
+export 12 f15
+export 13 f16
+export 14 f17
+export 15 f18
+export 16 f19
+export 17 f20
+export 18 f21
+export 19 f22
+export 20 f23
+export 21 f24
+export 22 f25
+export 23 f27
+export 24 f28
+export 25 f29
+export 26 f30
+export 27 f31
+export 28 f32
+export 29 f33
+export 30 f34
+export 31 f36
+export 32 f35
+export 33 f38
+export 34 f39
+export 35 f40
+export 36 f41
+export 37 f42
+export 38 f43
+export 39 f44
+export 40 f45
+export 41 f47
+export 42 f48
+export 43 f49
+export 44 f51
+export 45 f52

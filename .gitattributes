@@ -2,3 +2,5 @@
 bootstrap/* linguist-generated=true -diff
 # gubid export writes LF on every platform; keep the committed programs byte-identical to it.
 gubid/data/**/*.json text eol=lf
+# Libraries and applications as GUBID text, written by `gubid text-render`.
+*.gub text eol=lf

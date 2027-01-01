@@ -1,0 +1,51 @@
+program
+std s84_1 = 84:1 () -> "Count."  # Return the number of command-line arguments after the program name.
+std s84_2 = 84:2 ("Index.") -> "Argument."  # Return the command-line argument at a zero-based index after the program name.
+use "build/compiled-data/text.library.json"
+    import i7206_13 = 13 (_) -> _  # Read a whole file as text: UTF-8, or else Windows-1252 (which includes Latin-1), as spreadsheets write. A UTF-8 byte order mark is dropped.
+use "build/compiled-data/table.library.json"
+    import i7202_1 = 1 (_, _) -> _  # Read CSV with optional double quotes into a table; blank lines are skipped and every row gets as many cells as the first.
+use "build/compiled-data/widgets.library.json"
+    import i7213_1 = 1 (_, _, _) -> type8: record  # Open a window to fill with widgets.
+    import i7213_2 = 2 (type8: record) -> _  # Close the window and release the widgets.
+    import i7213_4 = 4 (type8: record, _) -> _  # Add a container that lines its widgets up from left to right.
+    import i7213_13 = 13 (type8: record, _) -> _  # Checked state, selected row or cursor.
+    import i7213_21 = 21 (type8: record) -> _  # Show the window and react to events until quit or close; the window stays open.
+    import i7213_23 = 23 (type8: record, _, _) -> _  # Where a widget is after layout: 0 left, 1 top, 2 width, 3 height.
+    import i7213_25 = 25 (type8: record) -> _  # The window handle.
+    import i7213_28 = 28 (type8: record, _) -> _  # Draw the window, save it as a PNG file and show it.
+    import i7213_29 = 29 (type8: record, _, _, _, type2: function) -> _  # Add a radio button; checking it unchecks the others of the same container.
+    import i7213_49 = 49 (type8: record, _, type2: function) -> _  # Add an area the program draws itself: the action runs at every redraw, clipped to the area, and gets the widget so it can ask its bounds. It takes no input.
+use "build/compiled-data/charts.library.json"
+    import i7214_1 = 1 (_, _, _, _, _, _, _, _) -> _  # Draw a chart of a table of text in a rectangle of a window: the first column names the rows, each other column holding numbers is a series.
+
+fn f1  # Show a CSV file (first argument) or sample data as a bar, line or pie chart; with --shot PATH, only save a picture of the window.
+    out int64  # Status.
+    let v1: int64 = s84_1()  # Arguments.
+    let v2: text = "month\tsales\tcosts\nJan\t120\t90\nFeb\t135\t98\nMar\t150\t102\nApr\t142\t111\nMay\t171\t108\nJun\t188\t117\n"  # Data shown: a header line then tab-separated cells.
+    if or(equal(v1, 1), equal(v1, 3)):
+        v2 = i7202_1(i7206_13(s84_2(0)), "")
+    let v3: type8 = i7213_1("GUBID chart", 640, 400)  # Window.
+    let v4: int64 = i7213_4(v3, 0)  # Choice of chart.
+    let v5: int64 = i7213_29(v3, v4, "Bars", 1, &f2:type2)  # Bars.
+    let v6: int64 = i7213_29(v3, v4, "Lines", 0, &f2:type2)  # Lines.
+    let v7: int64 = i7213_29(v3, v4, "Pie", 0, &f2:type2)  # Pie.
+    let v8: int64 = i7213_49(v3, 0, &f3:type2)  # Chart.
+    if greater(v1, 1):
+        let v9: int64 = i7213_28(v3, s84_2(subtract(v1, 1)))  # Picture.
+    else:
+        let v10: int64 = i7213_21(v3)  # Until closed.
+    let v11: int64 = i7213_2(v3)  # Closed.
+    return 0
+
+fn f2  # Nothing to do: the window is redrawn after every choice.
+    in  p1: int64  # Button.
+    out int64  # 0.
+    return 0
+
+fn f3  # Draw the chosen chart over the canvas.
+    in  p1: int64  # Canvas.
+    out int64  # Series drawn.
+    return i7214_1(i7213_25(v3), i7213_23(v3, p1, 0), i7213_23(v3, p1, 1), i7213_23(v3, p1, 2), i7213_23(v3, p1, 3), v2, add(i7213_13(v3, v6), multiply(2, i7213_13(v3, v7))), 0)
+
+entry f1

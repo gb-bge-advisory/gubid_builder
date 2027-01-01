@@ -1,7 +1,8 @@
-"""libraries/table_json.json: tables read from and written to JSON."""
+"""libraries/table_json.gub: tables read from and written to JSON."""
 import json
 import os
 from pathlib import Path
+import re
 import shutil
 import subprocess
 import tempfile
@@ -48,9 +49,9 @@ def client():
 class LibraryIdTests(unittest.TestCase):
     def test_shipped_libraries_have_distinct_ids(self):
         # A program cannot link two libraries that share an ID.
-        ids = [operation["value"] for path in (ROOT / "libraries").glob("*.json")
-               for operation in json.loads(path.read_text(encoding="utf-8"))["operations"]
-               if operation.get("op") == "library_id"]
+        ids = [int(number) for path in (ROOT / "libraries").glob("*.gub")
+               for number in re.findall(r"^library (\d+)$", path.read_text(encoding="utf-8"), re.MULTILINE)]
+        self.assertGreater(len(ids), 10)
         self.assertEqual(sorted(ids), sorted(set(ids)))
 
 
@@ -62,7 +63,7 @@ class TableJsonLibraryTests(unittest.TestCase):
             workspace.gubid("import", "json-source", str(ROOT / "gubid" / "data" / "tools" / "json.json"))
             workspace.gubid("library-build", "json-source", "--name", "json")
             workspace.gubid("store-init", "tj-source")
-            workspace.gubid("graph-apply", "tj-source", str(ROOT / "libraries" / "table_json.json"), "--brief")
+            workspace.gubid("text-apply", "tj-source", str(ROOT / "libraries" / "table_json.gub"), "--brief")
             workspace.gubid("library-build", "tj-source", "--name", "table_json",
                             "--library", "build/compiled-data/json.library.json")
             Path(directory, "client.json").write_text(json.dumps(client()), encoding="utf-8")

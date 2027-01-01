@@ -1,0 +1,157 @@
+library 7217
+std s3_10 = 3:10 ("Text.") -> "Bytes."  # View UTF-8 text as its underlying bytes.
+std s3_11 = 3:11 ("UTF-8 bytes.") -> "Text."  # Validate bytes as UTF-8 and view them as text.
+std s3_6 = 3:6 ("First.", "Second.") -> "Both."  # Concatenate two byte sequences into a new sequence.
+std s3_5 = 3:5 ("Bytes.", "Offset.", "Length.") -> "Part."  # Return a checked immutable view of a byte range.
+use "build/compiled-data/widgets.library.json"
+    import i7213_3 = 3 (type8: record, _) -> _  # Add a container that stacks its widgets from top to bottom.
+    import i7213_4 = 4 (type8: record, _) -> _  # Add a container that lines its widgets up from left to right.
+    import i7213_5 = 5 (type8: record, _, _) -> _  # Add a container that places its widgets in columns, filling rows in order.
+    import i7213_6 = 6 (type8: record, _, _) -> _  # Add a line of text.
+    import i7213_7 = 7 (type8: record, _, _, type2: function) -> _  # Add a button; a click, Return or Space runs its action.
+    import i7213_11 = 11 (type8: record, _) -> _  # Caption or content of a widget; the chosen row of a list box or drop-down list; the number of a spin box.
+    import i7213_12 = 12 (type8: record, _, _) -> _  # Change the caption or content of a widget.
+    import i7213_16 = 16 (type8: record, _, _) -> _  # Let a widget take input, or grey it out.
+    import i7213_17 = 17 (type8: record, _, _) -> _  # Show or hide a widget and what it contains.
+use "build/compiled-data/dates.library.json"
+    import i7208_1 = 1 (_, _, _) -> _  # Make a date; a day that does not exist raises numeric_range.
+    import i7208_2 = 2 (_) -> _  # Read the year of a date.
+    import i7208_3 = 3 (_) -> _  # Read the month of a date.
+    import i7208_4 = 4 (_) -> _  # Read the day of the month of a date.
+    import i7208_5 = 5 (_) -> _  # Read the day of the week of a date.
+    import i7208_6 = 6 (_, _) -> _  # Move a date by months, keeping the day or the last day of a shorter month.
+    import i7208_7 = 7 (_) -> _  # Read a date; other text raises numeric_range.
+    import i7208_8 = 8 (_) -> _  # Write a date as YYYY-MM-DD.
+
+fn f1  # Join two texts.
+    in  p1: text  # First.
+    in  p2: text  # Second.
+    out text  # Text.
+    return s3_11(s3_6(s3_10(p1), s3_10(p2)))
+
+fn f2  # Write a number of 0 or more in decimal.
+    in  p1: int64  # Number.
+    out text  # Text.
+    let v1: text = s3_11(s3_5(s3_10("0123456789"), remainder(p1, 10), 1))  # Last digit.
+    if less(p1, 10):
+        return v1
+    return f1(f2(divide(p1, 10)), v1)
+
+fn f3  # English name of a month.
+    in  p1: int64  # 1 to 12.
+    out text  # Text.
+    if equal(p1, 1):
+        return "January"
+    if equal(p1, 2):
+        return "February"
+    if equal(p1, 3):
+        return "March"
+    if equal(p1, 4):
+        return "April"
+    if equal(p1, 5):
+        return "May"
+    if equal(p1, 6):
+        return "June"
+    if equal(p1, 7):
+        return "July"
+    if equal(p1, 8):
+        return "August"
+    if equal(p1, 9):
+        return "September"
+    if equal(p1, 10):
+        return "October"
+    if equal(p1, 11):
+        return "November"
+    return "December"
+
+fn f4  # Short name of a weekday.
+    in  p1: int64  # 0 Monday to 6 Sunday.
+    out text  # Text.
+    return s3_11(s3_5(s3_10("MoTuWeThFrSaSu"), multiply(p1, 2), 2))
+
+fn f5  # Choose a date and show its month; the action is not run.
+    in  p1: type8  # User interface.
+    in  p2: int64  # Calendar.
+    in  p3: int64  # Days since 1970-01-01.
+    out int64  # 0.
+    let v1: int64 = i7213_12(p1, add(p2, 5), i7208_8(p3))  # Chosen.
+    let v2: int64 = i7208_1(i7208_2(p3), i7208_3(p3), 1)  # First day of the month.
+    v1 = i7213_12(p1, add(p2, 56), i7208_8(v2))
+    v1 = i7213_12(p1, add(p2, 3), f1(f1(f3(i7208_3(p3)), " "), f2(i7208_2(p3))))
+    let v3: int64 = subtract(i7208_5(v2), 1)  # Empty cells before the first day.
+    let v4: int64 = subtract(i7208_6(v2, 1), v2)  # Days in the month.
+    let v5: int64 = 0  # Cell.
+    while less(v5, 42):
+        let v6: int64 = add(subtract(v5, v3), 1)  # Day of the month.
+        let v7: text = ""  # Caption.
+        let v8: int64 = and(greater(v6, 0), less_equal(v6, v4))  # In the month.
+        if v8:
+            v7 = f2(v6)
+            if equal(add(v2, subtract(v6, 1)), p3):
+                v7 = f1(f1("[", v7), "]")
+        let v9: int64 = add(add(p2, 14), v5)  # Button.
+        v1 = i7213_12(p1, v9, v7)
+        v1 = i7213_16(p1, v9, v8)
+        v5 = add(v5, 1)
+    return 0
+
+fn f6  # The chosen date of a calendar.
+    in  p1: type8  # User interface.
+    in  p2: int64  # Calendar.
+    out int64  # Days since 1970-01-01.
+    return i7208_7(i7213_11(p1, add(p2, 5)))
+
+fn f7  # Add a month calendar: arrows change the month, a click chooses a day and runs the action.
+    in  p1: type8  # User interface.
+    in  p2: int64  # Container.
+    in  p3: int64  # First chosen date, days since 1970-01-01.
+    in  p4: type2  # Run after a day is chosen.
+    out int64  # The calendar.
+    let v1: int64 = i7213_3(p1, p2)  # The calendar.
+    let v2: int64 = i7213_4(p1, v1)  # Month line.
+    let v3: int64 = i7213_7(p1, v2, "<", &f8:type2)  # Previous month.
+    let v4: int64 = i7213_6(p1, v2, "")  # Month and year.
+    let v5: int64 = i7213_7(p1, v2, ">", &f9:type2)  # Next month.
+    let v6: int64 = i7213_6(p1, v2, "")  # Hidden: chosen date.
+    let v7: int64 = i7213_17(p1, v6, 0)  # Hidden.
+    let v8: int64 = i7213_5(p1, v1, 7)  # Days.
+    let v9: int64 = 0  # Cell.
+    while less(v9, 7):
+        v7 = i7213_6(p1, v8, f4(v9))
+        v9 = add(v9, 1)
+    v9 = 0
+    while less(v9, 42):
+        v7 = i7213_7(p1, v8, "00", &f10:type2)
+        v9 = add(v9, 1)
+    let v10: int64 = i7213_6(p1, v2, "")  # Hidden: shown month.
+    v7 = i7213_17(p1, v10, 0)
+    v7 = f5(p1, v1, p3)
+    return v1
+
+fn f8  # Show the previous month.
+    in  p5: int64  # Button.
+    out int64  # 0.
+    let v11: int64 = i7208_7(i7213_11(p1, add(v1, 56)))  # Shown month.
+    let v12: int64 = f6(p1, v1)  # Chosen date.
+    let v13: int64 = f5(p1, v1, i7208_6(v11, -1))  # Drawn.
+    return i7213_12(p1, add(v1, 5), i7208_8(v12))
+
+fn f9  # Show the next month.
+    in  p6: int64  # Button.
+    out int64  # 0.
+    let v14: int64 = i7208_7(i7213_11(p1, add(v1, 56)))  # Shown month.
+    let v15: int64 = f6(p1, v1)  # Chosen date.
+    let v16: int64 = f5(p1, v1, i7208_6(v14, 1))  # Drawn.
+    return i7213_12(p1, add(v1, 5), i7208_8(v15))
+
+fn f10  # Choose the day of a button.
+    in  p7: int64  # Button.
+    out int64  # Result of the action.
+    let v17: int64 = i7208_7(i7213_11(p1, add(v1, 56)))  # Shown month.
+    let v18: int64 = subtract(subtract(p7, add(v1, 14)), subtract(i7208_5(v17), 1))  # Days after the first.
+    let v19: int64 = f5(p1, v1, add(v17, v18))  # Marked.
+    return p4(v1)
+
+export 1 f7
+export 2 f6
+export 3 f5
