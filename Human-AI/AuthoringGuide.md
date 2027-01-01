@@ -581,14 +581,18 @@ can only be the last of a piped input.
 
 Without this library the program prints the value its entry returns. A program
 that imports it writes its own output, and the value returned is its exit
-status (0 to 255). An uncaught exception exits 1 and prints its ID, its name
-and the functions it left, innermost first:
+status (0 to 255). An uncaught exception exits 1 and prints its ID, its name,
+the call that failed and the functions it left, innermost first:
 
 ```text
-GUBID error: exception 16 (bounds) in function 1000000, called from 1000053
+GUBID error: exception 16 (bounds) at list_get in function 1000000, called from 1000053
+GUBID error: exception 9 (not found) at library 7210 operation 9 in function 1000000
 ```
 
-The numbers are function nodes: the `graph-apply` result maps each `as` name to
+The failed call is a library operation, by the numbers of the tables in this
+guide, or a built-in such as `add` or `list_get`. It is absent when the
+innermost function raised the exception itself (`raise`, `require`). The other
+numbers are function nodes: the `graph-apply` result maps each `as` name to
 its node, and `function-show DIR 1000000` renders one. At most eight are listed,
 and an exception raised inside a `spawn` task lists the functions from its
 `wait`.

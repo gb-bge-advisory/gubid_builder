@@ -86,6 +86,12 @@ TRACE_HELPERS = """/* MinGW's __thread needs a runtime DLL, so those builds shar
 #endif
 static GUBID_LOCAL const char *gubid_trace[8];
 static GUBID_LOCAL int gubid_trace_count;
+static GUBID_LOCAL const char *gubid_failed;
+static inline int gubid_note(int64_t error, const char *call) {
+    if (error && !gubid_trace_count) gubid_failed = call;
+    return error != 0;
+}
+#define gubid_try(...) gubid_note(gubid_error = (__VA_ARGS__), #__VA_ARGS__)
 static inline int64_t gubid_raised(const char *function, int64_t error) {
     int count = gubid_trace_count;
     if (count < 8) {
@@ -104,8 +110,22 @@ REPORT_HELPERS = """static const char *gubid_exception_name(int64_t error) {
     if (error == 49) return " (division by zero)";
     return error >= 6 && error <= 18 ? names[error - 6] : "";
 }
+static void gubid_print_failed(const char *call) {
+    const char *prefix = "gubid_";
+    int library, operation;
+    if (!call) return;
+    while (*prefix)
+        if (*call++ != *prefix++) return;
+    if (sscanf(call, "lib_%d_fn_%d", &library, &operation) == 2)
+        fprintf(stderr, " at library %d operation %d", library, operation);
+    else if (!(call[0] == 'f' && call[1] == 'n' && call[2] == '_')) {
+        fputs(" at ", stderr);
+        while (*call && *call != '(') fputc(*call++, stderr);
+    }
+}
 static void gubid_print_trace(void) {
     int i;
+    gubid_print_failed(gubid_failed);
     for (i = 0; i < gubid_trace_count; i++)
         fprintf(stderr, "%s %s", i == 0 ? " in function" : ", called from",
                 gubid_trace[i] + sizeof "gubid_fn_" - 1);
@@ -1029,7 +1049,7 @@ class _Compiler:
         self.next_temp += 1
         self.lines.extend([
             f"    {self.c_type(result_type)} {temporary};",
-            f"    if ((gubid_error = {call.replace('{}', temporary)})) goto {self.error_label};",
+            f"    if (gubid_try({call.replace('{}', temporary)})) goto {self.error_label};",
         ])
         return temporary, result_type
 
@@ -1049,7 +1069,7 @@ class _Compiler:
             self.uses_float64.add(name)
             self.lines.extend([
                 f"    {self.c_type(result_type)} {temporary};",
-                f"    if ((gubid_error = gubid_{name}({', '.join(values)}, &{temporary}))) "
+                f"    if (gubid_try(gubid_{name}({', '.join(values)}, &{temporary}))) "
                 f"goto {self.error_label};",
             ])
         elif len(values) == 2:
@@ -1161,7 +1181,7 @@ class _Compiler:
         arguments = ", ".join(values)
         self.lines.extend([
             f"    {self.c_type(result_type)} {temporary};",
-            f"    if ((gubid_error = gubid_lib_{library_id}_fn_{external_id}"
+            f"    if (gubid_try(gubid_lib_{library_id}_fn_{external_id}"
             f"({arguments}{', ' if arguments else ''}&{temporary}))) goto {self.error_label};",
         ])
         return temporary, result_type
@@ -1222,7 +1242,7 @@ class _Compiler:
             caught, handler = self.children(clause, (REFERENCE, CONTAINMENT))
             self.exception_type(caught)
             self.lines.extend([f"    if (gubid_is_a(gubid_error, INT64_C({caught}))) {{",
-                               "    gubid_error = 0;", "    gubid_trace_count = 0;"])
+                               "    gubid_error = 0;", "    gubid_trace_count = 0;", "    gubid_failed = 0;"])
             self.error_label = final_label
             value, actual_type = self.expression(handler, depth + 1)
             if actual_type != result_type:
@@ -1345,7 +1365,7 @@ class _Compiler:
             caught, block = self.children(clause, (REFERENCE, CONTAINMENT))
             self.exception_type(caught)
             self.lines.extend([f"    if (gubid_is_a(gubid_error, INT64_C({caught}))) {{",
-                               "    gubid_error = 0;", "    gubid_trace_count = 0;", "    {"])
+                               "    gubid_error = 0;", "    gubid_trace_count = 0;", "    gubid_failed = 0;", "    {"])
             self.error_label = handler_error
             self.block(block, ghost, ghost_arguments, depth + 1)
             self.lines.extend(["    }", f"    goto {finish};", "    }"])

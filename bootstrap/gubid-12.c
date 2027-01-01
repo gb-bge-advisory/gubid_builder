@@ -14,6 +14,12 @@ typedef struct { const unsigned char *data; size_t length; } gubid_bytes;
 #endif
 static GUBID_LOCAL const char *gubid_trace[8];
 static GUBID_LOCAL int gubid_trace_count;
+static GUBID_LOCAL const char *gubid_failed;
+static inline int gubid_note(int64_t error, const char *call) {
+    if (error && !gubid_trace_count) gubid_failed = call;
+    return error != 0;
+}
+#define gubid_try(...) gubid_note(gubid_error = (__VA_ARGS__), #__VA_ARGS__)
 static inline int64_t gubid_raised(const char *function, int64_t error) {
     int count = gubid_trace_count;
     if (count < 8) {
@@ -72,13 +78,13 @@ static int64_t gubid_fn_1000118(int64_t p0, int64_t *result) {
     int64_t local_1000131 = INT64_C(0);
     (void)local_1000131;
     int64_t v0;
-    if ((gubid_error = gubid_lib_6_fn_26(p0, INT64_C(0), &v0))) goto function_error_1000118;
+    if (gubid_try(gubid_lib_6_fn_26(p0, INT64_C(0), &v0))) goto function_error_1000118;
     int64_t local_1000139 = v0;
     (void)local_1000139;
     int64_t v1 = (local_1000139 == INT64_C(0));
     if (v1 != 0) {
     int64_t v2;
-    if ((gubid_error = gubid_lib_6_fn_11(p0, &v2))) goto function_error_1000118;
+    if (gubid_try(gubid_lib_6_fn_11(p0, &v2))) goto function_error_1000118;
     int64_t v3 = (v2 == INT64_C(4096));
     if (v3 != 0) {
     } else {
@@ -87,7 +93,7 @@ static int64_t gubid_fn_1000118(int64_t p0, int64_t *result) {
     (void)local_1000131;
     }
     int64_t v4;
-    if ((gubid_error = gubid_lib_6_fn_12(p0, INT64_C(0), &v4))) goto function_error_1000118;
+    if (gubid_try(gubid_lib_6_fn_12(p0, INT64_C(0), &v4))) goto function_error_1000118;
     int64_t v5 = (v4 == INT64_C(71));
     if (v5 != 0) {
     } else {
@@ -96,7 +102,7 @@ static int64_t gubid_fn_1000118(int64_t p0, int64_t *result) {
     (void)local_1000131;
     }
     int64_t v6;
-    if ((gubid_error = gubid_lib_6_fn_12(p0, INT64_C(1), &v6))) goto function_error_1000118;
+    if (gubid_try(gubid_lib_6_fn_12(p0, INT64_C(1), &v6))) goto function_error_1000118;
     int64_t v7 = (v6 == INT64_C(85));
     if (v7 != 0) {
     } else {
@@ -105,7 +111,7 @@ static int64_t gubid_fn_1000118(int64_t p0, int64_t *result) {
     (void)local_1000131;
     }
     int64_t v8;
-    if ((gubid_error = gubid_lib_6_fn_12(p0, INT64_C(2), &v8))) goto function_error_1000118;
+    if (gubid_try(gubid_lib_6_fn_12(p0, INT64_C(2), &v8))) goto function_error_1000118;
     int64_t v9 = (v8 == INT64_C(66));
     if (v9 != 0) {
     } else {
@@ -114,7 +120,7 @@ static int64_t gubid_fn_1000118(int64_t p0, int64_t *result) {
     (void)local_1000131;
     }
     int64_t v10;
-    if ((gubid_error = gubid_lib_6_fn_12(p0, INT64_C(3), &v10))) goto function_error_1000118;
+    if (gubid_try(gubid_lib_6_fn_12(p0, INT64_C(3), &v10))) goto function_error_1000118;
     int64_t v11 = (v10 == INT64_C(73));
     if (v11 != 0) {
     } else {
@@ -123,7 +129,7 @@ static int64_t gubid_fn_1000118(int64_t p0, int64_t *result) {
     (void)local_1000131;
     }
     int64_t v12;
-    if ((gubid_error = gubid_lib_6_fn_12(p0, INT64_C(4), &v12))) goto function_error_1000118;
+    if (gubid_try(gubid_lib_6_fn_12(p0, INT64_C(4), &v12))) goto function_error_1000118;
     int64_t v13 = (v12 == INT64_C(68));
     if (v13 != 0) {
     } else {
@@ -132,7 +138,7 @@ static int64_t gubid_fn_1000118(int64_t p0, int64_t *result) {
     (void)local_1000131;
     }
     int64_t v14;
-    if ((gubid_error = gubid_lib_6_fn_12(p0, INT64_C(5), &v14))) goto function_error_1000118;
+    if (gubid_try(gubid_lib_6_fn_12(p0, INT64_C(5), &v14))) goto function_error_1000118;
     int64_t v15 = (v14 == INT64_C(83));
     if (v15 != 0) {
     } else {
@@ -141,7 +147,7 @@ static int64_t gubid_fn_1000118(int64_t p0, int64_t *result) {
     (void)local_1000131;
     }
     int64_t v16;
-    if ((gubid_error = gubid_lib_6_fn_12(p0, INT64_C(6), &v16))) goto function_error_1000118;
+    if (gubid_try(gubid_lib_6_fn_12(p0, INT64_C(6), &v16))) goto function_error_1000118;
     int64_t v17 = (v16 == INT64_C(48));
     if (v17 != 0) {
     } else {
@@ -150,7 +156,7 @@ static int64_t gubid_fn_1000118(int64_t p0, int64_t *result) {
     (void)local_1000131;
     }
     int64_t v18;
-    if ((gubid_error = gubid_lib_6_fn_12(p0, INT64_C(7), &v18))) goto function_error_1000118;
+    if (gubid_try(gubid_lib_6_fn_12(p0, INT64_C(7), &v18))) goto function_error_1000118;
     int64_t v19 = (v18 == INT64_C(49));
     if (v19 != 0) {
     } else {
@@ -159,15 +165,15 @@ static int64_t gubid_fn_1000118(int64_t p0, int64_t *result) {
     (void)local_1000131;
     }
     int64_t v20;
-    if ((gubid_error = gubid_lib_9_fn_14(p0, INT64_C(8), &v20))) goto function_error_1000118;
+    if (gubid_try(gubid_lib_9_fn_14(p0, INT64_C(8), &v20))) goto function_error_1000118;
     int64_t local_1000345 = v20;
     (void)local_1000345;
     int64_t v21;
-    if ((gubid_error = gubid_lib_9_fn_14(p0, INT64_C(16), &v21))) goto function_error_1000118;
+    if (gubid_try(gubid_lib_9_fn_14(p0, INT64_C(16), &v21))) goto function_error_1000118;
     int64_t local_1000353 = v21;
     (void)local_1000353;
     int64_t v22;
-    if ((gubid_error = gubid_lib_9_fn_14(p0, INT64_C(24), &v22))) goto function_error_1000118;
+    if (gubid_try(gubid_lib_9_fn_14(p0, INT64_C(24), &v22))) goto function_error_1000118;
     int64_t local_1000361 = v22;
     (void)local_1000361;
     int64_t v23 = (INT64_C(254) < local_1000345);
@@ -187,9 +193,9 @@ static int64_t gubid_fn_1000118(int64_t p0, int64_t *result) {
     (void)local_1000131;
     }
     int64_t v27;
-    if ((gubid_error = gubid_multiply(local_1000345, INT64_C(16), &v27))) goto function_error_1000118;
+    if (gubid_try(gubid_multiply(local_1000345, INT64_C(16), &v27))) goto function_error_1000118;
     int64_t v28;
-    if ((gubid_error = gubid_add(INT64_C(32), v27, &v28))) goto function_error_1000118;
+    if (gubid_try(gubid_add(INT64_C(32), v27, &v28))) goto function_error_1000118;
     int64_t v29 = (local_1000361 < v28);
     int64_t v30 = (v29 == INT64_C(0));
     if (v30 != 0) {
@@ -217,21 +223,21 @@ static int64_t gubid_fn_1000118(int64_t p0, int64_t *result) {
     int64_t v34 = (local_1000454 < local_1000345);
     if (v34 == 0) break;
     int64_t v35;
-    if ((gubid_error = gubid_multiply(local_1000454, INT64_C(16), &v35))) goto function_error_1000118;
+    if (gubid_try(gubid_multiply(local_1000454, INT64_C(16), &v35))) goto function_error_1000118;
     int64_t v36;
-    if ((gubid_error = gubid_add(INT64_C(32), v35, &v36))) goto function_error_1000118;
+    if (gubid_try(gubid_add(INT64_C(32), v35, &v36))) goto function_error_1000118;
     int64_t v37;
-    if ((gubid_error = gubid_lib_9_fn_14(p0, v36, &v37))) goto function_error_1000118;
+    if (gubid_try(gubid_lib_9_fn_14(p0, v36, &v37))) goto function_error_1000118;
     int64_t local_1000496 = v37;
     (void)local_1000496;
     int64_t v38;
-    if ((gubid_error = gubid_multiply(local_1000454, INT64_C(16), &v38))) goto function_error_1000118;
+    if (gubid_try(gubid_multiply(local_1000454, INT64_C(16), &v38))) goto function_error_1000118;
     int64_t v39;
-    if ((gubid_error = gubid_add(INT64_C(32), v38, &v39))) goto function_error_1000118;
+    if (gubid_try(gubid_add(INT64_C(32), v38, &v39))) goto function_error_1000118;
     int64_t v40;
-    if ((gubid_error = gubid_add(v39, INT64_C(8), &v40))) goto function_error_1000118;
+    if (gubid_try(gubid_add(v39, INT64_C(8), &v40))) goto function_error_1000118;
     int64_t v41;
-    if ((gubid_error = gubid_lib_9_fn_14(p0, v40, &v41))) goto function_error_1000118;
+    if (gubid_try(gubid_lib_9_fn_14(p0, v40, &v41))) goto function_error_1000118;
     int64_t local_1000519 = v41;
     (void)local_1000519;
     int64_t v42 = (local_1000496 == INT64_C(0));
@@ -261,7 +267,7 @@ static int64_t gubid_fn_1000118(int64_t p0, int64_t *result) {
     (void)local_1000131;
     }
     int64_t v48;
-    if ((gubid_error = gubid_subtract(INT64_C(4096), local_1000496, &v48))) goto function_error_1000118;
+    if (gubid_try(gubid_subtract(INT64_C(4096), local_1000496, &v48))) goto function_error_1000118;
     int64_t v49 = (v48 < local_1000519);
     int64_t v50 = (v49 == INT64_C(0));
     if (v50 != 0) {
@@ -271,7 +277,7 @@ static int64_t gubid_fn_1000118(int64_t p0, int64_t *result) {
     (void)local_1000131;
     }
     int64_t v51;
-    if ((gubid_error = gubid_add(local_1000457, INT64_C(1), &v51))) goto function_error_1000118;
+    if (gubid_try(gubid_add(local_1000457, INT64_C(1), &v51))) goto function_error_1000118;
     local_1000457 = v51;
     (void)local_1000457;
     int64_t v52 = (INT64_C(0) < local_1000519);
@@ -285,21 +291,21 @@ static int64_t gubid_fn_1000118(int64_t p0, int64_t *result) {
     int64_t v54 = (local_1000635 < local_1000454);
     if (v54 == 0) break;
     int64_t v55;
-    if ((gubid_error = gubid_multiply(local_1000635, INT64_C(16), &v55))) goto function_error_1000118;
+    if (gubid_try(gubid_multiply(local_1000635, INT64_C(16), &v55))) goto function_error_1000118;
     int64_t v56;
-    if ((gubid_error = gubid_add(INT64_C(32), v55, &v56))) goto function_error_1000118;
+    if (gubid_try(gubid_add(INT64_C(32), v55, &v56))) goto function_error_1000118;
     int64_t v57;
-    if ((gubid_error = gubid_lib_9_fn_14(p0, v56, &v57))) goto function_error_1000118;
+    if (gubid_try(gubid_lib_9_fn_14(p0, v56, &v57))) goto function_error_1000118;
     int64_t local_1000674 = v57;
     (void)local_1000674;
     int64_t v58;
-    if ((gubid_error = gubid_multiply(local_1000635, INT64_C(16), &v58))) goto function_error_1000118;
+    if (gubid_try(gubid_multiply(local_1000635, INT64_C(16), &v58))) goto function_error_1000118;
     int64_t v59;
-    if ((gubid_error = gubid_add(INT64_C(32), v58, &v59))) goto function_error_1000118;
+    if (gubid_try(gubid_add(INT64_C(32), v58, &v59))) goto function_error_1000118;
     int64_t v60;
-    if ((gubid_error = gubid_add(v59, INT64_C(8), &v60))) goto function_error_1000118;
+    if (gubid_try(gubid_add(v59, INT64_C(8), &v60))) goto function_error_1000118;
     int64_t v61;
-    if ((gubid_error = gubid_lib_9_fn_14(p0, v60, &v61))) goto function_error_1000118;
+    if (gubid_try(gubid_lib_9_fn_14(p0, v60, &v61))) goto function_error_1000118;
     int64_t local_1000697 = v61;
     (void)local_1000697;
     int64_t v62 = (INT64_C(0) < local_1000674);
@@ -307,15 +313,15 @@ static int64_t gubid_fn_1000118(int64_t p0, int64_t *result) {
     int64_t v63 = (INT64_C(0) < local_1000697);
     if (v63 != 0) {
     int64_t v64;
-    if ((gubid_error = gubid_add(local_1000496, local_1000519, &v64))) goto function_error_1000118;
+    if (gubid_try(gubid_add(local_1000496, local_1000519, &v64))) goto function_error_1000118;
     int64_t v65 = (local_1000674 < v64);
     int64_t v66 = (v65 == INT64_C(0));
     int64_t v67;
-    if ((gubid_error = gubid_add(local_1000674, local_1000697, &v67))) goto function_error_1000118;
+    if (gubid_try(gubid_add(local_1000674, local_1000697, &v67))) goto function_error_1000118;
     int64_t v68 = (local_1000496 < v67);
     int64_t v69 = (v68 == INT64_C(0));
     int64_t v70;
-    if ((gubid_error = gubid_add(v66, v69, &v70))) goto function_error_1000118;
+    if (gubid_try(gubid_add(v66, v69, &v70))) goto function_error_1000118;
     int64_t v71 = (INT64_C(0) < v70);
     if (v71 != 0) {
     } else {
@@ -328,7 +334,7 @@ static int64_t gubid_fn_1000118(int64_t p0, int64_t *result) {
     } else {
     }
     int64_t v72;
-    if ((gubid_error = gubid_add(local_1000635, INT64_C(1), &v72))) goto function_error_1000118;
+    if (gubid_try(gubid_add(local_1000635, INT64_C(1), &v72))) goto function_error_1000118;
     local_1000635 = v72;
     (void)local_1000635;
     }
@@ -337,7 +343,7 @@ static int64_t gubid_fn_1000118(int64_t p0, int64_t *result) {
     }
     }
     int64_t v73;
-    if ((gubid_error = gubid_add(local_1000454, INT64_C(1), &v73))) goto function_error_1000118;
+    if (gubid_try(gubid_add(local_1000454, INT64_C(1), &v73))) goto function_error_1000118;
     local_1000454 = v73;
     (void)local_1000454;
     }
@@ -352,13 +358,13 @@ static int64_t gubid_fn_1000118(int64_t p0, int64_t *result) {
     local_1000131 = local_1000353;
     (void)local_1000131;
     int64_t v75;
-    if ((gubid_error = gubid_add(local_1000353, INT64_C(1), &v75))) goto function_error_1000118;
+    if (gubid_try(gubid_add(local_1000353, INT64_C(1), &v75))) goto function_error_1000118;
     int64_t v76;
-    if ((gubid_error = gubid_lib_6_fn_27(p0, INT64_C(0), v75, &v76))) goto function_error_1000118;
+    if (gubid_try(gubid_lib_6_fn_27(p0, INT64_C(0), v75, &v76))) goto function_error_1000118;
     (void)(v76);
     } else {
     int64_t v77;
-    if ((gubid_error = gubid_subtract(local_1000139, INT64_C(1), &v77))) goto function_error_1000118;
+    if (gubid_try(gubid_subtract(local_1000139, INT64_C(1), &v77))) goto function_error_1000118;
     local_1000131 = v77;
     (void)local_1000131;
     }
@@ -373,7 +379,7 @@ static int64_t gubid_fn_1000823(int64_t p0, int64_t *result) {
     int64_t local_1000836 = INT64_C(0);
     (void)local_1000836;
     int64_t v78;
-    if ((gubid_error = gubid_lib_6_fn_11(p0, &v78))) goto function_error_1000823;
+    if (gubid_try(gubid_lib_6_fn_11(p0, &v78))) goto function_error_1000823;
     int64_t v79 = (v78 == INT64_C(4096));
     if (v79 != 0) {
     } else {
@@ -382,34 +388,34 @@ static int64_t gubid_fn_1000823(int64_t p0, int64_t *result) {
     (void)local_1000836;
     }
     int64_t v80;
-    if ((gubid_error = gubid_lib_6_fn_14(p0, INT64_C(0), INT64_C(4096), INT64_C(0), &v80))) goto function_error_1000823;
+    if (gubid_try(gubid_lib_6_fn_14(p0, INT64_C(0), INT64_C(4096), INT64_C(0), &v80))) goto function_error_1000823;
     (void)(v80);
     int64_t v81;
-    if ((gubid_error = gubid_lib_6_fn_13(p0, INT64_C(0), INT64_C(71), &v81))) goto function_error_1000823;
+    if (gubid_try(gubid_lib_6_fn_13(p0, INT64_C(0), INT64_C(71), &v81))) goto function_error_1000823;
     (void)(v81);
     int64_t v82;
-    if ((gubid_error = gubid_lib_6_fn_13(p0, INT64_C(1), INT64_C(85), &v82))) goto function_error_1000823;
+    if (gubid_try(gubid_lib_6_fn_13(p0, INT64_C(1), INT64_C(85), &v82))) goto function_error_1000823;
     (void)(v82);
     int64_t v83;
-    if ((gubid_error = gubid_lib_6_fn_13(p0, INT64_C(2), INT64_C(66), &v83))) goto function_error_1000823;
+    if (gubid_try(gubid_lib_6_fn_13(p0, INT64_C(2), INT64_C(66), &v83))) goto function_error_1000823;
     (void)(v83);
     int64_t v84;
-    if ((gubid_error = gubid_lib_6_fn_13(p0, INT64_C(3), INT64_C(73), &v84))) goto function_error_1000823;
+    if (gubid_try(gubid_lib_6_fn_13(p0, INT64_C(3), INT64_C(73), &v84))) goto function_error_1000823;
     (void)(v84);
     int64_t v85;
-    if ((gubid_error = gubid_lib_6_fn_13(p0, INT64_C(4), INT64_C(68), &v85))) goto function_error_1000823;
+    if (gubid_try(gubid_lib_6_fn_13(p0, INT64_C(4), INT64_C(68), &v85))) goto function_error_1000823;
     (void)(v85);
     int64_t v86;
-    if ((gubid_error = gubid_lib_6_fn_13(p0, INT64_C(5), INT64_C(83), &v86))) goto function_error_1000823;
+    if (gubid_try(gubid_lib_6_fn_13(p0, INT64_C(5), INT64_C(83), &v86))) goto function_error_1000823;
     (void)(v86);
     int64_t v87;
-    if ((gubid_error = gubid_lib_6_fn_13(p0, INT64_C(6), INT64_C(48), &v87))) goto function_error_1000823;
+    if (gubid_try(gubid_lib_6_fn_13(p0, INT64_C(6), INT64_C(48), &v87))) goto function_error_1000823;
     (void)(v87);
     int64_t v88;
-    if ((gubid_error = gubid_lib_6_fn_13(p0, INT64_C(7), INT64_C(49), &v88))) goto function_error_1000823;
+    if (gubid_try(gubid_lib_6_fn_13(p0, INT64_C(7), INT64_C(49), &v88))) goto function_error_1000823;
     (void)(v88);
     int64_t v89;
-    if ((gubid_error = gubid_lib_9_fn_15(p0, INT64_C(24), INT64_C(4096), &v89))) goto function_error_1000823;
+    if (gubid_try(gubid_lib_9_fn_15(p0, INT64_C(24), INT64_C(4096), &v89))) goto function_error_1000823;
     (void)(v89);
     *result = INT64_C(0);
     return 0;
@@ -423,11 +429,11 @@ static int64_t gubid_fn_1000942(int64_t p0, int64_t p1, int64_t p2, int64_t p3, 
     (void)p2;
     (void)p3;
     int64_t v90;
-    if ((gubid_error = gubid_fn_1000118(p0, &v90))) goto function_error_1000942;
+    if (gubid_try(gubid_fn_1000118(p0, &v90))) goto function_error_1000942;
     int64_t local_1000961 = v90;
     (void)local_1000961;
     int64_t v91;
-    if ((gubid_error = gubid_lib_6_fn_11(p1, &v91))) goto function_error_1000942;
+    if (gubid_try(gubid_lib_6_fn_11(p1, &v91))) goto function_error_1000942;
     int64_t local_1000967 = v91;
     (void)local_1000967;
     int64_t v92 = (p2 < INT64_C(0));
@@ -455,7 +461,7 @@ static int64_t gubid_fn_1000942(int64_t p0, int64_t p1, int64_t p2, int64_t p3, 
     (void)local_1000961;
     }
     int64_t v98;
-    if ((gubid_error = gubid_subtract(local_1000967, p2, &v98))) goto function_error_1000942;
+    if (gubid_try(gubid_subtract(local_1000967, p2, &v98))) goto function_error_1000942;
     int64_t v99 = (v98 < p3);
     int64_t v100 = (v99 == INT64_C(0));
     if (v100 != 0) {
@@ -473,11 +479,11 @@ static int64_t gubid_fn_1000942(int64_t p0, int64_t p1, int64_t p2, int64_t p3, 
     (void)local_1000961;
     }
     int64_t v103;
-    if ((gubid_error = gubid_lib_9_fn_14(p0, INT64_C(8), &v103))) goto function_error_1000942;
+    if (gubid_try(gubid_lib_9_fn_14(p0, INT64_C(8), &v103))) goto function_error_1000942;
     int64_t local_1001080 = v103;
     (void)local_1001080;
     int64_t v104;
-    if ((gubid_error = gubid_lib_9_fn_14(p0, INT64_C(24), &v104))) goto function_error_1000942;
+    if (gubid_try(gubid_lib_9_fn_14(p0, INT64_C(24), &v104))) goto function_error_1000942;
     int64_t local_1001088 = v104;
     (void)local_1001088;
     int64_t local_1001091 = INT64_C(0);
@@ -491,11 +497,11 @@ static int64_t gubid_fn_1000942(int64_t p0, int64_t p1, int64_t p2, int64_t p3, 
     int64_t v106 = (local_1001091 < local_1001080);
     if (v106 == 0) break;
     int64_t v107;
-    if ((gubid_error = gubid_multiply(local_1001091, INT64_C(16), &v107))) goto function_error_1000942;
+    if (gubid_try(gubid_multiply(local_1001091, INT64_C(16), &v107))) goto function_error_1000942;
     int64_t v108;
-    if ((gubid_error = gubid_add(INT64_C(32), v107, &v108))) goto function_error_1000942;
+    if (gubid_try(gubid_add(INT64_C(32), v107, &v108))) goto function_error_1000942;
     int64_t v109;
-    if ((gubid_error = gubid_lib_9_fn_14(p0, v108, &v109))) goto function_error_1000942;
+    if (gubid_try(gubid_lib_9_fn_14(p0, v108, &v109))) goto function_error_1000942;
     int64_t v110 = (v109 == INT64_C(0));
     if (v110 != 0) {
     int64_t v111 = (local_1001094 == local_1001080);
@@ -507,7 +513,7 @@ static int64_t gubid_fn_1000942(int64_t p0, int64_t p1, int64_t p2, int64_t p3, 
     } else {
     }
     int64_t v112;
-    if ((gubid_error = gubid_add(local_1001091, INT64_C(1), &v112))) goto function_error_1000942;
+    if (gubid_try(gubid_add(local_1001091, INT64_C(1), &v112))) goto function_error_1000942;
     local_1001091 = v112;
     (void)local_1001091;
     }
@@ -515,15 +521,15 @@ static int64_t gubid_fn_1000942(int64_t p0, int64_t p1, int64_t p2, int64_t p3, 
     int64_t v113 = (local_1001094 == local_1001080);
     if (v113 != 0) {
     int64_t v114;
-    if ((gubid_error = gubid_add(local_1001080, INT64_C(1), &v114))) goto function_error_1000942;
+    if (gubid_try(gubid_add(local_1001080, INT64_C(1), &v114))) goto function_error_1000942;
     local_1001080 = v114;
     (void)local_1001080;
     } else {
     }
     int64_t v115;
-    if ((gubid_error = gubid_multiply(local_1001080, INT64_C(16), &v115))) goto function_error_1000942;
+    if (gubid_try(gubid_multiply(local_1001080, INT64_C(16), &v115))) goto function_error_1000942;
     int64_t v116;
-    if ((gubid_error = gubid_add(INT64_C(32), v115, &v116))) goto function_error_1000942;
+    if (gubid_try(gubid_add(INT64_C(32), v115, &v116))) goto function_error_1000942;
     int64_t v117 = (local_1001088 < v116);
     int64_t v118 = (v117 == INT64_C(0));
     if (v118 != 0) {
@@ -533,11 +539,11 @@ static int64_t gubid_fn_1000942(int64_t p0, int64_t p1, int64_t p2, int64_t p3, 
     (void)local_1000961;
     }
     int64_t v119;
-    if ((gubid_error = gubid_multiply(local_1001080, INT64_C(16), &v119))) goto function_error_1000942;
+    if (gubid_try(gubid_multiply(local_1001080, INT64_C(16), &v119))) goto function_error_1000942;
     int64_t v120;
-    if ((gubid_error = gubid_add(INT64_C(32), v119, &v120))) goto function_error_1000942;
+    if (gubid_try(gubid_add(INT64_C(32), v119, &v120))) goto function_error_1000942;
     int64_t v121;
-    if ((gubid_error = gubid_subtract(local_1001088, v120, &v121))) goto function_error_1000942;
+    if (gubid_try(gubid_subtract(local_1001088, v120, &v121))) goto function_error_1000942;
     int64_t v122 = (v121 < p3);
     int64_t v123 = (v122 == INT64_C(0));
     if (v123 != 0) {
@@ -547,38 +553,38 @@ static int64_t gubid_fn_1000942(int64_t p0, int64_t p1, int64_t p2, int64_t p3, 
     (void)local_1000961;
     }
     int64_t v124;
-    if ((gubid_error = gubid_subtract(local_1001088, p3, &v124))) goto function_error_1000942;
+    if (gubid_try(gubid_subtract(local_1001088, p3, &v124))) goto function_error_1000942;
     int64_t local_1001258 = v124;
     (void)local_1001258;
     int64_t v125;
-    if ((gubid_error = gubid_lib_6_fn_15(p1, p2, p0, local_1001258, p3, &v125))) goto function_error_1000942;
+    if (gubid_try(gubid_lib_6_fn_15(p1, p2, p0, local_1001258, p3, &v125))) goto function_error_1000942;
     (void)(v125);
     int64_t v126;
-    if ((gubid_error = gubid_multiply(local_1001094, INT64_C(16), &v126))) goto function_error_1000942;
+    if (gubid_try(gubid_multiply(local_1001094, INT64_C(16), &v126))) goto function_error_1000942;
     int64_t v127;
-    if ((gubid_error = gubid_add(INT64_C(32), v126, &v127))) goto function_error_1000942;
+    if (gubid_try(gubid_add(INT64_C(32), v126, &v127))) goto function_error_1000942;
     int64_t v128;
-    if ((gubid_error = gubid_lib_9_fn_15(p0, v127, local_1001258, &v128))) goto function_error_1000942;
+    if (gubid_try(gubid_lib_9_fn_15(p0, v127, local_1001258, &v128))) goto function_error_1000942;
     (void)(v128);
     int64_t v129;
-    if ((gubid_error = gubid_multiply(local_1001094, INT64_C(16), &v129))) goto function_error_1000942;
+    if (gubid_try(gubid_multiply(local_1001094, INT64_C(16), &v129))) goto function_error_1000942;
     int64_t v130;
-    if ((gubid_error = gubid_add(INT64_C(32), v129, &v130))) goto function_error_1000942;
+    if (gubid_try(gubid_add(INT64_C(32), v129, &v130))) goto function_error_1000942;
     int64_t v131;
-    if ((gubid_error = gubid_add(v130, INT64_C(8), &v131))) goto function_error_1000942;
+    if (gubid_try(gubid_add(v130, INT64_C(8), &v131))) goto function_error_1000942;
     int64_t v132;
-    if ((gubid_error = gubid_lib_9_fn_15(p0, v131, p3, &v132))) goto function_error_1000942;
+    if (gubid_try(gubid_lib_9_fn_15(p0, v131, p3, &v132))) goto function_error_1000942;
     (void)(v132);
     int64_t v133;
-    if ((gubid_error = gubid_lib_9_fn_15(p0, INT64_C(8), local_1001080, &v133))) goto function_error_1000942;
+    if (gubid_try(gubid_lib_9_fn_15(p0, INT64_C(8), local_1001080, &v133))) goto function_error_1000942;
     (void)(v133);
     int64_t v134;
-    if ((gubid_error = gubid_add(local_1000961, INT64_C(1), &v134))) goto function_error_1000942;
+    if (gubid_try(gubid_add(local_1000961, INT64_C(1), &v134))) goto function_error_1000942;
     int64_t v135;
-    if ((gubid_error = gubid_lib_9_fn_15(p0, INT64_C(16), v134, &v135))) goto function_error_1000942;
+    if (gubid_try(gubid_lib_9_fn_15(p0, INT64_C(16), v134, &v135))) goto function_error_1000942;
     (void)(v135);
     int64_t v136;
-    if ((gubid_error = gubid_lib_9_fn_15(p0, INT64_C(24), local_1001258, &v136))) goto function_error_1000942;
+    if (gubid_try(gubid_lib_9_fn_15(p0, INT64_C(24), local_1001258, &v136))) goto function_error_1000942;
     (void)(v136);
     *result = local_1001094;
     return 0;
@@ -590,7 +596,7 @@ static int64_t gubid_fn_1001346(int64_t p0, int64_t p1, int64_t *result) {
     (void)p0;
     (void)p1;
     int64_t v137;
-    if ((gubid_error = gubid_fn_1000118(p0, &v137))) goto function_error_1001346;
+    if (gubid_try(gubid_fn_1000118(p0, &v137))) goto function_error_1001346;
     int64_t local_1001363 = v137;
     (void)local_1001363;
     int64_t v138 = (p1 < INT64_C(0));
@@ -602,7 +608,7 @@ static int64_t gubid_fn_1001346(int64_t p0, int64_t p1, int64_t *result) {
     (void)local_1001363;
     }
     int64_t v140;
-    if ((gubid_error = gubid_lib_9_fn_14(p0, INT64_C(8), &v140))) goto function_error_1001346;
+    if (gubid_try(gubid_lib_9_fn_14(p0, INT64_C(8), &v140))) goto function_error_1001346;
     int64_t v141 = (p1 < v140);
     if (v141 != 0) {
     } else {
@@ -611,11 +617,11 @@ static int64_t gubid_fn_1001346(int64_t p0, int64_t p1, int64_t *result) {
     (void)local_1001363;
     }
     int64_t v142;
-    if ((gubid_error = gubid_multiply(p1, INT64_C(16), &v142))) goto function_error_1001346;
+    if (gubid_try(gubid_multiply(p1, INT64_C(16), &v142))) goto function_error_1001346;
     int64_t v143;
-    if ((gubid_error = gubid_add(INT64_C(32), v142, &v143))) goto function_error_1001346;
+    if (gubid_try(gubid_add(INT64_C(32), v142, &v143))) goto function_error_1001346;
     int64_t v144;
-    if ((gubid_error = gubid_lib_9_fn_14(p0, v143, &v144))) goto function_error_1001346;
+    if (gubid_try(gubid_lib_9_fn_14(p0, v143, &v144))) goto function_error_1001346;
     int64_t local_1001421 = v144;
     (void)local_1001421;
     int64_t v145 = (INT64_C(0) < local_1001421);
@@ -626,13 +632,13 @@ static int64_t gubid_fn_1001346(int64_t p0, int64_t p1, int64_t *result) {
     (void)local_1001363;
     }
     int64_t v146;
-    if ((gubid_error = gubid_multiply(p1, INT64_C(16), &v146))) goto function_error_1001346;
+    if (gubid_try(gubid_multiply(p1, INT64_C(16), &v146))) goto function_error_1001346;
     int64_t v147;
-    if ((gubid_error = gubid_add(INT64_C(32), v146, &v147))) goto function_error_1001346;
+    if (gubid_try(gubid_add(INT64_C(32), v146, &v147))) goto function_error_1001346;
     int64_t v148;
-    if ((gubid_error = gubid_add(v147, INT64_C(8), &v148))) goto function_error_1001346;
+    if (gubid_try(gubid_add(v147, INT64_C(8), &v148))) goto function_error_1001346;
     int64_t v149;
-    if ((gubid_error = gubid_lib_9_fn_14(p0, v148, &v149))) goto function_error_1001346;
+    if (gubid_try(gubid_lib_9_fn_14(p0, v148, &v149))) goto function_error_1001346;
     *result = v149;
     return 0;
     function_error_1001346: return gubid_raised(__func__, gubid_error);
@@ -645,7 +651,7 @@ static int64_t gubid_fn_1001462(int64_t p0, int64_t p1, int64_t p2, int64_t p3, 
     (void)p2;
     (void)p3;
     int64_t v150;
-    if ((gubid_error = gubid_fn_1000118(p0, &v150))) goto function_error_1001462;
+    if (gubid_try(gubid_fn_1000118(p0, &v150))) goto function_error_1001462;
     int64_t local_1001481 = v150;
     (void)local_1001481;
     int64_t v151 = (p1 < INT64_C(0));
@@ -657,7 +663,7 @@ static int64_t gubid_fn_1001462(int64_t p0, int64_t p1, int64_t p2, int64_t p3, 
     (void)local_1001481;
     }
     int64_t v153;
-    if ((gubid_error = gubid_lib_9_fn_14(p0, INT64_C(8), &v153))) goto function_error_1001462;
+    if (gubid_try(gubid_lib_9_fn_14(p0, INT64_C(8), &v153))) goto function_error_1001462;
     int64_t v154 = (p1 < v153);
     if (v154 != 0) {
     } else {
@@ -666,11 +672,11 @@ static int64_t gubid_fn_1001462(int64_t p0, int64_t p1, int64_t p2, int64_t p3, 
     (void)local_1001481;
     }
     int64_t v155;
-    if ((gubid_error = gubid_multiply(p1, INT64_C(16), &v155))) goto function_error_1001462;
+    if (gubid_try(gubid_multiply(p1, INT64_C(16), &v155))) goto function_error_1001462;
     int64_t v156;
-    if ((gubid_error = gubid_add(INT64_C(32), v155, &v156))) goto function_error_1001462;
+    if (gubid_try(gubid_add(INT64_C(32), v155, &v156))) goto function_error_1001462;
     int64_t v157;
-    if ((gubid_error = gubid_lib_9_fn_14(p0, v156, &v157))) goto function_error_1001462;
+    if (gubid_try(gubid_lib_9_fn_14(p0, v156, &v157))) goto function_error_1001462;
     int64_t local_1001539 = v157;
     (void)local_1001539;
     int64_t v158 = (INT64_C(0) < local_1001539);
@@ -681,17 +687,17 @@ static int64_t gubid_fn_1001462(int64_t p0, int64_t p1, int64_t p2, int64_t p3, 
     (void)local_1001481;
     }
     int64_t v159;
-    if ((gubid_error = gubid_multiply(p1, INT64_C(16), &v159))) goto function_error_1001462;
+    if (gubid_try(gubid_multiply(p1, INT64_C(16), &v159))) goto function_error_1001462;
     int64_t v160;
-    if ((gubid_error = gubid_add(INT64_C(32), v159, &v160))) goto function_error_1001462;
+    if (gubid_try(gubid_add(INT64_C(32), v159, &v160))) goto function_error_1001462;
     int64_t v161;
-    if ((gubid_error = gubid_add(v160, INT64_C(8), &v161))) goto function_error_1001462;
+    if (gubid_try(gubid_add(v160, INT64_C(8), &v161))) goto function_error_1001462;
     int64_t v162;
-    if ((gubid_error = gubid_lib_9_fn_14(p0, v161, &v162))) goto function_error_1001462;
+    if (gubid_try(gubid_lib_9_fn_14(p0, v161, &v162))) goto function_error_1001462;
     int64_t local_1001577 = v162;
     (void)local_1001577;
     int64_t v163;
-    if ((gubid_error = gubid_lib_6_fn_11(p2, &v163))) goto function_error_1001462;
+    if (gubid_try(gubid_lib_6_fn_11(p2, &v163))) goto function_error_1001462;
     int64_t local_1001583 = v163;
     (void)local_1001583;
     int64_t v164 = (p3 < INT64_C(0));
@@ -719,7 +725,7 @@ static int64_t gubid_fn_1001462(int64_t p0, int64_t p1, int64_t p2, int64_t p3, 
     (void)local_1001481;
     }
     int64_t v170;
-    if ((gubid_error = gubid_subtract(local_1001583, p3, &v170))) goto function_error_1001462;
+    if (gubid_try(gubid_subtract(local_1001583, p3, &v170))) goto function_error_1001462;
     int64_t v171 = (v170 < local_1001577);
     int64_t v172 = (v171 == INT64_C(0));
     if (v172 != 0) {
@@ -737,7 +743,7 @@ static int64_t gubid_fn_1001462(int64_t p0, int64_t p1, int64_t p2, int64_t p3, 
     (void)local_1001481;
     }
     int64_t v175;
-    if ((gubid_error = gubid_lib_6_fn_15(p0, local_1001539, p2, p3, local_1001577, &v175))) goto function_error_1001462;
+    if (gubid_try(gubid_lib_6_fn_15(p0, local_1001539, p2, p3, local_1001577, &v175))) goto function_error_1001462;
     (void)(v175);
     *result = local_1001577;
     return 0;
@@ -749,7 +755,7 @@ static int64_t gubid_fn_1001706(int64_t p0, int64_t p1, int64_t *result) {
     (void)p0;
     (void)p1;
     int64_t v176;
-    if ((gubid_error = gubid_fn_1000118(p0, &v176))) goto function_error_1001706;
+    if (gubid_try(gubid_fn_1000118(p0, &v176))) goto function_error_1001706;
     int64_t local_1001723 = v176;
     (void)local_1001723;
     int64_t v177 = (p1 < INT64_C(0));
@@ -761,7 +767,7 @@ static int64_t gubid_fn_1001706(int64_t p0, int64_t p1, int64_t *result) {
     (void)local_1001723;
     }
     int64_t v179;
-    if ((gubid_error = gubid_lib_9_fn_14(p0, INT64_C(8), &v179))) goto function_error_1001706;
+    if (gubid_try(gubid_lib_9_fn_14(p0, INT64_C(8), &v179))) goto function_error_1001706;
     int64_t v180 = (p1 < v179);
     if (v180 != 0) {
     } else {
@@ -770,11 +776,11 @@ static int64_t gubid_fn_1001706(int64_t p0, int64_t p1, int64_t *result) {
     (void)local_1001723;
     }
     int64_t v181;
-    if ((gubid_error = gubid_multiply(p1, INT64_C(16), &v181))) goto function_error_1001706;
+    if (gubid_try(gubid_multiply(p1, INT64_C(16), &v181))) goto function_error_1001706;
     int64_t v182;
-    if ((gubid_error = gubid_add(INT64_C(32), v181, &v182))) goto function_error_1001706;
+    if (gubid_try(gubid_add(INT64_C(32), v181, &v182))) goto function_error_1001706;
     int64_t v183;
-    if ((gubid_error = gubid_lib_9_fn_14(p0, v182, &v183))) goto function_error_1001706;
+    if (gubid_try(gubid_lib_9_fn_14(p0, v182, &v183))) goto function_error_1001706;
     int64_t local_1001781 = v183;
     (void)local_1001781;
     int64_t v184 = (INT64_C(0) < local_1001781);
@@ -785,25 +791,25 @@ static int64_t gubid_fn_1001706(int64_t p0, int64_t p1, int64_t *result) {
     (void)local_1001723;
     }
     int64_t v185;
-    if ((gubid_error = gubid_multiply(p1, INT64_C(16), &v185))) goto function_error_1001706;
+    if (gubid_try(gubid_multiply(p1, INT64_C(16), &v185))) goto function_error_1001706;
     int64_t v186;
-    if ((gubid_error = gubid_add(INT64_C(32), v185, &v186))) goto function_error_1001706;
+    if (gubid_try(gubid_add(INT64_C(32), v185, &v186))) goto function_error_1001706;
     int64_t v187;
-    if ((gubid_error = gubid_lib_9_fn_15(p0, v186, INT64_C(0), &v187))) goto function_error_1001706;
+    if (gubid_try(gubid_lib_9_fn_15(p0, v186, INT64_C(0), &v187))) goto function_error_1001706;
     (void)(v187);
     int64_t v188;
-    if ((gubid_error = gubid_multiply(p1, INT64_C(16), &v188))) goto function_error_1001706;
+    if (gubid_try(gubid_multiply(p1, INT64_C(16), &v188))) goto function_error_1001706;
     int64_t v189;
-    if ((gubid_error = gubid_add(INT64_C(32), v188, &v189))) goto function_error_1001706;
+    if (gubid_try(gubid_add(INT64_C(32), v188, &v189))) goto function_error_1001706;
     int64_t v190;
-    if ((gubid_error = gubid_add(v189, INT64_C(8), &v190))) goto function_error_1001706;
+    if (gubid_try(gubid_add(v189, INT64_C(8), &v190))) goto function_error_1001706;
     int64_t v191;
-    if ((gubid_error = gubid_lib_9_fn_15(p0, v190, INT64_C(0), &v191))) goto function_error_1001706;
+    if (gubid_try(gubid_lib_9_fn_15(p0, v190, INT64_C(0), &v191))) goto function_error_1001706;
     (void)(v191);
     int64_t v192;
-    if ((gubid_error = gubid_subtract(local_1001723, INT64_C(1), &v192))) goto function_error_1001706;
+    if (gubid_try(gubid_subtract(local_1001723, INT64_C(1), &v192))) goto function_error_1001706;
     int64_t v193;
-    if ((gubid_error = gubid_lib_9_fn_15(p0, INT64_C(16), v192, &v193))) goto function_error_1001706;
+    if (gubid_try(gubid_lib_9_fn_15(p0, INT64_C(16), v192, &v193))) goto function_error_1001706;
     (void)(v193);
     *result = INT64_C(0);
     return 0;
@@ -815,7 +821,7 @@ static int64_t gubid_fn_1001856(int64_t p0, int64_t p1, int64_t *result) {
     (void)p0;
     (void)p1;
     int64_t v194;
-    if ((gubid_error = gubid_fn_1000118(p0, &v194))) goto function_error_1001856;
+    if (gubid_try(gubid_fn_1000118(p0, &v194))) goto function_error_1001856;
     int64_t local_1001873 = v194;
     (void)local_1001873;
     int64_t v195 = (p0 == p1);
@@ -827,17 +833,17 @@ static int64_t gubid_fn_1001856(int64_t p0, int64_t p1, int64_t *result) {
     (void)local_1001873;
     }
     int64_t v197;
-    if ((gubid_error = gubid_fn_1000823(p1, &v197))) goto function_error_1001856;
+    if (gubid_try(gubid_fn_1000823(p1, &v197))) goto function_error_1001856;
     (void)(v197);
     int64_t v198;
-    if ((gubid_error = gubid_lib_9_fn_14(p0, INT64_C(8), &v198))) goto function_error_1001856;
+    if (gubid_try(gubid_lib_9_fn_14(p0, INT64_C(8), &v198))) goto function_error_1001856;
     int64_t local_1001905 = v198;
     (void)local_1001905;
     int64_t v199;
-    if ((gubid_error = gubid_lib_9_fn_15(p1, INT64_C(8), local_1001905, &v199))) goto function_error_1001856;
+    if (gubid_try(gubid_lib_9_fn_15(p1, INT64_C(8), local_1001905, &v199))) goto function_error_1001856;
     (void)(v199);
     int64_t v200;
-    if ((gubid_error = gubid_lib_9_fn_15(p1, INT64_C(16), local_1001873, &v200))) goto function_error_1001856;
+    if (gubid_try(gubid_lib_9_fn_15(p1, INT64_C(16), local_1001873, &v200))) goto function_error_1001856;
     (void)(v200);
     int64_t local_1001924 = INT64_C(4096);
     (void)local_1001924;
@@ -850,61 +856,61 @@ static int64_t gubid_fn_1001856(int64_t p0, int64_t p1, int64_t *result) {
     int64_t v202 = (local_1001927 < local_1001905);
     if (v202 == 0) break;
     int64_t v203;
-    if ((gubid_error = gubid_multiply(local_1001927, INT64_C(16), &v203))) goto function_error_1001856;
+    if (gubid_try(gubid_multiply(local_1001927, INT64_C(16), &v203))) goto function_error_1001856;
     int64_t v204;
-    if ((gubid_error = gubid_add(INT64_C(32), v203, &v204))) goto function_error_1001856;
+    if (gubid_try(gubid_add(INT64_C(32), v203, &v204))) goto function_error_1001856;
     int64_t v205;
-    if ((gubid_error = gubid_lib_9_fn_14(p0, v204, &v205))) goto function_error_1001856;
+    if (gubid_try(gubid_lib_9_fn_14(p0, v204, &v205))) goto function_error_1001856;
     int64_t local_1001966 = v205;
     (void)local_1001966;
     int64_t v206 = (INT64_C(0) < local_1001966);
     if (v206 != 0) {
     int64_t v207;
-    if ((gubid_error = gubid_multiply(local_1001927, INT64_C(16), &v207))) goto function_error_1001856;
+    if (gubid_try(gubid_multiply(local_1001927, INT64_C(16), &v207))) goto function_error_1001856;
     int64_t v208;
-    if ((gubid_error = gubid_add(INT64_C(32), v207, &v208))) goto function_error_1001856;
+    if (gubid_try(gubid_add(INT64_C(32), v207, &v208))) goto function_error_1001856;
     int64_t v209;
-    if ((gubid_error = gubid_add(v208, INT64_C(8), &v209))) goto function_error_1001856;
+    if (gubid_try(gubid_add(v208, INT64_C(8), &v209))) goto function_error_1001856;
     int64_t v210;
-    if ((gubid_error = gubid_lib_9_fn_14(p0, v209, &v210))) goto function_error_1001856;
+    if (gubid_try(gubid_lib_9_fn_14(p0, v209, &v210))) goto function_error_1001856;
     int64_t local_1002002 = v210;
     (void)local_1002002;
     int64_t v211;
-    if ((gubid_error = gubid_subtract(local_1001924, local_1002002, &v211))) goto function_error_1001856;
+    if (gubid_try(gubid_subtract(local_1001924, local_1002002, &v211))) goto function_error_1001856;
     local_1001924 = v211;
     (void)local_1001924;
     int64_t v212;
-    if ((gubid_error = gubid_lib_6_fn_15(p0, local_1001966, p1, local_1001924, local_1002002, &v212))) goto function_error_1001856;
+    if (gubid_try(gubid_lib_6_fn_15(p0, local_1001966, p1, local_1001924, local_1002002, &v212))) goto function_error_1001856;
     (void)(v212);
     int64_t v213;
-    if ((gubid_error = gubid_multiply(local_1001927, INT64_C(16), &v213))) goto function_error_1001856;
+    if (gubid_try(gubid_multiply(local_1001927, INT64_C(16), &v213))) goto function_error_1001856;
     int64_t v214;
-    if ((gubid_error = gubid_add(INT64_C(32), v213, &v214))) goto function_error_1001856;
+    if (gubid_try(gubid_add(INT64_C(32), v213, &v214))) goto function_error_1001856;
     int64_t v215;
-    if ((gubid_error = gubid_lib_9_fn_15(p1, v214, local_1001924, &v215))) goto function_error_1001856;
+    if (gubid_try(gubid_lib_9_fn_15(p1, v214, local_1001924, &v215))) goto function_error_1001856;
     (void)(v215);
     int64_t v216;
-    if ((gubid_error = gubid_multiply(local_1001927, INT64_C(16), &v216))) goto function_error_1001856;
+    if (gubid_try(gubid_multiply(local_1001927, INT64_C(16), &v216))) goto function_error_1001856;
     int64_t v217;
-    if ((gubid_error = gubid_add(INT64_C(32), v216, &v217))) goto function_error_1001856;
+    if (gubid_try(gubid_add(INT64_C(32), v216, &v217))) goto function_error_1001856;
     int64_t v218;
-    if ((gubid_error = gubid_add(v217, INT64_C(8), &v218))) goto function_error_1001856;
+    if (gubid_try(gubid_add(v217, INT64_C(8), &v218))) goto function_error_1001856;
     int64_t v219;
-    if ((gubid_error = gubid_lib_9_fn_15(p1, v218, local_1002002, &v219))) goto function_error_1001856;
+    if (gubid_try(gubid_lib_9_fn_15(p1, v218, local_1002002, &v219))) goto function_error_1001856;
     (void)(v219);
     } else {
     }
     int64_t v220;
-    if ((gubid_error = gubid_add(local_1001927, INT64_C(1), &v220))) goto function_error_1001856;
+    if (gubid_try(gubid_add(local_1001927, INT64_C(1), &v220))) goto function_error_1001856;
     local_1001927 = v220;
     (void)local_1001927;
     }
     loop_break_201: ;
     int64_t v221;
-    if ((gubid_error = gubid_lib_9_fn_15(p1, INT64_C(24), local_1001924, &v221))) goto function_error_1001856;
+    if (gubid_try(gubid_lib_9_fn_15(p1, INT64_C(24), local_1001924, &v221))) goto function_error_1001856;
     (void)(v221);
     int64_t v222;
-    if ((gubid_error = gubid_lib_6_fn_15(p1, INT64_C(0), p0, INT64_C(0), INT64_C(4096), &v222))) goto function_error_1001856;
+    if (gubid_try(gubid_lib_6_fn_15(p1, INT64_C(0), p0, INT64_C(0), INT64_C(4096), &v222))) goto function_error_1001856;
     (void)(v222);
     *result = INT64_C(0);
     return 0;
@@ -915,10 +921,10 @@ static int64_t gubid_fn_1002095(int64_t p0, int64_t *result) {
     int64_t gubid_error = 0; if (0) goto function_error_1002095;
     (void)p0;
     int64_t v223;
-    if ((gubid_error = gubid_fn_1000118(p0, &v223))) goto function_error_1002095;
+    if (gubid_try(gubid_fn_1000118(p0, &v223))) goto function_error_1002095;
     (void)(v223);
     int64_t v224;
-    if ((gubid_error = gubid_lib_9_fn_14(p0, INT64_C(8), &v224))) goto function_error_1002095;
+    if (gubid_try(gubid_lib_9_fn_14(p0, INT64_C(8), &v224))) goto function_error_1002095;
     *result = v224;
     return 0;
     function_error_1002095: return gubid_raised(__func__, gubid_error);
@@ -928,18 +934,18 @@ static int64_t gubid_fn_1002120(int64_t p0, int64_t *result) {
     int64_t gubid_error = 0; if (0) goto function_error_1002120;
     (void)p0;
     int64_t v225;
-    if ((gubid_error = gubid_fn_1000118(p0, &v225))) goto function_error_1002120;
+    if (gubid_try(gubid_fn_1000118(p0, &v225))) goto function_error_1002120;
     (void)(v225);
     int64_t v226;
-    if ((gubid_error = gubid_lib_9_fn_14(p0, INT64_C(24), &v226))) goto function_error_1002120;
+    if (gubid_try(gubid_lib_9_fn_14(p0, INT64_C(24), &v226))) goto function_error_1002120;
     int64_t v227;
-    if ((gubid_error = gubid_lib_9_fn_14(p0, INT64_C(8), &v227))) goto function_error_1002120;
+    if (gubid_try(gubid_lib_9_fn_14(p0, INT64_C(8), &v227))) goto function_error_1002120;
     int64_t v228;
-    if ((gubid_error = gubid_multiply(v227, INT64_C(16), &v228))) goto function_error_1002120;
+    if (gubid_try(gubid_multiply(v227, INT64_C(16), &v228))) goto function_error_1002120;
     int64_t v229;
-    if ((gubid_error = gubid_add(INT64_C(32), v228, &v229))) goto function_error_1002120;
+    if (gubid_try(gubid_add(INT64_C(32), v228, &v229))) goto function_error_1002120;
     int64_t v230;
-    if ((gubid_error = gubid_subtract(v226, v229, &v230))) goto function_error_1002120;
+    if (gubid_try(gubid_subtract(v226, v229, &v230))) goto function_error_1002120;
     *result = v230;
     return 0;
     function_error_1002120: return gubid_raised(__func__, gubid_error);
@@ -953,7 +959,7 @@ static int64_t gubid_fn_1002165(int64_t p0, int64_t p1, int64_t p2, int64_t p3, 
     (void)p3;
     (void)p4;
     int64_t v231;
-    if ((gubid_error = gubid_fn_1000118(p0, &v231))) goto function_error_1002165;
+    if (gubid_try(gubid_fn_1000118(p0, &v231))) goto function_error_1002165;
     int64_t local_1002185 = v231;
     (void)local_1002185;
     int64_t v232 = (p1 < INT64_C(0));
@@ -965,7 +971,7 @@ static int64_t gubid_fn_1002165(int64_t p0, int64_t p1, int64_t p2, int64_t p3, 
     (void)local_1002185;
     }
     int64_t v234;
-    if ((gubid_error = gubid_lib_9_fn_14(p0, INT64_C(8), &v234))) goto function_error_1002165;
+    if (gubid_try(gubid_lib_9_fn_14(p0, INT64_C(8), &v234))) goto function_error_1002165;
     int64_t v235 = (p1 < v234);
     if (v235 != 0) {
     } else {
@@ -974,11 +980,11 @@ static int64_t gubid_fn_1002165(int64_t p0, int64_t p1, int64_t p2, int64_t p3, 
     (void)local_1002185;
     }
     int64_t v236;
-    if ((gubid_error = gubid_multiply(p1, INT64_C(16), &v236))) goto function_error_1002165;
+    if (gubid_try(gubid_multiply(p1, INT64_C(16), &v236))) goto function_error_1002165;
     int64_t v237;
-    if ((gubid_error = gubid_add(INT64_C(32), v236, &v237))) goto function_error_1002165;
+    if (gubid_try(gubid_add(INT64_C(32), v236, &v237))) goto function_error_1002165;
     int64_t v238;
-    if ((gubid_error = gubid_lib_9_fn_14(p0, v237, &v238))) goto function_error_1002165;
+    if (gubid_try(gubid_lib_9_fn_14(p0, v237, &v238))) goto function_error_1002165;
     int64_t local_1002243 = v238;
     (void)local_1002243;
     int64_t v239 = (INT64_C(0) < local_1002243);
@@ -989,7 +995,7 @@ static int64_t gubid_fn_1002165(int64_t p0, int64_t p1, int64_t p2, int64_t p3, 
     (void)local_1002185;
     }
     int64_t v240;
-    if ((gubid_error = gubid_lib_6_fn_11(p2, &v240))) goto function_error_1002165;
+    if (gubid_try(gubid_lib_6_fn_11(p2, &v240))) goto function_error_1002165;
     int64_t local_1002264 = v240;
     (void)local_1002264;
     int64_t v241 = (p3 < INT64_C(0));
@@ -1017,7 +1023,7 @@ static int64_t gubid_fn_1002165(int64_t p0, int64_t p1, int64_t p2, int64_t p3, 
     (void)local_1002185;
     }
     int64_t v247;
-    if ((gubid_error = gubid_subtract(local_1002264, p3, &v247))) goto function_error_1002165;
+    if (gubid_try(gubid_subtract(local_1002264, p3, &v247))) goto function_error_1002165;
     int64_t v248 = (v247 < p4);
     int64_t v249 = (v248 == INT64_C(0));
     if (v249 != 0) {
@@ -1035,34 +1041,34 @@ static int64_t gubid_fn_1002165(int64_t p0, int64_t p1, int64_t p2, int64_t p3, 
     (void)local_1002185;
     }
     int64_t v252;
-    if ((gubid_error = gubid_multiply(p1, INT64_C(16), &v252))) goto function_error_1002165;
+    if (gubid_try(gubid_multiply(p1, INT64_C(16), &v252))) goto function_error_1002165;
     int64_t v253;
-    if ((gubid_error = gubid_add(INT64_C(32), v252, &v253))) goto function_error_1002165;
+    if (gubid_try(gubid_add(INT64_C(32), v252, &v253))) goto function_error_1002165;
     int64_t v254;
-    if ((gubid_error = gubid_add(v253, INT64_C(8), &v254))) goto function_error_1002165;
+    if (gubid_try(gubid_add(v253, INT64_C(8), &v254))) goto function_error_1002165;
     int64_t v255;
-    if ((gubid_error = gubid_lib_9_fn_14(p0, v254, &v255))) goto function_error_1002165;
+    if (gubid_try(gubid_lib_9_fn_14(p0, v254, &v255))) goto function_error_1002165;
     int64_t local_1002392 = v255;
     (void)local_1002392;
     int64_t v256 = (local_1002392 < p4);
     int64_t v257 = (v256 == INT64_C(0));
     if (v257 != 0) {
     int64_t v258;
-    if ((gubid_error = gubid_lib_6_fn_15(p2, p3, p0, local_1002243, p4, &v258))) goto function_error_1002165;
+    if (gubid_try(gubid_lib_6_fn_15(p2, p3, p0, local_1002243, p4, &v258))) goto function_error_1002165;
     (void)(v258);
     } else {
     int64_t v259;
-    if ((gubid_error = gubid_lib_9_fn_14(p0, INT64_C(24), &v259))) goto function_error_1002165;
+    if (gubid_try(gubid_lib_9_fn_14(p0, INT64_C(24), &v259))) goto function_error_1002165;
     int64_t local_1002430 = v259;
     (void)local_1002430;
     int64_t v260;
-    if ((gubid_error = gubid_lib_9_fn_14(p0, INT64_C(8), &v260))) goto function_error_1002165;
+    if (gubid_try(gubid_lib_9_fn_14(p0, INT64_C(8), &v260))) goto function_error_1002165;
     int64_t v261;
-    if ((gubid_error = gubid_multiply(v260, INT64_C(16), &v261))) goto function_error_1002165;
+    if (gubid_try(gubid_multiply(v260, INT64_C(16), &v261))) goto function_error_1002165;
     int64_t v262;
-    if ((gubid_error = gubid_add(INT64_C(32), v261, &v262))) goto function_error_1002165;
+    if (gubid_try(gubid_add(INT64_C(32), v261, &v262))) goto function_error_1002165;
     int64_t v263;
-    if ((gubid_error = gubid_subtract(local_1002430, v262, &v263))) goto function_error_1002165;
+    if (gubid_try(gubid_subtract(local_1002430, v262, &v263))) goto function_error_1002165;
     int64_t v264 = (v263 < p4);
     int64_t v265 = (v264 == INT64_C(0));
     if (v265 != 0) {
@@ -1072,31 +1078,31 @@ static int64_t gubid_fn_1002165(int64_t p0, int64_t p1, int64_t p2, int64_t p3, 
     (void)local_1002185;
     }
     int64_t v266;
-    if ((gubid_error = gubid_subtract(local_1002430, p4, &v266))) goto function_error_1002165;
+    if (gubid_try(gubid_subtract(local_1002430, p4, &v266))) goto function_error_1002165;
     int64_t local_1002478 = v266;
     (void)local_1002478;
     int64_t v267;
-    if ((gubid_error = gubid_lib_6_fn_15(p2, p3, p0, local_1002478, p4, &v267))) goto function_error_1002165;
+    if (gubid_try(gubid_lib_6_fn_15(p2, p3, p0, local_1002478, p4, &v267))) goto function_error_1002165;
     (void)(v267);
     int64_t v268;
-    if ((gubid_error = gubid_multiply(p1, INT64_C(16), &v268))) goto function_error_1002165;
+    if (gubid_try(gubid_multiply(p1, INT64_C(16), &v268))) goto function_error_1002165;
     int64_t v269;
-    if ((gubid_error = gubid_add(INT64_C(32), v268, &v269))) goto function_error_1002165;
+    if (gubid_try(gubid_add(INT64_C(32), v268, &v269))) goto function_error_1002165;
     int64_t v270;
-    if ((gubid_error = gubid_lib_9_fn_15(p0, v269, local_1002478, &v270))) goto function_error_1002165;
+    if (gubid_try(gubid_lib_9_fn_15(p0, v269, local_1002478, &v270))) goto function_error_1002165;
     (void)(v270);
     int64_t v271;
-    if ((gubid_error = gubid_lib_9_fn_15(p0, INT64_C(24), local_1002478, &v271))) goto function_error_1002165;
+    if (gubid_try(gubid_lib_9_fn_15(p0, INT64_C(24), local_1002478, &v271))) goto function_error_1002165;
     (void)(v271);
     }
     int64_t v272;
-    if ((gubid_error = gubid_multiply(p1, INT64_C(16), &v272))) goto function_error_1002165;
+    if (gubid_try(gubid_multiply(p1, INT64_C(16), &v272))) goto function_error_1002165;
     int64_t v273;
-    if ((gubid_error = gubid_add(INT64_C(32), v272, &v273))) goto function_error_1002165;
+    if (gubid_try(gubid_add(INT64_C(32), v272, &v273))) goto function_error_1002165;
     int64_t v274;
-    if ((gubid_error = gubid_add(v273, INT64_C(8), &v274))) goto function_error_1002165;
+    if (gubid_try(gubid_add(v273, INT64_C(8), &v274))) goto function_error_1002165;
     int64_t v275;
-    if ((gubid_error = gubid_lib_9_fn_15(p0, v274, p4, &v275))) goto function_error_1002165;
+    if (gubid_try(gubid_lib_9_fn_15(p0, v274, p4, &v275))) goto function_error_1002165;
     (void)(v275);
     *result = INT64_C(0);
     return 0;
@@ -1108,7 +1114,7 @@ static int64_t gubid_fn_1002545(int64_t p0, int64_t p1, int64_t *result) {
     (void)p0;
     (void)p1;
     int64_t v276;
-    if ((gubid_error = gubid_fn_1000118(p0, &v276))) goto function_error_1002545;
+    if (gubid_try(gubid_fn_1000118(p0, &v276))) goto function_error_1002545;
     int64_t local_1002562 = v276;
     (void)local_1002562;
     int64_t v277 = (p1 < INT64_C(0));
@@ -1120,7 +1126,7 @@ static int64_t gubid_fn_1002545(int64_t p0, int64_t p1, int64_t *result) {
     (void)local_1002562;
     }
     int64_t v279;
-    if ((gubid_error = gubid_lib_9_fn_14(p0, INT64_C(8), &v279))) goto function_error_1002545;
+    if (gubid_try(gubid_lib_9_fn_14(p0, INT64_C(8), &v279))) goto function_error_1002545;
     int64_t v280 = (p1 < v279);
     if (v280 != 0) {
     } else {
@@ -1129,11 +1135,11 @@ static int64_t gubid_fn_1002545(int64_t p0, int64_t p1, int64_t *result) {
     (void)local_1002562;
     }
     int64_t v281;
-    if ((gubid_error = gubid_multiply(p1, INT64_C(16), &v281))) goto function_error_1002545;
+    if (gubid_try(gubid_multiply(p1, INT64_C(16), &v281))) goto function_error_1002545;
     int64_t v282;
-    if ((gubid_error = gubid_add(INT64_C(32), v281, &v282))) goto function_error_1002545;
+    if (gubid_try(gubid_add(INT64_C(32), v281, &v282))) goto function_error_1002545;
     int64_t v283;
-    if ((gubid_error = gubid_lib_9_fn_14(p0, v282, &v283))) goto function_error_1002545;
+    if (gubid_try(gubid_lib_9_fn_14(p0, v282, &v283))) goto function_error_1002545;
     int64_t v284 = (INT64_C(0) < v283);
     *result = v284;
     return 0;
