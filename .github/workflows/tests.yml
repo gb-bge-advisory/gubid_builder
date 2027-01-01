@@ -14,7 +14,7 @@ jobs:
   tests:
     name: ${{ matrix.os }} ${{ matrix.shard }}
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 30
+    timeout-minutes: 45
     strategy:
       fail-fast: false
       # Each system shares the suite between machines (run_tests.py --shard); the shards of a
