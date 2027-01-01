@@ -106,17 +106,18 @@ try {
         "--library", "build/compiled-data/graphics.library.json")
     $libraries = @("widgets", "graphics")
     if ($App -eq "showcase") {
-        foreach ($name in "text", "charts", "files", "picker") {
+        foreach ($name in "text", "charts", "files", "dates", "picker", "calendar") {
             Run "Library $name (store)" $gubid @("store-init", "$name-source")
             Run "Library $name (source)" $gubid @("graph-apply", "$name-source", (Join-Path $root "libraries/$name.json"), "--brief")
             $needed = @()
             if ($name -eq "charts") { $needed = @("graphics") }
             if ($name -eq "picker") { $needed = @("graphics", "widgets", "text", "files") }
+            if ($name -eq "calendar") { $needed = @("graphics", "widgets", "dates") }
             $needs = @()
             foreach ($other in $needed) { $needs += @("--library", "build/compiled-data/$other.library.json") }
             Run "Library $name (build)" $gubid (@("library-build", "$name-source", "--name", $name) + $needs)
         }
-        $libraries = @("charts", "picker", "files", "widgets", "text", "graphics")
+        $libraries = @("charts", "calendar", "dates", "picker", "files", "widgets", "text", "graphics")
     }
     Run "Program (store)" $gubid @("store-init", "$App-source")
     Run "Program (source)" $gubid @("graph-apply", "$App-source", (Join-Path $root "applications/$App.json"), "--brief")

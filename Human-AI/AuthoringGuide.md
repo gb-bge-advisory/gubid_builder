@@ -1394,6 +1394,10 @@ A program names both libraries when it builds:
 | 51 | `slider(ui, parent, low, high, value, action)` a value chosen by dragging, clicking, or the arrow, Home and End keys; the action runs when the user changes it |
 | 52 | `tabs(ui, parent, action) -> int64` a row of page titles; `get_value`/`set_value` give and choose the page; the action runs when the user chooses another one |
 | 53 | `tab(ui, tabs, title) -> int64` a new page (a column) to add widgets to; the first one is shown |
+| 54 | `spinbox(ui, parent, low, high, value, action)` a number changed by its arrows, the wheel, or the arrow, Page, Home and End keys; it stays within `low..high` |
+| 55 | `split(ui, parent, side, size) -> int64` two panes with a divider to drag (or move with the arrow keys); `side` 1 puts them side by side, 0 one above the other; `size` is the pixels of the first |
+| 56 | `pane(ui, split, which) -> int64` the column of pane 0 or 1, to add widgets to |
+| 57 | `set_tip(ui, id, text)` help shown under a widget while the pointer is on it |
 
 The tab bar shows one page at a time by showing and hiding the pages, so
 `set_visible` on a page is overridden at the next choice. A focused tab bar
@@ -1401,7 +1405,7 @@ changes page with Left, Right, Home and End.
 
 [applications/showcase.json](../applications/showcase.json) uses every widget,
 one page per family, and opens the file dialog from its File menu (it also needs
-the `text`, `charts`, `files` and `picker` libraries).
+the `text`, `charts`, `files`, `picker`, `dates` and `calendar` libraries).
 
 A canvas takes no input and no focus. Its action runs at every redraw, clipped
 to the canvas: draw with graphics operations on `win(ui)` inside the rectangle
@@ -1527,6 +1531,16 @@ libraries.
 
 The action receives the dialog. The chosen file need not exist, so the same
 dialog serves to save; ask before replacing one (`kind`).
+
+[libraries/calendar.json](../libraries/calendar.json) (ID 7217) is a month view
+to choose a date. It needs the `graphics`, `widgets` and `dates` libraries;
+dates are days since 1970-01-01.
+
+| Operation | Function |
+|---|---|
+| 1 | `calendar(ui, parent, date, action) -> int64` add it; the arrows change the month, a click chooses a day and runs the action, which receives the calendar |
+| 2 | `calendar_date(ui, calendar) -> int64` the chosen date |
+| 3 | `calendar_show(ui, calendar, date)` choose a date and show its month, without running the action |
 
 ## Draw charts
 

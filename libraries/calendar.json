@@ -1,0 +1,124 @@
+{
+ "format": "gubid-graph-batch",
+ "version": 1,
+ "profile": "library",
+ "semantic": true,
+ "operations": [
+  {"op": "library_id", "value": 7217},
+  {"op": "ensure_builtins", "ids": [1, 5, 15, 128]},
+  {"op": "standard_function", "as": "as_bytes", "library_id": 3, "external_id": 10, "parameters": ["Text."], "result": "Bytes."},
+  {"op": "standard_function", "as": "as_text", "library_id": 3, "external_id": 11, "parameters": ["UTF-8 bytes."], "result": "Text."},
+  {"op": "standard_function", "as": "concat", "library_id": 3, "external_id": 6, "parameters": ["First.", "Second."], "result": "Both."},
+  {"op": "standard_function", "as": "slice_of", "library_id": 3, "external_id": 5, "parameters": ["Bytes.", "Offset.", "Length."], "result": "Part."},
+
+  {"op": "library_function", "as": "add_column", "manifest": "build/compiled-data/widgets.library.json", "external_id": 3, "parameter_types_as": ["ui", null]},
+  {"op": "library_function", "as": "add_row", "manifest": "build/compiled-data/widgets.library.json", "external_id": 4},
+  {"op": "library_function", "as": "add_grid", "manifest": "build/compiled-data/widgets.library.json", "external_id": 5},
+  {"op": "library_function", "as": "add_label", "manifest": "build/compiled-data/widgets.library.json", "external_id": 6},
+  {"op": "library_function", "as": "add_button", "manifest": "build/compiled-data/widgets.library.json", "external_id": 7, "parameter_types_as": [null, null, null, "action"]},
+  {"op": "library_function", "as": "get_text", "manifest": "build/compiled-data/widgets.library.json", "external_id": 11},
+  {"op": "library_function", "as": "set_text", "manifest": "build/compiled-data/widgets.library.json", "external_id": 12},
+  {"op": "library_function", "as": "set_enabled", "manifest": "build/compiled-data/widgets.library.json", "external_id": 16},
+  {"op": "library_function", "as": "set_visible", "manifest": "build/compiled-data/widgets.library.json", "external_id": 17},
+
+  {"op": "library_function", "as": "date_of_parts", "manifest": "build/compiled-data/dates.library.json", "external_id": 1},
+  {"op": "library_function", "as": "year_of", "manifest": "build/compiled-data/dates.library.json", "external_id": 2},
+  {"op": "library_function", "as": "month_of", "manifest": "build/compiled-data/dates.library.json", "external_id": 3},
+  {"op": "library_function", "as": "day_of", "manifest": "build/compiled-data/dates.library.json", "external_id": 4},
+  {"op": "library_function", "as": "weekday_of", "manifest": "build/compiled-data/dates.library.json", "external_id": 5},
+  {"op": "library_function", "as": "add_months", "manifest": "build/compiled-data/dates.library.json", "external_id": 6},
+  {"op": "library_function", "as": "parse_date", "manifest": "build/compiled-data/dates.library.json", "external_id": 7},
+  {"op": "library_function", "as": "format_date", "manifest": "build/compiled-data/dates.library.json", "external_id": 8},
+
+  {"op": "function", "as": "glue", "result_type": 5, "intention": "Join two texts.", "result_intention": "Text.", "arguments": [{"as": "gl_a", "type": 5, "intention": "First."}, {"as": "gl_b", "type": 5, "intention": "Second."}], "body": [
+   {"op": "return", "value": {"call": "as_text", "args": [{"call": "concat", "args": [{"call": "as_bytes", "args": [{"arg": "gl_a"}]}, {"call": "as_bytes", "args": [{"arg": "gl_b"}]}]}]}}]},
+  {"op": "function", "as": "digits", "result_type": 5, "intention": "Write a number of 0 or more in decimal.", "result_intention": "Text.", "arguments": [{"as": "dg_n", "type": 1, "intention": "Number."}], "body": [
+   {"op": "local", "as": "dg_last", "type": 5, "initial": {"call": "as_text", "args": [{"call": "slice_of", "args": [{"call": "as_bytes", "args": [{"text": "0123456789"}]}, {"remainder": [{"arg": "dg_n"}, {"int": 10}]}, {"int": 1}]}]}, "intention": "Last digit."},
+   {"op": "if", "condition": {"less": [{"arg": "dg_n"}, {"int": 10}]}, "then": [{"op": "return", "value": {"var": "dg_last"}}]},
+   {"op": "return", "value": {"call": "glue", "args": [{"call": "digits", "args": [{"divide": [{"arg": "dg_n"}, {"int": 10}]}]}, {"var": "dg_last"}]}}]},
+  {"op": "function", "as": "month_name", "result_type": 5, "intention": "English name of a month.", "result_intention": "Text.", "arguments": [{"as": "mn_m", "type": 1, "intention": "1 to 12."}], "body": [
+   {"op": "if", "condition": {"equal": [{"arg": "mn_m"}, {"int": 1}]}, "then": [{"op": "return", "value": {"text": "January"}}]},
+   {"op": "if", "condition": {"equal": [{"arg": "mn_m"}, {"int": 2}]}, "then": [{"op": "return", "value": {"text": "February"}}]},
+   {"op": "if", "condition": {"equal": [{"arg": "mn_m"}, {"int": 3}]}, "then": [{"op": "return", "value": {"text": "March"}}]},
+   {"op": "if", "condition": {"equal": [{"arg": "mn_m"}, {"int": 4}]}, "then": [{"op": "return", "value": {"text": "April"}}]},
+   {"op": "if", "condition": {"equal": [{"arg": "mn_m"}, {"int": 5}]}, "then": [{"op": "return", "value": {"text": "May"}}]},
+   {"op": "if", "condition": {"equal": [{"arg": "mn_m"}, {"int": 6}]}, "then": [{"op": "return", "value": {"text": "June"}}]},
+   {"op": "if", "condition": {"equal": [{"arg": "mn_m"}, {"int": 7}]}, "then": [{"op": "return", "value": {"text": "July"}}]},
+   {"op": "if", "condition": {"equal": [{"arg": "mn_m"}, {"int": 8}]}, "then": [{"op": "return", "value": {"text": "August"}}]},
+   {"op": "if", "condition": {"equal": [{"arg": "mn_m"}, {"int": 9}]}, "then": [{"op": "return", "value": {"text": "September"}}]},
+   {"op": "if", "condition": {"equal": [{"arg": "mn_m"}, {"int": 10}]}, "then": [{"op": "return", "value": {"text": "October"}}]},
+   {"op": "if", "condition": {"equal": [{"arg": "mn_m"}, {"int": 11}]}, "then": [{"op": "return", "value": {"text": "November"}}]},
+   {"op": "return", "value": {"text": "December"}}]},
+  {"op": "function", "as": "day_letters", "result_type": 5, "intention": "Short name of a weekday.", "result_intention": "Text.", "arguments": [{"as": "dl_d", "type": 1, "intention": "0 Monday to 6 Sunday."}], "body": [
+   {"op": "return", "value": {"call": "as_text", "args": [{"call": "slice_of", "args": [{"call": "as_bytes", "args": [{"text": "MoTuWeThFrSaSu"}]}, {"multiply": [{"arg": "dl_d"}, {"int": 2}]}, {"int": 2}]}]}}]},
+
+  {"op": "function", "as": "calendar_show", "result_type": 1, "intention": "Choose a date and show its month; the action is not run.", "result_intention": "0.", "arguments": [{"as": "cs_u", "type": "ui", "intention": "User interface."}, {"as": "cs_c", "type": 1, "intention": "Calendar."}, {"as": "cs_date", "type": 1, "intention": "Days since 1970-01-01."}], "body": [
+   {"op": "local", "as": "cs_z", "type": 1, "initial": {"call": "set_text", "args": [{"arg": "cs_u"}, {"add": [{"arg": "cs_c"}, {"int": 5}]}, {"call": "format_date", "args": [{"arg": "cs_date"}]}]}, "intention": "Chosen."},
+   {"op": "local", "as": "cs_month", "type": 1, "initial": {"call": "date_of_parts", "args": [{"call": "year_of", "args": [{"arg": "cs_date"}]}, {"call": "month_of", "args": [{"arg": "cs_date"}]}, {"int": 1}]}, "intention": "First day of the month."},
+   {"op": "assign", "variable": "cs_z", "value": {"call": "set_text", "args": [{"arg": "cs_u"}, {"add": [{"arg": "cs_c"}, {"int": 56}]}, {"call": "format_date", "args": [{"var": "cs_month"}]}]}},
+   {"op": "assign", "variable": "cs_z", "value": {"call": "set_text", "args": [{"arg": "cs_u"}, {"add": [{"arg": "cs_c"}, {"int": 3}]}, {"call": "glue", "args": [{"call": "glue", "args": [{"call": "month_name", "args": [{"call": "month_of", "args": [{"arg": "cs_date"}]}]}, {"text": " "}]}, {"call": "digits", "args": [{"call": "year_of", "args": [{"arg": "cs_date"}]}]}]}]}},
+   {"op": "local", "as": "cs_lead", "type": 1, "initial": {"subtract": [{"call": "weekday_of", "args": [{"var": "cs_month"}]}, {"int": 1}]}, "intention": "Empty cells before the first day."},
+   {"op": "local", "as": "cs_len", "type": 1, "initial": {"subtract": [{"call": "add_months", "args": [{"var": "cs_month"}, {"int": 1}]}, {"var": "cs_month"}]}, "intention": "Days in the month."},
+   {"op": "local", "as": "cs_i", "type": 1, "initial": {"int": 0}, "intention": "Cell."},
+   {"op": "while", "condition": {"less": [{"var": "cs_i"}, {"int": 42}]}, "body": [
+     {"op": "local", "as": "cs_day", "type": 1, "initial": {"add": [{"subtract": [{"var": "cs_i"}, {"var": "cs_lead"}]}, {"int": 1}]}, "intention": "Day of the month."},
+     {"op": "local", "as": "cs_text", "type": 5, "initial": {"text": ""}, "intention": "Caption."},
+     {"op": "local", "as": "cs_in", "type": 1, "initial": {"and": [{"greater": [{"var": "cs_day"}, {"int": 0}]}, {"less_equal": [{"var": "cs_day"}, {"var": "cs_len"}]}]}, "intention": "In the month."},
+     {"op": "if", "condition": {"var": "cs_in"}, "then": [
+       {"op": "assign", "variable": "cs_text", "value": {"call": "digits", "args": [{"var": "cs_day"}]}},
+       {"op": "if", "condition": {"equal": [{"add": [{"var": "cs_month"}, {"subtract": [{"var": "cs_day"}, {"int": 1}]}]}, {"arg": "cs_date"}]}, "then": [
+         {"op": "assign", "variable": "cs_text", "value": {"call": "glue", "args": [{"call": "glue", "args": [{"text": "["}, {"var": "cs_text"}]}, {"text": "]"}]}}]}]},
+     {"op": "local", "as": "cs_b", "type": 1, "initial": {"add": [{"add": [{"arg": "cs_c"}, {"int": 14}]}, {"var": "cs_i"}]}, "intention": "Button."},
+     {"op": "assign", "variable": "cs_z", "value": {"call": "set_text", "args": [{"arg": "cs_u"}, {"var": "cs_b"}, {"var": "cs_text"}]}},
+     {"op": "assign", "variable": "cs_z", "value": {"call": "set_enabled", "args": [{"arg": "cs_u"}, {"var": "cs_b"}, {"var": "cs_in"}]}},
+     {"op": "assign", "variable": "cs_i", "value": {"add": [{"var": "cs_i"}, {"int": 1}]}}]},
+   {"op": "return", "value": {"int": 0}}]},
+  {"op": "function", "as": "calendar_date", "result_type": 1, "intention": "The chosen date of a calendar.", "result_intention": "Days since 1970-01-01.", "arguments": [{"as": "cd_u", "type": "ui", "intention": "User interface."}, {"as": "cd_c", "type": 1, "intention": "Calendar."}], "body": [
+   {"op": "return", "value": {"call": "parse_date", "args": [{"call": "get_text", "args": [{"arg": "cd_u"}, {"add": [{"arg": "cd_c"}, {"int": 5}]}]}]}}]},
+
+  {"op": "function", "as": "calendar", "result_type": 1, "intention": "Add a month calendar: arrows change the month, a click chooses a day and runs the action.", "result_intention": "The calendar.", "arguments": [{"as": "ca_u", "type": "ui", "intention": "User interface."}, {"as": "ca_parent", "type": 1, "intention": "Container."}, {"as": "ca_date", "type": 1, "intention": "First chosen date, days since 1970-01-01."}, {"as": "ca_action", "type": "action", "intention": "Run after a day is chosen."}], "body": [
+   {"op": "local", "as": "ca_box", "type": 1, "initial": {"call": "add_column", "args": [{"arg": "ca_u"}, {"arg": "ca_parent"}]}, "intention": "The calendar."},
+   {"op": "local", "as": "ca_head", "type": 1, "initial": {"call": "add_row", "args": [{"arg": "ca_u"}, {"var": "ca_box"}]}, "intention": "Month line."},
+   {"op": "function", "as": "turn_back", "result_type": 1, "intention": "Show the previous month.", "result_intention": "0.", "arguments": [{"as": "tb_id", "type": 1, "intention": "Button."}], "body": [
+     {"op": "local", "as": "tb_month", "type": 1, "initial": {"call": "parse_date", "args": [{"call": "get_text", "args": [{"arg": "ca_u"}, {"add": [{"var": "ca_box"}, {"int": 56}]}]}]}, "intention": "Shown month."},
+     {"op": "local", "as": "tb_chosen", "type": 1, "initial": {"call": "calendar_date", "args": [{"arg": "ca_u"}, {"var": "ca_box"}]}, "intention": "Chosen date."},
+     {"op": "local", "as": "tb_z", "type": 1, "initial": {"call": "calendar_show", "args": [{"arg": "ca_u"}, {"var": "ca_box"}, {"call": "add_months", "args": [{"var": "tb_month"}, {"int": -1}]}]}, "intention": "Drawn."},
+     {"op": "return", "value": {"call": "set_text", "args": [{"arg": "ca_u"}, {"add": [{"var": "ca_box"}, {"int": 5}]}, {"call": "format_date", "args": [{"var": "tb_chosen"}]}]}}]},
+   {"op": "function_value", "as": "back_action", "function": "turn_back", "type": "action"},
+   {"op": "local", "as": "ca_prev", "type": 1, "initial": {"call": "add_button", "args": [{"arg": "ca_u"}, {"var": "ca_head"}, {"text": "<"}, "back_action"]}, "intention": "Previous month."},
+   {"op": "local", "as": "ca_title", "type": 1, "initial": {"call": "add_label", "args": [{"arg": "ca_u"}, {"var": "ca_head"}, {"text": ""}]}, "intention": "Month and year."},
+   {"op": "function", "as": "turn_on", "result_type": 1, "intention": "Show the next month.", "result_intention": "0.", "arguments": [{"as": "to_id", "type": 1, "intention": "Button."}], "body": [
+     {"op": "local", "as": "to_month", "type": 1, "initial": {"call": "parse_date", "args": [{"call": "get_text", "args": [{"arg": "ca_u"}, {"add": [{"var": "ca_box"}, {"int": 56}]}]}]}, "intention": "Shown month."},
+     {"op": "local", "as": "to_chosen", "type": 1, "initial": {"call": "calendar_date", "args": [{"arg": "ca_u"}, {"var": "ca_box"}]}, "intention": "Chosen date."},
+     {"op": "local", "as": "to_z", "type": 1, "initial": {"call": "calendar_show", "args": [{"arg": "ca_u"}, {"var": "ca_box"}, {"call": "add_months", "args": [{"var": "to_month"}, {"int": 1}]}]}, "intention": "Drawn."},
+     {"op": "return", "value": {"call": "set_text", "args": [{"arg": "ca_u"}, {"add": [{"var": "ca_box"}, {"int": 5}]}, {"call": "format_date", "args": [{"var": "to_chosen"}]}]}}]},
+   {"op": "function_value", "as": "on_action", "function": "turn_on", "type": "action"},
+   {"op": "local", "as": "ca_next", "type": 1, "initial": {"call": "add_button", "args": [{"arg": "ca_u"}, {"var": "ca_head"}, {"text": ">"}, "on_action"]}, "intention": "Next month."},
+   {"op": "local", "as": "ca_chosen", "type": 1, "initial": {"call": "add_label", "args": [{"arg": "ca_u"}, {"var": "ca_head"}, {"text": ""}]}, "intention": "Hidden: chosen date."},
+   {"op": "local", "as": "ca_z", "type": 1, "initial": {"call": "set_visible", "args": [{"arg": "ca_u"}, {"var": "ca_chosen"}, {"int": 0}]}, "intention": "Hidden."},
+   {"op": "local", "as": "ca_grid", "type": 1, "initial": {"call": "add_grid", "args": [{"arg": "ca_u"}, {"var": "ca_box"}, {"int": 7}]}, "intention": "Days."},
+   {"op": "local", "as": "ca_i", "type": 1, "initial": {"int": 0}, "intention": "Cell."},
+   {"op": "while", "condition": {"less": [{"var": "ca_i"}, {"int": 7}]}, "body": [
+     {"op": "assign", "variable": "ca_z", "value": {"call": "add_label", "args": [{"arg": "ca_u"}, {"var": "ca_grid"}, {"call": "day_letters", "args": [{"var": "ca_i"}]}]}},
+     {"op": "assign", "variable": "ca_i", "value": {"add": [{"var": "ca_i"}, {"int": 1}]}}]},
+   {"op": "function", "as": "pick_day", "result_type": 1, "intention": "Choose the day of a button.", "result_intention": "Result of the action.", "arguments": [{"as": "pd_id", "type": 1, "intention": "Button."}], "body": [
+     {"op": "local", "as": "pd_month", "type": 1, "initial": {"call": "parse_date", "args": [{"call": "get_text", "args": [{"arg": "ca_u"}, {"add": [{"var": "ca_box"}, {"int": 56}]}]}]}, "intention": "Shown month."},
+     {"op": "local", "as": "pd_day", "type": 1, "initial": {"subtract": [{"subtract": [{"arg": "pd_id"}, {"add": [{"var": "ca_box"}, {"int": 14}]}]}, {"subtract": [{"call": "weekday_of", "args": [{"var": "pd_month"}]}, {"int": 1}]}]}, "intention": "Days after the first."},
+     {"op": "local", "as": "pd_z", "type": 1, "initial": {"call": "calendar_show", "args": [{"arg": "ca_u"}, {"var": "ca_box"}, {"add": [{"var": "pd_month"}, {"var": "pd_day"}]}]}, "intention": "Marked."},
+     {"op": "call_value", "as": "pd_ran", "value": {"arg": "ca_action"}, "args": [{"var": "ca_box"}]},
+     {"op": "return", "value": "pd_ran"}]},
+   {"op": "function_value", "as": "day_action", "function": "pick_day", "type": "action"},
+   {"op": "assign", "variable": "ca_i", "value": {"int": 0}},
+   {"op": "while", "condition": {"less": [{"var": "ca_i"}, {"int": 42}]}, "body": [
+     {"op": "assign", "variable": "ca_z", "value": {"call": "add_button", "args": [{"arg": "ca_u"}, {"var": "ca_grid"}, {"text": "00"}, "day_action"]}},
+     {"op": "assign", "variable": "ca_i", "value": {"add": [{"var": "ca_i"}, {"int": 1}]}}]},
+   {"op": "local", "as": "ca_shown", "type": 1, "initial": {"call": "add_label", "args": [{"arg": "ca_u"}, {"var": "ca_head"}, {"text": ""}]}, "intention": "Hidden: shown month."},
+   {"op": "assign", "variable": "ca_z", "value": {"call": "set_visible", "args": [{"arg": "ca_u"}, {"var": "ca_shown"}, {"int": 0}]}},
+   {"op": "assign", "variable": "ca_z", "value": {"call": "calendar_show", "args": [{"arg": "ca_u"}, {"var": "ca_box"}, {"arg": "ca_date"}]}},
+   {"op": "return", "value": {"var": "ca_box"}}]},
+
+  {"op": "export", "node": "calendar", "external_id": 1},
+  {"op": "export", "node": "calendar_date", "external_id": 2},
+  {"op": "export", "node": "calendar_show", "external_id": 3}
+ ]
+}

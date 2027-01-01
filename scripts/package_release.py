@@ -171,7 +171,7 @@ def verify(archive):
         for path in sorted((folder / "libraries").glob("*.json")):
             if path.stem == "json":  # An export: import creates its database.
                 run(gubid, "import", f"source-{path.stem}", f"libraries/{path.name}")
-            elif path.stem in ("charts", "picker", "widgets"):
+            elif path.stem in ("calendar", "charts", "picker", "widgets"):
                 continue  # They import graphics, which needs SDL3 to build; the tests cover them.
             elif path.stem not in dependent:
                 run(gubid, "store-init", f"source-{path.stem}")

@@ -56,7 +56,7 @@ Text uses an embedded subset of Inter, drawn by stb_truetype.
 Stage 2 is built, and menus and dialogs of stage 3:
 [libraries/widgets.json](../libraries/widgets.json) (label, button, field, check
 box, radio button, list box, drop-down list, multi-line text area, progress bar,
-slider, tabs; row, column
+slider, spin box, tabs, split panes and tooltips; row, column
 and grid layouts; focus, keyboard, mouse; selection and clipboard; draggable
 scroll bars; light and dark themes; menu bars with shortcuts; modal dialogs) and
 the demo [applications/notes.json](../applications/notes.json). Callbacks are
@@ -67,7 +67,8 @@ file or per-widget styles are not built.
 Stage 4 has started with a table view that sorts by its titles and edits its
 cells ([applications/table_view.json](../applications/table_view.json)) and a
 tree view; a file dialog ([libraries/picker.json](../libraries/picker.json), with
-[libraries/files.json](../libraries/files.json) under it). Rich text and drag and
+[libraries/files.json](../libraries/files.json) under it) and a calendar
+([libraries/calendar.json](../libraries/calendar.json)). Rich text and drag and
 drop are not built.
 
 Stage 5 has started with bar, line and pie charts

@@ -20,7 +20,7 @@ EXPORTS = ("new_ui", "close_ui", "column", "row", "grid", "label", "button", "fi
            "get_focus", "set_focus", "save_picture", "radio", "combobox", "textarea", "menu", "dialog",
            "open_dialog", "close_dialog", "table", "table_cell", "sort_table", "set_color", "tree",
            "tree_selected", "tree_select", "tree_open", "tree_label", "edit_table", "table_column", "set_cell",
-           "table_data", "canvas", "progress", "slider", "tabs", "tab")
+           "table_data", "canvas", "progress", "slider", "tabs", "tab", "spinbox", "split", "pane", "set_tip")
 TYPED = {"new_ui": {"result_type_as": "ui"}, "handle": {"parameter_types_as": [None, "event"]},
          "button": {"parameter_types_as": [None, None, None, "action"]},
          "listbox": {"parameter_types_as": [None, None, "words", None]},
@@ -32,6 +32,7 @@ TYPED = {"new_ui": {"result_type_as": "ui"}, "handle": {"parameter_types_as": [N
          "edit_table": {"parameter_types_as": [None, None, "action"]},
          "canvas": {"parameter_types_as": [None, None, "action"]},
          "slider": {"parameter_types_as": [None, None, None, None, None, "action"]},
+         "spinbox": {"parameter_types_as": [None, None, None, None, None, "action"]},
          "tabs": {"parameter_types_as": [None, None, "action"]},
          "menu": {"parameter_types_as": [None, None, None, "words", "action"]}}
 
@@ -92,27 +93,13 @@ class Program:
         return {"format": "gubid-graph-batch", "version": 1, "profile": "executable", "semantic": True,
                 "operations": self.operations}
 
-
-def client():
-    program = Program()
-    for name, library, external in (("output", 84, 3), ("format", 84, 6), ("as_bytes", 3, 10),
-                                    ("as_text", 3, 11), ("concat", 3, 6)):
-        program.add(op="standard_function", **{"as": name}, library_id=library, external_id=external)
-    for external, name in enumerate(EXPORTS, 1):
-        program.add(op="library_function", **{"as": name}, manifest=MANIFEST, external_id=external,
-                    **TYPED.get(name, {}))
-    for external, name, typed in ((3, "next_event", {"result_type_as": "event"}),
-                                  (4, "post_event", {"parameter_types_as": [None, "event"]}),
-                                  (15, "save_png", {}), (26, "set_clipboard", {}),
-                                  (27, "get_clipboard", {})):
-        program.add(op="library_function", **{"as": name}, manifest=GRAPHICS, external_id=external, **typed)
-
-    ui_argument = {"as": "s_u", "type": "ui", "intention": "User interface."}
+def add_send(program):
+    """`send(ui, kind, x, y, button, key)`: post an event, then handle all that wait."""
     program.add(op="function", **{"as": "send"}, result_type=1, intention="Post an event and handle it.",
                 result_intention="1 while running.",
-                arguments=[ui_argument] + [{"as": f"s_{name}", "type": 5 if name == "key" else 1,
-                                            "intention": "Part of the event."}
-                                           for name in ("kind", "x", "y", "button", "key")],
+                arguments=[{"as": "s_u", "type": "ui", "intention": "User interface."}] + [
+                    {"as": f"s_{name}", "type": 5 if name == "key" else 1, "intention": "Part of the event."}
+                    for name in ("kind", "x", "y", "button", "key")],
                 body=[
                     {"op": "aggregate_value", "as": "s_made", "type": "event",
                      "values": [arg("s_kind"), arg("s_x"), arg("s_y"), arg("s_button"), arg("s_key")]},
@@ -130,6 +117,23 @@ def client():
                         {"op": "aggregate_get", "as": "s_next", "value": var("s_e"), "index": "event.kind"},
                         {"op": "assign", "variable": "s_left", "value": "s_next"}]},
                     {"op": "return", "value": var("s_run")}])
+
+
+def client():
+    program = Program()
+    for name, library, external in (("output", 84, 3), ("format", 84, 6), ("as_bytes", 3, 10),
+                                    ("as_text", 3, 11), ("concat", 3, 6)):
+        program.add(op="standard_function", **{"as": name}, library_id=library, external_id=external)
+    for external, name in enumerate(EXPORTS, 1):
+        program.add(op="library_function", **{"as": name}, manifest=MANIFEST, external_id=external,
+                    **TYPED.get(name, {}))
+    for external, name, typed in ((3, "next_event", {"result_type_as": "event"}),
+                                  (4, "post_event", {"parameter_types_as": [None, "event"]}),
+                                  (15, "save_png", {}), (26, "set_clipboard", {}),
+                                  (27, "get_clipboard", {})):
+        program.add(op="library_function", **{"as": name}, manifest=GRAPHICS, external_id=external, **typed)
+
+    add_send(program)
 
     shown = ["screen"]
 
@@ -802,9 +806,180 @@ def client():
     return program.finish(), list(ids)
 
 
+def extras_client():
+    """Spin box, split panes, a tooltip and the calendar library."""
+    program = Program()
+    for name, library, external in (("output", 84, 3), ("format", 84, 6), ("as_bytes", 3, 10),
+                                    ("as_text", 3, 11), ("concat", 3, 6)):
+        program.add(op="standard_function", **{"as": name}, library_id=library, external_id=external)
+    for name in ("new_ui", "close_ui", "column", "label", "button", "get_text", "get_value", "set_value",
+                 "draw", "handle", "bounds", "win", "get_focus", "save_picture", "spinbox", "split",
+                 "pane", "set_tip"):
+        program.add(op="library_function", **{"as": name}, manifest=MANIFEST,
+                    external_id=EXPORTS.index(name) + 1, **TYPED.get(name, {}))
+    for external, name in enumerate(("calendar", "calendar_date", "calendar_show"), 1):
+        program.add(op="library_function", **{"as": name}, manifest="out/compiled-data/calendar.library.json",
+                    external_id=external,
+                    **({"parameter_types_as": [None, None, None, "action"]} if name == "calendar" else {}))
+    for external, name in ((1, "date_of_parts"), (8, "format_date")):
+        program.add(op="library_function", **{"as": name}, manifest="out/compiled-data/dates.library.json",
+                    external_id=external)
+    for external, name, typed in ((3, "next_event", {"result_type_as": "event"}),
+                                  (4, "post_event", {"parameter_types_as": [None, "event"]})):
+        program.add(op="library_function", **{"as": name}, manifest=GRAPHICS, external_id=external, **typed)
+
+    ui = program.local("screen", call("new_ui", {"text": "Extras"}, number(420), number(620)), "ui")
+
+    add_send(program)
+
+    def send(kind, x=number(0), y=number(0), button=number(0), key=""):
+        program.do(call("send", ui, number(kind), x, y, button, {"text": key}))
+
+    def bounds(id_, which):
+        return call("bounds", ui, id_, number(which))
+
+    def middle(id_, which):
+        return add(bounds(id_, which), {"divide": [bounds(id_, which + 2), number(2)]})
+
+    def click(id_):
+        x, y = middle(id_, 0), middle(id_, 1)
+        send(6, x, y, number(1))
+        send(7, x, y, number(1))
+
+    def key(name):
+        send(2, key=name)
+
+    def value(id_):
+        program.show(call("get_value", ui, id_))
+
+    def callback(name, label, shown):
+        program.add(op="function", **{"as": name}, result_type=1, intention="React.", result_intention="0.",
+                    arguments=[{"as": f"{name}_id", "type": 1, "intention": "Widget."}],
+                    body=[{"op": "call_inferred", "as": f"{name}_said", "function": "output",
+                           "arguments": [{"value": concat(concat({"text": label}, shown(arg(f"{name}_id"))),
+                                                          {"text": "\n"})}]},
+                          {"op": "return", "value": number(0)}])
+        program.add(op="function_value", **{"as": f"{name}_value"}, function=name, type="action")
+        return f"{name}_value"
+
+    spun = callback("on_spin", "spin ", lambda id_: call("format", call("get_value", ui, id_)))
+    picked = callback("on_day", "day ", lambda id_: call("format_date", call("calendar_date", ui, id_)))
+    box = program.local("w_spin", call("spinbox", ui, number(0), number(-5), number(20), number(3), spun))
+    wide = program.local("w_wide", call("split", ui, number(0), number(1), number(120)))
+    left = program.local("w_a", call("pane", ui, wide, number(0)))
+    right = program.local("w_b", call("pane", ui, wide, number(1)))
+    inside = program.local("w_inside", call("label", ui, left, {"text": "Left"}))
+    go = program.local("w_go", call("button", ui, right, {"text": "Go"}, spun))
+    program.do(call("set_tip", ui, go, {"text": "Runs the search"}))
+    tall = program.local("w_tall", call("split", ui, number(0), number(0), number(40)))
+    top = program.local("w_top", call("pane", ui, tall, number(0)))
+    program.do(call("label", ui, top, {"text": "Top"}))
+    cal = program.local("w_cal", call("calendar", ui, number(0),
+                                      call("date_of_parts", number(2026), number(3), number(15)), picked))
+    program.do(call("draw", ui))
+
+    # Spin box: arrows, wheel, then keys; a value past the end is held and runs nothing.
+    arrow = add(add(bounds(box, 0), bounds(box, 2)), number(-10))
+    for y in (add(bounds(box, 1), number(3)), add(add(bounds(box, 1), bounds(box, 3)), number(-3))):
+        send(6, arrow, y, number(1))
+        send(7, arrow, y, number(1))
+    send(8, middle(box, 0), middle(box, 1), number(2))
+    program.show(call("get_focus", ui))
+    for name in ("End", "Right", "Home", "Up"):
+        key(name)
+
+    # Split panes: drag, keys, and the limits that keep both sides visible.
+    program.say({"text": "split"})
+    program.show(bounds(left, 2))
+    y = middle(wide, 1)
+    send(6, middle(wide, 0), y, number(1))
+    send(5, add(bounds(left, 0), number(200)), y, number(1))
+    send(7, add(bounds(left, 0), number(200)), y, number(1))
+    program.do(call("draw", ui))
+    program.show(bounds(left, 2))
+    key("Left")
+    program.do(call("draw", ui))
+    program.show(bounds(left, 2))
+    send(6, middle(wide, 0), y, number(1))
+    send(5, number(2000), y, number(1))
+    send(7, number(2000), y, number(1))
+    program.do(call("draw", ui))
+    program.show(bounds(right, 2))
+    program.show(bounds(top, 3))
+    click(tall)
+    key("Down")
+    program.do(call("draw", ui))
+    program.show(bounds(top, 3))
+
+    # Tooltip: hovering the button draws its text under it.
+    program.do(call("save_picture", ui, {"text": "plain.png"}))
+    send(5, middle(go, 0), middle(go, 1))
+    program.do(call("draw", ui))
+    program.do(call("save_picture", ui, {"text": "tip.png"}))
+    program.show(add(bounds(go, 1), bounds(go, 3)))
+
+    # Calendar: choose a day, turn the months, and show a date from the program.
+    program.say({"text": "calendar"})
+    title = add(cal, number(3))
+    program.say(call("get_text", ui, title))
+    program.say(call("get_text", ui, add(cal, number(20))))
+    click(add(cal, number(39)))
+    click(add(cal, number(4)))
+    program.say(call("get_text", ui, title))
+    program.say(call("format_date", call("calendar_date", ui, cal)))
+    click(add(cal, number(2)))
+    click(add(cal, number(2)))
+    program.say(call("get_text", ui, title))
+    program.do(call("calendar_show", ui, cal, call("date_of_parts", number(2027), number(1), number(1))))
+    program.say(call("get_text", ui, title))
+    program.do(call("draw", ui))
+    program.do(call("save_picture", ui, {"text": "extras.png"}))
+    program.do(call("close_ui", ui))
+    return program.finish()
+
+
 @unittest.skipUnless(os.environ.get("GUBID_REQUIRE_SDL") or (CC and AR and sdl_works()),
                      "C toolchain and SDL 3.4 required")
 class WidgetsLibraryTests(unittest.TestCase):
+    def test_spin_split_tip_and_calendar(self):
+        environment = {"CPATH": os.pathsep.join(filter(None, [str(ROOT / "libraries"),
+                                                               os.environ.get("CPATH")])),
+                       "SDL_VIDEO_DRIVER": "dummy", "SDL_RENDER_DRIVER": "software"}
+        with tempfile.TemporaryDirectory() as directory, mock.patch.dict(os.environ, environment):
+            workspace = Workspace(directory, build_gubid(Path(directory, "tool"), cc=CC, ar=AR))
+            workspace.library("graphics", json.loads(
+                (ROOT / "libraries" / "graphics.json").read_text(encoding="utf-8")))
+            for name, needed in (("widgets", [GRAPHICS]), ("dates", []),
+                                 ("calendar", [MANIFEST, "out/compiled-data/dates.library.json"])):
+                source = (ROOT / "libraries" / f"{name}.json").read_text(encoding="utf-8")
+                workspace.gubid("store-init", name)
+                workspace.apply(name, json.loads(source.replace("build/compiled-data", "out/compiled-data")))
+                workspace.gubid("library-build", name, "--name", name, "--output", "out",
+                                *[part for manifest in needed for part in ("--library", manifest)])
+            workspace.gubid("store-init", "app")
+            workspace.apply("app", extras_client())
+            lines = workspace.run_program("app", [
+                MANIFEST, GRAPHICS, "out/compiled-data/dates.library.json",
+                "out/compiled-data/calendar.library.json"]).splitlines()
+            lines, calendar = lines[:lines.index("calendar")], lines[lines.index("calendar") + 1:]
+            lines, split = lines[:lines.index("split")], lines[lines.index("split") + 1:]
+            self.assertEqual(lines, ["spin 4", "spin 3", "spin 5", "1", "spin 20", "spin -5", "spin -4"])
+            first, dragged, nudged, narrow, short, taller, tip_y = map(int, split)
+            self.assertEqual(first, 120)
+            self.assertGreater(dragged, 180)
+            self.assertEqual(nudged, dragged - 10)
+            self.assertGreater(narrow, 0)
+            self.assertEqual(taller, short + 10)
+            plain = png_pixels(Path(directory, "plain.png"))
+            tipped = png_pixels(Path(directory, "tip.png"))
+            self.assertNotEqual(plain[tip_y + 8:tip_y + 30], tipped[tip_y + 8:tip_y + 30])
+            self.assertEqual(calendar, ["March 2026", "1", "day 2026-03-20", "April 2026", "2026-03-20",
+                                        "February 2026", "January 2027"])
+            if os.environ.get("GUBID_SHOTS"):
+                for name in ("tip", "extras"):
+                    Path(os.environ["GUBID_SHOTS"], f"{name}.png").write_bytes(
+                        Path(directory, f"{name}.png").read_bytes())
+
     def test_layout_input_and_callbacks(self):
         environment = {"CPATH": os.pathsep.join(filter(None, [str(ROOT / "libraries"),
                                                                os.environ.get("CPATH")])),
