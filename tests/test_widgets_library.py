@@ -20,7 +20,7 @@ EXPORTS = ("new_ui", "close_ui", "column", "row", "grid", "label", "button", "fi
            "get_focus", "set_focus", "save_picture", "radio", "combobox", "textarea", "menu", "dialog",
            "open_dialog", "close_dialog", "table", "table_cell", "sort_table", "set_color", "tree",
            "tree_selected", "tree_select", "tree_open", "tree_label", "edit_table", "table_column", "set_cell",
-           "table_data")
+           "table_data", "canvas", "progress", "slider", "tabs", "tab")
 TYPED = {"new_ui": {"result_type_as": "ui"}, "handle": {"parameter_types_as": [None, "event"]},
          "button": {"parameter_types_as": [None, None, None, "action"]},
          "listbox": {"parameter_types_as": [None, None, "words", None]},
@@ -30,6 +30,9 @@ TYPED = {"new_ui": {"result_type_as": "ui"}, "handle": {"parameter_types_as": [N
          "table": {"parameter_types_as": [None, None, None, "action"]},
          "tree": {"parameter_types_as": [None, None, None, "action"]},
          "edit_table": {"parameter_types_as": [None, None, "action"]},
+         "canvas": {"parameter_types_as": [None, None, "action"]},
+         "slider": {"parameter_types_as": [None, None, None, None, None, "action"]},
+         "tabs": {"parameter_types_as": [None, None, "action"]},
          "menu": {"parameter_types_as": [None, None, None, "words", "action"]}}
 
 
@@ -742,6 +745,60 @@ def client():
     focused()
     program.do(call("draw", book))
     program.do(call("close_ui", book))
+
+    # A progress bar takes no input; a slider follows keys and the pointer; tabs show one page.
+    program.say({"text": "ranges"})
+    gauges = program.local("ranges", call("new_ui", {"text": "Ranges"}, number(360), number(300)), "ui")
+    shown[0] = "ranges"
+
+    def value(id_):
+        program.show(call("get_value", gauges, id_))
+
+    level = program.local("w_level", call("progress", gauges, number(0), number(40)))
+    slid = callback("on_slide", said("on_slide", "slid ", call(
+        "format", call("get_value", gauges, arg("on_slide_id")))))
+    knob = program.local("w_knob", call("slider", gauges, number(0), number(-10), number(10), number(0), slid))
+    turned = callback("on_tab", said("on_tab", "tab ", call(
+        "format", call("get_value", gauges, arg("on_tab_id")))))
+    book_tabs = program.local("w_tabs", call("tabs", gauges, number(0), turned))
+    first = program.local("w_first", call("tab", gauges, book_tabs, {"text": "One"}))
+    second = program.local("w_second", call("tab", gauges, book_tabs, {"text": "Two"}))
+    left = program.local("w_left_field", call("field", gauges, first, {"text": ""}, slid))
+    right = program.local("w_right_button", call("button", gauges, second, {"text": "Go"}, slid))
+    program.do(call("draw", gauges))
+    value(level)
+    program.do(call("set_value", gauges, level, number(100)))
+    value(level)
+    key("Tab")
+    program.show(call("get_focus", gauges))
+    key("Right")
+    key("End")
+    key("Right")
+    key("Home")
+    key("PageUp")
+    x, y = middle(knob, 0), middle(knob, 1)
+    end = add(add(call("bounds", gauges, knob, number(0)), call("bounds", gauges, knob, number(2))), number(-2))
+    send(6, end, y, number(1))
+    send(5, call("bounds", gauges, knob, number(0)), y, number(1))
+    send(7, call("bounds", gauges, knob, number(0)), y, number(1))
+    send(5, x, y)
+    program.do(call("set_value", gauges, knob, number(3)))
+    value(knob)
+    key("Tab")
+    program.show(call("get_focus", gauges))
+    key("Right")
+    key("Right")
+    program.show(call("bounds", gauges, right, number(2)))
+    key("Tab")
+    program.show(call("get_focus", gauges))
+    tab_x = add(call("bounds", gauges, book_tabs, number(0)), number(10))
+    send(6, tab_x, middle(book_tabs, 1), number(1))
+    send(7, tab_x, middle(book_tabs, 1), number(1))
+    program.do(call("draw", gauges))
+    program.do(call("save_picture", gauges, {"text": "ranges.png"}))
+    program.do(call("set_value", gauges, book_tabs, number(1)))
+    value(book_tabs)
+    program.do(call("close_ui", gauges))
     return program.finish(), list(ids)
 
 
@@ -773,6 +830,15 @@ class WidgetsLibraryTests(unittest.TestCase):
             menus, tables = menus[:menus.index("tables")], menus[menus.index("tables") + 1:]
             tables, trees = tables[:tables.index("trees")], tables[tables.index("trees") + 1:]
             trees, cells = trees[:trees.index("cells")], trees[trees.index("cells") + 1:]
+            cells, ranges = cells[:cells.index("ranges")], cells[cells.index("ranges") + 1:]
+            # Keys move the slider within -10..10 and only changes run its action; set_value does not.
+            # Right on the tabs shows page Two (its button then has a width and takes focus).
+            self.assertEqual(ranges[:10], [
+                "40", "100", "2", "slid 1", "slid 10", "slid -10", "slid -8", "slid 10", "slid -10", "3"])
+            self.assertEqual(ranges[10:12] + ranges[13:], ["4", "tab 1", "8", "tab 0", "1"])
+            self.assertGreater(int(ranges[12]), 0)
+            accent = png_pixels(Path(directory, "ranges.png"))
+            self.assertGreater(sum(row.count(0x2563EB) for row in accent), 1000)
             # A click selects (focus 1, the table) and a second one edits (2, the editor). Escape keeps 5,
             # typing starts an edit, set_cell pads short rows, and replaced data drops the edit.
             self.assertEqual(cells, [

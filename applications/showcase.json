@@ -1,0 +1,178 @@
+{
+ "format": "gubid-graph-batch",
+ "version": 1,
+ "profile": "executable",
+ "semantic": true,
+ "operations": [
+  {"op": "ensure_builtins", "ids": [1, 5, 15, 128]},
+  {"op": "standard_function", "as": "argument_count", "library_id": 84, "external_id": 1, "result": "Count."},
+  {"op": "standard_function", "as": "argument", "library_id": 84, "external_id": 2, "parameters": ["Index."], "result": "Argument."},
+  {"op": "library_function", "as": "concat", "manifest": "build/compiled-data/text.library.json", "external_id": 1},
+  {"op": "library_function", "as": "new_ui", "manifest": "build/compiled-data/widgets.library.json", "external_id": 1, "result_type_as": "ui"},
+  {"op": "library_function", "as": "close_ui", "manifest": "build/compiled-data/widgets.library.json", "external_id": 2},
+  {"op": "library_function", "as": "add_row", "manifest": "build/compiled-data/widgets.library.json", "external_id": 4},
+  {"op": "library_function", "as": "add_grid", "manifest": "build/compiled-data/widgets.library.json", "external_id": 5},
+  {"op": "library_function", "as": "add_label", "manifest": "build/compiled-data/widgets.library.json", "external_id": 6},
+  {"op": "library_function", "as": "add_button", "manifest": "build/compiled-data/widgets.library.json", "external_id": 7, "parameter_types_as": [null, null, null, "action"]},
+  {"op": "library_function", "as": "add_field", "manifest": "build/compiled-data/widgets.library.json", "external_id": 8},
+  {"op": "library_function", "as": "add_checkbox", "manifest": "build/compiled-data/widgets.library.json", "external_id": 9},
+  {"op": "library_function", "as": "add_listbox", "manifest": "build/compiled-data/widgets.library.json", "external_id": 10, "parameter_types_as": [null, null, "words", null]},
+  {"op": "library_function", "as": "get_text", "manifest": "build/compiled-data/widgets.library.json", "external_id": 11},
+  {"op": "library_function", "as": "set_text", "manifest": "build/compiled-data/widgets.library.json", "external_id": 12},
+  {"op": "library_function", "as": "get_value", "manifest": "build/compiled-data/widgets.library.json", "external_id": 13},
+  {"op": "library_function", "as": "set_value", "manifest": "build/compiled-data/widgets.library.json", "external_id": 14},
+  {"op": "library_function", "as": "draw", "manifest": "build/compiled-data/widgets.library.json", "external_id": 19},
+  {"op": "library_function", "as": "run_ui", "manifest": "build/compiled-data/widgets.library.json", "external_id": 21},
+  {"op": "library_function", "as": "quit", "manifest": "build/compiled-data/widgets.library.json", "external_id": 22},
+  {"op": "library_function", "as": "bounds", "manifest": "build/compiled-data/widgets.library.json", "external_id": 23},
+  {"op": "library_function", "as": "set_theme", "manifest": "build/compiled-data/widgets.library.json", "external_id": 24},
+  {"op": "library_function", "as": "window_of", "manifest": "build/compiled-data/widgets.library.json", "external_id": 25},
+  {"op": "library_function", "as": "save_picture", "manifest": "build/compiled-data/widgets.library.json", "external_id": 28},
+  {"op": "library_function", "as": "add_radio", "manifest": "build/compiled-data/widgets.library.json", "external_id": 29, "parameter_types_as": [null, null, null, null, "action"]},
+  {"op": "library_function", "as": "add_combo", "manifest": "build/compiled-data/widgets.library.json", "external_id": 30, "parameter_types_as": [null, null, "words", null, "action"]},
+  {"op": "library_function", "as": "add_textarea", "manifest": "build/compiled-data/widgets.library.json", "external_id": 31, "parameter_types_as": [null, null, null, "action"]},
+  {"op": "library_function", "as": "add_menu", "manifest": "build/compiled-data/widgets.library.json", "external_id": 32, "parameter_types_as": [null, null, null, "words", "action"]},
+  {"op": "library_function", "as": "add_dialog", "manifest": "build/compiled-data/widgets.library.json", "external_id": 33},
+  {"op": "library_function", "as": "open_dialog", "manifest": "build/compiled-data/widgets.library.json", "external_id": 34},
+  {"op": "library_function", "as": "close_dialog", "manifest": "build/compiled-data/widgets.library.json", "external_id": 35},
+  {"op": "library_function", "as": "add_table", "manifest": "build/compiled-data/widgets.library.json", "external_id": 36, "parameter_types_as": [null, null, null, "action"]},
+  {"op": "library_function", "as": "table_cell", "manifest": "build/compiled-data/widgets.library.json", "external_id": 37},
+  {"op": "library_function", "as": "add_tree", "manifest": "build/compiled-data/widgets.library.json", "external_id": 40, "parameter_types_as": [null, null, null, "action"]},
+  {"op": "library_function", "as": "tree_selected", "manifest": "build/compiled-data/widgets.library.json", "external_id": 41},
+  {"op": "library_function", "as": "tree_label", "manifest": "build/compiled-data/widgets.library.json", "external_id": 44},
+  {"op": "library_function", "as": "edit_table", "manifest": "build/compiled-data/widgets.library.json", "external_id": 45, "parameter_types_as": [null, null, "action"]},
+  {"op": "library_function", "as": "add_canvas", "manifest": "build/compiled-data/widgets.library.json", "external_id": 49, "parameter_types_as": [null, null, "action"]},
+  {"op": "library_function", "as": "add_progress", "manifest": "build/compiled-data/widgets.library.json", "external_id": 50},
+  {"op": "library_function", "as": "add_slider", "manifest": "build/compiled-data/widgets.library.json", "external_id": 51, "parameter_types_as": [null, null, null, null, null, "action"]},
+  {"op": "library_function", "as": "add_tabs", "manifest": "build/compiled-data/widgets.library.json", "external_id": 52, "parameter_types_as": [null, null, "action"]},
+  {"op": "library_function", "as": "add_tab", "manifest": "build/compiled-data/widgets.library.json", "external_id": 53},
+  {"op": "library_function", "as": "chart", "manifest": "build/compiled-data/charts.library.json", "external_id": 1},
+
+  {"op": "function", "as": "main", "body_as": "body", "return_as": "ghost", "return_argument_as": "returned", "result_type": 1, "arguments": [], "intention": "Show every widget of the toolkit, one page per family; with --shot PATH..., only save a picture of page 1, 2, ... to each path.", "result_intention": "Status.", "return_argument_intention": "Status."},
+
+  {"op": "local", "as": "screen", "type": "ui", "initial": {"call": "new_ui", "args": [{"text": "GUBID showcase"}, {"int": 640}, {"int": 460}]}, "intention": "Window.", "block": "body", "position": 0},
+  {"op": "local", "as": "bar", "type": 1, "initial": {"call": "add_row", "args": [{"var": "screen"}, {"int": 0}]}, "intention": "Menu bar.", "block": "body", "position": 1},
+  {"op": "local", "as": "status", "type": 1, "initial": {"call": "add_label", "args": [{"var": "screen"}, {"int": 0}, {"text": "Choose a page and try the widgets."}]}, "intention": "What happened last.", "block": "body", "position": 2},
+
+  {"op": "function", "as": "tell", "result_type": 1, "intention": "Show what happened on the status line.", "result_intention": "0.", "arguments": [{"as": "tl_ui", "type": "ui", "intention": "Window."}, {"as": "tl_line", "type": 1, "intention": "Status label."}, {"as": "tl_what", "type": 5, "intention": "Kind of event."}, {"as": "tl_detail", "type": 5, "intention": "Its value."}], "body": [
+   {"op": "return", "value": {"call": "set_text", "args": [{"arg": "tl_ui"}, {"arg": "tl_line"}, {"call": "concat", "args": [{"arg": "tl_what"}, {"arg": "tl_detail"}]}]}}]},
+
+  {"op": "function", "as": "paged", "result_type": 1, "intention": "Name the chosen page.", "result_intention": "0.", "arguments": [{"as": "pg_id", "type": 1, "intention": "Tabs."}], "body": [
+   {"op": "return", "value": {"call": "tell", "args": [{"var": "screen"}, {"var": "status"}, {"text": "Another page"}, {"text": "."}]}}]},
+  {"op": "function_value", "as": "paged_value", "function": "paged", "type": "action"},
+  {"op": "local", "as": "pages", "type": 1, "initial": {"call": "add_tabs", "args": [{"var": "screen"}, {"int": 0}, "paged_value"]}, "intention": "Pages.", "block": "body", "position": 3},
+  {"op": "local", "as": "inputs", "type": 1, "initial": {"call": "add_tab", "args": [{"var": "screen"}, {"var": "pages"}, {"text": "Inputs"}]}, "intention": "First page.", "block": "body", "position": 4},
+  {"op": "local", "as": "lists", "type": 1, "initial": {"call": "add_tab", "args": [{"var": "screen"}, {"var": "pages"}, {"text": "Lists"}]}, "intention": "Second page.", "block": "body", "position": 5},
+  {"op": "local", "as": "sheet", "type": 1, "initial": {"call": "add_tab", "args": [{"var": "screen"}, {"var": "pages"}, {"text": "Table"}]}, "intention": "Third page.", "block": "body", "position": 6},
+  {"op": "local", "as": "writing", "type": 1, "initial": {"call": "add_tab", "args": [{"var": "screen"}, {"var": "pages"}, {"text": "Text"}]}, "intention": "Fourth page.", "block": "body", "position": 7},
+  {"op": "local", "as": "drawing", "type": 1, "initial": {"call": "add_tab", "args": [{"var": "screen"}, {"var": "pages"}, {"text": "Chart"}]}, "intention": "Fifth page.", "block": "body", "position": 8},
+
+  {"op": "local", "as": "form", "type": 1, "initial": {"call": "add_grid", "args": [{"var": "screen"}, {"var": "inputs"}, {"int": 2}]}, "intention": "Labels and inputs.", "block": "body", "position": 9},
+  {"op": "local", "as": "name_label", "type": 1, "initial": {"call": "add_label", "args": [{"var": "screen"}, {"var": "form"}, {"text": "Name"}]}, "intention": "Caption.", "block": "body", "position": 10},
+  {"op": "function", "as": "named", "result_type": 1, "intention": "Greet the typed name.", "result_intention": "0.", "arguments": [{"as": "nm_id", "type": 1, "intention": "Field."}], "body": [
+   {"op": "return", "value": {"call": "tell", "args": [{"var": "screen"}, {"var": "status"}, {"text": "Hello "}, {"call": "get_text", "args": [{"var": "screen"}, {"arg": "nm_id"}]}]}}]},
+  {"op": "function_value", "as": "named_value", "function": "named", "type": "action"},
+  {"op": "local", "as": "name_field", "type": 1, "initial": {"call": "add_field", "args": [{"var": "screen"}, {"var": "form"}, {"text": "World"}, "named_value"]}, "intention": "Name.", "block": "body", "position": 11},
+  {"op": "local", "as": "size_label", "type": 1, "initial": {"call": "add_label", "args": [{"var": "screen"}, {"var": "form"}, {"text": "Size"}]}, "intention": "Caption.", "block": "body", "position": 12},
+  {"op": "list", "as": "sizes_new", "do": "new", "type": "words", "args": [], "block": "body", "position": 13},
+  {"op": "local", "as": "sizes", "type": "words", "initial": "sizes_new", "intention": "Choices.", "block": "body", "position": 14},
+  {"op": "list", "as": "size_small", "do": "push", "type": "words", "args": [{"var": "sizes"}, {"text": "Small"}], "block": "body", "position": 15},
+  {"op": "list", "as": "size_medium", "do": "push", "type": "words", "args": [{"var": "sizes"}, {"text": "Medium"}], "block": "body", "position": 16},
+  {"op": "list", "as": "size_large", "do": "push", "type": "words", "args": [{"var": "sizes"}, {"text": "Large"}], "block": "body", "position": 17},
+  {"op": "function", "as": "sized", "result_type": 1, "intention": "Tell the chosen size.", "result_intention": "0.", "arguments": [{"as": "sz_id", "type": 1, "intention": "Drop-down."}], "body": [
+   {"op": "return", "value": {"call": "tell", "args": [{"var": "screen"}, {"var": "status"}, {"text": "Size: "}, {"call": "get_text", "args": [{"var": "screen"}, {"arg": "sz_id"}]}]}}]},
+  {"op": "function_value", "as": "sized_value", "function": "sized", "type": "action"},
+  {"op": "local", "as": "size_box", "type": 1, "initial": {"call": "add_combo", "args": [{"var": "screen"}, {"var": "form"}, {"var": "sizes"}, {"int": 1}, "sized_value"]}, "intention": "Size.", "block": "body", "position": 18},
+  {"op": "local", "as": "done_label", "type": 1, "initial": {"call": "add_label", "args": [{"var": "screen"}, {"var": "form"}, {"text": "Progress"}]}, "intention": "Caption.", "block": "body", "position": 19},
+  {"op": "local", "as": "done_bar", "type": 1, "initial": {"call": "add_progress", "args": [{"var": "screen"}, {"var": "form"}, {"int": 40}]}, "intention": "Follows the level below.", "block": "body", "position": 20},
+  {"op": "local", "as": "level_label", "type": 1, "initial": {"call": "add_label", "args": [{"var": "screen"}, {"var": "form"}, {"text": "Level"}]}, "intention": "Caption.", "block": "body", "position": 21},
+  {"op": "function", "as": "slid", "result_type": 1, "intention": "Follow the slider with the progress bar.", "result_intention": "0.", "arguments": [{"as": "sd_id", "type": 1, "intention": "Slider."}], "body": [
+   {"op": "return", "value": {"call": "set_value", "args": [{"var": "screen"}, {"var": "done_bar"}, {"call": "get_value", "args": [{"var": "screen"}, {"arg": "sd_id"}]}]}}]},
+  {"op": "function_value", "as": "slid_value", "function": "slid", "type": "action"},
+  {"op": "local", "as": "level", "type": 1, "initial": {"call": "add_slider", "args": [{"var": "screen"}, {"var": "form"}, {"int": 0}, {"int": 100}, {"int": 40}, "slid_value"]}, "intention": "Level.", "block": "body", "position": 22},
+
+  {"op": "local", "as": "choices", "type": 1, "initial": {"call": "add_row", "args": [{"var": "screen"}, {"var": "inputs"}]}, "intention": "Boxes.", "block": "body", "position": 23},
+  {"op": "function", "as": "themed", "result_type": 1, "intention": "Follow the Dark box.", "result_intention": "0.", "arguments": [{"as": "th_id", "type": 1, "intention": "Check box."}], "body": [
+   {"op": "return", "value": {"call": "set_theme", "args": [{"var": "screen"}, {"call": "get_value", "args": [{"var": "screen"}, {"arg": "th_id"}]}]}}]},
+  {"op": "function_value", "as": "themed_value", "function": "themed", "type": "action"},
+  {"op": "local", "as": "dark", "type": 1, "initial": {"call": "add_checkbox", "args": [{"var": "screen"}, {"var": "choices"}, {"text": "Dark"}, {"int": 0}, "themed_value"]}, "intention": "Theme box.", "block": "body", "position": 24},
+  {"op": "function", "as": "picked_radio", "result_type": 1, "intention": "Tell the chosen radio button.", "result_intention": "0.", "arguments": [{"as": "pr_id", "type": 1, "intention": "Button."}], "body": [
+   {"op": "return", "value": {"call": "tell", "args": [{"var": "screen"}, {"var": "status"}, {"text": "Chosen: "}, {"call": "get_text", "args": [{"var": "screen"}, {"arg": "pr_id"}]}]}}]},
+  {"op": "function_value", "as": "radio_value", "function": "picked_radio", "type": "action"},
+  {"op": "local", "as": "tea", "type": 1, "initial": {"call": "add_radio", "args": [{"var": "screen"}, {"var": "choices"}, {"text": "Tea"}, {"int": 1}, "radio_value"]}, "intention": "Radio.", "block": "body", "position": 25},
+  {"op": "local", "as": "coffee", "type": 1, "initial": {"call": "add_radio", "args": [{"var": "screen"}, {"var": "choices"}, {"text": "Coffee"}, {"int": 0}, "radio_value"]}, "intention": "Radio.", "block": "body", "position": 26},
+  {"op": "function", "as": "greeted", "result_type": 1, "intention": "Greet the name in the field.", "result_intention": "0.", "arguments": [{"as": "gr_id", "type": 1, "intention": "Button."}], "body": [
+   {"op": "return", "value": {"call": "tell", "args": [{"var": "screen"}, {"var": "status"}, {"text": "Hello "}, {"call": "get_text", "args": [{"var": "screen"}, {"var": "name_field"}]}]}}]},
+  {"op": "function_value", "as": "greet_value", "function": "greeted", "type": "action"},
+  {"op": "local", "as": "greet", "type": 1, "initial": {"call": "add_button", "args": [{"var": "screen"}, {"var": "inputs"}, {"text": "Greet"}, "greet_value"]}, "intention": "Button.", "block": "body", "position": 27},
+
+  {"op": "local", "as": "side", "type": 1, "initial": {"call": "add_row", "args": [{"var": "screen"}, {"var": "lists"}]}, "intention": "List and tree side by side.", "block": "body", "position": 28},
+  {"op": "list", "as": "fruit_new", "do": "new", "type": "words", "args": [], "block": "body", "position": 29},
+  {"op": "local", "as": "fruit", "type": "words", "initial": "fruit_new", "intention": "Rows.", "block": "body", "position": 30},
+  {"op": "list", "as": "fruit_apple", "do": "push", "type": "words", "args": [{"var": "fruit"}, {"text": "Apple"}], "block": "body", "position": 31},
+  {"op": "list", "as": "fruit_banana", "do": "push", "type": "words", "args": [{"var": "fruit"}, {"text": "Banana"}], "block": "body", "position": 32},
+  {"op": "list", "as": "fruit_cherry", "do": "push", "type": "words", "args": [{"var": "fruit"}, {"text": "Cherry"}], "block": "body", "position": 33},
+  {"op": "function", "as": "listed", "result_type": 1, "intention": "Tell the chosen row.", "result_intention": "0.", "arguments": [{"as": "ls_id", "type": 1, "intention": "List."}], "body": [
+   {"op": "return", "value": {"call": "tell", "args": [{"var": "screen"}, {"var": "status"}, {"text": "Row: "}, {"call": "get_text", "args": [{"var": "screen"}, {"arg": "ls_id"}]}]}}]},
+  {"op": "function_value", "as": "listed_value", "function": "listed", "type": "action"},
+  {"op": "local", "as": "rows", "type": 1, "initial": {"call": "add_listbox", "args": [{"var": "screen"}, {"var": "side"}, {"var": "fruit"}, "listed_value"]}, "intention": "List.", "block": "body", "position": 34},
+  {"op": "function", "as": "branch", "result_type": 1, "intention": "Tell the chosen node.", "result_intention": "0.", "arguments": [{"as": "br_id", "type": 1, "intention": "Tree."}], "body": [
+   {"op": "return", "value": {"call": "tell", "args": [{"var": "screen"}, {"var": "status"}, {"text": "Node: "}, {"call": "tree_label", "args": [{"var": "screen"}, {"arg": "br_id"}, {"call": "tree_selected", "args": [{"var": "screen"}, {"arg": "br_id"}]}]}]}}]},
+  {"op": "function_value", "as": "branch_value", "function": "branch", "type": "action"},
+  {"op": "local", "as": "nodes", "type": 1, "initial": {"call": "add_tree", "args": [{"var": "screen"}, {"var": "side"}, {"text": "Animals\n\tMammals\n\t\tCat\n\t\tWhale\n\tBirds\nPlants\n\tTrees\n\tGrasses\n"}, "branch_value"]}, "intention": "Tree.", "block": "body", "position": 35},
+
+  {"op": "function", "as": "celled", "result_type": 1, "intention": "Tell the first cell of the chosen or changed row.", "result_intention": "0.", "arguments": [{"as": "cl_id", "type": 1, "intention": "Table."}], "body": [
+   {"op": "return", "value": {"call": "tell", "args": [{"var": "screen"}, {"var": "status"}, {"text": "Row of "}, {"call": "table_cell", "args": [{"var": "screen"}, {"arg": "cl_id"}, {"call": "get_value", "args": [{"var": "screen"}, {"arg": "cl_id"}]}, {"int": 0}]}]}}]},
+  {"op": "function_value", "as": "celled_value", "function": "celled", "type": "action"},
+  {"op": "local", "as": "cities", "type": 1, "initial": {"call": "add_table", "args": [{"var": "screen"}, {"var": "sheet"}, {"text": "city\tcountry\tpeople\nParis\tFrance\t2102650\nLyon\tFrance\t522250\nGeneva\tSwitzerland\t203856\nTurin\tItaly\t841600\nPorto\tPortugal\t231800\nGhent\tBelgium\t267709\n"}, "celled_value"]}, "intention": "Table.", "block": "body", "position": 37},
+  {"op": "local", "as": "editable", "type": 1, "initial": {"call": "edit_table", "args": [{"var": "screen"}, {"var": "cities"}, "celled_value"]}, "intention": "Cells can be changed.", "block": "body", "position": 38},
+
+  {"op": "function", "as": "typed", "result_type": 1, "intention": "Say that the text changed.", "result_intention": "0.", "arguments": [{"as": "ty_id", "type": 1, "intention": "Text area."}], "body": [
+   {"op": "return", "value": {"call": "tell", "args": [{"var": "screen"}, {"var": "status"}, {"text": "Text changed"}, {"text": "."}]}}]},
+  {"op": "function_value", "as": "typed_value", "function": "typed", "type": "action"},
+  {"op": "local", "as": "page_text", "type": 1, "initial": {"call": "add_textarea", "args": [{"var": "screen"}, {"var": "writing"}, {"text": "A text area wraps long lines and scrolls.\n\nSelect with Shift and the arrows or by dragging; copy, cut and paste with Ctrl+C, Ctrl+X and Ctrl+V."}, "typed_value"]}, "intention": "Text.", "block": "body", "position": 39},
+
+  {"op": "local", "as": "kinds", "type": 1, "initial": {"call": "add_row", "args": [{"var": "screen"}, {"var": "drawing"}]}, "intention": "Choice of chart.", "block": "body", "position": 40},
+  {"op": "function", "as": "redrawn", "result_type": 1, "intention": "Nothing to do: the window is redrawn after every choice.", "result_intention": "0.", "arguments": [{"as": "rd_id", "type": 1, "intention": "Button."}], "body": [
+   {"op": "return", "value": {"int": 0}}]},
+  {"op": "function_value", "as": "redrawn_value", "function": "redrawn", "type": "action"},
+  {"op": "local", "as": "as_bars", "type": 1, "initial": {"call": "add_radio", "args": [{"var": "screen"}, {"var": "kinds"}, {"text": "Bars"}, {"int": 1}, "redrawn_value"]}, "intention": "Bars.", "block": "body", "position": 41},
+  {"op": "local", "as": "as_lines", "type": 1, "initial": {"call": "add_radio", "args": [{"var": "screen"}, {"var": "kinds"}, {"text": "Lines"}, {"int": 0}, "redrawn_value"]}, "intention": "Lines.", "block": "body", "position": 42},
+  {"op": "local", "as": "as_pie", "type": 1, "initial": {"call": "add_radio", "args": [{"var": "screen"}, {"var": "kinds"}, {"text": "Pie"}, {"int": 0}, "redrawn_value"]}, "intention": "Pie.", "block": "body", "position": 43},
+  {"op": "function", "as": "paint", "result_type": 1, "intention": "Draw the chosen chart over the canvas.", "result_intention": "Series drawn.", "arguments": [{"as": "pt_id", "type": 1, "intention": "Canvas."}], "body": [
+   {"op": "return", "value": {"call": "chart", "args": [{"call": "window_of", "args": [{"var": "screen"}]}, {"call": "bounds", "args": [{"var": "screen"}, {"arg": "pt_id"}, {"int": 0}]}, {"call": "bounds", "args": [{"var": "screen"}, {"arg": "pt_id"}, {"int": 1}]}, {"call": "bounds", "args": [{"var": "screen"}, {"arg": "pt_id"}, {"int": 2}]}, {"call": "bounds", "args": [{"var": "screen"}, {"arg": "pt_id"}, {"int": 3}]}, {"text": "month\tsales\tcosts\nJan\t120\t90\nFeb\t135\t98\nMar\t150\t102\nApr\t142\t111\nMay\t171\t108\nJun\t188\t117\n"}, {"add": [{"call": "get_value", "args": [{"var": "screen"}, {"var": "as_lines"}]}, {"multiply": [{"int": 2}, {"call": "get_value", "args": [{"var": "screen"}, {"var": "as_pie"}]}]}]}, {"call": "get_value", "args": [{"var": "screen"}, {"var": "dark"}]}]}}]},
+  {"op": "function_value", "as": "paint_value", "function": "paint", "type": "action"},
+  {"op": "local", "as": "area", "type": 1, "initial": {"call": "add_canvas", "args": [{"var": "screen"}, {"var": "drawing"}, "paint_value"]}, "intention": "Chart.", "block": "body", "position": 44},
+
+  {"op": "local", "as": "about", "type": 1, "initial": {"call": "add_dialog", "args": [{"var": "screen"}, {"text": "About the showcase"}]}, "intention": "About box.", "block": "body", "position": 45},
+  {"op": "local", "as": "about_text", "type": 1, "initial": {"call": "add_label", "args": [{"var": "screen"}, {"var": "about"}, {"text": "Every widget of the GUBID toolkit."}]}, "intention": "About text.", "block": "body", "position": 46},
+  {"op": "function", "as": "dismiss", "result_type": 1, "intention": "Close the about box.", "result_intention": "0.", "arguments": [{"as": "ds_id", "type": 1, "intention": "Button."}], "body": [
+   {"op": "return", "value": {"call": "close_dialog", "args": [{"var": "screen"}]}}]},
+  {"op": "function_value", "as": "dismiss_value", "function": "dismiss", "type": "action"},
+  {"op": "local", "as": "dismisser", "type": 1, "initial": {"call": "add_button", "args": [{"var": "screen"}, {"var": "about"}, {"text": "Close"}, "dismiss_value"]}, "intention": "Close button.", "block": "body", "position": 47},
+
+  {"op": "list", "as": "menu_new", "do": "new", "type": "words", "args": [], "block": "body", "position": 48},
+  {"op": "local", "as": "menu_rows", "type": "words", "initial": "menu_new", "intention": "Commands.", "block": "body", "position": 49},
+  {"op": "list", "as": "menu_about", "do": "push", "type": "words", "args": [{"var": "menu_rows"}, {"text": "About\tF1"}], "block": "body", "position": 50},
+  {"op": "list", "as": "menu_quit", "do": "push", "type": "words", "args": [{"var": "menu_rows"}, {"text": "Quit\tCtrl+Q"}], "block": "body", "position": 51},
+  {"op": "function", "as": "commanded", "result_type": 1, "intention": "Do the chosen command.", "result_intention": "0.", "arguments": [{"as": "cm_id", "type": 1, "intention": "Menu."}], "body": [
+   {"op": "if", "condition": {"equal": [{"call": "get_value", "args": [{"var": "screen"}, {"arg": "cm_id"}]}, {"int": 0}]}, "then": [{"op": "return", "value": {"call": "open_dialog", "args": [{"var": "screen"}, {"var": "about"}]}}]},
+   {"op": "return", "value": {"call": "quit", "args": [{"var": "screen"}]}}]},
+  {"op": "function_value", "as": "commanded_value", "function": "commanded", "type": "action"},
+  {"op": "local", "as": "file_menu", "type": 1, "initial": {"call": "add_menu", "args": [{"var": "screen"}, {"var": "bar"}, {"text": "File"}, {"var": "menu_rows"}, "commanded_value"]}, "intention": "File menu.", "block": "body", "position": 52},
+
+  {"op": "local", "as": "count", "type": 1, "initial": {"call": "argument_count", "args": []}, "intention": "Arguments.", "block": "body", "position": 53},
+  {"op": "local", "as": "at", "type": 1, "initial": {"int": 1}, "intention": "Path argument.", "block": "body", "position": 54},
+  {"op": "local", "as": "last", "type": 1, "initial": {"int": 0}, "intention": "Last result.", "block": "body", "position": 55},
+  {"op": "if", "as": "mode", "condition": {"greater": [{"var": "count"}, {"int": 1}]}, "then": [
+    {"op": "while", "condition": {"less": [{"var": "at"}, {"var": "count"}]}, "body": [
+     {"op": "assign", "variable": "last", "value": {"call": "set_value", "args": [{"var": "screen"}, {"var": "pages"}, {"subtract": [{"var": "at"}, {"int": 1}]}]}},
+     {"op": "assign", "variable": "last", "value": {"call": "save_picture", "args": [{"var": "screen"}, {"call": "argument", "args": [{"var": "at"}]}]}},
+     {"op": "assign", "variable": "at", "value": {"add": [{"var": "at"}, {"int": 1}]}}]}],
+   "else": [
+    {"op": "assign", "variable": "last", "value": {"call": "run_ui", "args": [{"var": "screen"}]}}], "block": "body", "position": 56},
+  {"op": "assign", "as": "closed", "variable": "last", "value": {"call": "close_ui", "args": [{"var": "screen"}]}, "block": "body", "position": 57},
+  {"op": "return", "as": "done", "ghost": "ghost", "block": "body", "position": 58, "definition": "returned", "value": {"int": 0}},
+  {"op": "entry", "node": "main"}
+ ]
+}

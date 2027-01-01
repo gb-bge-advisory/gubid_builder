@@ -55,7 +55,8 @@ Text uses an embedded subset of Inter, drawn by stb_truetype.
 
 Stage 2 is built, and menus and dialogs of stage 3:
 [libraries/widgets.json](../libraries/widgets.json) (label, button, field, check
-box, radio button, list box, drop-down list, multi-line text area; row, column
+box, radio button, list box, drop-down list, multi-line text area, progress bar,
+slider, tabs; row, column
 and grid layouts; focus, keyboard, mouse; selection and clipboard; draggable
 scroll bars; light and dark themes; menu bars with shortcuts; modal dialogs) and
 the demo [applications/notes.json](../applications/notes.json). Callbacks are
@@ -74,7 +75,9 @@ widget for a program's own drawing
 animations, printing and accessibility are not built.
 
 To see the demo on Windows, run
-`Windows-Validation\20261231-try-widgets\validate.ps1` from the project folder.
+`Windows-Validation\20261231-try-widgets\validate.ps1` from the project folder,
+or `Windows-Validation\20270101-try-showcase\validate.ps1` to try every widget
+([applications/showcase.json](../applications/showcase.json)).
 It needs the MSYS2 UCRT64 compiler, downloads SDL3 into `build\sdl3` when the
 compiler has none, opens the window and writes your answers to
 `autopilot_piloting\`.

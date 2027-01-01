@@ -1390,6 +1390,17 @@ A program names both libraries when it builds:
 | 47 | `set_cell(ui, id, row, column, text)` |
 | 48 | `table_data(ui, id) -> text` titles and rows as shown, in the format `table` takes |
 | 49 | `canvas(ui, parent, paint)` an area the program draws itself |
+| 50 | `progress(ui, parent, value) -> int64` a bar filled from 0 to 100; `set_value` moves it |
+| 51 | `slider(ui, parent, low, high, value, action)` a value chosen by dragging, clicking, or the arrow, Home and End keys; the action runs when the user changes it |
+| 52 | `tabs(ui, parent, action) -> int64` a row of page titles; `get_value`/`set_value` give and choose the page; the action runs when the user chooses another one |
+| 53 | `tab(ui, tabs, title) -> int64` a new page (a column) to add widgets to; the first one is shown |
+
+The tab bar shows one page at a time by showing and hiding the pages, so
+`set_visible` on a page is overridden at the next choice. A focused tab bar
+changes page with Left, Right, Home and End.
+
+[applications/showcase.json](../applications/showcase.json) uses every widget,
+one page per family (it also needs the `text` and `charts` libraries).
 
 A canvas takes no input and no focus. Its action runs at every redraw, clipped
 to the canvas: draw with graphics operations on `win(ui)` inside the rectangle

@@ -3,7 +3,10 @@
 # SDL3 comes from the toolchain when it has it, else the official package is downloaded into
 # build/sdl3 (nothing is installed). -DownloadSdl forces the download.
 # -Check builds, saves a picture, starts the window, closes it and asks nothing (used by CI).
+# -App showcase tries applications/showcase.json (every widget) instead of the notes program.
 param(
+    [ValidateSet("notes", "showcase")]
+    [string]$App = "notes",
     [string]$ToolchainBin,
     [switch]$DownloadSdl,
     [switch]$Check
@@ -101,20 +104,31 @@ try {
     Run "Library widgets (source)" $gubid @("graph-apply", "widgets-source", (Join-Path $root "libraries/widgets.json"), "--brief")
     Run "Library widgets (build)" $gubid @("library-build", "widgets-source", "--name", "widgets",
         "--library", "build/compiled-data/graphics.library.json")
-    Run "Program (store)" $gubid @("store-init", "notes-source")
-    Run "Program (source)" $gubid @("graph-apply", "notes-source", (Join-Path $root "applications/notes.json"), "--brief")
-    Run "Program (build)" $gubid @("build", "notes-source", "--name", "notes",
-        "--library", "build/compiled-data/widgets.library.json",
-        "--library", "build/compiled-data/graphics.library.json")
+    $libraries = @("widgets", "graphics")
+    if ($App -eq "showcase") {
+        foreach ($name in "text", "charts") {
+            Run "Library $name (store)" $gubid @("store-init", "$name-source")
+            Run "Library $name (source)" $gubid @("graph-apply", "$name-source", (Join-Path $root "libraries/$name.json"), "--brief")
+            $needs = @()
+            if ($name -eq "charts") { $needs = @("--library", "build/compiled-data/graphics.library.json") }
+            Run "Library $name (build)" $gubid (@("library-build", "$name-source", "--name", $name) + $needs)
+        }
+        $libraries = @("charts", "widgets", "text", "graphics")
+    }
+    Run "Program (store)" $gubid @("store-init", "$App-source")
+    Run "Program (source)" $gubid @("graph-apply", "$App-source", (Join-Path $root "applications/$App.json"), "--brief")
+    $manifests = @()
+    foreach ($name in $libraries) { $manifests += @("--library", "build/compiled-data/$name.library.json") }
+    Run "Program (build)" $gubid (@("build", "$App-source", "--name", $App) + $manifests)
 
     $program = Get-ChildItem (Join-Path $work "build/test-versions") |
-        Where-Object { $_.BaseName.EndsWith("notes") -and $_.Extension -eq $extension } |
+        Where-Object { $_.BaseName.EndsWith($App) -and $_.Extension -eq $extension } |
         Select-Object -First 1
     if (-not $program) { throw "The built program was not found" }
     Note "Program: $($program.FullName)"
 
-    Run "Save a picture of the window" $program.FullName @("--shot", "notes.png")
-    Note "Picture: $(Join-Path $work 'notes.png')"
+    Run "Save a picture of the window" $program.FullName @("--shot", "$App.png")
+    Note "Picture: $(Join-Path $work "$App.png")"
 
     $errors = Join-Path $work "program-errors.txt"
     $process = Start-Process -FilePath $program.FullName -WorkingDirectory $work -PassThru -NoNewWindow `
@@ -125,7 +139,7 @@ try {
         for ($i = 0; $i -lt 60 -and -not $process.HasExited; $i++) {
             Start-Sleep -Milliseconds 500
             $process.Refresh()
-            if (-not $onWindows) { $seen = $i -ge 4 } else { $seen = $process.MainWindowTitle -eq "GUBID notes" }
+            if (-not $onWindows) { $seen = $i -ge 4 } else { $seen = $process.MainWindowTitle -eq "GUBID $App" }
             if ($seen) { break }
         }
         if ($process.HasExited) {
@@ -134,23 +148,34 @@ try {
         }
         $title = $process.MainWindowTitle
         $process.Kill()
-        if (-not $seen) { throw "No window titled 'GUBID notes' appeared (title seen: '$title')" }
+        if (-not $seen) { throw "No window titled 'GUBID $App' appeared (title seen: '$title')" }
         Note "The window appeared."
     } else {
+        if ($App -eq "notes") {
+            $steps = "type a note in the field and press Add (and try Enter)", "click a note, then Remove",
+                "check Dark; move around with Tab, Shift+Tab, Space and the arrow keys",
+                "use the File and Help menus (also F10 and the arrows, Ctrl+N, F1), close About with Escape"
+            $questions = "Did Add and Remove work (y/n)", "Did the Dark box and the keyboard work (y/n)",
+                "Did the menus, their shortcuts and the About box work (y/n)"
+        } else {
+            $steps = "click each tab; drag the Level slider (also use its arrow keys) and watch the progress bar",
+                "press Greet, choose a size, check Dark, choose Tea or Coffee",
+                "open the tree branches, click a table header to sort, double-click a cell and change it",
+                "edit the text; on Chart choose Lines and Pie; use the File menu (About, Quit)"
+            $questions = "Did the tabs, slider and progress bar work (y/n)",
+                "Did the inputs, lists, tree, table and text work (y/n)",
+                "Did the charts and the menu work (y/n)"
+        }
         Write-Host ""
-        Write-Host "The window 'GUBID notes' should be open. Try this, then close it with Quit or its cross:"
-        Write-Host "  1. type a note in the field and press Add (and try Enter)"
-        Write-Host "  2. click a note, then Remove"
-        Write-Host "  3. check Dark; move around with Tab, Shift+Tab, Space and the arrow keys"
-        Write-Host "  4. use the File and Help menus (also F10 and the arrows, Ctrl+N, F1), close About with Escape"
+        Write-Host "The window 'GUBID $App' should be open. Try this, then close it with Quit or its cross:"
+        for ($i = 0; $i -lt $steps.Count; $i++) { Write-Host "  $($i + 1). $($steps[$i])" }
         $process.WaitForExit()
         Note "Program exit code: $($process.ExitCode)"
         $text = Get-Content $errors -Raw
         if ($text) { Note "Program errors: $text" }
-        foreach ($question in "Did the window open with readable text (y/n)", "Did Add and Remove work (y/n)",
-                              "Did the Dark box and the keyboard work (y/n)",
-                              "Did the menus, their shortcuts and the About box work (y/n)",
-                              "Anything that looked wrong, blurry, too small or ugly (empty if nothing)") {
+        $all = @("Did the window open with readable text (y/n)") + $questions +
+            @("Anything that looked wrong, blurry, too small or ugly (empty if nothing)")
+        foreach ($question in $all) {
             $report.Add("$question : $(Read-Host $question)")
         }
     }

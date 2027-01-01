@@ -127,6 +127,28 @@ class ChartLibraryTests(unittest.TestCase):
                 # Only the sample has a second series.
                 self.assertEqual(SECOND in found, len(arguments) == 2)
 
+            # The showcase: one picture per page of tabs, every page different.
+            showcase = (ROOT / "applications" / "showcase.json").read_text(encoding="utf-8")
+            workspace.gubid("store-init", "showcase")
+            workspace.apply("showcase", json.loads(showcase.replace("build/compiled-data", "out/compiled-data")))
+            workspace.gubid("build", "showcase", "--name", "showcase", "--output", "out",
+                            *[part for manifest in manifests if "table." not in manifest
+                              for part in ("--library", manifest)])
+            executable = next(p for p in Path(directory, "out", "test-versions").iterdir()
+                              if p.stem == "showcase" and p.suffix in ("", ".exe"))
+            pages = [f"page{number}.png" for number in range(1, 6)]
+            subprocess.run([executable, "--shot", *pages], cwd=directory, check=True, timeout=60)
+            pictures = []
+            for page in pages:
+                shot = Path(directory, page)
+                if os.environ.get("GUBID_SHOTS"):
+                    Path(os.environ["GUBID_SHOTS"], page).write_bytes(shot.read_bytes())
+                pictures.append(png_pixels(shot))
+            self.assertEqual((len(pictures[0][0]), len(pictures[0])), (640, 460))
+            for first, second in zip(pictures, pictures[1:]):
+                self.assertNotEqual(first, second)
+            self.assertIn(SECOND, {value for row in pictures[4] for value in row})
+
 
 if __name__ == "__main__":
     unittest.main()
