@@ -504,10 +504,11 @@ export 1 greet
   `new T(a, b)` for a record and `new T()` for an empty list or map, `x.field`,
   `set(x, T.field, v)`, `&f:T` for a function value, `invoke(f, a)` to call one
   and `c_call<type>(...)`.
-- Statements: `let`, `x = e`, `owned x: T` (optionally with a `:` body),
-  `if`/`elif`/`else`, `while`, `break`, `continue`, `return`,
-  `require e else bounds`, `try`/`catch name`/`finally`, and `json {op}` for any
-  other batch operation.
+- Statements: `let`, `x = e`, `owned x: T`, `if`/`elif`/`else`, `while`,
+  `break`, `continue`, `return`, `require e else bounds`,
+  `try`/`catch name`/`finally`, and `json {op}` for any other batch operation.
+  `owned x: T` covers the rest of its block, and `owned x: T:` an indented body;
+  use the body form in a function's top block, which must end with `return`.
 
 To change functions, take the `function-show` text, edit it and apply it:
 
@@ -522,8 +523,8 @@ imported operations keep the `Lnn:n` form unless the file declares a `std` name.
 The function keeps its ID and callers. Its body is replaced, so statements and
 variables get new IDs; inner functions that read its variables are rewritten
 with it. `delete fN` removes a function that nothing else calls (delete its inner
-functions too if they read variables the new code drops). Functions with owned
-lists (`scope:`) cannot be changed this way yet; use a batch for those.
+functions too if they read variables the new code drops). A function with owned
+lists shows them as `scope:` and `cleanup:` blocks, which change the same way.
 
 ## Handle an error
 

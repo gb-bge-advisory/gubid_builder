@@ -167,6 +167,10 @@ class _Run:
         for label, entries in (("ERROR", self.errors), ("FAIL", self.failures)):
             for name, text in entries:
                 self.log.write(f"\n{'=' * 70}\n{label}: {name}\n{'-' * 70}\n{text}")
+                if os.environ.get("GITHUB_ACTIONS") == "true":
+                    # An annotation is readable through the API without downloading the log.
+                    tail = text[-3000:].replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
+                    self.log.write(f"\n::error title={label} {name.split()[0]}::{tail}\n")
         counts = {"failures": len(self.failures), "errors": len(self.errors),
                   "skipped": len(self.skips), "unexpected_successes": self.unexpected}
         successful = not (self.failures or self.errors or self.unexpected)

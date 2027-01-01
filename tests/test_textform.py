@@ -77,6 +77,21 @@ class TextFormTests(unittest.TestCase):
         self.assertEqual(failed.returncode, 2)
         self.assertIn("line 2: unknown function 'nothing'", failed.stderr)
 
+    def test_change_function_with_owned_list(self):
+        self.text_apply("program\nstd say = 84:3\nstd show = 84:6 (\"Number.\") -> \"Text.\"\n"
+                        "type numbers = list[int64]  # Numbers.\n\n"
+                        "fn main  # Run.\n    out int64  # Status.\n    let total: int64 = 0  # Total.\n"
+                        "    owned values: numbers:\n        numbers.push(values, 4)\n"
+                        "        numbers.push(values, 5)\n        total = numbers.length(values)\n"
+                        "    say(show(total))\n    return 0\n\nentry main\n")
+        self.assertEqual(self.run_built(), "2")
+        main = self.function("Run.")
+        shown = self.shown(main)
+        self.assertIn("scope:", shown)
+        self.text_apply(shown.replace(", 5)", ", 5)\n" + " " * 12 + "list_push("
+                                      + shown.split("list_push(")[1].split(",")[0] + ", 6)", 1))
+        self.assertEqual(self.run_built(), "3")
+
     def test_signature_change_and_deletion(self):
         self.text_apply(PROGRAM)
         main, twice = self.function("Run."), self.function("Double.")
