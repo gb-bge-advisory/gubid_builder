@@ -1,4 +1,5 @@
 from pathlib import Path
+import re
 import shutil
 import tempfile
 import unittest
@@ -144,6 +145,42 @@ class TextFormTests(unittest.TestCase):
                         f"delete {inner}\ndelete {twice}\n")
         self.assertEqual(self.run_built(), "7")
         self.assertNotIn("# Double.", self.workspace.gubid("functions", "program").stdout)
+
+    def test_step_commands(self):
+        self.text_apply(PROGRAM)
+        main = self.function("Run.")
+        gubid = self.workspace.gubid
+
+        def ids():
+            return gubid("function-show", "program", main[1:], "--ids").stdout
+
+        block = re.search(r"# block (\d+)", ids()).group(1)
+        base = re.search(r"let (v\d+): int64", ids()).group(1)
+        used = re.search(rf"let {base}: .*\[(\d+) at", ids()).group(1)
+        refused = gubid("remove", "program", used, check=False)
+        self.assertIn("is used by node", refused.stderr)
+
+        # Without --at a statement goes before the final return.
+        gubid("add", "program", block, f"L84:3(L84:6({base}))")
+        self.assertEqual(self.run_built(), "1110")
+        # --at moves the later statements; a function stands for its body block.
+        gubid("add", "program", main[1:], "let first: int64 = 1", "First.", "--at", "0")
+        self.assertIn("# First.", ids())
+        first = re.search(r"\[(\d+) at 0\]", ids()).group(1)
+        gubid("remove", "program", first)
+        self.assertNotIn("# First.", ids())
+        self.assertEqual(self.run_built(), "1110")
+
+        self.assertIn(base, gubid("flow", "program", base).stdout)
+        created = gubid("create", "program", "Halve.", "--in", "int64", "Number.",
+                        "--out", "int64", "Half.").stdout
+        halve = re.search(r'"created": (\d+)', created).group(1)
+        number = re.search(r'"created\.a0": (\d+)', created).group(1)
+        gubid("add", "program", halve, f"return divide(p{number}, 2)")
+        gubid("add", "program", block, f"L84:3(L84:6(f{halve}(8)))")
+        self.assertEqual(self.run_built(), "11104")
+        self.assertIn("# Halve.", gubid("calls", "program", main).stdout)
+        gubid("check", "program")
 
     def test_outline_find_and_uses(self):
         self.text_apply(PROGRAM)

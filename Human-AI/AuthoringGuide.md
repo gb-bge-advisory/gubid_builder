@@ -568,6 +568,35 @@ accepts on an empty directory: types are `typeK`, functions `fN`, and
 Applying the rendered text and rendering again gives the same text. This is the
 form to commit and review; the database stays the working source.
 
+## Change code one step at a time
+
+Small changes need no text file. Each command makes one change, checks it, and
+prints the new IDs:
+
+```text
+gubid create PROGRAM "Halve a number." --in int64 "Number." --out int64 "Half."
+gubid add PROGRAM 1000090 "return divide(p1000101, 2)"
+gubid add PROGRAM 1000016 "let n: int64 = 0" "Count." --at 0
+gubid remove PROGRAM 1000079
+```
+
+- `create` makes a function with an empty body and prints its ID (`created`) and
+  parameter IDs (`created.a0`, ...). It does not build until its body returns.
+- `add BLOCK "statement" ["intention"] [--at N]` writes one statement of the
+  text form into a block. `BLOCK` is a `# block` number of `function-show --ids`,
+  or a function ID for its body. Without `--at` it goes at the end, before a
+  final `return` of a function body. Name variables and functions by their
+  `vN`, `pN` and `fN` IDs. A `let` needs an intention.
+- `remove STATEMENT` deletes one statement (the number in `[N at P]`) and what
+  only it contains. A variable that other statements use cannot be removed.
+
+To understand code without reading it all:
+
+```text
+gubid calls PROGRAM f1000012   # the tree of functions it calls
+gubid flow PROGRAM v1000024    # the lines that read or write a variable, under their conditions
+```
+
 ## Handle an error
 
 Catch what a statement block raises with `try_statement`. It adds its own

@@ -335,6 +335,9 @@ with the batch, and does not define general language semantics for ties.
 function contains, with its edges, in the same pass as `replace_body`; follow it
 with `remove_node` to delete the function. `text-apply` writes both for
 `delete fN`.
+`{"op":"delete_statement","statement":N}` (native tool only) removes one
+statement of a block with everything only it contains; the batch is rejected
+while another node uses the statement. `gubid remove` writes it.
 `{"op":"remove_node","node":ID}` deletes an existing non-reserved node and
 its owned integer, text or byte constant row. It does not delete edges,
 metadata, exports or imports: the completed batch must remove or redirect all

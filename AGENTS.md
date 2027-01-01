@@ -8,7 +8,8 @@ decision records before changing language semantics.
 1. GUBID is a language for AIs to write, and **only** for AIs. Judge every
    choice by how easily an AI writes, reads and changes large programs.
 2. The database is the source. **Read and change GUBID code with GUBID helpers,
-   and only with them**: `function-show` to read; the text form (`text-apply`),
+   and only with them**: `function-show`, `calls` and `flow` to read; `create`,
+   `add`, `remove`, the text form (`text-apply`),
    `graph-apply` or `edit` to change. Never hand-write or hand-edit a program
    file, and never use a one-off script to do it.
 3. If a helper is missing or awkward, build or improve it. Helpers belong in
