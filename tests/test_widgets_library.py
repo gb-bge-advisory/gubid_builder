@@ -1160,9 +1160,133 @@ def drag_client():
     return program.finish()
 
 
+def selection_client():
+    """A list box and a table with several selected rows, and a status line."""
+    program = Program()
+    for name, library, external in (("output", 84, 3), ("format", 84, 6)):
+        program.add(op="standard_function", **{"as": name}, library_id=library, external_id=external)
+    for name, external in (("new_ui", 1), ("listbox", 10), ("get_text", 11), ("set_text", 12),
+                           ("get_value", 13), ("handle", 20), ("draw", 19), ("bounds", 23), ("win", 25),
+                           ("save_picture", 28), ("table", 36), ("sort_table", 38), ("set_multi", 78),
+                           ("is_selected", 79), ("select_range", 80), ("status", 81)):
+        typed = {"table": {"parameter_types_as": [None, None, None, "action"]}}.get(name, TYPED.get(name, {}))
+        program.add(op="library_function", **{"as": name}, manifest=MANIFEST, external_id=external, **typed)
+    program.add(op="library_function", **{"as": "next_event"}, manifest=GRAPHICS, external_id=3,
+                result_type_as="event")
+    program.add(op="library_function", **{"as": "post_event"}, manifest=GRAPHICS, external_id=4,
+                parameter_types_as=[None, "event"])
+    add_send(program)
+    program.add(op="function", **{"as": "act"}, result_type=1, intention="React.", result_intention="0.",
+                arguments=[{"as": "act_id", "type": 1, "intention": "Widget."}],
+                body=[{"op": "call_inferred", "as": "act_said", "function": "output",
+                       "arguments": [{"value": {"text": "act "}}]},
+                      {"op": "return", "value": number(0)}])
+    program.add(op="function_value", **{"as": "act_value"}, function="act", type="action")
+    program.add(op="function", **{"as": "marks"}, result_type=1, intention="Say the selected rows.",
+                result_intention="0.",
+                arguments=[{"as": "m_u", "type": "ui", "intention": "User interface."},
+                           {"as": "m_i", "type": 1, "intention": "Widget."},
+                           {"as": "m_n", "type": 1, "intention": "Rows."}],
+                body=[{"op": "local", "as": "m_k", "type": 1, "initial": number(0), "intention": "Row."},
+                      {"op": "while", "condition": {"less": [var("m_k"), arg("m_n")]}, "body": [
+                          {"op": "call_inferred", "as": "m_said", "function": "output", "arguments": [
+                              {"value": {"call": "format", "args": [
+                                  call("is_selected", arg("m_u"), arg("m_i"), var("m_k"))]}}]},
+                          {"op": "assign", "variable": "m_k", "value": add(var("m_k"), number(1))}]},
+                      {"op": "call_inferred", "as": "m_end", "function": "output",
+                       "arguments": [{"value": {"text": "\n"}}]},
+                      {"op": "return", "value": number(0)}])
+
+    def words_of(name, *values):
+        program.main(op="list", **{"as": f"{name}_new"}, do="new", type="words", args=[])
+        made = program.local(name, f"{name}_new", "words")
+        for index, value in enumerate(values):
+            program.main(op="list", **{"as": f"{name}{index}"}, do="push", type="words",
+                         args=[made, {"text": value}])
+        return made
+
+    ui = program.local("screen", call("new_ui", {"text": "Pick"}, number(300), number(420)), "ui")
+    rows = words_of("w_rows", "a", "b", "c", "d", "e")
+    box = program.local("box", call("listbox", ui, number(0), rows, "act_value"))
+    grid = program.local("grid", call("table", ui, number(0), {"text": "N\n5\n3\n4\n1\n2"}, "act_value"))
+    bar = program.local("bar", call("status", ui, number(0), {"text": "ready"}))
+    program.do(call("set_multi", ui, box, number(1)))
+    program.do(call("set_multi", ui, grid, number(1)))
+    program.do(call("draw", ui))
+
+    def send(kind, x=number(0), y=number(0), button=number(0), key=""):
+        program.do(call("send", ui, number(kind), x, y, button, {"text": key}))
+
+    def click(id_, row, header=0):
+        x = add(call("bounds", ui, id_, number(0)), number(20))
+        y = add(call("bounds", ui, id_, number(1)), number(4 + header + 24 * row + 12))
+        send(6, x, y, number(1))
+        send(7, x, y, number(1))
+
+    def said(id_=box):
+        program.say({"text": ""})
+        program.do(call("marks", ui, id_, number(5)))
+
+    click(box, 1)
+    said()
+    send(2, key="Left Ctrl")
+    click(box, 3)
+    send(3, key="Left Ctrl")
+    said()
+    send(2, key="Left Shift")
+    send(2, key="Down")
+    send(3, key="Left Shift")
+    said()
+    send(2, key="Up")
+    said()
+    send(2, key="A", button=number(2))
+    said()
+    program.do(call("select_range", ui, box, number(1), number(3), number(0)))
+    said()
+
+    click(grid, 0, 24)
+    send(2, key="Left Shift")
+    click(grid, 1, 24)
+    send(3, key="Left Shift")
+    said(grid)
+    program.do(call("sort_table", ui, grid, number(0), number(0)))
+    said(grid)
+    program.say(call("format", call("get_value", ui, grid)))
+    program.do(call("set_multi", ui, grid, number(0)))
+    said(grid)
+    program.do(call("set_text", ui, bar, {"text": "2 rows"}))
+    program.say(call("get_text", ui, bar))
+    program.do(call("save_picture", ui, {"text": "pick.png"}))
+    return program.finish()
+
+
 @unittest.skipUnless(os.environ.get("GUBID_REQUIRE_SDL") or (CC and AR and sdl_works()),
                      "C toolchain and SDL 3.4 required")
 class WidgetsLibraryTests(unittest.TestCase):
+    def test_several_selected_rows_and_status_line(self):
+        environment = {"CPATH": os.pathsep.join(filter(None, [str(ROOT / "libraries"),
+                                                               os.environ.get("CPATH")])),
+                       "SDL_VIDEO_DRIVER": "dummy", "SDL_RENDER_DRIVER": "software"}
+        with tempfile.TemporaryDirectory() as directory, mock.patch.dict(os.environ, environment):
+            workspace = Workspace(directory, build_gubid(Path(directory, "tool"), cc=CC, ar=AR))
+            workspace.library("graphics", json.loads(
+                (ROOT / "libraries" / "graphics.json").read_text(encoding="utf-8")))
+            source = (ROOT / "libraries" / "widgets.json").read_text(encoding="utf-8")
+            workspace.gubid("store-init", "widgets")
+            workspace.apply("widgets", json.loads(source.replace("build/compiled-data", "out/compiled-data")))
+            workspace.gubid("library-build", "widgets", "--name", "widgets", "--output", "out",
+                            "--library", GRAPHICS)
+            workspace.gubid("store-init", "app")
+            workspace.apply("app", selection_client())
+            said = " ".join(workspace.run_program("app", [MANIFEST, GRAPHICS]).split())
+            # List box: click, Ctrl+click, Shift+Down, Up, Ctrl+A, unselect a range.
+            # Table: Shift+click rows 5 and 3, which stay selected when sorted to rows 5 and 3.
+            self.assertEqual(said, "act 01000 act 01010 act 00011 act 00010 act 11111 10001 "
+                                   "act act 11000 00101 2 00100 2 rows")
+            if os.environ.get("GUBID_SHOTS"):
+                Path(os.environ["GUBID_SHOTS"], "pick.png").write_bytes(
+                    Path(directory, "pick.png").read_bytes())
+
     def test_group_scroll_area_and_image(self):
         environment = {"CPATH": os.pathsep.join(filter(None, [str(ROOT / "libraries"),
                                                                os.environ.get("CPATH")])),

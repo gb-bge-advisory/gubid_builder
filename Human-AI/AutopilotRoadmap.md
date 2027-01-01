@@ -130,8 +130,17 @@ and desktop comfort (dialogs, tool bar, status bar, docking, icons,
 multi-selection, style colors), then a free PDF writer in GUBID (printing by
 opening the PDF), then 2D transforms and animations; start 3D with the SDL3 GPU
 interface when possible. Accessibility (screen readers) comes later. Done so
-far: the `dialogs` library (message box, input, color chooser) and icons on
-buttons with a tool button.
+far: the `dialogs` library (message box, input, color chooser), icons on
+buttons with a tool button, multi-selection and a status line.
+
+Priority before the rest of that list (user's answer, 2027-01-01): a compact
+text form of GUBID, close to what `function-show` prints, turned into batches by
+the helper, and the database as the source, changed one function in place
+instead of rebuilt from files. First measured step: convert one library's
+functions and compare size, errors and tool calls.
+
+3D shaders (user's answer): a fixed set (flat color, lit mesh, textured),
+compiled by us and shipped inside the library header.
 
 Long term, after item 6: connectors to other formats and stores, such as
 Parquet and SQL databases through ODBC.

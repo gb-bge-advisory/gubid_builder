@@ -93,7 +93,7 @@
   {"op": "aggregate_type", "as": "ui", "intention": "A window and its widgets.", "fields": [
    {"as": "u_window", "name": "window", "type": 1, "intention": "Window handle."},
    {"as": "u_widgets", "name": "widgets", "type": "widgets", "intention": "Widgets; 0 is the window itself."},
-   {"as": "u_state", "name": "state", "type": "numbers", "intention": "0 focus, 1 pointer over, 2 pressed, 3 running, 4 shift held, 5 dark, 6 open drop-down list or menu, 7 its highlighted row, 8 selection anchor, 9 the widget it belongs to, 10 column kept by Up and Down, 11 widget whose scroll bar is dragged, 12 open dialog, 13 focus before it, 14 to 31 replaced colors (light then dark for each role), 32 list whose row may be dragged, 33 that row, 34 and 35 where it was pressed, 36 dragging, 37 drag source (0 a file), 38 its row, 39 row under the drop, 40 and 41 pointer, 42 button, 43 wheel steps, 44 pointer phase, 45 the widget followed."},
+   {"as": "u_state", "name": "state", "type": "numbers", "intention": "0 focus, 1 pointer over, 2 pressed, 3 running, 4 shift held, 5 dark, 6 open drop-down list or menu, 7 its highlighted row, 8 selection anchor, 9 the widget it belongs to, 10 column kept by Up and Down, 11 widget whose scroll bar is dragged, 12 open dialog, 13 focus before it, 14 to 31 replaced colors (light then dark for each role), 32 list whose row may be dragged, 33 that row, 34 and 35 where it was pressed, 36 dragging, 37 drag source (0 a file), 38 its row, 39 row under the drop, 40 and 41 pointer, 42 button, 43 wheel steps, 44 pointer phase, 45 the widget followed, 46 Ctrl held, 47 anchor row of a Shift selection, 48 its widget."},
    {"as": "u_drop", "name": "drop", "type": "words", "intention": "The text of the last drop."},
    {"as": "u_timers", "name": "timers", "type": "actions", "intention": "What each timer runs."},
    {"as": "u_times", "name": "times", "type": "numbers", "intention": "For each timer: milliseconds between runs (0 stopped) and when it next runs."}
@@ -297,7 +297,7 @@
    {"op": "list", "do": "push", "type": "numbers", "args": [{"var": "nu_state"}, {"int": -1}]},
    {"op": "list", "do": "push", "type": "numbers", "args": [{"var": "nu_state"}, {"int": -1}]},
    {"op": "local", "as": "nu_color", "type": 1, "initial": {"int": 0}, "intention": "Replaced colors: light then dark, by role; -1 none."},
-   {"op": "while", "condition": {"less": [{"var": "nu_color"}, {"int": 34}]}, "body": [
+   {"op": "while", "condition": {"less": [{"var": "nu_color"}, {"int": 35}]}, "body": [
      {"op": "list", "do": "push", "type": "numbers", "args": [{"var": "nu_state"}, {"int": -1}]},
      {"op": "assign", "variable": "nu_color", "value": {"add": [{"var": "nu_color"}, {"int": 1}]}}]},
    {"op": "list", "as": "nu_widgets_new", "do": "new", "type": "widgets", "args": []},
@@ -502,10 +502,35 @@
    {"op": "if", "condition": {"or": [{"equal": [{"call": "cell_to", "args": [{"arg": "fal_a"}, {"int": 0}]}, {"int": 0}]}, {"equal": [{"call": "cell_to", "args": [{"arg": "fal_b"}, {"int": 0}]}, {"int": 0}]}]}, "then": [
      {"op": "return", "value": {"call": "rises", "args": [{"arg": "fal_a"}, {"arg": "fal_b"}]}}]},
    {"op": "return", "value": {"greater": [{"call": "cell_compare", "args": [{"arg": "fal_a"}, {"arg": "fal_b"}]}, {"int": 0}]}}]},
+  {"op": "function", "as": "is_multi", "result_type": 1, "intention": "Tell whether several rows of a list or table can be selected.", "result_intention": "0 or 1.", "arguments": [{"as": "imu_u", "type": "ui", "intention": "User interface."}, {"as": "imu_i", "type": 1, "intention": "Widget."}], "body": [
+   {"op": "aggregate_get", "as": "imu_flags", "value": {"call": "record", "args": [{"arg": "imu_u"}, {"arg": "imu_i"}]}, "index": "w_flags"},
+   {"op": "return", "value": {"not_equal": [{"bit_and": ["imu_flags", {"int": 16}]}, {"int": 0}]}}]},
+  {"op": "function", "as": "marked", "result_type": 1, "intention": "Tell whether a row is shown selected.", "result_intention": "0 or 1.", "arguments": [{"as": "mkd_u", "type": "ui", "intention": "User interface."}, {"as": "mkd_i", "type": 1, "intention": "Widget."}, {"as": "mkd_row", "type": 1, "intention": "Row."}], "body": [
+   {"op": "if", "condition": {"equal": [{"call": "is_multi", "args": [{"arg": "mkd_u"}, {"arg": "mkd_i"}]}, {"int": 0}]}, "then": [
+     {"op": "return", "value": {"equal": [{"arg": "mkd_row"}, {"call": "get_value", "args": [{"arg": "mkd_u"}, {"arg": "mkd_i"}]}]}}]},
+   {"op": "aggregate_get", "as": "mkd_list", "value": {"call": "record", "args": [{"arg": "mkd_u"}, {"arg": "mkd_i"}]}, "index": "w_open"},
+   {"op": "if", "condition": {"or": [{"less": [{"arg": "mkd_row"}, {"int": 0}]}, {"greater_equal": [{"arg": "mkd_row"}, {"list": "numbers", "do": "length", "args": ["mkd_list"]}]}]}, "then": [{"op": "return", "value": {"int": 0}}]},
+   {"op": "return", "value": {"list": "numbers", "do": "get", "args": ["mkd_list", {"arg": "mkd_row"}]}}]},
+  {"op": "function", "as": "set_mark", "result_type": 1, "intention": "Mark or unmark one row of a list with several selected rows.", "result_intention": "1 when it changed.", "arguments": [{"as": "smk_u", "type": "ui", "intention": "User interface."}, {"as": "smk_i", "type": 1, "intention": "Widget."}, {"as": "smk_row", "type": 1, "intention": "Row."}, {"as": "smk_on", "type": 1, "intention": "0 or 1."}], "body": [
+   {"op": "aggregate_get", "as": "smk_list", "value": {"call": "record", "args": [{"arg": "smk_u"}, {"arg": "smk_i"}]}, "index": "w_open"},
+   {"op": "while", "condition": {"less_equal": [{"list": "numbers", "do": "length", "args": ["smk_list"]}, {"arg": "smk_row"}]}, "body": [
+     {"op": "list", "do": "push", "type": "numbers", "args": ["smk_list", {"int": 0}]}]},
+   {"op": "if", "condition": {"equal": [{"list": "numbers", "do": "get", "args": ["smk_list", {"arg": "smk_row"}]}, {"arg": "smk_on"}]}, "then": [{"op": "return", "value": {"int": 0}}]},
+   {"op": "list", "do": "set", "type": "numbers", "args": ["smk_list", {"arg": "smk_row"}, {"arg": "smk_on"}]},
+   {"op": "return", "value": {"int": 1}}]},
+  {"op": "function", "as": "clear_marks", "result_type": 1, "intention": "Unmark every row of a list with several selected rows; other widgets are left alone.", "result_intention": "0.", "arguments": [{"as": "cmk_u", "type": "ui", "intention": "User interface."}, {"as": "cmk_i", "type": 1, "intention": "Widget."}], "body": [
+   {"op": "if", "condition": {"equal": [{"call": "is_multi", "args": [{"arg": "cmk_u"}, {"arg": "cmk_i"}]}, {"int": 0}]}, "then": [{"op": "return", "value": {"int": 0}}]},
+   {"op": "aggregate_get", "as": "cmk_list", "value": {"call": "record", "args": [{"arg": "cmk_u"}, {"arg": "cmk_i"}]}, "index": "w_open"},
+   {"op": "local", "as": "cmk_n", "type": 1, "initial": {"list": "numbers", "do": "length", "args": ["cmk_list"]}, "intention": "Marks."},
+   {"op": "while", "condition": {"greater": [{"var": "cmk_n"}, {"int": 0}]}, "body": [
+     {"op": "assign", "variable": "cmk_n", "value": {"subtract": [{"var": "cmk_n"}, {"int": 1}]}},
+     {"op": "list", "do": "remove", "type": "numbers", "args": ["cmk_list", {"var": "cmk_n"}]}]},
+   {"op": "return", "value": {"int": 0}}]},
   {"op": "function_value", "as": "rises_value", "function": "rises", "type": "order"},
   {"op": "function_value", "as": "falls_value", "function": "falls", "type": "order"},
   {"op": "function", "as": "resort_model", "result_type": 1, "intention": "Let the program order the rows of a model table; the row chosen before may have moved.", "result_intention": "0.", "arguments": [{"as": "rsm_u", "type": "ui", "intention": "User interface."}, {"as": "rsm_i", "type": 1, "intention": "Table."}], "body": [
    {"op": "local", "as": "rsm_cleared", "type": 1, "initial": {"call": "put_value", "args": [{"arg": "rsm_u"}, {"arg": "rsm_i"}, {"int": -1}]}, "intention": "No row is chosen."},
+   {"op": "assign", "variable": "rsm_cleared", "value": {"call": "clear_marks", "args": [{"arg": "rsm_u"}, {"arg": "rsm_i"}]}},
    {"op": "aggregate_get", "as": "rsm_get", "value": {"call": "record", "args": [{"arg": "rsm_u"}, {"arg": "rsm_i"}]}, "index": "w_resort"},
    {"op": "local", "as": "rsm_fn", "type": "action", "initial": "rsm_get", "intention": "Sorts the rows."},
    {"op": "call_value", "as": "rsm_done", "value": {"var": "rsm_fn"}, "args": [{"arg": "rsm_i"}]},
@@ -529,25 +554,44 @@
    {"op": "local", "as": "srt_from", "type": 1, "initial": {"int": 0}, "intention": "Start of the cell."},
    {"op": "local", "as": "srt_n", "type": 1, "initial": {"int": 0}, "intention": "Row number."},
    {"op": "local", "as": "srt_count", "type": 1, "initial": {"list": "words", "do": "length", "args": ["srt_items"]}, "intention": "Rows."},
+   {"op": "local", "as": "srt_multi", "type": 1, "initial": {"call": "is_multi", "args": [{"arg": "srt_u"}, {"arg": "srt_i"}]}, "intention": "Several rows selected."},
+   {"op": "list", "as": "srt_marked_new", "do": "new", "type": "words", "args": []},
+   {"op": "local", "as": "srt_marked", "type": "words", "initial": "srt_marked_new", "intention": "Keys of the marked rows."},
    {"op": "while", "condition": {"less": [{"var": "srt_n"}, {"var": "srt_count"}]}, "body": [
      {"op": "assign", "variable": "srt_row", "value": {"list": "words", "do": "get", "args": ["srt_items", {"var": "srt_n"}]}},
      {"op": "assign", "variable": "srt_from", "value": {"call": "cell_from", "args": [{"var": "srt_row"}, {"var": "srt_col"}]}},
      {"op": "assign", "variable": "srt_key", "value": {"call": "as_text", "args": [{"call": "concat", "args": [{"call": "slice_of", "args": [{"call": "as_bytes", "args": [{"var": "srt_row"}]}, {"var": "srt_from"}, {"subtract": [{"call": "cell_to", "args": [{"var": "srt_row"}, {"var": "srt_from"}]}, {"var": "srt_from"}]}]}, {"call": "concat", "args": [{"call": "as_bytes", "args": [{"text": "\t"}]}, {"call": "as_bytes", "args": [{"var": "srt_row"}]}]}]}]}},
      {"op": "list", "do": "push", "type": "words", "args": [{"var": "srt_keys"}, {"var": "srt_key"}]},
      {"op": "if", "condition": {"equal": [{"var": "srt_n"}, {"var": "srt_sel"}]}, "then": [{"op": "assign", "variable": "srt_picked", "value": {"var": "srt_key"}}]},
+     {"op": "if", "condition": {"and": [{"var": "srt_multi"}, {"call": "marked", "args": [{"arg": "srt_u"}, {"arg": "srt_i"}, {"var": "srt_n"}]}]}, "then": [
+       {"op": "list", "do": "push", "type": "words", "args": [{"var": "srt_marked"}, {"var": "srt_key"}]}]},
      {"op": "assign", "variable": "srt_n", "value": {"add": [{"var": "srt_n"}, {"int": 1}]}}]},
    {"op": "if", "condition": {"var": "srt_down"}, "then": [
      {"op": "list", "as": "srt_sorted_down", "do": "sort", "type": "words", "args": [{"var": "srt_keys"}, "falls_value"]}], "else": [
      {"op": "list", "as": "srt_sorted_up", "do": "sort", "type": "words", "args": [{"var": "srt_keys"}, "rises_value"]}]},
    {"op": "local", "as": "srt_found", "type": 1, "initial": {"int": -1}, "intention": "New place of the selected row."},
+   {"op": "if", "condition": {"var": "srt_down"}, "then": [
+     {"op": "list", "as": "srt_marked_down", "do": "sort", "type": "words", "args": [{"var": "srt_marked"}, "falls_value"]}], "else": [
+     {"op": "list", "as": "srt_marked_up", "do": "sort", "type": "words", "args": [{"var": "srt_marked"}, "rises_value"]}]},
+   {"op": "local", "as": "srt_next", "type": 1, "initial": {"int": 0}, "intention": "Next marked key to meet."},
+   {"op": "local", "as": "srt_mark", "type": 1, "initial": {"int": 0}, "intention": "The row is marked."},
+   {"op": "local", "as": "srt_z", "type": 1, "initial": {"int": 0}, "intention": "Done."},
    {"op": "assign", "variable": "srt_n", "value": {"int": 0}},
    {"op": "while", "condition": {"less": [{"var": "srt_n"}, {"var": "srt_count"}]}, "body": [
      {"op": "assign", "variable": "srt_key", "value": {"list": "words", "do": "get", "args": [{"var": "srt_keys"}, {"var": "srt_n"}]}},
      {"op": "if", "condition": {"and": [{"and": [{"greater_equal": [{"var": "srt_sel"}, {"int": 0}]}, {"less": [{"var": "srt_found"}, {"int": 0}]}]}, {"call": "is", "args": [{"var": "srt_key"}, {"var": "srt_picked"}]}]}, "then": [{"op": "assign", "variable": "srt_found", "value": {"var": "srt_n"}}]},
+     {"op": "if", "condition": {"var": "srt_multi"}, "then": [
+       {"op": "assign", "variable": "srt_mark", "value": {"int": 0}},
+       {"op": "if", "condition": {"less": [{"var": "srt_next"}, {"list": "words", "do": "length", "args": [{"var": "srt_marked"}]}]}, "then": [
+         {"op": "if", "condition": {"call": "is", "args": [{"var": "srt_key"}, {"list": "words", "do": "get", "args": [{"var": "srt_marked"}, {"var": "srt_next"}]}]}, "then": [
+           {"op": "assign", "variable": "srt_mark", "value": {"int": 1}},
+           {"op": "assign", "variable": "srt_next", "value": {"add": [{"var": "srt_next"}, {"int": 1}]}}]}]},
+       {"op": "assign", "variable": "srt_z", "value": {"call": "set_mark", "args": [{"arg": "srt_u"}, {"arg": "srt_i"}, {"var": "srt_n"}, {"var": "srt_mark"}]}}]},
      {"op": "assign", "variable": "srt_from", "value": {"add": [{"call": "cell_to", "args": [{"var": "srt_key"}, {"int": 0}]}, {"int": 1}]}},
      {"op": "list", "do": "set", "type": "words", "args": ["srt_items", {"var": "srt_n"}, {"call": "as_text", "args": [{"call": "slice_of", "args": [{"call": "as_bytes", "args": [{"var": "srt_key"}]}, {"var": "srt_from"}, {"subtract": [{"call": "size_of", "args": [{"var": "srt_key"}]}, {"var": "srt_from"}]}]}]}]},
      {"op": "assign", "variable": "srt_n", "value": {"add": [{"var": "srt_n"}, {"int": 1}]}}]},
    {"op": "list", "do": "release", "type": "words", "args": [{"var": "srt_keys"}]},
+   {"op": "list", "do": "release", "type": "words", "args": [{"var": "srt_marked"}]},
    {"op": "return", "value": {"call": "put_value", "args": [{"arg": "srt_u"}, {"arg": "srt_i"}, {"var": "srt_found"}]}}]},
   {"op": "function", "as": "put_left", "result_type": 1, "intention": "Store the first shown column of a table, within its columns.", "result_intention": "0.", "arguments": [{"as": "plf_u", "type": "ui", "intention": "User interface."}, {"as": "plf_i", "type": 1, "intention": "Table."}, {"as": "plf_v", "type": 1, "intention": "Column."}], "body": [
    {"op": "local", "as": "plf_c", "type": 1, "initial": {"arg": "plf_v"}, "intention": "Column."},
@@ -614,6 +658,7 @@
    {"op": "require", "condition": {"and": [{"equal": [{"call": "kind", "args": [{"arg": "smd_u"}, {"arg": "smd_i"}]}, {"int": 13}]}, {"greater_equal": [{"arg": "smd_rows"}, {"int": 0}]}]}, "exception": 16},
    {"op": "require", "condition": {"less": [{"call": "editor_of", "args": [{"arg": "smd_u"}, {"arg": "smd_i"}]}, {"int": 0}]}, "exception": 16},
    {"op": "local", "as": "smd_z", "type": 1, "initial": {"call": "put_text", "args": [{"arg": "smd_u"}, {"arg": "smd_i"}, {"arg": "smd_head"}]}, "intention": "Titles."},
+   {"op": "assign", "variable": "smd_z", "value": {"call": "clear_marks", "args": [{"arg": "smd_u"}, {"arg": "smd_i"}]}},
    {"op": "aggregate_set", "as": "smd_a", "value": {"call": "record", "args": [{"arg": "smd_u"}, {"arg": "smd_i"}]}, "index": "w_rows", "field": {"arg": "smd_rows"}},
    {"op": "aggregate_set", "as": "smd_b", "value": "smd_a", "index": "w_source", "field": {"arg": "smd_source"}},
    {"op": "aggregate_set", "as": "smd_c", "value": "smd_b", "index": "w_resort", "field": {"arg": "smd_resort"}},
@@ -624,6 +669,7 @@
    {"op": "return", "value": {"call": "put_left", "args": [{"arg": "smd_u"}, {"arg": "smd_i"}, {"int": 0}]}}]},
   {"op": "function", "as": "set_rows", "result_type": 1, "intention": "Tell a model table that its rows changed: give their new number and show them from the first; no row is chosen.", "result_intention": "0.", "arguments": [{"as": "srw_u", "type": "ui", "intention": "User interface."}, {"as": "srw_i", "type": 1, "intention": "Table."}, {"as": "srw_rows", "type": 1, "intention": "Rows."}], "body": [
    {"op": "require", "condition": {"and": [{"greater_equal": [{"call": "model_rows", "args": [{"arg": "srw_u"}, {"arg": "srw_i"}]}, {"int": 0}]}, {"greater_equal": [{"arg": "srw_rows"}, {"int": 0}]}]}, "exception": 16},
+   {"op": "local", "as": "srw_cleared", "type": 1, "initial": {"call": "clear_marks", "args": [{"arg": "srw_u"}, {"arg": "srw_i"}]}, "intention": "No row is marked."},
    {"op": "aggregate_set", "as": "srw_w", "value": {"call": "record", "args": [{"arg": "srw_u"}, {"arg": "srw_i"}]}, "index": "w_rows", "field": {"arg": "srw_rows"}},
    {"op": "local", "as": "srw_z", "type": 1, "initial": {"call": "save", "args": [{"arg": "srw_u"}, {"arg": "srw_i"}, "srw_w"]}, "intention": "Stored."},
    {"op": "assign", "variable": "srw_z", "value": {"call": "put_value", "args": [{"arg": "srw_u"}, {"arg": "srw_i"}, {"int": -1}]}},
@@ -859,13 +905,16 @@
    {"op": "local", "as": "dt_rh", "type": 1, "initial": {"call": "head_height", "args": [{"arg": "dt_u"}, {"arg": "dt_i"}]}, "intention": "Row height."},
    {"op": "local", "as": "dt_z", "type": 1, "initial": {"call": "frame", "args": [{"arg": "dt_u"}, {"arg": "dt_i"}, {"int": 1}]}, "intention": "Drawn."},
    {"op": "assign", "variable": "dt_z", "value": {"call": "g_fill", "args": [{"var": "dt_w"}, {"add": [{"var": "dt_x"}, {"int": 1}]}, {"add": [{"var": "dt_y"}, {"int": 4}]}, {"subtract": [{"var": "dt_wd"}, {"int": 2}]}, {"var": "dt_rh"}, {"call": "tint", "args": [{"arg": "dt_u"}, {"int": 7}]}]}},
-   {"op": "local", "as": "dt_sel", "type": 1, "initial": {"call": "get_value", "args": [{"arg": "dt_u"}, {"arg": "dt_i"}]}, "intention": "Selected row."},
    {"op": "local", "as": "dt_first", "type": 1, "initial": {"call": "get_scroll", "args": [{"arg": "dt_u"}, {"arg": "dt_i"}]}, "intention": "First row."},
    {"op": "local", "as": "dt_rows", "type": 1, "initial": {"call": "rows_shown", "args": [{"arg": "dt_u"}, {"arg": "dt_i"}]}, "intention": "Rows that fit."},
    {"op": "local", "as": "dt_total", "type": 1, "initial": {"call": "item_count", "args": [{"arg": "dt_u"}, {"arg": "dt_i"}]}, "intention": "Rows."},
    {"op": "local", "as": "dt_top", "type": 1, "initial": {"add": [{"add": [{"var": "dt_y"}, {"int": 4}]}, {"var": "dt_rh"}]}, "intention": "Top of the rows."},
-   {"op": "if", "condition": {"and": [{"greater_equal": [{"var": "dt_sel"}, {"var": "dt_first"}]}, {"less": [{"var": "dt_sel"}, {"add": [{"var": "dt_first"}, {"var": "dt_rows"}]}]}]}, "then": [
-     {"op": "assign", "variable": "dt_z", "value": {"call": "g_fill", "args": [{"var": "dt_w"}, {"add": [{"var": "dt_x"}, {"int": 4}]}, {"add": [{"var": "dt_top"}, {"multiply": [{"subtract": [{"var": "dt_sel"}, {"var": "dt_first"}]}, {"var": "dt_rh"}]}]}, {"subtract": [{"var": "dt_wd"}, {"int": 12}]}, {"var": "dt_rh"}, {"call": "tint", "args": [{"arg": "dt_u"}, {"int": 5}]}]}}]},
+   {"op": "local", "as": "dt_mark", "type": 1, "initial": {"var": "dt_first"}, "intention": "Row looked at."},
+   {"op": "local", "as": "dt_z2", "type": 1, "initial": {"int": 0}, "intention": "Done."},
+   {"op": "while", "condition": {"and": [{"less": [{"var": "dt_mark"}, {"var": "dt_total"}]}, {"less": [{"subtract": [{"var": "dt_mark"}, {"var": "dt_first"}]}, {"var": "dt_rows"}]}]}, "body": [
+     {"op": "if", "condition": {"call": "marked", "args": [{"arg": "dt_u"}, {"arg": "dt_i"}, {"var": "dt_mark"}]}, "then": [
+       {"op": "assign", "variable": "dt_z2", "value": {"call": "g_fill", "args": [{"var": "dt_w"}, {"add": [{"var": "dt_x"}, {"int": 4}]}, {"add": [{"var": "dt_top"}, {"multiply": [{"subtract": [{"var": "dt_mark"}, {"var": "dt_first"}]}, {"var": "dt_rh"}]}]}, {"subtract": [{"var": "dt_wd"}, {"int": 12}]}, {"var": "dt_rh"}, {"call": "tint", "args": [{"arg": "dt_u"}, {"int": 5}]}]}}]},
+     {"op": "assign", "variable": "dt_mark", "value": {"add": [{"var": "dt_mark"}, {"int": 1}]}}]},
    {"op": "local", "as": "dt_col", "type": 1, "initial": {"call": "get_left", "args": [{"arg": "dt_u"}, {"arg": "dt_i"}]}, "intention": "Column."},
    {"op": "local", "as": "dt_cols", "type": 1, "initial": {"call": "columns_in", "args": [{"arg": "dt_u"}, {"arg": "dt_i"}]}, "intention": "Columns."},
    {"op": "local", "as": "dt_cx", "type": 1, "initial": {"add": [{"var": "dt_x"}, {"int": 4}]}, "intention": "Left of the column."},
@@ -907,7 +956,7 @@
        {"op": "if", "condition": {"call": "is_number", "args": [{"var": "dt_row"}, {"var": "dt_from"}, {"var": "dt_to"}]}, "then": [
          {"op": "assign", "variable": "dt_px", "value": {"subtract": [{"subtract": [{"add": [{"var": "dt_cx"}, {"var": "dt_cw"}]}, {"int": 18}]}, {"call": "g_span", "args": [{"var": "dt_row"}, {"var": "dt_from"}, {"var": "dt_to"}, {"int": 16}]}]}}]},
        {"op": "assign", "variable": "dt_color", "value": {"arg": "dt_ink"}},
-       {"op": "if", "condition": {"equal": [{"var": "dt_n"}, {"var": "dt_sel"}]}, "then": [{"op": "assign", "variable": "dt_color", "value": {"call": "tint", "args": [{"arg": "dt_u"}, {"int": 6}]}}]},
+       {"op": "if", "condition": {"call": "marked", "args": [{"arg": "dt_u"}, {"arg": "dt_i"}, {"var": "dt_n"}]}, "then": [{"op": "assign", "variable": "dt_color", "value": {"call": "tint", "args": [{"arg": "dt_u"}, {"int": 6}]}}]},
        {"op": "assign", "variable": "dt_z", "value": {"call": "g_draw_span", "args": [{"var": "dt_w"}, {"var": "dt_px"}, {"add": [{"var": "dt_cy"}, {"int": 2}]}, {"var": "dt_row"}, {"var": "dt_from"}, {"var": "dt_to"}, {"var": "dt_color"}, {"int": 16}]}},
        {"op": "assign", "variable": "dt_n", "value": {"add": [{"var": "dt_n"}, {"int": 1}]}}]},
      {"op": "assign", "variable": "dt_cx", "value": {"add": [{"var": "dt_cx"}, {"var": "dt_cw"}]}},
@@ -1022,6 +1071,7 @@
    {"op": "if", "condition": {"equal": [{"call": "st", "args": [{"arg": "si_u"}, {"int": 6}]}, {"arg": "si_id"}]}, "then": [
      {"op": "local", "as": "si_shut", "type": 1, "initial": {"call": "st_set", "args": [{"arg": "si_u"}, {"int": 6}, {"int": -1}]}, "intention": "Closed."}]},
    {"op": "local", "as": "si_end", "type": 1, "initial": {"call": "finish_edit", "args": [{"arg": "si_u"}, {"arg": "si_id"}, {"int": 0}]}, "intention": "An edit of old rows is dropped."},
+   {"op": "local", "as": "si_cleared", "type": 1, "initial": {"call": "clear_marks", "args": [{"arg": "si_u"}, {"arg": "si_id"}]}, "intention": "No row is marked."},
    {"op": "aggregate_get", "as": "si_old", "value": {"call": "record", "args": [{"arg": "si_u"}, {"arg": "si_id"}]}, "index": "w_items"},
    {"op": "local", "as": "si_n", "type": 1, "initial": {"list": "words", "do": "length", "args": ["si_old"]}, "intention": "Old rows."},
    {"op": "while", "condition": {"greater": [{"var": "si_n"}, {"int": 0}]}, "body": [
@@ -1142,6 +1192,9 @@
      {"op": "return", "value": {"int": 0}}]},
    {"op": "require", "condition": {"and": [{"or": [{"equal": [{"var": "svl_k"}, {"int": 8}]}, {"or": [{"equal": [{"var": "svl_k"}, {"int": 10}]}, {"equal": [{"var": "svl_k"}, {"int": 13}]}]}]}, {"and": [{"greater_equal": [{"arg": "svl_v"}, {"int": -1}]}, {"less": [{"arg": "svl_v"}, {"call": "item_count", "args": [{"arg": "svl_u"}, {"arg": "svl_id"}]}]}]}]}, "exception": 16},
    {"op": "local", "as": "svl_z", "type": 1, "initial": {"call": "put_value", "args": [{"arg": "svl_u"}, {"arg": "svl_id"}, {"arg": "svl_v"}]}, "intention": "Selected."},
+   {"op": "assign", "variable": "svl_z", "value": {"call": "clear_marks", "args": [{"arg": "svl_u"}, {"arg": "svl_id"}]}},
+   {"op": "if", "condition": {"and": [{"call": "is_multi", "args": [{"arg": "svl_u"}, {"arg": "svl_id"}]}, {"greater_equal": [{"arg": "svl_v"}, {"int": 0}]}]}, "then": [
+     {"op": "assign", "variable": "svl_z", "value": {"call": "set_mark", "args": [{"arg": "svl_u"}, {"arg": "svl_id"}, {"arg": "svl_v"}, {"int": 1}]}}]},
    {"op": "return", "value": {"call": "reveal", "args": [{"arg": "svl_u"}, {"arg": "svl_id"}]}}]},
   {"op": "function", "as": "set_enabled", "result_type": 1, "intention": "Let a widget take input, or grey it out.", "result_intention": "0.", "arguments": [{"as": "se_u", "type": "ui", "intention": "User interface."}, {"as": "se_id", "type": 1, "intention": "Widget."}, {"as": "se_on", "type": 1, "intention": "0 disables."}], "body": [
    {"op": "local", "as": "se_end", "type": 1, "initial": {"call": "finish_edit", "args": [{"arg": "se_u"}, {"arg": "se_id"}, {"int": 1}]}, "intention": "Keep what was typed in a table."},
@@ -2095,6 +2148,9 @@
        {"op": "assign", "variable": "dw_z", "value": {"call": "g_round", "args": [{"var": "dw_w"}, {"var": "dw_x"}, {"var": "dw_y"}, {"var": "dw_wd"}, {"var": "dw_ht"}, {"int": 6}, {"call": "tint", "args": [{"arg": "dw_u"}, {"int": 8}]}]}}]},
      {"op": "return", "value": {"call": "g_text", "args": [{"var": "dw_w"}, {"add": [{"var": "dw_x"}, {"int": 10}]}, {"add": [{"var": "dw_y"}, {"divide": [{"subtract": [{"var": "dw_ht"}, {"var": "dw_lh"}]}, {"int": 2}]}]}, {"var": "dw_text"}, {"var": "dw_ink"}, {"int": 16}]}}]},
    {"op": "if", "condition": {"equal": [{"var": "dw_k"}, {"int": 4}]}, "then": [
+     {"op": "aggregate_get", "as": "dw_label_flags", "value": {"call": "record", "args": [{"arg": "dw_u"}, {"arg": "dw_i"}]}, "index": "w_flags"},
+     {"op": "if", "condition": {"not_equal": [{"bit_and": ["dw_label_flags", {"int": 32}]}, {"int": 0}]}, "then": [
+       {"op": "assign", "variable": "dw_z", "value": {"call": "g_fill", "args": [{"var": "dw_w"}, {"var": "dw_x"}, {"var": "dw_y"}, {"var": "dw_wd"}, {"int": 1}, {"call": "tint", "args": [{"arg": "dw_u"}, {"int": 2}]}]}}]},
      {"op": "return", "value": {"call": "g_text", "args": [{"var": "dw_w"}, {"var": "dw_x"}, {"add": [{"var": "dw_y"}, {"divide": [{"subtract": [{"var": "dw_ht"}, {"var": "dw_lh"}]}, {"int": 2}]}]}, {"var": "dw_text"}, {"var": "dw_ink"}, {"int": 16}]}}]},
    {"op": "if", "condition": {"equal": [{"var": "dw_k"}, {"int": 5}]}, "then": [
      {"op": "assign", "variable": "dw_t", "value": {"int": 1}},
@@ -2198,7 +2254,7 @@
    {"op": "assign", "variable": "dw_t", "value": {"add": [{"var": "dw_y"}, {"int": 4}]}},
    {"op": "while", "condition": {"and": [{"less": [{"var": "dw_n"}, {"call": "item_count", "args": [{"arg": "dw_u"}, {"arg": "dw_i"}]}]}, {"less": [{"var": "dw_t"}, {"subtract": [{"add": [{"var": "dw_y"}, {"var": "dw_ht"}]}, {"int": 4}]}]}]}, "body": [
      {"op": "assign", "variable": "dw_color", "value": {"var": "dw_ink"}},
-     {"op": "if", "condition": {"equal": [{"var": "dw_n"}, {"var": "dw_value"}]}, "then": [
+     {"op": "if", "condition": {"call": "marked", "args": [{"arg": "dw_u"}, {"arg": "dw_i"}, {"var": "dw_n"}]}, "then": [
        {"op": "assign", "variable": "dw_z", "value": {"call": "g_fill", "args": [{"var": "dw_w"}, {"add": [{"var": "dw_x"}, {"int": 4}]}, {"var": "dw_t"}, {"subtract": [{"var": "dw_wd"}, {"int": 12}]}, {"var": "dw_s"}, {"call": "tint", "args": [{"arg": "dw_u"}, {"int": 5}]}]}},
        {"op": "assign", "variable": "dw_color", "value": {"call": "tint", "args": [{"arg": "dw_u"}, {"int": 6}]}}]},
      {"op": "assign", "variable": "dw_z", "value": {"call": "g_text", "args": [{"var": "dw_w"}, {"add": [{"var": "dw_x"}, {"int": 10}]}, {"add": [{"var": "dw_t"}, {"int": 2}]}, {"call": "item", "args": [{"arg": "dw_u"}, {"arg": "dw_i"}, {"var": "dw_n"}]}, {"var": "dw_color"}, {"int": 16}]}},
@@ -2578,12 +2634,67 @@
        {"op": "return", "value": {"call": "choose_tab", "args": [{"arg": "tpr_u"}, {"arg": "tpr_i"}, {"var": "tpr_n"}]}}]},
      {"op": "assign", "variable": "tpr_n", "value": {"add": [{"var": "tpr_n"}, {"int": 1}]}}]},
    {"op": "return", "value": {"int": 0}}]},
+  {"op": "function", "as": "set_multi", "result_type": 1, "intention": "Let a list box or table keep several rows selected (Ctrl+click, Shift+click, Shift with arrows, Ctrl+A), or return to one row.", "result_intention": "0.", "arguments": [{"as": "smu_u", "type": "ui", "intention": "User interface."}, {"as": "smu_i", "type": 1, "intention": "List box or table."}, {"as": "smu_on", "type": 1, "intention": "0 for one row only."}], "body": [
+   {"op": "require", "condition": {"or": [{"equal": [{"call": "kind", "args": [{"arg": "smu_u"}, {"arg": "smu_i"}]}, {"int": 8}]}, {"equal": [{"call": "kind", "args": [{"arg": "smu_u"}, {"arg": "smu_i"}]}, {"int": 13}]}]}, "exception": 16},
+   {"op": "local", "as": "smu_z", "type": 1, "initial": {"call": "clear_marks", "args": [{"arg": "smu_u"}, {"arg": "smu_i"}]}, "intention": "Fresh."},
+   {"op": "assign", "variable": "smu_z", "value": {"call": "set_flag", "args": [{"arg": "smu_u"}, {"arg": "smu_i"}, {"int": 16}, {"arg": "smu_on"}]}},
+   {"op": "if", "condition": {"and": [{"call": "is_multi", "args": [{"arg": "smu_u"}, {"arg": "smu_i"}]}, {"greater_equal": [{"call": "get_value", "args": [{"arg": "smu_u"}, {"arg": "smu_i"}]}, {"int": 0}]}]}, "then": [
+     {"op": "assign", "variable": "smu_z", "value": {"call": "set_mark", "args": [{"arg": "smu_u"}, {"arg": "smu_i"}, {"call": "get_value", "args": [{"arg": "smu_u"}, {"arg": "smu_i"}]}, {"int": 1}]}}]},
+   {"op": "return", "value": {"int": 0}}]},
+  {"op": "function", "as": "is_selected", "result_type": 1, "intention": "Tell whether a row of a list box or table is selected.", "result_intention": "0 or 1.", "arguments": [{"as": "isl_u", "type": "ui", "intention": "User interface."}, {"as": "isl_i", "type": 1, "intention": "List box or table."}, {"as": "isl_row", "type": 1, "intention": "Row, from 0."}], "body": [
+   {"op": "require", "condition": {"and": [{"greater_equal": [{"arg": "isl_row"}, {"int": 0}]}, {"less": [{"arg": "isl_row"}, {"call": "item_count", "args": [{"arg": "isl_u"}, {"arg": "isl_i"}]}]}]}, "exception": 16},
+   {"op": "return", "value": {"call": "marked", "args": [{"arg": "isl_u"}, {"arg": "isl_i"}, {"arg": "isl_row"}]}}]},
+  {"op": "function", "as": "select_range", "result_type": 1, "intention": "Select or unselect rows first to last of a list box or table with several selected rows. The action is not run.", "result_intention": "0.", "arguments": [{"as": "srg_u", "type": "ui", "intention": "User interface."}, {"as": "srg_i", "type": 1, "intention": "List box or table."}, {"as": "srg_first", "type": 1, "intention": "First row."}, {"as": "srg_last", "type": 1, "intention": "Last row, not before the first."}, {"as": "srg_on", "type": 1, "intention": "0 unselects."}], "body": [
+   {"op": "require", "condition": {"call": "is_multi", "args": [{"arg": "srg_u"}, {"arg": "srg_i"}]}, "exception": 16},
+   {"op": "require", "condition": {"and": [{"and": [{"greater_equal": [{"arg": "srg_first"}, {"int": 0}]}, {"less_equal": [{"arg": "srg_first"}, {"arg": "srg_last"}]}]}, {"less": [{"arg": "srg_last"}, {"call": "item_count", "args": [{"arg": "srg_u"}, {"arg": "srg_i"}]}]}]}, "exception": 16},
+   {"op": "local", "as": "srg_n", "type": 1, "initial": {"arg": "srg_first"}, "intention": "Row."},
+   {"op": "local", "as": "srg_on01", "type": 1, "initial": {"not_equal": [{"arg": "srg_on"}, {"int": 0}]}, "intention": "0 or 1."},
+   {"op": "local", "as": "srg_z", "type": 1, "initial": {"int": 0}, "intention": "Done."},
+   {"op": "while", "condition": {"less_equal": [{"var": "srg_n"}, {"arg": "srg_last"}]}, "body": [
+     {"op": "assign", "variable": "srg_z", "value": {"call": "set_mark", "args": [{"arg": "srg_u"}, {"arg": "srg_i"}, {"var": "srg_n"}, {"var": "srg_on01"}]}},
+     {"op": "assign", "variable": "srg_n", "value": {"add": [{"var": "srg_n"}, {"int": 1}]}}]},
+   {"op": "return", "value": {"int": 0}}]},
+  {"op": "function", "as": "status", "result_type": 1, "intention": "Add a status line: a line of text under a separator, usually the last widget of the window column.", "result_intention": "The label; change its text with set_text.", "arguments": [{"as": "sts_u", "type": "ui", "intention": "User interface."}, {"as": "sts_parent", "type": 1, "intention": "Container."}, {"as": "sts_text", "type": 5, "intention": "Text."}], "body": [
+   {"op": "local", "as": "sts_id", "type": 1, "initial": {"call": "label", "args": [{"arg": "sts_u"}, {"arg": "sts_parent"}, {"arg": "sts_text"}]}, "intention": "The label."},
+   {"op": "local", "as": "sts_z", "type": 1, "initial": {"call": "set_flag", "args": [{"arg": "sts_u"}, {"var": "sts_id"}, {"int": 32}, {"int": 1}]}, "intention": "Separator."},
+   {"op": "return", "value": {"var": "sts_id"}}]},
+  {"op": "function", "as": "pick", "result_type": 1, "intention": "Change the selected rows of a list with several selected rows and run the action if they changed.", "result_intention": "0.", "arguments": [{"as": "pck_u", "type": "ui", "intention": "User interface."}, {"as": "pck_i", "type": 1, "intention": "List box or table."}, {"as": "pck_at", "type": 1, "intention": "Row."}, {"as": "pck_mode", "type": 1, "intention": "1 this row only, 2 from the anchor to this row, 3 toggle this row."}], "body": [
+   {"op": "local", "as": "pck_n", "type": 1, "initial": {"int": 0}, "intention": "Row."},
+   {"op": "local", "as": "pck_count", "type": 1, "initial": {"call": "item_count", "args": [{"arg": "pck_u"}, {"arg": "pck_i"}]}, "intention": "Rows."},
+   {"op": "local", "as": "pck_old", "type": 1, "initial": {"call": "get_value", "args": [{"arg": "pck_u"}, {"arg": "pck_i"}]}, "intention": "Current row."},
+   {"op": "local", "as": "pck_from", "type": 1, "initial": {"arg": "pck_at"}, "intention": "Anchor."},
+   {"op": "local", "as": "pck_lo", "type": 1, "initial": {"arg": "pck_at"}, "intention": "First selected."},
+   {"op": "local", "as": "pck_hi", "type": 1, "initial": {"arg": "pck_at"}, "intention": "Last selected."},
+   {"op": "local", "as": "pck_changed", "type": 1, "initial": {"not_equal": [{"arg": "pck_at"}, {"var": "pck_old"}]}, "intention": "Something changed."},
+   {"op": "local", "as": "pck_z", "type": 1, "initial": {"int": 0}, "intention": "Done."},
+   {"op": "if", "condition": {"equal": [{"arg": "pck_mode"}, {"int": 2}]}, "then": [
+     {"op": "assign", "variable": "pck_from", "value": {"var": "pck_old"}},
+     {"op": "if", "condition": {"and": [{"equal": [{"call": "st", "args": [{"arg": "pck_u"}, {"int": 48}]}, {"arg": "pck_i"}]}, {"less": [{"call": "st", "args": [{"arg": "pck_u"}, {"int": 47}]}, {"var": "pck_count"}]}]}, "then": [
+       {"op": "assign", "variable": "pck_from", "value": {"call": "st", "args": [{"arg": "pck_u"}, {"int": 47}]}}]},
+     {"op": "if", "condition": {"less": [{"var": "pck_from"}, {"int": 0}]}, "then": [{"op": "assign", "variable": "pck_from", "value": {"arg": "pck_at"}}]},
+     {"op": "if", "condition": {"less": [{"var": "pck_from"}, {"arg": "pck_at"}]}, "then": [{"op": "assign", "variable": "pck_lo", "value": {"var": "pck_from"}}], "else": [{"op": "assign", "variable": "pck_hi", "value": {"var": "pck_from"}}]}]},
+   {"op": "assign", "variable": "pck_z", "value": {"call": "st_set", "args": [{"arg": "pck_u"}, {"int": 47}, {"var": "pck_from"}]}},
+   {"op": "assign", "variable": "pck_z", "value": {"call": "st_set", "args": [{"arg": "pck_u"}, {"int": 48}, {"arg": "pck_i"}]}},
+   {"op": "if", "condition": {"equal": [{"arg": "pck_mode"}, {"int": 3}]}, "then": [
+     {"op": "assign", "variable": "pck_z", "value": {"equal": [{"call": "marked", "args": [{"arg": "pck_u"}, {"arg": "pck_i"}, {"arg": "pck_at"}]}, {"int": 0}]}},
+     {"op": "assign", "variable": "pck_z", "value": {"call": "set_mark", "args": [{"arg": "pck_u"}, {"arg": "pck_i"}, {"arg": "pck_at"}, {"var": "pck_z"}]}},
+     {"op": "assign", "variable": "pck_changed", "value": {"int": 1}}], "else": [
+     {"op": "while", "condition": {"less": [{"var": "pck_n"}, {"var": "pck_count"}]}, "body": [
+       {"op": "if", "condition": {"call": "set_mark", "args": [{"arg": "pck_u"}, {"arg": "pck_i"}, {"var": "pck_n"}, {"and": [{"greater_equal": [{"var": "pck_n"}, {"var": "pck_lo"}]}, {"less_equal": [{"var": "pck_n"}, {"var": "pck_hi"}]}]}]}, "then": [
+         {"op": "assign", "variable": "pck_changed", "value": {"int": 1}}]},
+       {"op": "assign", "variable": "pck_n", "value": {"add": [{"var": "pck_n"}, {"int": 1}]}}]}]},
+   {"op": "assign", "variable": "pck_z", "value": {"call": "put_value", "args": [{"arg": "pck_u"}, {"arg": "pck_i"}, {"arg": "pck_at"}]}},
+   {"op": "assign", "variable": "pck_z", "value": {"call": "reveal", "args": [{"arg": "pck_u"}, {"arg": "pck_i"}]}},
+   {"op": "if", "condition": {"var": "pck_changed"}, "then": [{"op": "assign", "variable": "pck_z", "value": {"call": "act", "args": [{"arg": "pck_u"}, {"arg": "pck_i"}]}}]},
+   {"op": "return", "value": {"int": 0}}]},
   {"op": "function", "as": "select_row", "result_type": 1, "intention": "Choose a row, show it and run the action if it changed.", "result_intention": "0.", "arguments": [{"as": "sw_u", "type": "ui", "intention": "User interface."}, {"as": "sw_i", "type": 1, "intention": "List box."}, {"as": "sw_row", "type": 1, "intention": "Wanted row."}], "body": [
    {"op": "local", "as": "sw_n", "type": 1, "initial": {"call": "item_count", "args": [{"arg": "sw_u"}, {"arg": "sw_i"}]}, "intention": "Rows."},
    {"op": "local", "as": "sw_at", "type": 1, "initial": {"arg": "sw_row"}, "intention": "Row."},
    {"op": "if", "condition": {"equal": [{"var": "sw_n"}, {"int": 0}]}, "then": [{"op": "return", "value": {"int": 0}}]},
    {"op": "if", "condition": {"greater_equal": [{"var": "sw_at"}, {"var": "sw_n"}]}, "then": [{"op": "assign", "variable": "sw_at", "value": {"subtract": [{"var": "sw_n"}, {"int": 1}]}}]},
    {"op": "if", "condition": {"less": [{"var": "sw_at"}, {"int": 0}]}, "then": [{"op": "assign", "variable": "sw_at", "value": {"int": 0}}]},
+   {"op": "if", "condition": {"call": "is_multi", "args": [{"arg": "sw_u"}, {"arg": "sw_i"}]}, "then": [
+     {"op": "return", "value": {"call": "pick", "args": [{"arg": "sw_u"}, {"arg": "sw_i"}, {"var": "sw_at"}, {"add": [{"int": 1}, {"call": "st", "args": [{"arg": "sw_u"}, {"int": 4}]}]}]}}]},
    {"op": "if", "condition": {"equal": [{"var": "sw_at"}, {"call": "get_value", "args": [{"arg": "sw_u"}, {"arg": "sw_i"}]}]}, "then": [{"op": "return", "value": {"int": 0}}]},
    {"op": "local", "as": "sw_z", "type": 1, "initial": {"call": "put_value", "args": [{"arg": "sw_u"}, {"arg": "sw_i"}, {"var": "sw_at"}]}, "intention": "Selected."},
    {"op": "assign", "variable": "sw_z", "value": {"call": "reveal", "args": [{"arg": "sw_u"}, {"arg": "sw_i"}]}},
@@ -2893,10 +3004,14 @@
    {"op": "if", "condition": {"equal": [{"var": "ak_edge"}, {"int": 0}]}, "then": [
      {"op": "assign", "variable": "ak_z", "value": {"call": "st_set", "args": [{"arg": "ak_u"}, {"int": 10}, {"var": "ak_goal"}]}}]},
    {"op": "return", "value": {"int": 0}}]},
+  {"op": "function", "as": "is_ctrl", "result_type": 1, "intention": "Tell whether a key name is a Ctrl or Command key.", "result_intention": "0 or 1.", "arguments": [{"as": "isc_key", "type": 5, "intention": "Key name."}], "body": [
+   {"op": "return", "value": {"or": [{"or": [{"call": "is", "args": [{"arg": "isc_key"}, {"text": "Left Ctrl"}]}, {"call": "is", "args": [{"arg": "isc_key"}, {"text": "Right Ctrl"}]}]}, {"or": [{"call": "is", "args": [{"arg": "isc_key"}, {"text": "Left GUI"}]}, {"call": "is", "args": [{"arg": "isc_key"}, {"text": "Right GUI"}]}]}]}}]},
   {"op": "function", "as": "key_down", "result_type": 1, "intention": "Handle a pressed key.", "result_intention": "0.", "arguments": [{"as": "kd_u", "type": "ui", "intention": "User interface."}, {"as": "kd_key", "type": 5, "intention": "Key name."}, {"as": "kd_mods", "type": 1, "intention": "Held modifiers of the event: 1 Shift, 2 Ctrl or Command, 4 AltGr."}], "body": [
    {"op": "local", "as": "kd_z", "type": 1, "initial": {"int": 0}, "intention": "Done."},
    {"op": "if", "condition": {"or": [{"call": "is", "args": [{"arg": "kd_key"}, {"text": "Left Shift"}]}, {"call": "is", "args": [{"arg": "kd_key"}, {"text": "Right Shift"}]}]}, "then": [
      {"op": "return", "value": {"call": "st_set", "args": [{"arg": "kd_u"}, {"int": 4}, {"int": 1}]}}]},
+   {"op": "if", "condition": {"call": "is_ctrl", "args": [{"arg": "kd_key"}]}, "then": [
+     {"op": "return", "value": {"call": "st_set", "args": [{"arg": "kd_u"}, {"int": 46}, {"int": 1}]}}]},
    {"op": "if", "condition": {"call": "editor_key", "args": [{"arg": "kd_u"}, {"arg": "kd_key"}, {"arg": "kd_mods"}]}, "then": [{"op": "return", "value": {"int": 0}}]},
    {"op": "if", "condition": {"and": [{"call": "is", "args": [{"arg": "kd_key"}, {"text": "Escape"}]}, {"greater": [{"call": "st", "args": [{"arg": "kd_u"}, {"int": 12}]}, {"int": 0}]}]}, "then": [
      {"op": "return", "value": {"call": "close_dialog", "args": [{"arg": "kd_u"}]}}]},
@@ -2928,6 +3043,10 @@
      {"op": "return", "value": {"int": 0}}]},
    {"op": "if", "condition": {"or": [{"equal": [{"var": "kd_k"}, {"int": 17}]}, {"equal": [{"var": "kd_k"}, {"int": 19}]}]}, "then": [{"op": "return", "value": {"call": "slider_key", "args": [{"arg": "kd_u"}, {"var": "kd_f"}, {"arg": "kd_key"}]}}]},
    {"op": "if", "condition": {"equal": [{"var": "kd_k"}, {"int": 20}]}, "then": [{"op": "return", "value": {"call": "divider_key", "args": [{"arg": "kd_u"}, {"var": "kd_f"}, {"arg": "kd_key"}]}}]},
+   {"op": "if", "condition": {"and": [{"and": [{"not_equal": [{"bit_and": [{"arg": "kd_mods"}, {"int": 2}]}, {"int": 0}]}, {"or": [{"call": "is", "args": [{"arg": "kd_key"}, {"text": "A"}]}, {"call": "is", "args": [{"arg": "kd_key"}, {"text": "a"}]}]}]}, {"or": [{"equal": [{"var": "kd_k"}, {"int": 8}]}, {"equal": [{"var": "kd_k"}, {"int": 13}]}]}]}, "then": [
+     {"op": "if", "condition": {"and": [{"call": "is_multi", "args": [{"arg": "kd_u"}, {"var": "kd_f"}]}, {"greater": [{"call": "item_count", "args": [{"arg": "kd_u"}, {"var": "kd_f"}]}, {"int": 0}]}]}, "then": [
+       {"op": "assign", "variable": "kd_z", "value": {"call": "select_range", "args": [{"arg": "kd_u"}, {"var": "kd_f"}, {"int": 0}, {"subtract": [{"call": "item_count", "args": [{"arg": "kd_u"}, {"var": "kd_f"}]}, {"int": 1}]}, {"int": 1}]}},
+       {"op": "return", "value": {"call": "act", "args": [{"arg": "kd_u"}, {"var": "kd_f"}]}}]}]},
    {"op": "local", "as": "kd_value", "type": 1, "initial": {"call": "get_value", "args": [{"arg": "kd_u"}, {"var": "kd_f"}]}, "intention": "Row or cursor."},
    {"op": "if", "condition": {"equal": [{"var": "kd_k"}, {"int": 18}]}, "then": [
      {"op": "if", "condition": {"call": "is", "args": [{"arg": "kd_key"}, {"text": "Left"}]}, "then": [{"op": "return", "value": {"call": "choose_tab", "args": [{"arg": "kd_u"}, {"var": "kd_f"}, {"subtract": [{"var": "kd_value"}, {"int": 1}]}]}}]},
@@ -3018,6 +3137,8 @@
      {"op": "assign", "variable": "hd_z", "value": {"call": "st_set", "args": [{"arg": "hd_u"}, {"int": 3}, {"int": 0}]}}]},
    {"op": "if", "condition": {"equal": [{"var": "hd_kind"}, {"int": 2}]}, "then": [
      {"op": "assign", "variable": "hd_z", "value": {"call": "key_down", "args": [{"arg": "hd_u"}, "hd_key", "hd_button"]}}]},
+   {"op": "if", "condition": {"and": [{"equal": [{"var": "hd_kind"}, {"int": 3}]}, {"call": "is_ctrl", "args": ["hd_key"]}]}, "then": [
+     {"op": "assign", "variable": "hd_z", "value": {"call": "st_set", "args": [{"arg": "hd_u"}, {"int": 46}, {"int": 0}]}}]},
    {"op": "if", "condition": {"and": [{"equal": [{"var": "hd_kind"}, {"int": 3}]}, {"or": [{"call": "is", "args": ["hd_key", {"text": "Left Shift"}]}, {"call": "is", "args": ["hd_key", {"text": "Right Shift"}]}]}]}, "then": [
      {"op": "assign", "variable": "hd_z", "value": {"call": "st_set", "args": [{"arg": "hd_u"}, {"int": 4}, {"int": 0}]}}]},
    {"op": "if", "condition": {"and": [{"equal": [{"var": "hd_kind"}, {"int": 4}]}, {"call": "usable", "args": [{"arg": "hd_u"}, {"var": "hd_f"}]}]}, "then": [
@@ -3087,7 +3208,9 @@
            {"op": "if", "condition": {"equal": [{"var": "hd_k"}, {"int": 13}]}, "then": [
              {"op": "assign", "variable": "hd_arrow", "value": {"call": "table_press", "args": [{"arg": "hd_u"}, {"var": "hd_h"}, {"var": "hd_t"}, "hd_x", {"equal": [{"var": "hd_f"}, {"var": "hd_h"}]}]}}]},
            {"op": "if", "condition": {"equal": [{"var": "hd_arrow"}, {"int": 0}]}, "then": [
-             {"op": "assign", "variable": "hd_z", "value": {"call": "select_row", "args": [{"arg": "hd_u"}, {"var": "hd_h"}, {"var": "hd_t"}]}}]}]}]}]}]},
+             {"op": "if", "condition": {"and": [{"call": "is_multi", "args": [{"arg": "hd_u"}, {"var": "hd_h"}]}, {"equal": [{"call": "st", "args": [{"arg": "hd_u"}, {"int": 46}]}, {"int": 1}]}]}, "then": [
+               {"op": "assign", "variable": "hd_z", "value": {"call": "pick", "args": [{"arg": "hd_u"}, {"var": "hd_h"}, {"var": "hd_t"}, {"int": 3}]}}], "else": [
+               {"op": "assign", "variable": "hd_z", "value": {"call": "select_row", "args": [{"arg": "hd_u"}, {"var": "hd_h"}, {"var": "hd_t"}]}}]}]}]}]}]}]},
    {"op": "if", "condition": {"and": [{"equal": [{"var": "hd_kind"}, {"int": 7}]}, {"equal": ["hd_button", {"int": 1}]}]}, "then": [
      {"op": "assign", "variable": "hd_t", "value": {"call": "st", "args": [{"arg": "hd_u"}, {"int": 2}]}},
      {"op": "assign", "variable": "hd_z", "value": {"call": "st_set", "args": [{"arg": "hd_u"}, {"int": 2}, {"int": -1}]}},
@@ -3264,6 +3387,10 @@
   {"op": "export", "node": "image", "external_id": 74},
   {"op": "export", "node": "set_image", "external_id": 75},
   {"op": "export", "node": "set_icon", "external_id": 76},
-  {"op": "export", "node": "tool", "external_id": 77}
+  {"op": "export", "node": "tool", "external_id": 77},
+  {"op": "export", "node": "set_multi", "external_id": 78},
+  {"op": "export", "node": "is_selected", "external_id": 79},
+  {"op": "export", "node": "select_range", "external_id": 80},
+  {"op": "export", "node": "status", "external_id": 81}
  ]
 }

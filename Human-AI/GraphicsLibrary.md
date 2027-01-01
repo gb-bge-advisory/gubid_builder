@@ -61,7 +61,8 @@ and grid layouts; focus, keyboard, mouse; selection and clipboard; draggable
 scroll bars; light and dark themes; menu bars with shortcuts; modal dialogs) and
 the demo [applications/notes.json](../applications/notes.json). Callbacks are
 GUBID function values, usually closures over the window. A toolbar is a row of
-icon buttons (`tool`). Ready-made message, input and color dialogs are in
+icon buttons (`tool`), and a status bar is a `status` line. Lists and tables may
+select several rows (`set_multi`). Ready-made message, input and color dialogs are in
 [libraries/dialogs.json](../libraries/dialogs.json). A program may replace any color of both themes (`set_color`); a style
 file or per-widget styles are not built.
 

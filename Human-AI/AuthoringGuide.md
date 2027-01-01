@@ -1445,6 +1445,16 @@ A program names both libraries when it builds:
 | 75 | `set_image(ui, id, path)` show another PNG file; a bad file raises and keeps the old picture |
 | 76 | `set_icon(ui, button, icon)` draw an icon before the caption; empty removes it |
 | 77 | `tool(ui, parent, icon, tip, action) -> int64` a square button showing only an icon, for tool bars |
+| 78 | `set_multi(ui, id, on)` let a list box or table select several rows |
+| 79 | `is_selected(ui, id, row) -> int64` 1 when the row is selected |
+| 80 | `select_range(ui, id, first, last, on)` select (`on` 1) or unselect rows; the action is not run |
+| 81 | `status(ui, parent, text) -> int64` a status line with a rule above it; change it with `set_text` |
+
+With several rows allowed, Ctrl+click (Command on macOS) toggles a row,
+Shift+click and Shift with the arrows select from the last chosen row, and
+Ctrl+A selects all. `get_value` is the current row, which may be unselected, so
+ask `is_selected` for each row. Marks follow their rows when a table is sorted by
+a title; `set_items`, `set_rows`, `set_model` and a model sort clear them.
 
 An icon is a built-in name (`new`, `open`, `save`, `close`, `add`, `remove`,
 `edit`, `delete`, `copy`, `search`, `check`, `refresh`, `play`, `pause`,
