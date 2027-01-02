@@ -2119,6 +2119,7 @@ folder if you also keep native builds.
 Not available in WebAssembly: running other programs, which raises `io_error`
 (12); full-screen terminal mode (`screen` sees no terminal); and the libraries
 built on libcurl (`http`) or SDL3 (`graphics`, `widgets` and what uses them).
+As natively, building `files` needs `libraries` on `CPATH`.
 
 ### Run it in a web page
 

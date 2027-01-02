@@ -70,7 +70,8 @@ class WebPageTests(unittest.TestCase):
     def test_program_runs_in_a_web_page(self):
         suffix = ".cmd" if os.name == "nt" else ""
         cc, ar = str(ROOT / "scripts" / f"wasm-cc{suffix}"), str(ROOT / "scripts" / f"wasm-ar{suffix}")
-        environment = mock.patch.dict(os.environ, {"PYTHON": sys.executable})
+        # gubid_files.h is found through CPATH; host include folders must not reach the WASM compiler.
+        environment = mock.patch.dict(os.environ, {"PYTHON": sys.executable, "CPATH": str(ROOT / "libraries")})
         environment.start()
         self.addCleanup(environment.stop)
         with tempfile.TemporaryDirectory() as directory:
