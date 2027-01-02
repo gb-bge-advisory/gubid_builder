@@ -665,20 +665,27 @@ parameter f1000012 limit: int64 = 100  # Largest accepted value.
   place. It is refused when the old one declares a variable still in use.
 - `condition STATEMENT value` changes the condition of an `if`, `elif` or
   `while` and keeps its blocks.
+- `value STATEMENT expression` gives a `let`, an assignment or a `return` a new
+  value and keeps its variable.
 - `parameter fN name: type = value  # intention` adds a last parameter and
-  passes `value` at every call, written for the caller. Later steps of the
-  same text may use `name`. A function used as a value cannot change this way.
+  passes `value` at every call that stays, written for the caller. Calls that the
+  same text writes or rewrites pass the new argument themselves, and `value` may
+  use a variable the same text declares in the caller. A function used as a value
+  cannot change this way.
+- `field TYPE.name: type = value  # intention` adds a last field to a record
+  type and passes `value` to every `new` of it that stays.
 - `before STATEMENT`, `after STATEMENT`, `into STATEMENT` (end of the block of
   an `if`, `while` or `for`) and `else STATEMENT` put statements there. They
   need only the `[N]` numbers of plain `function-show`, not `--ids`.
-- `parameter fN remove pM` drops a parameter and the argument every caller
-  passes. The body must not use it (rewrite the function otherwise).
+- `parameter fN remove pM` drops a parameter and the argument every remaining
+  caller passes. The remaining body must not use it.
 - One text may edit the same block many times. Every `at N` and every statement
   number means the listing you read before the text, so nothing shifts while you
   write. Edits at the same place keep the order of the text, and a statement can
   be replaced or removed only once.
-- A name declared with `let` in one `add` is visible in the later `add` and
-  `replace` sections of the same function.
+- A name declared with `let` in one `add` is visible in the later steps of the
+  same function in the same text. Names are not kept after the text: a later
+  text writes the `vN` that `function-show` prints.
 
 ## Write in the order you think
 

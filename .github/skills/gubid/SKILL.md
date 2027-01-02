@@ -135,9 +135,12 @@ Read a database with `gubid find`, `gubid outline`, `gubid uses`, `gubid calls`
 `gubid function-show` only what you need. Make small changes with `gubid create`,
 `gubid add BLOCK "statement"` and `gubid remove STATEMENT`, or with
 `add`, `before`/`after`/`into`/`else STATEMENT`, `replace STATEMENT`,
-`condition STATEMENT value` and
+`condition STATEMENT value`, `value STATEMENT expression`,
+`field TYPE.name: type = value` and
 `parameter fN name: type = value` or `parameter fN remove pM` steps in one
-`gubid text-apply` text (`Human-AI/AuthoringGuide.md`). Write a text in the order
+`gubid text-apply` text (`Human-AI/AuthoringGuide.md`). One text can carry a
+whole change request: new parameters and fields together with the code that uses
+them. Write a text in the order
 you think: `here NAME` marks a place filled later by `more NAME`, `more FUNCTION`
 comes back to a function, and one text may edit the same block several times
 (numbers always mean the listing you read). Follow the size rules in `Human-AI/CodingInGubid.md`. `gubid text-render`

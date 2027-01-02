@@ -280,6 +280,63 @@ before {start}
                                 (f"parameter {bump} remove {bonus[0]}\n", "still used in the body")):
             self.assertIn(message, self.text_apply(source, check=False).stderr)
 
+    def test_parameter_field_and_value_steps(self):
+        self.text_apply("""program
+type item = record  # One item.
+    name: int64  # Code.
+
+fn weigh  # Weigh one.
+    in count: int64  # Count.
+    out int64  # Weight.
+    return count
+
+fn main  # Run.
+    out int64  # Status.
+    let first: item = new item(1)  # One.
+    let total: int64 = weigh(first.name)  # Sum.
+    total = add(total, weigh(2))
+    print(int_to_text(total))
+    return 0
+
+entry main
+""")
+        self.assertEqual(self.run_built(), "3")
+        main, weigh = self.function("Run."), self.function("Weigh one.")
+
+        def statement(pattern):
+            return re.search(pattern + r".*\[(\d+)\]", self.shown(main)).group(1)
+
+        total = re.search(r"let (v\d+): int64", self.shown(main)).group(1)
+        count = re.search(r"in  (p\d+)", self.workspace.gubid("function-show", "program", weigh[1:],
+                                                             "--ids").stdout).group(1)
+        kind = re.search(r"aggregate(\d+)\(", self.shown(main)).group(1)
+        # One text adds a parameter, a variable it needs, a field, and rewrites a call.
+        self.text_apply(f"""parameter {weigh} factor: int64 = extra  # Multiplier.
+before {statement("let " + total)}
+    let extra: int64 = 10  # Extra.
+replace {statement(total + " = ")}
+    {total} = add({total}, {weigh}(2, 100))
+field type{kind}.size: int64 = 7  # Size.
+""")
+        self.assertEqual(self.run_built(), "3")
+        extra = re.search(r"let (v\d+): int64 = 10", self.shown(main)).group(1)
+        # New values for a let, an assignment and a return, then the parameter goes again.
+        self.text_apply(f"""value {statement("let " + total)} 50
+value {statement(total + " = ")} add({total}, {weigh}(3, {extra}))
+value {statement("return 0")} 0
+""")
+        self.assertEqual(self.run_built(), "53")
+        self.assertRegex(self.shown(main), r"\(1@\d+, 7@\d+\)|\(1, 7\)")  # `new` got the field.
+        added = re.findall(r"in  (p\d+)", self.shown(weigh))
+        self.assertEqual(len(added), 2)
+        self.text_apply(f"parameter {weigh} remove {added[1]}\n")
+        self.assertEqual(self.run_built(), "53")
+        self.assertIn(count, self.shown(weigh))
+        failed = self.text_apply(f"value {statement('print')} 1\n", check=False)
+        self.assertIn("write value STATEMENT", failed.stderr)
+        failed = self.text_apply(f"replace {statement(total + ' = ')}\n    {total} = {weigh}(1, 2)\n", check=False)
+        self.assertIn("takes 1 values, not 2", failed.stderr)
+
     def test_step_commands(self):
         self.text_apply(PROGRAM)
         main = self.function("Run.")

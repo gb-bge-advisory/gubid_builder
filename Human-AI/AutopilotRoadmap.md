@@ -206,17 +206,40 @@ requirement):
   enough;
 - `parameter fN remove pM`, updating the callers.
 
+Done after the [second comparison](FreshAgentTrials.md) (writing passed with no
+failed apply; the change needed 22 calls instead of about 55):
+
+- `parameter` combines with the other steps of a text (new and rewritten calls,
+  variables added for the passed value);
+- `value STATEMENT expression` and `field TYPE.name: type = value`;
+- the wrong-number-of-values message gives both numbers.
+
 Still missing, in order of expected value:
 
 1. Report every error of a text at once, not only the first.
-2. Steps on a function by what the code says instead of node numbers.
-3. `min`, `max` and text helpers (`starts_with`, `trim`, `split`) as
+2. Keep variable names between texts (asked in `autopilot_piloting/questions`).
+3. Steps on a function by what the code says instead of node numbers.
+4. `catch` added to an existing `try`, and moving an expression into a variable.
+5. `min`, `max` and text helpers (`starts_with`, `trim`, `split`, substring) as
    standard names without a `use` line. (`abs` and `x.field = v` were added.)
-4. A stub for a function not written yet, so a program can be built and tried
+6. A stub for a function not written yet, so a program can be built and tried
    while parts are missing, without writing a dummy `return`.
-5. Changing a result type, with the callers.
-6. Live sessions (call and patch a running program): see the question about a
-   local coding server.
+7. Changing a result type, with the callers.
+8. One command to build and run with given input, and runtime errors that name
+   the statement.
+9. Live sessions (call and patch a running program), after the editing work
+   (approved by the user). No coding server for tool calls alone (user agreed).
+
+Scale requirement from the user: programs of thousands and thousands of
+functions, a professional language meant to replace Python and Java. Commands
+that read one function must therefore stop loading the whole program (measured:
+1.5 to 3.3 s per call on a 67 MB database). Measure before and after, and plan
+this before live sessions.
+
+Memory is a second limit: applying a 141-line GUI program that uses the widgets
+library takes 56 s and 3.4 GB (measured 2027-01-03, same before and after the
+editing work). It killed one test in a parallel full run. Find where
+`text-apply` spends it before programs grow.
 
 ## 0. Stabilize the current work
 

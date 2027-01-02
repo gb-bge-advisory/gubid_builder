@@ -73,5 +73,28 @@ specification, then a second task changed it in place; a hidden script checked
 the output. GUBID passed as many checks as Python (11/11, then 19/19) but the
 change took about three times the calls and time, mostly because no command
 could change an `if` condition, replace a statement, add several statements or
-add a parameter. Those commands were added afterwards; numbers and remaining
 gaps are in [AutopilotRoadmap.md](AutopilotRoadmap.md).
+
+## Second comparison: writing linearly (2027-01-03)
+
+A warehouse order processor with a change request (restock, shipping fee, a new
+discount tier, a new error checked first), 36 hidden checks, one fresh agent per
+language. The agent was asked to write in the order it read the requirement and
+to report what hindered it.
+
+| | GUBID | Python |
+| --- | --- | --- |
+| Write: checks passed | 36/36 | 36/36 |
+| Write: tool calls, lines, failed applies | 26, 175, 0 | 5, 101, 0 |
+| Change in place: checks passed | 36/36 | 36/36 |
+| Change: tool calls, failed applies | 22, 3 | 9, 0 |
+
+The change was much easier than in the first comparison (about 55 calls and 12
+errors). All three failures came from one step: `parameter` did not combine with
+other steps of the same text (a new call with the new argument was refused, the
+passed value did not see a new variable, a rewritten call lost its argument).
+Fixed afterwards, with `value` and `field` steps and a clearer message for a
+wrong number of values. Other wishes: keep variable names between edits, add a
+`catch` to a `try`, extract an expression into a variable, run a program with
+input in one command, point runtime errors to the statement, and text helpers
+(`trim`, substring).
