@@ -167,11 +167,12 @@ def verify(archive):
         run(gubid, "graph-apply", "imports", "every-operation.json", "--preview", "--brief")
         # Only the CLI library builds without a third-party C library; the others are only checked.
         # A library that imports another one is applied after that one is built.
-        dependent = {"table_json": ["json"], "frame": ["dates"], "frame_pack": ["frame", "pack", "dates"]}
+        dependent = {"table_json": ["json"], "frame": ["dates"], "frame_pack": ["frame", "pack", "dates"],
+                     "parquet": ["compress"], "pdf": ["compress"]}
         for path in sorted((folder / "libraries").glob("*.[gj]*")):
             if path.stem == "json":  # An export: import creates its database.
                 run(gubid, "import", f"source-{path.stem}", f"libraries/{path.name}")
-            elif path.stem in ("calendar", "charts", "dialogs", "picker", "richtext", "scene", "widgets"):
+            elif path.stem in ("calendar", "charts", "dialogs", "picker", "richtext", "scene", "three", "widgets"):
                 continue  # They import graphics, which needs SDL3 to build; the tests cover them.
             elif path.stem not in dependent:
                 run(gubid, "store-init", f"source-{path.stem}")
@@ -180,6 +181,7 @@ def verify(archive):
         run(gubid, "library-build", "source-json", "--name", "json")
         run(gubid, "library-build", "source-dates", "--name", "dates")
         run(gubid, "library-build", "source-pack", "--name", "pack")
+        run(gubid, "library-build", "source-compress", "--name", "compress")
         for name, needed in dependent.items():  # Listed after what they need.
             run(gubid, "store-init", f"source-{name}")
             run(gubid, "text-apply", f"source-{name}", f"libraries/{name}.gub", "--brief")

@@ -161,11 +161,51 @@ Parquet and SQL databases through ODBC.
 
 WebAssembly (mandatory requirement 4): programs and libraries without libcurl
 or SDL3 build for WASI and run under Node or, once put in a page by
-`applications/web_page.gub`, in a browser. Next for it (question file
-`webassembly-browser.md`): interactive programs, then `window` and `graphics`
-on a canvas; `http` through the browser's `fetch`.
+`applications/web_page.gub`, in a browser. Next (user's answers, question file
+`webassembly-browser.md`): interactive web programs are written as an event
+function instead of a loop; `window` and `graphics` draw on an HTML canvas
+through one JavaScript file (2D first, 3D later); widgets applications
+(showcase, notes, expenses) come first; `http` later through the browser's
+`fetch`.
 
 The phases below are the earlier, longer-term order.
+
+## Working-in-GUBID trials: complexity and language gaps
+
+Trial of 2027-01-02 (bank ledger program, GUBID against Python, same hidden
+checks, one fresh agent each; record in
+[FreshAgentTrials.md](FreshAgentTrials.md)):
+
+| | GUBID | Python |
+| --- | --- | --- |
+| Write: checks passed | 11/11 | 11/11 |
+| Write: tool calls, lines, time | 17, 168, 87 s | 5, 95, 27 s |
+| Change in place: checks passed | 19/19 | 19/19 |
+| Change: tool calls, time, errors | about 55, 240 s, 12 | 20, 74 s, 2 |
+
+Writing is more verbose but not more complex: the concepts map one to one.
+Changing code in place was clearly harder, mostly because editing commands
+were missing, not because of the language. Function and node IDs were kept
+throughout.
+
+Done after the trial (all keep the IDs of what stays):
+
+- `add` takes several statements;
+- `replace STATEMENT`, `condition STATEMENT value` and
+  `parameter fN name: type = value` (updates every caller);
+- `less`, `greater` and the like on texts; `int64_maximum()` and
+  `int64_minimum()`.
+
+Still missing, in order of expected value:
+
+1. Steps on a function by what the code says instead of node numbers, or a
+   shorter `function-show --ids` (the ids make long lines hard to read).
+2. `x.field = v` for records (today `x = set(x, T.field, v)`).
+3. `min`, `max`, `abs` and text helpers (`starts_with`, `trim`, `split`) as
+   standard names without a `use` line.
+4. Removing or reordering a parameter, and changing a result type, with the
+   callers.
+5. Reading `text-apply` results: one short line per new name instead of JSON.
 
 ## 0. Stabilize the current work
 

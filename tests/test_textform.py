@@ -246,6 +246,49 @@ class TextFormTests(unittest.TestCase):
         self.assertIn("# Halve.", gubid("calls", "program", main).stdout)
         gubid("check", "program")
 
+    def test_condition_replace_parameter_and_text_order(self):
+        self.text_apply("""program
+fn pick  # Pick.
+    in number: int64  # Number.
+    out int64  # Same number.
+    if greater(number, 3):
+        print("yes")
+    print(".")
+    return number
+
+fn main  # Run.
+    out int64  # Status.
+    print(int_to_text(pick(5)))
+    return 0
+
+entry main
+""")
+        gubid = self.workspace.gubid
+        pick, main = self.function("Pick."), self.function("Run.")
+
+        def ids(function=pick):
+            return gubid("function-show", "program", function[1:], "--ids").stdout
+
+        number = re.search(r"in  (p\d+)", ids()).group(1)
+        branch = re.search(r"if greater.*\[(\d+) at", ids()).group(1)
+        dot = re.search(r'print\("\."@.*\[(\d+) at', ids()).group(1)
+        returned = re.search(r"return .*\[(\d+) at", ids()).group(1)
+        # Several statements in one step, a new parameter and its use in the same text.
+        self.text_apply(f"""parameter {pick} limit: int64 = int64_maximum()  # Largest number.
+condition {branch} and(less(limit, {number}), less("a", "b"))
+replace {dot}
+    print("!")
+    print("?")
+""")
+        self.assertEqual(self.run_built(), "!?5")
+        self.assertIn(f"[{branch} at", ids())
+        self.assertIn(f"[{returned} at", ids())
+        self.assertIn(f"{pick}(5, 9223372036854775807)", self.shown(main))
+        gubid("check", "program")
+
+        refused = self.text_apply(f"condition {returned} 1\n", check=False)
+        self.assertIn("write condition STATEMENT value", refused.stderr)
+
     def test_standard_names_and_text_operators(self):
         self.text_apply("""program
 fn same  # Whether the text is top.

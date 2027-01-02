@@ -551,7 +551,9 @@ export 1 greet
     `sine`, `cosine`, `tangent`, `arc_sine`, `arc_cosine`, `arc_tangent`,
     `arc_tangent2`, `exponential`, `logarithm`, `logarithm10`, `power`,
     `float_remainder`, `float_to_bits`, `float_from_bits`.
-- `add`, `equal` and `not_equal` also work on texts (join and compare). Where
+- `add`, `equal`, `not_equal`, `less`, `greater`, `less_equal` and
+  `greater_equal` also work on texts (join and compare; the order is that of
+  the UTF-8 bytes, and `function-show` prints it as `compare_bytes`). Where
   neither operand is plainly a text, `function-show` prints `text_add` and
   `text_equal`.
 - Statements: `let`, `x = e`, `owned x: T`, `if`/`elif`/`else`, `while`, `for`,
@@ -630,13 +632,42 @@ gubid remove PROGRAM 1000079
 
 - `create` makes a function with an empty body and prints its ID (`created`) and
   parameter IDs (`created.a0`, ...). It does not build until its body returns.
-- `add BLOCK "statement" ["intention"] [--at N]` writes one statement of the
+- `add BLOCK "statement" ["intention"] [--at N]` writes a statement of the
   text form into a block. `BLOCK` is a `# block` number of `function-show --ids`,
   or a function ID for its body. Without `--at` it goes at the end, before a
   final `return` of a function body. Name variables and functions by their
   `vN`, `pN` and `fN` IDs. A `let` needs an intention.
 - `remove STATEMENT` deletes one statement (the number in `[N at P]`) and what
   only it contains. A variable that other statements use cannot be removed.
+
+`text-apply` also takes these steps as lines of a text, applied together.
+Every kept node keeps its ID:
+
+```text
+add 1000016 at 2
+    let total: int64 = add(v1000030, 1)  # One more.
+    print(int_to_text(total))
+
+replace 1000037
+    print("new line")
+
+condition 1000047 and(greater(v1000030, 2), less(p1000023, 10))
+
+parameter f1000012 limit: int64 = 100  # Largest accepted value.
+```
+
+- `add BLOCK [at N]` takes several statements; a later one may use a variable
+  the earlier one declares. The answer's `aliases` give the new IDs
+  (`1000012.total`).
+- `replace STATEMENT` deletes the statement and writes the indented ones in its
+  place. It is refused when the old one declares a variable still in use.
+- `condition STATEMENT value` changes the condition of an `if`, `elif` or
+  `while` and keeps its blocks.
+- `parameter fN name: type = value  # intention` adds a last parameter and
+  passes `value` at every call, written for the caller. Later steps of the
+  same text may use `name`. A function used as a value cannot change this way.
+- Change one statement of a block at a time: separate texts for two `add`,
+  `replace` or `remove` steps on the same block.
 
 To understand code without reading it all:
 

@@ -133,7 +133,9 @@ shared or static GUBID libraries. Registry versions and exact grammar:
 Read a database with `gubid find`, `gubid outline`, `gubid uses`, `gubid calls`
 (call tree) and `gubid flow` (lines that touch a variable), then
 `gubid function-show` only what you need. Make small changes with `gubid create`,
-`gubid add BLOCK "statement"` and `gubid remove STATEMENT`
+`gubid add BLOCK "statement"` and `gubid remove STATEMENT`, or with
+`add`, `replace STATEMENT`, `condition STATEMENT value` and
+`parameter fN name: type = value` steps in one `gubid text-apply` text
 (`Human-AI/AuthoringGuide.md`). Follow the size rules in `Human-AI/CodingInGubid.md`. `gubid text-render`
 writes a whole program as text (to read or review it). The libraries and
 programs in `libraries/` and `applications/` are committed as that `.gub` text:

@@ -65,3 +65,13 @@ reading of generated C. A single run is an indication, not a measurement.
 [evaluation/](../evaluation/README.md) has a fixed program with a seeded defect,
 prompts for the Python toolkit, automatic grading and the results of earlier
 rounds. Use it to compare rounds or models.
+
+## Comparison with Python (2027-01-02)
+
+One fresh agent per language wrote a bank ledger program from the same
+specification, then a second task changed it in place; a hidden script checked
+the output. GUBID passed as many checks as Python (11/11, then 19/19) but the
+change took about three times the calls and time, mostly because no command
+could change an `if` condition, replace a statement, add several statements or
+add a parameter. Those commands were added afterwards; numbers and remaining
+gaps are in [AutopilotRoadmap.md](AutopilotRoadmap.md).
