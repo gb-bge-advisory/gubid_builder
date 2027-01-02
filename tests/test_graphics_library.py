@@ -494,11 +494,15 @@ class GraphicsLibraryTests(unittest.TestCase):
                             *[part for manifest in manifests for part in ("--library", manifest)])
             executable = next(p for p in Path(directory, "out", "test-versions").iterdir()
                               if p.stem.endswith("viewer3d") and p.suffix in ("", ".exe"))
-            subprocess.run([executable, "--shot", "viewer.png", "quad.obj"], cwd=directory,
+            # Far from the origin and much too large unless the viewer fits it to its view.
+            Path(directory, "far.obj").write_bytes(
+                b"v 500 500 0\nv 700 500 0\nv 700 700 0\nv 500 700 0\nf 1 2 3 4\n")
+            subprocess.run([executable, "--shot", "viewer.png", "far.obj"], cwd=directory,
                            check=True, capture_output=True, timeout=60)
             rows = png_pixels(Path(directory, "viewer.png"))
             # The white-gray model stands above the floor, in front of the dark background.
             self.assertNotEqual(rows[300][400], rows[20][700])
+            self.assertEqual(rows[100][150], rows[20][700])
 
 
 if __name__ == "__main__":

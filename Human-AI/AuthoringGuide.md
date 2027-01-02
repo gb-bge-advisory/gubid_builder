@@ -1598,13 +1598,14 @@ gubid library-build three-source --name three --library build/compiled-data/grap
 | 3 | `ball(radius, slices) -> mesh` |
 | 4 | `cylinder(radius, height, slices) -> mesh` upright and closed |
 | 5 | `load_obj(path) -> mesh` a Wavefront `.obj` file: `v`, `vt`, `vn` and `f` lines; larger faces become triangles, faces without normals are flat, materials are ignored |
+| 6 | `load_obj_fitted(path, size) -> mesh` the same, centered on the origin with the largest side of its box `size` (0 keeps the file's coordinates) |
 
 Sizes are float64, slices an int64 of 3 or more. Release meshes with graphics
 `free_mesh`. A loop normally calls `clear_scene3d`, `camera`, `set_light`,
 `draw_mesh` for each object, `render_scene3d`, then `present`.
 [applications/viewer3d.gub](../applications/viewer3d.gub) is an example: turning
-shapes, or an `.obj` file dropped on the window; `--shot picture.png [file.obj]`
-saves one picture.
+shapes, or an `.obj` file dropped on the window (fitted to the view, and the
+view follows the window size); `--shot picture.png [file.obj]` saves one picture.
 
 ## Build a window of widgets
 
