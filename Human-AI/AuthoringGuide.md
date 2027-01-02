@@ -2120,6 +2120,25 @@ Not available in WebAssembly: running other programs, which raises `io_error`
 (12); full-screen terminal mode (`screen` sees no terminal); and the libraries
 built on libcurl (`http`) or SDL3 (`graphics`, `widgets` and what uses them).
 
+### Run it in a web page
+
+[applications/web_page.gub](../applications/web_page.gub), written in GUBID,
+puts a WebAssembly program in one HTML file that runs by double-click:
+
+```sh
+gubid store-init page-source
+gubid text-apply page-source applications/web_page.gub
+gubid build page-source --name web_page
+build/test-versions/web_page scripts/web/page.html build/test-versions/app app.html
+```
+
+The page has fields for the arguments and the input and lets the reader choose
+files, which the program finds in its current directory. Run shows the output,
+the exit status and links to the files the program wrote. An address ending
+`#args=a%20b&input=text&run` fills the fields and starts at once. The program
+runs once from start to end: it cannot wait for the reader to type more, and
+the page does not respond while it runs.
+
 ## A complete example
 
 In an empty database (`store-init program`), this batch creates a library that

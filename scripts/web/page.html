@@ -1,0 +1,338 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>GUBID program</title>
+<style>
+:root { color-scheme: light dark; }
+body { font: 15px system-ui, sans-serif; max-width: 60em; margin: 1.5em auto; padding: 0 1em; }
+label { display: block; margin: .8em 0 .2em; }
+input[type=text], textarea { width: 100%; box-sizing: border-box; font: 14px ui-monospace, monospace; }
+pre { border: 1px solid gray; border-radius: 4px; padding: .6em; min-height: 3em; overflow: auto; white-space: pre-wrap; }
+#errors { color: #c62828; }
+button { margin-top: .8em; padding: .3em 1.5em; }
+</style>
+</head>
+<body>
+<label for="arguments">Arguments (quote one that has spaces)</label>
+<input type="text" id="arguments">
+<label for="input">Input</label>
+<textarea id="input" rows="5"></textarea>
+<label for="files">Files the program may read</label>
+<input type="file" id="files" multiple>
+<div><button id="run">Run</button> <span id="status"></span></div>
+<label>Output</label>
+<pre id="output"></pre>
+<pre id="errors" hidden></pre>
+<div id="written"></div>
+<script type="application/wasm-base64" id="program">@PROGRAM@</script>
+<script id="wasi">
+// Runs a WASI (preview 1) program once, with its files in memory. The directory
+// "/" holds the given files; returns its exit status, output and the files it wrote.
+globalThis.runWasi = function (bytes, { args = [], input = "", files = {} } = {}) {
+  const OK = 0, EBADF = 8, EEXIST = 20, EINVAL = 28, EISDIR = 31, ENOENT = 44,
+    ENOSYS = 52, ENOTDIR = 54, ENOTEMPTY = 55;
+  const DIRECTORY = 3, REGULAR = 4;
+  const encoder = new TextEncoder(), decoder = new TextDecoder();
+  const root = { entries: new Map() };
+  const file = (data) => ({ data, size: data.length, changed: false });
+  for (const [name, data] of Object.entries(files)) root.entries.set(name, file(new Uint8Array(data)));
+  const streams = [file(encoder.encode(input)), file(new Uint8Array(0)), file(new Uint8Array(0))];
+  const open = streams.map((node) => ({ node, offset: 0, append: node !== streams[0] }));
+  open.push({ node: root, offset: 0 });
+
+  let memory;
+  const view = () => new DataView(memory.buffer);
+  const region = (at, length) => new Uint8Array(memory.buffer, at, length);
+  const text = (at, length) => decoder.decode(region(at, length));
+
+  // The folder holding a path and the path's last name; "." is the folder itself.
+  function locate(fd, at, length) {
+    if (!open[fd] || !open[fd].node.entries) return { error: open[fd] ? ENOTDIR : EBADF };
+    const folders = [open[fd].node];
+    const parts = text(at, length).split("/").filter((part) => part !== "" && part !== ".");
+    let name = ".";
+    for (let i = 0; i < parts.length; i++) {
+      if (parts[i] === "..") { if (folders.length > 1) folders.pop(); name = "."; continue; }
+      if (i === parts.length - 1) { name = parts[i]; break; }
+      const next = folders[folders.length - 1].entries.get(parts[i]);
+      if (!next) return { error: ENOENT };
+      if (!next.entries) return { error: ENOTDIR };
+      folders.push(next);
+    }
+    const parent = folders[folders.length - 1];
+    return { parent, name, node: name === "." ? parent : parent.entries.get(name) };
+  }
+
+  function writeStat(at, node) {
+    region(at, 64).fill(0);
+    view().setUint8(at + 16, node.entries ? DIRECTORY : REGULAR);
+    view().setBigUint64(at + 24, 1n, true);
+    view().setBigUint64(at + 32, BigInt(node.entries ? 0 : node.size), true);
+  }
+
+  function resize(node, size) {
+    if (size > node.data.length) {
+      const grown = new Uint8Array(Math.max(size, 2 * node.data.length));
+      grown.set(node.data.subarray(0, node.size));
+      node.data = grown;
+    }
+    if (size < node.size) node.data.fill(0, size, node.size);
+    node.size = size;
+  }
+
+  // Both fd_read/fd_write and their positioned forms.
+  function transfer(fd, list, count, done, writing, position) {
+    const handle = open[fd];
+    if (!handle) return EBADF;
+    const node = handle.node;
+    if (node.entries) return EISDIR;
+    let offset = position ?? (writing && handle.append ? node.size : handle.offset);
+    let total = 0;
+    for (let i = 0; i < count; i++) {
+      const at = view().getUint32(list + 8 * i, true), length = view().getUint32(list + 8 * i + 4, true);
+      let moved = length;
+      if (writing) {
+        if (offset + length > node.size) resize(node, offset + length);
+        node.data.set(region(at, length), offset);
+        node.changed = true;
+      } else {
+        moved = Math.max(0, Math.min(length, node.size - offset));
+        region(at, moved).set(node.data.subarray(offset, offset + moved));
+      }
+      offset += moved;
+      total += moved;
+    }
+    if (position === undefined) handle.offset = offset;
+    view().setUint32(done, total, true);
+    return OK;
+  }
+
+  function strings(list, countAt, sizeAt) {
+    const encoded = list.map((value) => encoder.encode(value + "\0"));
+    if (countAt !== undefined) {
+      view().setUint32(countAt, encoded.length, true);
+      view().setUint32(sizeAt, encoded.reduce((sum, value) => sum + value.length, 0), true);
+    }
+    return encoded;
+  }
+
+  function fill(list, pointers, at) {
+    for (const value of strings(list)) {
+      view().setUint32(pointers, at, true);
+      region(at, value.length).set(value);
+      pointers += 4;
+      at += value.length;
+    }
+    return OK;
+  }
+
+  class Exit { constructor(status) { this.status = status; } }
+  const command = ["program", ...args];
+  const calls = {
+    args_sizes_get: (count, size) => { strings(command, count, size); return OK; },
+    args_get: (pointers, at) => fill(command, pointers, at),
+    environ_sizes_get: (count, size) => { strings([], count, size); return OK; },
+    environ_get: () => OK,
+    proc_exit: (status) => { throw new Exit(status); },
+    sched_yield: () => OK,
+    clock_res_get: (id, at) => { view().setBigUint64(at, 1000000n, true); return OK; },
+    clock_time_get: (id, precision, at) => {
+      const now = id === 0 ? Date.now() : performance.now();
+      view().setBigUint64(at, BigInt(Math.round(now * 1e6)), true);
+      return OK;
+    },
+    random_get: (at, length) => {
+      for (let i = 0; i < length; i += 65536) crypto.getRandomValues(region(at + i, Math.min(65536, length - i)));
+      return OK;
+    },
+    fd_prestat_get: (fd, at) => {
+      if (fd !== 3) return EBADF;
+      view().setUint32(at, 0, true);
+      view().setUint32(at + 4, 1, true);
+      return OK;
+    },
+    fd_prestat_dir_name: (fd, at) => { if (fd !== 3) return EBADF; region(at, 1)[0] = 47; return OK; },
+    fd_fdstat_get: (fd, at) => {
+      if (!open[fd]) return EBADF;
+      region(at, 24).fill(0);
+      view().setUint8(at, open[fd].node.entries ? DIRECTORY : REGULAR);
+      view().setUint16(at + 2, open[fd].append ? 1 : 0, true);
+      view().setBigUint64(at + 8, 0xffffffffn, true);
+      view().setBigUint64(at + 16, 0xffffffffn, true);
+      return OK;
+    },
+    fd_fdstat_set_flags: (fd, flags) => { if (!open[fd]) return EBADF; open[fd].append = (flags & 1) !== 0; return OK; },
+    fd_filestat_get: (fd, at) => { if (!open[fd]) return EBADF; writeStat(at, open[fd].node); return OK; },
+    fd_filestat_set_size: (fd, size) => {
+      if (!open[fd]) return EBADF;
+      resize(open[fd].node, Number(size));
+      open[fd].node.changed = true;
+      return OK;
+    },
+    fd_read: (fd, list, count, done) => transfer(fd, list, count, done, false),
+    fd_write: (fd, list, count, done) => transfer(fd, list, count, done, true),
+    fd_pread: (fd, list, count, offset, done) => transfer(fd, list, count, done, false, Number(offset)),
+    fd_pwrite: (fd, list, count, offset, done) => transfer(fd, list, count, done, true, Number(offset)),
+    fd_seek: (fd, offset, whence, at) => {
+      const handle = open[fd];
+      if (!handle) return EBADF;
+      const base = whence === 0 ? 0 : whence === 1 ? handle.offset : handle.node.size;
+      if (base + Number(offset) < 0) return EINVAL;
+      handle.offset = base + Number(offset);
+      view().setBigUint64(at, BigInt(handle.offset), true);
+      return OK;
+    },
+    fd_tell: (fd, at) => { if (!open[fd]) return EBADF; view().setBigUint64(at, BigInt(open[fd].offset), true); return OK; },
+    fd_sync: () => OK,
+    fd_datasync: () => OK,
+    fd_advise: () => OK,
+    fd_close: (fd) => { if (!open[fd]) return EBADF; delete open[fd]; return OK; },
+    fd_readdir: (fd, at, length, cookie, done) => {
+      if (!open[fd]) return EBADF;
+      if (!open[fd].node.entries) return ENOTDIR;
+      const names = [...open[fd].node.entries.keys()];
+      let used = 0;
+      for (let i = Number(cookie); i < names.length && used < length; i++) {
+        const name = encoder.encode(names[i]);
+        const record = new Uint8Array(24 + name.length), fields = new DataView(record.buffer);
+        fields.setBigUint64(0, BigInt(i + 1), true);
+        fields.setUint32(16, name.length, true);
+        record[20] = open[fd].node.entries.get(names[i]).entries ? DIRECTORY : REGULAR;
+        record.set(name, 24);
+        // A record cut by the end of the buffer is asked for again.
+        const part = record.subarray(0, length - used);
+        region(at + used, part.length).set(part);
+        used += part.length;
+      }
+      view().setUint32(done, used, true);
+      return OK;
+    },
+    path_open: (fd, lookup, at, length, oflags, rights, inherited, flags, opened) => {
+      const found = locate(fd, at, length);
+      if (found.error) return found.error;
+      let node = found.node;
+      if (!node) {
+        if (!(oflags & 1)) return ENOENT;
+        node = file(new Uint8Array(0));
+        node.changed = true;
+        found.parent.entries.set(found.name, node);
+      } else if (oflags & 4) return EEXIST;
+      if (oflags & 2 && !node.entries) return ENOTDIR;
+      if (oflags & 8) {
+        if (node.entries) return EISDIR;
+        resize(node, 0);
+        node.changed = true;
+      }
+      view().setUint32(opened, open.length, true);
+      open.push({ node, offset: 0, append: (flags & 1) !== 0 });
+      return OK;
+    },
+    path_filestat_get: (fd, lookup, at, length, result) => {
+      const found = locate(fd, at, length);
+      if (found.error || !found.node) return found.error || ENOENT;
+      writeStat(result, found.node);
+      return OK;
+    },
+    path_filestat_set_times: () => OK,
+    path_create_directory: (fd, at, length) => {
+      const found = locate(fd, at, length);
+      if (found.error) return found.error;
+      if (found.node) return EEXIST;
+      found.parent.entries.set(found.name, { entries: new Map() });
+      return OK;
+    },
+    path_remove_directory: (fd, at, length) => {
+      const found = locate(fd, at, length);
+      if (found.error || !found.node) return found.error || ENOENT;
+      if (!found.node.entries) return ENOTDIR;
+      if (found.node.entries.size || found.name === ".") return ENOTEMPTY;
+      found.parent.entries.delete(found.name);
+      return OK;
+    },
+    path_unlink_file: (fd, at, length) => {
+      const found = locate(fd, at, length);
+      if (found.error || !found.node) return found.error || ENOENT;
+      if (found.node.entries) return EISDIR;
+      found.parent.entries.delete(found.name);
+      return OK;
+    },
+    path_rename: (fd, at, length, newFd, newAt, newLength) => {
+      const from = locate(fd, at, length), to = locate(newFd, newAt, newLength);
+      if (from.error || !from.node) return from.error || ENOENT;
+      if (to.error) return to.error;
+      from.parent.entries.delete(from.name);
+      from.node.changed = true;
+      to.parent.entries.set(to.name, from.node);
+      return OK;
+    },
+  };
+
+  const module = new WebAssembly.Module(bytes);
+  const imports = {};
+  for (const { module: space, name } of WebAssembly.Module.imports(module)) {
+    (imports[space] ||= {})[name] = calls[name] || (() => ENOSYS);
+  }
+  const instance = new WebAssembly.Instance(module, imports);
+  memory = instance.exports.memory;
+
+  let status = 0, failure = "";
+  try {
+    instance.exports._start();
+  } catch (error) {
+    if (error instanceof Exit) status = error.status;
+    else { status = 134; failure = "The program stopped: " + error.message + "\n"; }
+  }
+
+  const written = {};
+  (function collect(folder, prefix) {
+    for (const [name, node] of folder.entries) {
+      if (node.entries) collect(node, prefix + name + "/");
+      else if (node.changed) written[prefix + name] = node.data.slice(0, node.size);
+    }
+  })(root, "");
+  const output = (node) => decoder.decode(node.data.subarray(0, node.size));
+  return { status, output: output(streams[1]), errors: output(streams[2]) + failure, files: written };
+};
+</script>
+<script>
+(function () {
+  const element = (id) => document.getElementById(id);
+  const words = (line) => (line.match(/"[^"]*"|'[^']*'|[^\s"']+/g) || [])
+    .map((word) => /^["']/.test(word) ? word.slice(1, -1) : word);
+
+  async function run() {
+    const program = Uint8Array.from(atob(element("program").textContent.trim()), (c) => c.charCodeAt(0));
+    const files = {};
+    for (const chosen of element("files").files) files[chosen.name] = await chosen.arrayBuffer();
+    let result;
+    try {
+      result = runWasi(program, { args: words(element("arguments").value), input: element("input").value, files });
+    } catch (error) {
+      result = { status: 1, output: "", errors: String(error), files: {} };
+    }
+    element("output").textContent = result.output;
+    element("errors").textContent = result.errors;
+    element("errors").hidden = !result.errors;
+    element("status").textContent = "Exit status " + result.status;
+    element("written").replaceChildren(...Object.entries(result.files).map(([name, data]) => {
+      const line = document.createElement("div"), link = document.createElement("a");
+      link.href = URL.createObjectURL(new Blob([data]));
+      link.download = name.split("/").pop();
+      link.textContent = name + " (" + data.length + " bytes)";
+      line.append("Written: ", link);
+      return line;
+    }));
+  }
+
+  element("run").addEventListener("click", run);
+  // page.html#args=...&input=...&run fills the fields, and with "run" starts at once.
+  const given = new URLSearchParams(location.hash.slice(1));
+  element("arguments").value = given.get("args") || "";
+  element("input").value = given.get("input") || "";
+  if (given.has("run")) run();
+})();
+</script>
+</body>
+</html>

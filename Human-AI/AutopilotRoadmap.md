@@ -160,9 +160,10 @@ Long term, after item 6: connectors to other formats and stores, such as
 Parquet and SQL databases through ODBC.
 
 WebAssembly (mandatory requirement 4): programs and libraries without libcurl
-or SDL3 build for WASI and run under Node. Next for it: a browser host page,
-then `http` through the browser's `fetch` and graphics through Emscripten's
-SDL3.
+or SDL3 build for WASI and run under Node or, once put in a page by
+`applications/web_page.gub`, in a browser. Next for it (question file
+`webassembly-browser.md`): interactive programs, then `window` and `graphics`
+on a canvas; `http` through the browser's `fetch`.
 
 The phases below are the earlier, longer-term order.
 

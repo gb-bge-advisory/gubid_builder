@@ -1,0 +1,45 @@
+program
+
+type words = list[text]  # Texts.
+
+fn digits  # The 64 characters of base64.
+    out bytes  # Characters in value order.
+    return to_bytes("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/")
+
+fn base64  # Encode bytes as base64 text.
+    in  p1: bytes  # Data.
+    out text  # Base64 with padding.
+    let v1: bytes = digits()  # Characters.
+    let v2: int64 = byte_length(p1)  # Size.
+    let v3: int64 = multiply(divide(add(v2, 2), 3), 4)  # Size of the result.
+    let v4: int64 = buffer_new(v3)  # Result.
+    for v5 in range(divide(add(v2, 2), 3)):
+        let v6: int64 = multiply(v5, 3)  # Start of the group.
+        let v7: int64 = subtract(v2, v6)  # Bytes left.
+        let v8: int64 = bit_shift_left(byte_at(p1, v6), 16)  # The 24 bits of the group.
+        if greater(v7, 1):
+            v8 = bit_or(v8, bit_shift_left(byte_at(p1, add(v6, 1)), 8))
+        if greater(v7, 2):
+            v8 = bit_or(v8, byte_at(p1, add(v6, 2)))
+        for v9 in range(4):
+            let v10: int64 = 61  # A '=' pads the last group.
+            if not(greater(v9, v7)):
+                v10 = byte_at(v1, bit_and(bit_shift_right(v8, subtract(18, multiply(v9, 6))), 63))
+            buffer_set(v4, add(multiply(v5, 4), v9), v10)
+    let v11: text = to_text(buffer_to_bytes(v4, 0, v3))  # Text.
+    buffer_free(v4)
+    return v11
+
+fn main  # Put a WebAssembly program in a web page: web_page scripts/web/page.html PROGRAM PAGE.html
+    out int64  # Status.
+    require equal(argument_count(), 3) else other_io
+    let v1: text = to_text(read_file(argument(0)))  # Page template.
+    let v2: bytes = read_file(argument(1))  # Program.
+    require and(greater(byte_length(v2), 3), same_bytes(byte_slice(v2, 0, 4), from_hex("0061736d"))) else binary_format
+    let v3: words = words.split(v1, "@PROGRAM@")  # Before and after the program.
+    require equal(list_length(v3), 2) else binary_format
+    let v4: text = add(list_get(v3, 0), add(base64(v2), list_get(v3, 1)))  # Page.
+    let v5: int64 = replace_file(argument(2), to_bytes(v4))  # Bytes written.
+    return 0
+
+entry main
