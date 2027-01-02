@@ -396,6 +396,99 @@ fn f51  # Draw an image scaled to a rectangle and turned clockwise around its mi
     out int64  # 0.
     return c_call<int64>("gubid_gfx.h", "SDL3", "gfx_draw_image_rotated", "status", "handle:gubid_window", p1, "handle:gubid_image", p2, "value", p3, "value", p4, "value", p5, "value", p6, "value", p7)
 
+fn f52  # Start a 3D scene that draws pictures of a size into the window; needs a GPU with Direct3D 12, Vulkan or Metal. Release it with close_scene3d.
+    in  p1: int64  # Window.
+    in  p2: int64  # Width in pixels, 1 to 8192.
+    in  p3: int64  # Height.
+    out int64  # Scene handle.
+    return c_call<int64>("gubid_gfx.h", "SDL3", "gfx3d_open", "handle:gubid_scene3d", "handle:gubid_window", p1, "value", p2, "value", p3)
+
+fn f53  # Release a 3D scene.
+    in  p1: int64  # Scene.
+    out int64  # 0.
+    return c_call<int64>("gubid_gfx.h", "SDL3", "gfx3d_close", "status", "close:gubid_scene3d", p1)
+
+fn f54  # Start an empty mesh of triangles; release it with free_mesh.
+    out int64  # Mesh handle.
+    return c_call<int64>("gubid_gfx.h", "SDL3", "gfx3d_mesh", "handle:gubid_mesh3d")
+
+fn f55  # Release a mesh.
+    in  p1: int64  # Mesh.
+    out int64  # 0.
+    return c_call<int64>("gubid_gfx.h", "SDL3", "gfx3d_free_mesh", "status", "close:gubid_mesh3d", p1)
+
+fn f56  # Add one corner; every three corners make a triangle.
+    in  p1: int64  # Mesh.
+    in  p2: float64  # Position x.
+    in  p3: float64  # Position y.
+    in  p4: float64  # Position z.
+    in  p5: float64  # Normal x, the direction the surface faces.
+    in  p6: float64  # Normal y.
+    in  p7: float64  # Normal z.
+    in  p8: float64  # Texture column, 0 to 1.
+    in  p9: float64  # Texture row, 0 to 1.
+    out int64  # 0.
+    return c_call<int64>("gubid_gfx.h", "SDL3", "gfx3d_vertex", "status", "handle:gubid_mesh3d", p1, "value", p2, "value", p3, "value", p4, "value", p5, "value", p6, "value", p7, "value", p8, "value", p9)
+
+fn f57  # Start a new picture of a scene with a background color, -1 for a transparent one.
+    in  p1: int64  # Scene.
+    in  p2: int64  # Color 0xRRGGBB or -1.
+    out int64  # 0.
+    return c_call<int64>("gubid_gfx.h", "SDL3", "gfx3d_clear", "status", "handle:gubid_scene3d", p1, "value", p2)
+
+fn f58  # Place the camera at a point, looking at another, y up.
+    in  p1: int64  # Scene.
+    in  p2: float64  # Camera x.
+    in  p3: float64  # Camera y.
+    in  p4: float64  # Camera z.
+    in  p5: float64  # Target x.
+    in  p6: float64  # Target y.
+    in  p7: float64  # Target z.
+    in  p8: float64  # Vertical view angle in degrees.
+    out int64  # 0.
+    return c_call<int64>("gubid_gfx.h", "SDL3", "gfx3d_camera", "status", "handle:gubid_scene3d", p1, "value", p2, "value", p3, "value", p4, "value", p5, "value", p6, "value", p7, "value", p8)
+
+fn f59  # Set the direction the light travels and the ambient share of light, 0 to 1.
+    in  p1: int64  # Scene.
+    in  p2: float64  # Direction x.
+    in  p3: float64  # Direction y.
+    in  p4: float64  # Direction z.
+    in  p5: float64  # Ambient share.
+    out int64  # 0.
+    return c_call<int64>("gubid_gfx.h", "SDL3", "gfx3d_light", "status", "handle:gubid_scene3d", p1, "value", p2, "value", p3, "value", p4, "value", p5)
+
+fn f60  # Load a PNG file as a texture of the scene and return its number.
+    in  p1: int64  # Scene.
+    in  p2: text  # File path.
+    out int64  # Texture number.
+    let v1: int64 = c_call<int64>("gubid_gfx.h", "SDL3", "gfx3d_texture", "value", "handle:gubid_scene3d", p1, "text", p2)  # Number, 0 when it failed.
+    require greater(v1, 0) else other_io
+    return v1
+
+fn f61  # Draw a mesh, scaled, turned around x, then y, then z, then moved.
+    in  p1: int64  # Scene.
+    in  p2: int64  # Mesh.
+    in  p3: float64  # Move x.
+    in  p4: float64  # Move y.
+    in  p5: float64  # Move z.
+    in  p6: float64  # Turn around x in degrees.
+    in  p7: float64  # Turn around y.
+    in  p8: float64  # Turn around z.
+    in  p9: float64  # Scale.
+    in  p10: int64  # Color 0xRRGGBB, multiplied with the texture.
+    in  p11: int64  # Texture number, 0 for none.
+    in  p12: int64  # 1 lit by the light, 0 flat.
+    out int64  # 0.
+    return c_call<int64>("gubid_gfx.h", "SDL3", "gfx3d_draw_mesh", "status", "handle:gubid_scene3d", p1, "handle:gubid_mesh3d", p2, "value", p3, "value", p4, "value", p5, "value", p6, "value", p7, "value", p8, "value", p9, "value", p10, "value", p11, "value", p12)
+
+fn f62  # Render everything drawn since the last clear and put the picture into the window.
+    in  p1: int64  # Window.
+    in  p2: int64  # Scene.
+    in  p3: int64  # Left.
+    in  p4: int64  # Top.
+    out int64  # 0.
+    return c_call<int64>("gubid_gfx.h", "SDL3", "gfx3d_render", "status", "handle:gubid_window", p1, "handle:gubid_scene3d", p2, "value", p3, "value", p4)
+
 export 1 f1
 export 2 f2
 export 3 f3
@@ -447,3 +540,14 @@ export 48 f48
 export 49 f49
 export 50 f50
 export 51 f51
+export 52 f52
+export 53 f53
+export 54 f54
+export 55 f55
+export 56 f56
+export 57 f57
+export 58 f58
+export 59 f59
+export 60 f60
+export 61 f61
+export 62 f62

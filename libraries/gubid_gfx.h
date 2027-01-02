@@ -988,4 +988,6 @@ static inline const char *gfx_get_clipboard(void) {
     return held ? held : "";
 }
 
+#include "gubid_gpu.h"
+
 #endif

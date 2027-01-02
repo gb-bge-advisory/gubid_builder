@@ -1,0 +1,123 @@
+program
+std argument_count = 84:1 () -> "Count."  # Return the number of command-line arguments after the program name.
+std argument = 84:2 ("Index.") -> "Argument."  # Return the command-line argument at a zero-based index after the program name.
+std to_bytes = 3:10 ("") -> ""  # View UTF-8 text as its underlying bytes.
+std same_bytes = 3:8 ("", "") -> ""  # Compare byte sequences for equality.
+use "build/compiled-data/graphics.library.json"
+    import i7212_1 = 1 (_, _, _) -> _  # Open the window of the program.
+    import i7212_2 = 2 (_) -> _  # Close the window.
+    import i7212_3 = 3 (_, _) -> type1: record  # Wait for the next event of the window.
+    import i7212_10 = 10 (_, _, _, _, _, _) -> _  # Draw one line of text.
+    import i7212_11 = 11 (_) -> _  # Show what was drawn.
+    import i7212_15 = 15 (_, _) -> _  # Save the window as a PNG file.
+    import i7212_21 = 21 () -> _  # Milliseconds since the window opened.
+    import i7212_52 = 52 (_, _, _) -> _  # Make a 3D scene.
+    import i7212_53 = 53 (_) -> _  # Release a scene.
+    import i7212_55 = 55 (_) -> _  # Release a mesh.
+    import i7212_57 = 57 (_, _) -> _  # Start a new picture of a scene.
+    import i7212_58 = 58 (_, _, _, _, _, _, _, _) -> _  # Place the camera.
+    import i7212_59 = 59 (_, _, _, _, _) -> _  # Set the light.
+    import i7212_61 = 61 (_, _, _, _, _, _, _, _, _, _, _, _) -> _  # Draw a mesh.
+    import i7212_62 = 62 (_, _, _, _) -> _  # Render the scene into the window.
+use "build/compiled-data/three.library.json"
+    import i7223_1 = 1 (_, _, _) -> _  # A box.
+    import i7223_2 = 2 (_, _) -> _  # A floor.
+    import i7223_3 = 3 (_, _) -> _  # A ball.
+    import i7223_4 = 4 (_, _, _) -> _  # A cylinder.
+    import i7223_5 = 5 (_) -> _  # Load an .obj file.
+type type2 = list[int64]  # Meshes.
+
+fn f1  # Draw the floor and the shapes, or only the loaded model, turned by an angle.
+    in  p1: int64  # Window.
+    in  p2: int64  # Scene.
+    in  p3: type2  # Floor, box, ball and cylinder, then the loaded model if any.
+    in  p4: float64  # Turn in degrees.
+    in  p5: float64  # Camera height.
+    out int64  # 0.
+    i7212_57(p2, 2238520)
+    i7212_58(p2, 0.0, p5, 7.0, 0.0, 0.0, 0.0, 45.0)
+    i7212_59(p2, -0.4, -0.8, -0.5, 0.3)
+    i7212_61(p2, list_get(p3, 0), 0.0, -1.2, 0.0, 0.0, 0.0, 0.0, 1.0, 8947848, 0, 1)
+    if greater(list_length(p3), 4):
+        i7212_61(p2, list_get(p3, 4), 0.0, 0.0, 0.0, 0.0, p4, 0.0, 1.0, 14737632, 0, 1)
+    else:
+        i7212_61(p2, list_get(p3, 1), -2.2, -0.4, 0.0, 0.0, p4, 0.0, 1.0, 14706750, 0, 1)
+        i7212_61(p2, list_get(p3, 2), 0.0, -0.2, 0.0, 0.0, p4, 0.0, 1.0, 5020330, 0, 1)
+        i7212_61(p2, list_get(p3, 3), 2.2, -0.2, 0.0, p4, 0.0, 30.0, 1.0, 7256170, 0, 1)
+    i7212_62(p1, p2, 0, 0)
+    i7212_10(p1, 10, 10, "Left/Right turn, Up/Down camera, Space pause, Escape quit; drop an .obj file to load it", 16777215, 15)
+    return 0
+
+fn f2  # Replace the shown model by the triangles of an .obj file.
+    in  p1: type2  # Meshes.
+    in  p2: text  # Path.
+    out int64  # 0.
+    let v1: int64 = i7223_5(p2)  # Model.
+    if greater(list_length(p1), 4):
+        i7212_55(list_get(p1, 4))
+        list_set(p1, 4, v1)
+    else:
+        list_push(p1, v1)
+    return 0
+
+fn f3  # Show shapes or a model in 3D; [--shot picture.png] [model.obj].
+    out int64  # Status.
+    let v1: int64 = i7212_1("GUBID viewer3d", 800, 600)  # Window.
+    let v2: int64 = i7212_52(v1, 800, 600)  # Scene.
+    let v3: type2 = list_new(type2)  # Meshes.
+    list_push(v3, i7223_2(9.0, 5.0))
+    list_push(v3, i7223_1(1.4, 1.4, 1.4))
+    list_push(v3, i7223_3(0.9, 48))
+    list_push(v3, i7223_4(0.6, 1.5, 48))
+    let v4: int64 = argument_count()  # Arguments.
+    let v5: int64 = 0  # Next argument.
+    let v6: text = ""  # Picture to save instead of showing the window.
+    if greater(v4, 1):
+        if equal(argument(0), "--shot"):
+            v6 = argument(1)
+            v5 = 2
+    if less(v5, v4):
+        f2(v3, argument(v5))
+    let v7: float64 = 30.0  # Turn.
+    let v8: float64 = 3.0  # Camera height.
+    let v9: int64 = 1  # Turning by itself.
+    let v10: int64 = i7212_21()  # Time of the last picture.
+    let v11: int64 = 1  # Running.
+    if not(equal(v6, "")):
+        f1(v1, v2, v3, v7, v8)
+        i7212_15(v1, v6)
+        v11 = 0
+    while equal(v11, 1):
+        f1(v1, v2, v3, v7, v8)
+        i7212_11(v1)
+        let v12: type1 = i7212_3(v1, 16)  # Event.
+        let v13: int64 = aggregate_get(v12, .kind)  # Kind.
+        if equal(v13, 1):
+            v11 = 0
+        if equal(v13, 10):
+            f2(v3, aggregate_get(v12, .key))
+        if equal(v13, 2):
+            let v14: text = aggregate_get(v12, .key)  # Key name.
+            if equal(v14, "Escape"):
+                v11 = 0
+            if equal(v14, "Space"):
+                v9 = subtract(1, v9)
+            if equal(v14, "Left"):
+                v7 = subtract_float64(v7, 5.0)
+            if equal(v14, "Right"):
+                v7 = add_float64(v7, 5.0)
+            if equal(v14, "Up"):
+                v8 = add_float64(v8, 0.5)
+            if equal(v14, "Down"):
+                v8 = subtract_float64(v8, 0.5)
+        let v15: int64 = i7212_21()  # Now.
+        if equal(v9, 1):
+            v7 = add_float64(v7, multiply_float64(int64_to_float64(subtract(v15, v10)), 0.04))
+        v10 = v15
+    for v16 in v3:
+        i7212_55(v16)
+    i7212_53(v2)
+    i7212_2(v1)
+    return 0
+
+entry f3

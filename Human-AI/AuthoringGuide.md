@@ -1540,6 +1540,17 @@ gubid library-build graphics-source --name graphics
 | 49 | `rotate_path(path, degrees, cx, cy)` turn clockwise around a point |
 | 50 | `text_path(path, x, y, text, size)` add the letter outlines of one line, top left at (x, y), so text can be transformed and filled like a shape |
 | 51 | `draw_image_rotated(window, image, x, y, width, height, degrees)` |
+| 52 | `open_scene3d(window, width, height) -> int64` a 3D picture drawn by the graphics card (Direct3D 12, Vulkan or Metal); `other_io` (12) without a usable one |
+| 53 | `close_scene3d(scene)` |
+| 54 | `new_mesh() -> int64` an empty list of triangles, in no scene |
+| 55 | `free_mesh(mesh)` |
+| 56 | `add_vertex(mesh, x, y, z, nx, ny, nz, u, v)` one corner (float64: position, the direction the surface faces, texture position 0 to 1); three corners make a triangle |
+| 57 | `clear_scene3d(scene, color)` start a picture; color -1 is transparent |
+| 58 | `camera(scene, x, y, z, target_x, target_y, target_z, field_of_view)` float64; y is up, the angle is in degrees |
+| 59 | `set_light(scene, dx, dy, dz, ambient)` float64 direction the light travels; ambient 0 to 1 |
+| 60 | `load_texture(scene, path) -> int64` a PNG wrapped on meshes |
+| 61 | `draw_mesh(scene, mesh, x, y, z, turn_x, turn_y, turn_z, scale, color, texture, lit)` float64 place, turns in degrees and scale; texture 0 none; lit 1 shaded by the light |
+| 62 | `render_scene3d(window, scene, x, y)` draw the picture into the window; then draw 2D over it and `present` |
 
 Positions in 28 to 31 are byte positions, and no copy of the text is made.
 Tabs are four spaces wide; line breaks draw nothing.
@@ -1566,6 +1577,34 @@ and redraws. Opening a second window raises an exception. `post_event` raises
 replaces an existing file. For tests without a
 screen set `SDL_VIDEO_DRIVER=dummy` and `SDL_RENDER_DRIVER=software`, post
 events and check pixels.
+
+## Draw in 3D
+
+[libraries/three.gub](../libraries/three.gub) (ID 7223, written in GUBID) makes
+the meshes that graphics functions 52-62 draw. Build it after `graphics` and
+`text`:
+
+```text
+gubid store-init three-source
+gubid text-apply three-source libraries/three.gub
+gubid library-build three-source --name three --library build/compiled-data/graphics.library.json \
+    --library build/compiled-data/text.library.json
+```
+
+| Operation | Function |
+|---|---|
+| 1 | `box(width, height, depth) -> mesh` centered on the origin |
+| 2 | `floor(width, depth) -> mesh` flat, facing up |
+| 3 | `ball(radius, slices) -> mesh` |
+| 4 | `cylinder(radius, height, slices) -> mesh` upright and closed |
+| 5 | `load_obj(path) -> mesh` a Wavefront `.obj` file: `v`, `vt`, `vn` and `f` lines; larger faces become triangles, faces without normals are flat, materials are ignored |
+
+Sizes are float64, slices an int64 of 3 or more. Release meshes with graphics
+`free_mesh`. A loop normally calls `clear_scene3d`, `camera`, `set_light`,
+`draw_mesh` for each object, `render_scene3d`, then `present`.
+[applications/viewer3d.gub](../applications/viewer3d.gub) is an example: turning
+shapes, or an `.obj` file dropped on the window; `--shot picture.png [file.obj]`
+saves one picture.
 
 ## Build a window of widgets
 

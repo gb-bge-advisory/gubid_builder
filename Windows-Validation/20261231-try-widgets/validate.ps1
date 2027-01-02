@@ -5,7 +5,7 @@
 # -Check builds, saves a picture, starts the window, closes it and asks nothing (used by CI).
 # -App showcase tries applications/showcase.gub (every widget) instead of the notes program.
 param(
-    [ValidateSet("notes", "showcase")]
+    [ValidateSet("notes", "showcase", "viewer3d")]
     [string]$App = "notes",
     [string]$ToolchainBin,
     [switch]$DownloadSdl,
@@ -120,6 +120,19 @@ try {
         }
         $libraries = @("charts", "richtext", "calendar", "dates", "picker", "files", "widgets", "text", "graphics")
     }
+    if ($App -eq "viewer3d") {
+        foreach ($name in "text", "three") {
+            Run "Library $name (store)" $gubid @("store-init", "$name-source")
+            Run "Library $name (source)" $gubid @("text-apply", "$name-source", (Join-Path $root "libraries/$name.gub"), "--brief")
+            $needs = @()
+            if ($name -eq "three") {
+                $needs = @("--library", "build/compiled-data/graphics.library.json",
+                    "--library", "build/compiled-data/text.library.json")
+            }
+            Run "Library $name (build)" $gubid (@("library-build", "$name-source", "--name", $name) + $needs)
+        }
+        $libraries = @("three", "text", "graphics")
+    }
     Run "Program (store)" $gubid @("store-init", "$App-source")
     Run "Program (source)" $gubid @("text-apply", "$App-source", (Join-Path $root "applications/$App.gub"), "--brief")
     $manifests = @()
@@ -162,6 +175,10 @@ try {
                 "use the File and Help menus (also F10 and the arrows, Ctrl+N, F1), close About with Escape"
             $questions = "Did Add and Remove work (y/n)", "Did the Dark box and the keyboard work (y/n)",
                 "Did the menus, their shortcuts and the About box work (y/n)"
+        } elseif ($App -eq "viewer3d") {
+            $steps = "watch the box, ball and cylinder turn smoothly on the floor",
+                "press Left, Right, Up, Down and Space; drag an .obj file onto the window if you have one; Escape quits"
+            $questions = "Do the 3D shapes look right, lit and smooth (y/n)", "Did the keys work (y/n)"
         } else {
             $steps = "click each tab; drag the Level slider (also use its arrow keys) and watch the progress bar",
                 "press Greet, choose a size, check Dark, choose Tea or Coffee",

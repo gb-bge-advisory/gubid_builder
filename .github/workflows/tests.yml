@@ -48,8 +48,9 @@ jobs:
           install: mingw-w64-ucrt-x86_64-gcc mingw-w64-ucrt-x86_64-curl mingw-w64-ucrt-x86_64-tk mingw-w64-ucrt-x86_64-tzdata mingw-w64-ucrt-x86_64-sdl3
       - name: Install libcurl, Tcl/Tk and a virtual display
         if: runner.os == 'Linux'
-        run: sudo apt-get update -qq && sudo apt-get install -y -qq libcurl4-openssl-dev tcl-dev tk xvfb
-      # Ubuntu does not package SDL3; the tests only need its dummy video driver.
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq libcurl4-openssl-dev tcl-dev tk xvfb libvulkan-dev mesa-vulkan-drivers
+      # Ubuntu does not package SDL3; the tests use its dummy video driver, and for
+      # 3D its GPU interface on Mesa's software Vulkan.
       - name: Build SDL3
         if: runner.os == 'Linux'
         env:
@@ -60,7 +61,7 @@ jobs:
           tar -xzf sdl.tar.gz -C "$RUNNER_TEMP"
           cmake -S "$RUNNER_TEMP/$SDL" -B "$RUNNER_TEMP/sdl-build" -DCMAKE_BUILD_TYPE=Release \
             -DSDL_UNIX_CONSOLE_BUILD=ON -DSDL_X11=OFF -DSDL_WAYLAND=OFF -DSDL_KMSDRM=OFF -DSDL_OPENGL=OFF \
-            -DSDL_OPENGLES=OFF -DSDL_VULKAN=OFF -DSDL_GPU=OFF -DSDL_AUDIO=OFF -DSDL_CAMERA=OFF \
+            -DSDL_OPENGLES=OFF -DSDL_VULKAN=ON -DSDL_GPU=ON -DSDL_AUDIO=OFF -DSDL_CAMERA=OFF \
             -DSDL_JOYSTICK=OFF -DSDL_HAPTIC=OFF -DSDL_SENSOR=OFF
           cmake --build "$RUNNER_TEMP/sdl-build" --parallel 4
           sudo cmake --install "$RUNNER_TEMP/sdl-build"
@@ -91,6 +92,9 @@ jobs:
         run: python scripts/run_tests.py --shard ${{ matrix.shard }}
       - name: Run tests with a virtual display
         if: runner.os == 'Linux'
+        env:
+          # The software Vulkan driver is installed, so the 3D test must run.
+          GUBID_REQUIRE_GPU: "1"
         run: xvfb-run -a python scripts/run_tests.py --shard ${{ matrix.shard }}
 
   # Their own job: each builds gubid and its libraries again, which does not fit beside a test shard.

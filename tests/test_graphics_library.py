@@ -14,7 +14,7 @@ from unittest import mock
 import zlib
 
 from tests.seed import build_gubid
-from tests.test_c_bindings import Workspace, call, committed, line, program, say
+from tests.test_c_bindings import Workspace, ProgramFailed, call, committed, line, program, say
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -28,7 +28,8 @@ EXPORTS = ("open", "close", "next_event", "post_event", "clear", "fill_rect", "d
            "span_width", "span_index", "draw_span", "shade", "path", "move_to", "line_to", "quad_to",
            "cubic_to", "close_path", "ellipse", "arc", "add_round_rect", "fill_path", "fill_gradient",
            "stroke_path", "free_path", "limit", "move_path", "scale_path", "rotate_path", "text_path",
-           "draw_image_rotated")
+           "draw_image_rotated", "open_scene3d", "close_scene3d", "new_mesh", "free_mesh", "add_vertex",
+           "clear_scene3d", "camera", "set_light", "load_texture", "draw_mesh", "render_scene3d")
 FIELDS = ("kind", "x", "y", "button", "key")
 RED, GREEN, BLUE, WHITE, YELLOW = 0xFF0000, 0x00FF00, 0x0000FF, 0xFFFFFF, 0xFFFF00
 PROBE = """#include <SDL3/SDL.h>
@@ -273,6 +274,94 @@ def paths():
     return program(statements, [(name, MANIFEST, key) for key, name in enumerate(EXPORTS, 1)])
 
 
+def three():
+    """A red square over a textured one, drawn by the GPU into a blue picture."""
+    window, scene, mesh = {"var": "window"}, {"var": "scene"}, {"var": "mesh"}
+    statements = []
+
+    def local(name, value, type_=1):
+        statements.append({"op": "local", "as": name, "type": type_, "initial": value, "intention": "Value."})
+        return {"var": name}
+
+    def do(value):
+        local(f"r{len(statements)}", value)
+
+    def floats(*values):
+        return [{"float": str(float(value))} for value in values]
+
+    def show(x, y):
+        statements.append(line(f"shown{len(statements)}", call("pixel", window, number(x), number(y))))
+        statements.append(say(f"newline{len(statements)}", {"text": "\n"}))
+
+    local("window", call("open", {"text": "Three"}, number(200), number(100)))
+    do(call("clear", window, number(WHITE)))
+    do(call("clear", window, number(BLUE)))
+    do(call("save_png", window, {"text": "blue.png"}))
+    local("scene", call("open_scene3d", window, number(100), number(100)))
+    local("mesh", call("new_mesh"))
+    for x, y in ((-1, -1), (1, -1), (1, 1), (-1, -1), (1, 1), (-1, 1)):
+        do(call("add_vertex", mesh, *floats(x, y, 0, 0, 0, 1, (x + 1) / 2, (1 - y) / 2)))
+    local("blue", call("load_texture", scene, {"text": "blue.png"}))
+    do(call("clear", window, number(0)))
+    do(call("clear_scene3d", scene, number(GREEN)))
+    do(call("camera", scene, *floats(0, 0, 5, 0, 0, 0, 45)))
+    # The small red square is nearer, so it hides the middle of the textured one.
+    do(call("draw_mesh", scene, mesh, *floats(0, 0, 1, 0, 0, 0, 0.25), number(RED), number(0), number(0)))
+    do(call("draw_mesh", scene, mesh, *floats(0, 0, 0, 0, 0, 0, 1), number(WHITE), {"var": "blue"}, number(0)))
+    do(call("render_scene3d", window, scene, number(0), number(0)))
+    for x, y in ((50, 50), (28, 50), (2, 2), (150, 50)):
+        show(x, y)
+    # Lit from the side, a square facing the camera keeps only the ambient share.
+    do(call("clear_scene3d", scene, number(-1)))
+    do(call("set_light", scene, *floats(1, 0, 0, 0.5)))
+    do(call("draw_mesh", scene, mesh, *floats(0, 0, 0, 0, 0, 0, 1), number(WHITE), number(0), number(1)))
+    do(call("render_scene3d", window, scene, number(100), number(0)))
+    for x, y in ((150, 50), (198, 2)):
+        show(x, y)
+    do(call("free_mesh", mesh))
+    do(call("close_scene3d", scene))
+    do(call("close", window))
+    return program(statements, [(name, MANIFEST, key) for key, name in enumerate(EXPORTS, 1)])
+
+
+def shapes():
+    """The meshes of the three library, each drawn into its own part of the window."""
+    draws = [("i7223_5(\"quad.obj\")", "0.0, 0.0, 5.0"), ("i7223_1(1.5, 1.5, 1.5)", "0.0, 0.0, 5.0"),
+             ("i7223_3(1.0, 16)", "0.0, 0.0, 5.0"), ("i7223_4(0.8, 1.5, 16)", "0.0, 0.0, 5.0"),
+             ("i7223_2(2.0, 2.0)", "0.0, 4.0, 3.0")]
+    lines = ["program", "std print = 84:3 (\"Text.\") -> \"0.\"",
+             "std int_to_text = 84:6 (\"Number.\") -> \"Text.\"",
+             f"use \"{MANIFEST}\"",
+             "    import i7212_1 = 1 (_, _, _) -> _", "    import i7212_2 = 2 (_) -> _",
+             "    import i7212_14 = 14 (_, _, _) -> _", "    import i7212_52 = 52 (_, _, _) -> _",
+             "    import i7212_53 = 53 (_) -> _", "    import i7212_55 = 55 (_) -> _",
+             "    import i7212_57 = 57 (_, _) -> _", "    import i7212_58 = 58 (_, _, _, _, _, _, _, _) -> _",
+             "    import i7212_59 = 59 (_, _, _, _, _) -> _",
+             "    import i7212_61 = 61 (_, _, _, _, _, _, _, _, _, _, _, _) -> _",
+             "    import i7212_62 = 62 (_, _, _, _) -> _",
+             "use \"out/compiled-data/three.library.json\"",
+             "    import i7223_1 = 1 (_, _, _) -> _", "    import i7223_2 = 2 (_, _) -> _",
+             "    import i7223_3 = 3 (_, _) -> _", "    import i7223_4 = 4 (_, _, _) -> _",
+             "    import i7223_5 = 5 (_) -> _",
+             "", "fn f1", "    out int64",
+             "    let window: int64 = i7212_1(\"Shapes\", 200, 40)"]
+    for index, (mesh, eye) in enumerate(draws):
+        x = 40 * index
+        lines += [f"    let scene{index}: int64 = i7212_52(window, 40, 40)",
+                  f"    let mesh{index}: int64 = {mesh}",
+                  f"    i7212_57(scene{index}, {BLUE})",
+                  f"    i7212_58(scene{index}, {eye}, 0.0, 0.0, 0.0, 45.0)",
+                  # Light from the front: a face looking at the camera is fully lit.
+                  f"    i7212_59(scene{index}, 0.0, 0.0, -1.0, 0.2)",
+                  f"    i7212_61(scene{index}, mesh{index}, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, {WHITE}, 0, 1)",
+                  f"    i7212_62(window, scene{index}, {x}, 0)",
+                  f"    print(int_to_text(i7212_14(window, {x + 20}, 20)))", "    print(\"\\n\")",
+                  f"    print(int_to_text(i7212_14(window, {x + 1}, 1)))", "    print(\"\\n\")",
+                  f"    i7212_55(mesh{index})", f"    i7212_53(scene{index})"]
+    lines += ["    i7212_2(window)", "    return 0", "", "entry f1", ""]
+    return "\n".join(lines)
+
+
 def twice():
     statements = [{"op": "local", "as": f"w{index}", "type": 1, "intention": "Window.",
                    "initial": call("open", {"text": "w"}, number(10), number(10))} for index in range(2)]
@@ -351,6 +440,65 @@ class GraphicsLibraryTests(unittest.TestCase):
             done = run("twice", twice())
             self.assertEqual(done.returncode, 1)
             self.assertIn(b"exception 12", done.stderr)
+
+            # The GPU needs a video driver with Vulkan here: offscreen instead of dummy.
+            with mock.patch.dict(os.environ, {"SDL_VIDEO_DRIVER": "offscreen"}):
+                if not sys.platform.startswith("linux"):
+                    del os.environ["SDL_VIDEO_DRIVER"]
+                done = run("three", three())
+            if done.returncode and b"exception 12" in done.stderr and not os.environ.get("GUBID_REQUIRE_GPU"):
+                self.skipTest("no GPU device")
+            self.assertEqual(done.returncode, 0, done.stderr)
+            seen = [int(value) for value in done.stdout.split()]
+            self.assertEqual(seen[:4], [RED, BLUE, GREEN, 0])
+            self.assertIn(seen[4], (0x7F7F7F, 0x808080))
+            self.assertEqual(seen[5], 0)
+
+    def test_three_library_meshes(self):
+        environment = {"CPATH": os.pathsep.join(filter(None, [str(ROOT / "libraries"),
+                                                               os.environ.get("CPATH")]))}
+        if sys.platform.startswith("linux"):
+            environment["SDL_VIDEO_DRIVER"] = "offscreen"
+        with tempfile.TemporaryDirectory() as directory, mock.patch.dict(os.environ, environment):
+            workspace = Workspace(directory, build_gubid(Path(directory, "tool"), cc=CC, ar=AR))
+            graphics = workspace.library("graphics", committed("graphics"))
+            manifests = [graphics]
+            for name in ("text", "three"):
+                workspace.gubid("store-init", name)
+                workspace.apply(name, committed(name))
+                workspace.gubid("library-build", name, "--name", name, "--output", "out",
+                                *[part for manifest in manifests for part in ("--library", manifest)])
+                manifests.append(os.path.join("out", "compiled-data", name + ".library.json"))
+            # A square of one four-cornered face written with counting from the end, without normals.
+            Path(directory, "quad.obj").write_bytes(
+                b"# square\r\nv -1 -1 0\r\nv 1 -1 0\r\nv 1 1 0\r\nv -1 1 0\r\n"
+                b"vt 0 0\r\nvt 1 0\r\nvt 1 1\r\nvt 0 1\r\nf -4/1 -3/2  -2/3 -1/4\r\n")
+            workspace.gubid("store-init", "shapes")
+            workspace.apply("shapes", shapes())
+            try:
+                out = workspace.run_program("shapes", manifests)
+            except ProgramFailed as error:
+                if "exception 12" in error.stderr and not os.environ.get("GUBID_REQUIRE_GPU"):
+                    self.skipTest("no GPU device")
+                raise
+            seen = [int(value) for value in out.split()]
+            # Every shape covers the middle of its picture and leaves the corner.
+            self.assertEqual(seen[1::2], [BLUE] * 5)
+            self.assertEqual(seen[0], WHITE)
+            self.assertNotIn(BLUE, seen[0::2])
+
+            # The viewer application loads a model and saves a picture of it.
+            workspace.gubid("store-init", "viewer3d")
+            workspace.apply("viewer3d", committed("viewer3d"))
+            workspace.gubid("build", "viewer3d", "--name", "viewer3d", "--output", "out",
+                            *[part for manifest in manifests for part in ("--library", manifest)])
+            executable = next(p for p in Path(directory, "out", "test-versions").iterdir()
+                              if p.stem.endswith("viewer3d") and p.suffix in ("", ".exe"))
+            subprocess.run([executable, "--shot", "viewer.png", "quad.obj"], cwd=directory,
+                           check=True, capture_output=True, timeout=60)
+            rows = png_pixels(Path(directory, "viewer.png"))
+            # The white-gray model stands above the floor, in front of the dark background.
+            self.assertNotEqual(rows[300][400], rows[20][700])
 
 
 if __name__ == "__main__":

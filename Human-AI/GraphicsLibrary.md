@@ -80,6 +80,17 @@ anti-aliased vector paths (with gradients) are built too. Paths, including
 text turned into paths, can be moved, scaled and rotated, and images can be
 drawn turned; the showcase's Transforms page animates this.
 
+3D (graphics functions 52-62) runs on the SDL3 GPU interface: Direct3D 12 on
+Windows, Vulkan on Linux, Metal on macOS, with one fixed lit and textured shader
+that ships precompiled (`libraries/shaders/mesh.hlsl`, rebuilt by
+`scripts/build_shaders.py`). A scene is rendered off screen and drawn into the
+window, so 2D and 3D mix. The `three` library
+([libraries/three.gub](../libraries/three.gub), ID 7223) makes boxes, floors,
+balls, cylinders and loads `.obj` files. Not yet: programs' own shaders,
+shadows, materials from `.mtl` files and animation of skeletons.
+[applications/viewer3d.gub](../applications/viewer3d.gub) shows it; on Windows
+run `Windows-Validation\20270101-try-3d\validate.ps1`.
+
 Stage 5 has started with bar, line and pie charts
 ([libraries/charts.gub](../libraries/charts.gub), ID 7214) and a `canvas`
 widget for a program's own drawing

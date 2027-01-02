@@ -133,9 +133,10 @@ interface when possible. Accessibility (screen readers) comes later. Done so
 far: the `dialogs` library (message box, input, color chooser), icons on
 buttons with a tool button, multi-selection, a status line, dock
 panels, the PDF writer (libraries `pdf` and `compress`) and 2D transforms
-(graphics exports 47-51; scenes already glide with easing).
-Next: 3D with the SDL3 GPU interface. Known gap: a row of tabs wider than its
-window is cut off instead of scrolling.
+(graphics exports 47-51; scenes already glide with easing) and 3D (graphics
+exports 52-62, library `three`, application `viewer3d`).
+Next: a tab row wider than its window should scroll instead of being cut off,
+then the language `+` for joining texts.
 
 Priority before the rest of that list (user's answer, 2027-01-01): a compact
 text form of GUBID, close to what `function-show` prints, turned into batches by
