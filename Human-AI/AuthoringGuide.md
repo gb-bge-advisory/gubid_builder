@@ -1943,6 +1943,36 @@ sample in a canvas of the widget library, with a choice of chart
 (`chart data.csv`, `chart data.csv --shot picture.png`); it needs the `graphics`,
 `widgets`, `charts`, `text` and `table` libraries.
 
+## Write PDF documents
+
+[libraries/pdf.gub](../libraries/pdf.gub) (ID 7221) writes PDF files without any
+external library. It uses [libraries/compress.gub](../libraries/compress.gub)
+(ID 7222), so build that one first and give both manifests to the build.
+Coordinates are points (72 per inch, A4 is 595 by 842) measured from the top
+left. Fonts are 0 Helvetica, 1 Helvetica-Bold and 2 Courier; text is
+Windows-1252, so characters outside it show as `?`. Colors are `0xRRGGBB`.
+
+| Export | Function |
+|---|---|
+| 1 | `new_document(width, height)`: a document with one empty page |
+| 2 | `add_page(doc)`: new pages receive what follows; returns the page count |
+| 3 | `draw_text(doc, x, y, text, size, font, color)` |
+| 4 | `text_width(text, size, font)` in points |
+| 5 | `paragraph(doc, x, y, width, text, size, font, color)`: wraps at spaces and line feeds, returns the y below |
+| 6 | `line(doc, x1, y1, x2, y2, color)` |
+| 7 | `rectangle(doc, x, y, width, height, color, filled)` |
+| 8 | `table_row(doc, x, y, widths, cells, size, font)`: bordered cells with wrapped text (`widths` a list of integers, `cells` a list of texts), returns the y below |
+| 9 | `image(doc, x, y, width, height, path)`: PNG (transparency kept, not interlaced, up to 8 bits) or JPEG; width or height 0 keeps proportions, both 0 use one point per pixel |
+| 10 | `save(doc, path)`: writes the file, returns its size |
+| 11 | `open_file(path)`: shows it in the system's viewer, from which it can be printed |
+| 12 | `render(doc)`: the PDF as bytes |
+
+Pages are not created automatically when text reaches the bottom: check the
+returned y and call `add_page`.
+
+The `compress` library exports `inflate` (1, raw DEFLATE), `unzlib` (2) and
+`zlib` (3); damaged input raises `binary_format`.
+
 ## A complete application: the data shell
 
 [applications/data_shell.gub](../applications/data_shell.gub) is a program

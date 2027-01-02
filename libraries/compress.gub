@@ -1,0 +1,373 @@
+library 7222
+std buffer_new = 6:10 ("Length.") -> "Handle."  # Allocate a zero-initialized mutable byte buffer with explicit release.
+std buffer_length = 6:11 ("Handle.") -> "Length."  # Return the length of a live byte buffer.
+std buffer_get = 6:12 ("Handle.", "Index.") -> "Byte."  # Read an unsigned byte from a checked buffer index.
+std buffer_set = 6:13 ("Handle.", "Index.", "Byte.") -> "0."  # Write an unsigned byte at a checked buffer index.
+std buffer_resize = 6:16 ("Handle.", "Length.") -> "0."  # Resize a live byte buffer and zero-initialize its new range.
+std buffer_free = 6:17 ("Handle.") -> "0."  # Release a byte buffer and invalidate its handle.
+std buffer_to_bytes = 6:29 ("Handle.", "Start.", "Count.") -> "Copy."  # Copy a checked byte-buffer range into new immutable bytes.
+std text_to_int = 84:7 ("") -> ""  # Read a decimal integer with an optional minus sign; reject anything else or an out-of-range value.
+std byte_length = 3:3 ("") -> ""  # Return the number of bytes, rejecting an unrepresentable length.
+std byte_at = 3:4 ("", "") -> ""  # Read one unsigned byte at a checked offset.
+std to_bytes = 3:10 ("") -> ""  # View UTF-8 text as its underlying bytes.
+std read_u16_be = 3:13 ("", "") -> ""  # Read a checked unsigned 16-bit big-endian integer.
+std byte_slice = 3:5 ("", "", "") -> ""  # Return a checked immutable view of a byte range.
+std read_u32_be = 3:15 ("", "") -> ""  # Read a checked unsigned 32-bit big-endian integer.
+std from_hex = 3:1 ("") -> ""  # Decode a strictly formatted hexadecimal text into bytes.
+std concat = 3:6 ("", "") -> ""  # Concatenate two byte sequences into a new sequence.
+std encode_u8 = 3:24 ("") -> ""  # Encode a checked unsigned 8-bit integer.
+type type1 = list[int64]  # Numbers.
+type type2 = list[text]  # Words.
+
+fn f1  # Read a space-separated list of numbers.
+    in  p1: text  # Numbers.
+    out type1  # Them.
+    let v1: type1 = list_new(type1)  # Numbers.
+    let v2: type2 = type2.split(p1, " ")  # Words.
+    for v3 in v2:
+        list_push(v1, text_to_int(v3))
+    return v1
+
+fn f2  # Take bits from the stream; state is position, bit buffer, bit count.
+    in  p1: bytes  # Stream.
+    in  p2: type1  # Position, bits, count, output length, output buffer.
+    in  p3: int64  # Bits wanted, at most 24.
+    out int64  # Their value.
+    while less(list_get(p2, 2), p3):
+        let v1: int64 = list_get(p2, 0)  # Byte.
+        require less(v1, byte_length(p1)) else binary_format
+        list_set(p2, 1, bit_or(list_get(p2, 1), bit_shift_left(byte_at(p1, v1), list_get(p2, 2))))
+        list_set(p2, 0, add(v1, 1))
+        list_set(p2, 2, add(list_get(p2, 2), 8))
+    let v2: int64 = bit_and(list_get(p2, 1), subtract(bit_shift_left(1, p3), 1))  # Bits.
+    list_set(p2, 1, bit_shift_right(list_get(p2, 1), p3))
+    list_set(p2, 2, subtract(list_get(p2, 2), p3))
+    return v2
+
+fn f3  # Build a canonical Huffman table: code counts per length, then symbols in code order.
+    in  p1: type1  # Code length of every symbol.
+    in  p2: int64  # First symbol of this table.
+    in  p3: int64  # Number of symbols.
+    out type1  # Counts for lengths 0 to 15, then the symbols.
+    let v1: type1 = list_new(type1)  # Table.
+    for v2 in range(0, add(16, p3)):
+        list_push(v1, 0)
+    for v3 in range(0, p3):
+        let v4: int64 = list_get(p1, add(p2, v3))  # Code length.
+        list_set(v1, v4, add(list_get(v1, v4), 1))
+    list_set(v1, 0, 0)
+    let v5: type1 = list_new(type1)  # Where each length starts.
+    list_push(v5, 0)
+    list_push(v5, 0)
+    let v6: int64 = 1  # Codes still free.
+    for v7 in range(1, 16):
+        v6 = subtract(multiply(v6, 2), list_get(v1, v7))
+        require greater_equal(v6, 0) else binary_format
+    for v8 in range(1, 15):
+        list_push(v5, add(list_get(v5, v8), list_get(v1, v8)))
+    for v9 in range(0, p3):
+        let v10: int64 = list_get(p1, add(p2, v9))  # Code length.
+        if greater(v10, 0):
+            list_set(v1, add(16, list_get(v5, v10)), v9)
+            list_set(v5, v10, add(list_get(v5, v10), 1))
+    return v1
+
+fn f4  # Read one symbol.
+    in  p1: bytes  # Stream.
+    in  p2: type1  # Reader.
+    in  p3: type1  # Huffman table.
+    out int64  # Symbol.
+    let v1: int64 = 0  # Code read so far.
+    let v2: int64 = 0  # First code of the length.
+    let v3: int64 = 0  # First symbol of the length.
+    for v4 in range(1, 16):
+        v1 = bit_or(v1, f2(p1, p2, 1))
+        let v5: int64 = list_get(p3, v4)  # Codes of the length.
+        if less(subtract(v1, v2), v5):
+            return list_get(p3, add(16, add(v3, subtract(v1, v2))))
+        v3 = add(v3, v5)
+        v2 = multiply(add(v2, v5), 2)
+        v1 = multiply(v1, 2)
+    require 0 else binary_format
+    return 0
+
+fn f5  # Append one byte to the output.
+    in  p1: type1  # Reader.
+    in  p2: int64  # Byte.
+    out int64  # 0.
+    let v1: int64 = list_get(p1, 3)  # Length.
+    let v2: int64 = list_get(p1, 4)  # Output.
+    if greater_equal(v1, buffer_length(v2)):
+        buffer_resize(v2, add(multiply(v1, 2), 64))
+    buffer_set(v2, v1, p2)
+    list_set(p1, 3, add(v1, 1))
+    return 0
+
+fn f6  # Expand one compressed block.
+    in  p1: bytes  # Stream.
+    in  p2: type1  # Reader.
+    in  p3: type1  # Literal and length codes.
+    in  p4: type1  # Distance codes.
+    out int64  # 0.
+    let v1: type1 = f1("3 4 5 6 7 8 9 10 11 13 15 17 19 23 27 31 35 43 51 59 67 83 99 115 131 163 195 227 258")  # Lengths.
+    let v2: type1 = f1("0 0 0 0 0 0 0 0 1 1 1 1 2 2 2 2 3 3 3 3 4 4 4 4 5 5 5 5 0")  # Extra bits.
+    let v3: type1 = f1("1 2 3 4 5 7 9 13 17 25 33 49 65 97 129 193 257 385 513 769 1025 1537 2049 3073 4097 6145 8193 12289 16385 24577")  # Distances.
+    let v4: type1 = f1("0 0 0 0 1 1 2 2 3 3 4 4 5 5 6 6 7 7 8 8 9 9 10 10 11 11 12 12 13 13")  # Extra bits.
+    let v5: int64 = f4(p1, p2, p3)  # Symbol.
+    while not_equal(v5, 256):
+        if less(v5, 256):
+            f5(p2, v5)
+        else:
+            require less(v5, 286) else binary_format
+            let v6: int64 = subtract(v5, 257)  # Length code.
+            let v7: int64 = add(list_get(v1, v6), f2(p1, p2, list_get(v2, v6)))  # Length.
+            let v8: int64 = f4(p1, p2, p4)  # Distance code.
+            require less(v8, 30) else binary_format
+            let v9: int64 = add(list_get(v3, v8), f2(p1, p2, list_get(v4, v8)))  # Distance.
+            require less_equal(v9, list_get(p2, 3)) else binary_format
+            for v10 in range(0, v7):
+                f5(p2, buffer_get(list_get(p2, 4), subtract(list_get(p2, 3), v9)))
+        v5 = f4(p1, p2, p3)
+    return 0
+
+fn f7  # A block with the built-in codes.
+    in  p1: bytes  # Stream.
+    in  p2: type1  # Reader.
+    out int64  # 0.
+    let v1: type1 = list_new(type1)  # Code lengths.
+    for v2 in range(0, 318):
+        let v3: int64 = 8  # Code length.
+        if and(greater_equal(v2, 144), less(v2, 256)):
+            v3 = 9
+        if and(greater_equal(v2, 256), less(v2, 280)):
+            v3 = 7
+        if greater_equal(v2, 288):
+            v3 = 5
+        list_push(v1, v3)
+    return f6(p1, p2, f3(v1, 0, 288), f3(v1, 288, 30))
+
+fn f8  # A block that carries its own codes.
+    in  p1: bytes  # Stream.
+    in  p2: type1  # Reader.
+    out int64  # 0.
+    let v1: int64 = add(f2(p1, p2, 5), 257)  # Literal codes.
+    let v2: int64 = add(f2(p1, p2, 5), 1)  # Distance codes.
+    let v3: int64 = add(f2(p1, p2, 4), 4)  # Code length codes.
+    let v4: type1 = f1("16 17 18 0 8 7 9 6 10 5 11 4 12 3 13 2 14 1 15")  # Order of the code lengths.
+    let v5: type1 = list_new(type1)  # Lengths of the length codes.
+    for v6 in range(0, 19):
+        list_push(v5, 0)
+    for v7 in range(0, v3):
+        list_set(v5, list_get(v4, v7), f2(p1, p2, 3))
+    let v8: type1 = f3(v5, 0, 19)  # Length codes.
+    let v9: type1 = list_new(type1)  # Code lengths.
+    let v10: int64 = add(v1, v2)  # Lengths to read.
+    while less(list_length(v9), v10):
+        let v11: int64 = f4(p1, p2, v8)  # Symbol.
+        if less(v11, 16):
+            list_push(v9, v11)
+        else:
+            let v12: int64 = 0  # Repeated length.
+            let v13: int64 = 0  # Repetitions.
+            if equal(v11, 16):
+                require greater(list_length(v9), 0) else binary_format
+                v12 = list_get(v9, subtract(list_length(v9), 1))
+                v13 = add(f2(p1, p2, 2), 3)
+            else:
+                if equal(v11, 17):
+                    v13 = add(f2(p1, p2, 3), 3)
+                else:
+                    v13 = add(f2(p1, p2, 7), 11)
+            require less_equal(add(list_length(v9), v13), v10) else binary_format
+            for v14 in range(0, v13):
+                list_push(v9, v12)
+    require greater(list_get(v9, 256), 0) else binary_format
+    return f6(p1, p2, f3(v9, 0, v1), f3(v9, v1, v2))
+
+fn f9  # A block copied as it is.
+    in  p1: bytes  # Stream.
+    in  p2: type1  # Reader.
+    out int64  # 0.
+    list_set(p2, 1, 0)
+    list_set(p2, 2, 0)
+    let v1: int64 = f2(p1, p2, 16)  # Length.
+    require equal(bit_xor(f2(p1, p2, 16), v1), 65535) else binary_format
+    for v2 in range(0, v1):
+        f5(p2, f2(p1, p2, 8))
+    return 0
+
+fn f10  # Expand a raw DEFLATE stream (RFC 1951); a damaged stream raises binary_format.
+    in  p1: bytes  # Compressed bytes.
+    out bytes  # Expanded bytes.
+    let v1: type1 = list_new(type1)  # Reader: position, bits, bit count, output length, output.
+    for v2 in range(0, 4):
+        list_push(v1, 0)
+    list_push(v1, buffer_new(add(multiply(byte_length(p1), 3), 64)))
+    let v3: bytes = to_bytes("")  # Expanded.
+    let v4: int64 = 0  # Whether the stream was refused.
+    try:
+        let v5: int64 = 0  # Whether this was the last block.
+        while equal(v5, 0):
+            v5 = f2(p1, v1, 1)
+            let v6: int64 = f2(p1, v1, 2)  # Block kind.
+            if equal(v6, 0):
+                f9(p1, v1)
+            else:
+                if equal(v6, 1):
+                    f7(p1, v1)
+                else:
+                    require equal(v6, 2) else binary_format
+                    f8(p1, v1)
+        v3 = buffer_to_bytes(list_get(v1, 4), 0, list_get(v1, 3))
+    catch exception:
+        v4 = 1
+    finally:
+        buffer_free(list_get(v1, 4))
+    require equal(v4, 0) else binary_format
+    return v3
+
+fn f11  # Append bits to the output, least significant first.
+    in  p1: type1  # Writer: position, bits, bit count, output length, output.
+    in  p2: int64  # Bits.
+    in  p3: int64  # How many.
+    out int64  # 0.
+    list_set(p1, 1, bit_or(list_get(p1, 1), bit_shift_left(p2, list_get(p1, 2))))
+    list_set(p1, 2, add(list_get(p1, 2), p3))
+    while greater_equal(list_get(p1, 2), 8):
+        f5(p1, bit_and(list_get(p1, 1), 255))
+        list_set(p1, 1, bit_shift_right(list_get(p1, 1), 8))
+        list_set(p1, 2, subtract(list_get(p1, 2), 8))
+    return 0
+
+fn f12  # Append a Huffman code, which is written most significant bit first.
+    in  p1: type1  # Writer.
+    in  p2: int64  # Code.
+    in  p3: int64  # Its length.
+    out int64  # 0.
+    let v1: int64 = 0  # Code backwards.
+    for v2 in range(0, p3):
+        v1 = bit_or(multiply(v1, 2), bit_and(bit_shift_right(p2, v2), 1))
+    return f11(p1, v1, p3)
+
+fn f13  # Append a literal or length symbol in the built-in code.
+    in  p1: type1  # Writer.
+    in  p2: int64  # 0 to 285.
+    out int64  # 0.
+    if less(p2, 144):
+        return f12(p1, add(48, p2), 8)
+    if less(p2, 256):
+        return f12(p1, add(400, subtract(p2, 144)), 9)
+    if less(p2, 280):
+        return f12(p1, subtract(p2, 256), 7)
+    return f12(p1, add(192, subtract(p2, 280)), 8)
+
+fn f14  # The largest index whose base is not above the value.
+    in  p1: type1  # Increasing bases.
+    in  p2: int64  # Value.
+    out int64  # Index.
+    let v1: int64 = 0  # Lowest candidate.
+    let v2: int64 = subtract(list_length(p1), 1)  # Highest candidate.
+    while less(v1, v2):
+        let v3: int64 = divide(add(add(v1, v2), 1), 2)  # Probe.
+        if less_equal(list_get(p1, v3), p2):
+            v1 = v3
+        else:
+            v2 = subtract(v3, 1)
+    return v1
+
+fn f15  # How many bytes at a position repeat those an earlier distance back.
+    in  p1: bytes  # Input.
+    in  p2: int64  # Position.
+    in  p3: int64  # How far back.
+    out int64  # Length, at most 258.
+    let v1: int64 = byte_length(p1)  # Length of the input.
+    let v2: int64 = 0  # Matching bytes.
+    while and(less(v2, 258), less(add(p2, v2), v1)):
+        if not_equal(byte_at(p1, add(p2, v2)), byte_at(p1, subtract(add(p2, v2), p3))):
+            return v2
+        v2 = add(v2, 1)
+    return v2
+
+fn f16  # Compress into a raw DEFLATE stream (RFC 1951) with repeated parts replaced by references.
+    in  p1: bytes  # Bytes.
+    out bytes  # Compressed bytes.
+    let v1: type1 = f1("3 4 5 6 7 8 9 10 11 13 15 17 19 23 27 31 35 43 51 59 67 83 99 115 131 163 195 227 258")  # Lengths.
+    let v2: type1 = f1("0 0 0 0 0 0 0 0 1 1 1 1 2 2 2 2 3 3 3 3 4 4 4 4 5 5 5 5 0")  # Extra bits.
+    let v3: type1 = f1("1 2 3 4 5 7 9 13 17 25 33 49 65 97 129 193 257 385 513 769 1025 1537 2049 3073 4097 6145 8193 12289 16385 24577")  # Distances.
+    let v4: type1 = f1("0 0 0 0 1 1 2 2 3 3 4 4 5 5 6 6 7 7 8 8 9 9 10 10 11 11 12 12 13 13")  # Extra bits.
+    let v5: type1 = list_new(type1)  # Last position of each three-byte hash, plus one.
+    for v6 in range(0, 32768):
+        list_push(v5, 0)
+    let v7: type1 = list_new(type1)  # Writer.
+    for v8 in range(0, 4):
+        list_push(v7, 0)
+    list_push(v7, buffer_new(add(byte_length(p1), 64)))
+    f11(v7, 3, 3)
+    let v9: int64 = byte_length(p1)  # Length.
+    let v10: int64 = 0  # Next byte.
+    while less(v10, v9):
+        let v11: int64 = 0  # Longest repeat.
+        let v12: int64 = 0  # Its distance.
+        if greater(v10, 0):
+            v11 = f15(p1, v10, 1)
+            v12 = 1
+        if less(add(v10, 2), v9):
+            let v13: int64 = bit_and(bit_xor(bit_xor(multiply(byte_at(p1, v10), 1024), multiply(byte_at(p1, add(v10, 1)), 32)), byte_at(p1, add(v10, 2))), 32767)  # Hash of three bytes.
+            let v14: int64 = subtract(list_get(v5, v13), 1)  # Candidate.
+            if and(greater_equal(v14, 0), less_equal(subtract(v10, v14), 32768)):
+                let v15: int64 = f15(p1, v10, subtract(v10, v14))  # Repeat there.
+                if greater(v15, v11):
+                    v11 = v15
+                    v12 = subtract(v10, v14)
+            list_set(v5, v13, add(v10, 1))
+        if greater_equal(v11, 3):
+            let v16: int64 = f14(v1, v11)  # Length code.
+            f13(v7, add(257, v16))
+            f11(v7, subtract(v11, list_get(v1, v16)), list_get(v2, v16))
+            let v17: int64 = f14(v3, v12)  # Distance code.
+            f12(v7, v17, 5)
+            f11(v7, subtract(v12, list_get(v3, v17)), list_get(v4, v17))
+            v10 = add(v10, v11)
+        else:
+            f13(v7, byte_at(p1, v10))
+            v10 = add(v10, 1)
+    f13(v7, 256)
+    f11(v7, 0, 7)
+    let v18: bytes = buffer_to_bytes(list_get(v7, 4), 0, list_get(v7, 3))  # Stream.
+    buffer_free(list_get(v7, 4))
+    return v18
+
+fn f17  # Adler-32 sum of RFC 1950.
+    in  p1: bytes  # Bytes.
+    out int64  # Sum.
+    let v1: int64 = 1  # Sum of bytes.
+    let v2: int64 = 0  # Sum of sums.
+    for v3 in range(0, byte_length(p1)):
+        v1 = remainder(add(v1, byte_at(p1, v3)), 65521)
+        v2 = remainder(add(v2, v1), 65521)
+    return add(multiply(v2, 65536), v1)
+
+fn f18  # Expand a zlib stream (RFC 1950), as found in PNG files, and check its Adler-32 sum.
+    in  p1: bytes  # Compressed bytes.
+    out bytes  # Expanded bytes.
+    let v1: int64 = byte_length(p1)  # Length.
+    require greater_equal(v1, 6) else binary_format
+    require equal(bit_and(byte_at(p1, 0), 15), 8) else binary_format
+    require equal(remainder(read_u16_be(p1, 0), 31), 0) else binary_format
+    require equal(bit_and(byte_at(p1, 1), 32), 0) else binary_format
+    let v2: bytes = f10(byte_slice(p1, 2, subtract(v1, 6)))  # Expanded.
+    require equal(f17(v2), read_u32_be(p1, subtract(v1, 4))) else binary_format
+    return v2
+
+fn f19  # Compress into a zlib stream (RFC 1950), as PNG and PDF files use.
+    in  p1: bytes  # Bytes.
+    out bytes  # Compressed bytes.
+    let v1: int64 = f17(p1)  # Adler-32.
+    let v2: bytes = concat(from_hex("789c"), f16(p1))  # Stream.
+    for v3 in range(0, 4):
+        v2 = concat(v2, encode_u8(bit_and(bit_shift_right(v1, multiply(8, subtract(3, v3))), 255)))
+    return v2
+
+export 1 f10
+export 2 f18
+export 3 f19

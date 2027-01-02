@@ -1,0 +1,658 @@
+library 7221
+std run = 84:8 ("Program and arguments.") -> "Exit status."  # Run a program without a shell, given its name and arguments each ending with NUL; return its exit status.
+std environment = 84:9 ("Name.") -> "Value."  # Return the value of an environment variable, or empty text when it is not set.
+std int_to_text = 84:6 ("Number.") -> "Text."  # Format an integer as decimal text.
+std to_hex = 3:2 ("Bytes.") -> "Text."  # Encode bytes as lowercase hexadecimal text.
+std buffer_new = 6:10 ("Length.") -> "Handle."  # Allocate a zero-initialized mutable byte buffer with explicit release.
+std buffer_get = 6:12 ("Handle.", "Index.") -> "Byte."  # Read an unsigned byte from a checked buffer index.
+std buffer_set = 6:13 ("Handle.", "Index.", "Byte.") -> "0."  # Write an unsigned byte at a checked buffer index.
+std buffer_free = 6:17 ("Handle.") -> "0."  # Release a byte buffer and invalidate its handle.
+std buffer_copy_from_bytes = 6:20 ("Handle.", "Offset.", "Bytes.") -> "0."  # Copy immutable bytes into a checked byte-buffer range.
+std buffer_to_bytes = 6:29 ("Handle.", "Start.", "Count.") -> "Copy."  # Copy a checked byte-buffer range into new immutable bytes.
+std text_to_int = 84:7 ("") -> ""  # Read a decimal integer with an optional minus sign; reject anything else or an out-of-range value.
+std byte_length = 3:3 ("") -> ""  # Return the number of bytes, rejecting an unrepresentable length.
+std to_bytes = 3:10 ("") -> ""  # View UTF-8 text as its underlying bytes.
+std byte_slice = 3:5 ("", "", "") -> ""  # Return a checked immutable view of a byte range.
+std to_text = 3:11 ("") -> ""  # Validate bytes as UTF-8 and view them as text.
+std concat = 3:6 ("", "") -> ""  # Concatenate two byte sequences into a new sequence.
+std byte_at = 3:4 ("", "") -> ""  # Read one unsigned byte at a checked offset.
+std encode_u8 = 3:24 ("") -> ""  # Encode a checked unsigned 8-bit integer.
+std read_u32_be = 3:15 ("", "") -> ""  # Read a checked unsigned 32-bit big-endian integer.
+std same_bytes = 3:8 ("", "") -> ""  # Compare byte sequences for equality.
+std read_u16_be = 3:13 ("", "") -> ""  # Read a checked unsigned 16-bit big-endian integer.
+std read_file = 4:1 ("") -> ""  # Read an entire binary file without interpreting its bytes as text.
+std from_hex = 3:1 ("") -> ""  # Decode a strictly formatted hexadecimal text into bytes.
+std replace_file = 4:3 ("", "") -> ""  # Replace a binary file using a same-directory temporary file and rename.
+use "build/compiled-data/compress.library.json"
+    import i7222_2 = 2 (_) -> _  # Expand a zlib stream (RFC 1950), as found in PNG files, and check its Adler-32 sum.
+    import i7222_3 = 3 (_) -> _  # Compress into a zlib stream (RFC 1950), as PNG and PDF files use.
+type type1 = list[int64]  # Numbers.
+type type2 = list[text]  # Texts.
+type type3 = list[bytes]  # Pieces of bytes.
+type type4 = list[int64]  # Column widths.
+type type5 = list[type3]  # Drawing operators of every page.
+type type6 = record  # One image to embed.
+    head: text  # Dictionary entries, without Length and SMask.
+    data: bytes  # Stream.
+    mask: bytes  # Compressed transparency, empty when opaque.
+    width: int64  # Pixels.
+    height: int64  # Pixels.
+type type7 = list[type6]  # Images.
+type type8 = record  # A PDF being built.
+    width: int64  # Page width in points.
+    height: int64  # Page height in points.
+    sheets: type5  # Pages, the last one is being drawn.
+    images: type7  # Images used.
+
+fn f1  # Read a space-separated list of numbers.
+    in  p1: text  # Numbers.
+    out type1  # Them.
+    let v1: type1 = list_new(type1)  # Numbers.
+    let v2: type2 = type2.split(p1, " ")  # Words.
+    for v3 in v2:
+        list_push(v1, text_to_int(v3))
+    return v1
+
+fn f2  # Put the pieces together.
+    in  p1: type3  # Pieces.
+    out bytes  # All bytes.
+    let v1: int64 = 0  # Length.
+    for v2 in p1:
+        v1 = add(v1, byte_length(v2))
+    let v3: int64 = buffer_new(add(v1, 1))  # Space.
+    let v4: int64 = 0  # Next offset.
+    for v5 in p1:
+        buffer_copy_from_bytes(v3, v4, v5)
+        v4 = add(v4, byte_length(v5))
+    let v6: bytes = buffer_to_bytes(v3, 0, v1)  # Result.
+    buffer_free(v3)
+    return v6
+
+fn f3  # Append text to pieces.
+    in  p1: type3  # Pieces.
+    in  p2: text  # Text, ASCII only.
+    out int64  # 0.
+    list_push(p1, to_bytes(p2))
+    return 0
+
+fn f4  # The page being drawn.
+    in  p1: type8  # Document.
+    out type3  # Its operators.
+    return list_get(aggregate_get(p1, .sheets), subtract(list_length(aggregate_get(p1, .sheets)), 1))
+
+fn f5  # A color part as a PDF number from 0 to 1.
+    in  p1: int64  # 0 to 255.
+    out text  # Number.
+    let v1: int64 = divide(add(multiply(p1, 1000), 127), 255)  # Value.
+    if greater_equal(v1, 1000):
+        return "1"
+    return add("0.", to_text(byte_slice(to_bytes(int_to_text(add(1000, v1))), 1, 3)))
+
+fn f6  # A 0xRRGGBB color as three PDF numbers.
+    in  p1: int64  # Color.
+    out text  # Numbers.
+    let v1: text = f5(bit_and(bit_shift_right(p1, 16), 255))  # Red.
+    let v2: text = f5(bit_and(bit_shift_right(p1, 8), 255))  # Green.
+    return add(add(add(v1, " "), add(v2, " ")), f5(bit_and(p1, 255)))
+
+fn f7  # A number followed by a space.
+    in  p1: int64  # Number.
+    out text  # Text.
+    return add(int_to_text(p1), " ")
+
+fn f8  # Three texts one after the other.
+    in  p1: text  # First.
+    in  p2: text  # Second.
+    in  p3: text  # Third.
+    out text  # All.
+    return add(add(p1, p2), p3)
+
+fn f9  # Convert to Windows-1252 codes; control characters become spaces (except line feed) and unsupported ones '?'.
+    in  p1: text  # Text.
+    out type1  # Codes.
+    let v1: bytes = to_bytes(p1)  # UTF-8.
+    let v2: type1 = f1("8364 0 8218 402 8222 8230 8224 8225 710 8240 352 8249 338 0 381 0 0 8216 8217 8220 8221 8226 8211 8212 732 8482 353 8250 339 0 382 376")  # Characters of codes 128 to 159.
+    let v3: type1 = list_new(type1)  # Codes.
+    let v4: int64 = 0  # Next byte.
+    while less(v4, byte_length(v1)):
+        let v5: int64 = byte_at(v1, v4)  # Lead byte.
+        let v6: int64 = v5  # Character.
+        let v7: int64 = 1  # Bytes of it.
+        if greater_equal(v5, 240):
+            v6 = bit_and(v5, 7)
+            v7 = 4
+        else:
+            if greater_equal(v5, 224):
+                v6 = bit_and(v5, 15)
+                v7 = 3
+            else:
+                if greater_equal(v5, 192):
+                    v6 = bit_and(v5, 31)
+                    v7 = 2
+        for v8 in range(1, v7):
+            v6 = add(multiply(v6, 64), bit_and(byte_at(v1, add(v4, v8)), 63))
+        v4 = add(v4, v7)
+        if equal(v6, 10):
+            list_push(v3, 10)
+        else:
+            if less(v6, 32):
+                list_push(v3, 32)
+            else:
+                if or(less(v6, 127), and(greater_equal(v6, 160), less(v6, 256))):
+                    list_push(v3, v6)
+                else:
+                    let v9: int64 = 63  # '?'.
+                    for v10 in range(0, 32):
+                        if and(equal(list_get(v2, v10), v6), greater(v6, 0)):
+                            v9 = add(128, v10)
+                    list_push(v3, v9)
+    return v3
+
+fn f10  # Character widths, in thousandths of the size, for codes 0 to 255.
+    in  p1: int64  # 0 Helvetica, 1 Helvetica-Bold, 2 Courier.
+    out type1  # Widths.
+    let v1: type1 = list_new(type1)  # Widths.
+    if equal(p1, 2):
+        for v2 in range(0, 256):
+            list_push(v1, 600)
+        return v1
+    require or(equal(p1, 0), equal(p1, 1)) else numeric_range
+    let v3: type1 = f1("278 278 355 556 556 889 667 191 333 333 389 584 278 333 278 278 556 556 556 556 556 556 556 556 556 556 278 278 584 584 584 556 1015 667 667 722 722 667 611 778 722 278 500 667 556 833 722 778 667 778 722 667 611 722 667 944 667 667 611 278 278 278 469 556 333 556 556 500 556 556 278 556 556 222 222 500 222 833 556 556 556 556 333 500 278 556 500 722 500 500 500 334 260 334 584")  # Codes 32 to 126.
+    if equal(p1, 1):
+        v3 = f1("278 333 474 556 556 889 722 238 333 333 389 584 278 333 278 278 556 556 556 556 556 556 556 556 556 556 333 333 584 584 584 611 975 722 722 722 722 667 611 778 722 278 556 722 611 833 722 778 667 778 722 667 611 722 667 944 667 667 611 333 278 333 584 556 333 556 611 556 611 556 333 611 611 278 278 556 278 889 611 611 611 611 389 556 333 611 556 778 556 556 500 389 280 389 584")
+    let v4: bytes = to_bytes("AAAAAAACEEEEIIIIDNOOOOOxOUUUUYPsaaaaaaaceeeeiiiionooooo/ouuuuypy")  # Base letters of codes 192 to 255.
+    for v5 in range(0, 256):
+        let v6: int64 = 556  # Width.
+        if and(greater_equal(v5, 32), less(v5, 127)):
+            v6 = list_get(v3, subtract(v5, 32))
+        if greater_equal(v5, 192):
+            v6 = list_get(v3, subtract(byte_at(v4, subtract(v5, 192)), 32))
+        list_push(v1, v6)
+    return v1
+
+fn f11  # A PDF string of some codes.
+    in  p1: type1  # Codes.
+    in  p2: int64  # First.
+    in  p3: int64  # One past the last.
+    out bytes  # The string with its parentheses.
+    let v1: type3 = list_new(type3)  # Pieces.
+    f3(v1, "(")
+    for v2 in range(p2, p3):
+        let v3: int64 = list_get(p1, v2)  # Code.
+        if or(equal(v3, 40), or(equal(v3, 41), equal(v3, 92))):
+            f3(v1, "\\")
+        list_push(v1, encode_u8(v3))
+    f3(v1, ")")
+    return f2(v1)
+
+fn f12  # Cut codes into lines no wider than the room; returns pairs of start and stop.
+    in  p1: type1  # Codes.
+    in  p2: type1  # Character widths.
+    in  p3: int64  # Available width in thousandths of the size.
+    out type1  # Start and stop of every line.
+    let v1: type1 = list_new(type1)  # Lines.
+    let v2: int64 = 0  # First code of the line.
+    let v3: int64 = 0  # Width so far.
+    let v4: int64 = subtract(0, 1)  # Last space of the line.
+    let v5: int64 = 0  # Next code.
+    while less(v5, list_length(p1)):
+        let v6: int64 = list_get(p1, v5)  # Code.
+        if equal(v6, 10):
+            list_push(v1, v2)
+            list_push(v1, v5)
+            v2 = add(v5, 1)
+            v3 = 0
+            v4 = subtract(0, 1)
+        else:
+            if equal(v6, 32):
+                v4 = v5
+            v3 = add(v3, list_get(p2, v6))
+            if and(greater(v3, p3), greater(v5, v2)):
+                let v7: int64 = v5  # Where the line ends.
+                let v8: int64 = v5  # Where the next begins.
+                if greater_equal(v4, v2):
+                    v7 = v4
+                    v8 = add(v4, 1)
+                list_push(v1, v2)
+                list_push(v1, v7)
+                v2 = v8
+                v4 = subtract(0, 1)
+                v3 = 0
+                for v9 in range(v2, add(v5, 1)):
+                    v3 = add(v3, list_get(p2, list_get(p1, v9)))
+        v5 = add(v5, 1)
+    list_push(v1, v2)
+    list_push(v1, list_length(p1))
+    return v1
+
+fn f13  # Draw encoded codes with their top left corner at a point.
+    in  p1: type8  # Document.
+    in  p2: int64  # Left.
+    in  p3: int64  # Top.
+    in  p4: type1  # Codes.
+    in  p5: int64  # First code.
+    in  p6: int64  # One past the last.
+    in  p7: int64  # Font size.
+    in  p8: int64  # 0, 1 or 2.
+    in  p9: int64  # 0xRRGGBB.
+    out int64  # 0.
+    let v1: type3 = f4(p1)  # Operators.
+    let v2: int64 = subtract(subtract(aggregate_get(p1, .height), p3), divide(multiply(p7, 4), 5))  # Baseline.
+    f3(v1, f8(f8("BT /F", f7(add(p8, 1)), f7(p7)), f8("Tf ", f6(p9), " rg "), f8(f7(p2), f7(v2), "Td ")))
+    list_push(v1, f11(p4, p5, p6))
+    f3(v1, " Tj ET\n")
+    return 0
+
+fn f14  # Start a new page.
+    in  p1: type8  # Document.
+    out int64  # Number of pages.
+    list_push(aggregate_get(p1, .sheets), list_new(type3))
+    return list_length(aggregate_get(p1, .sheets))
+
+fn f15  # A new PDF with one empty page; sizes are in points (72 per inch), A4 is 595 by 842.
+    in  p1: int64  # Page width.
+    in  p2: int64  # Page height.
+    out type8  # Document.
+    require and(greater(p1, 0), greater(p2, 0)) else numeric_range
+    let v1: type5 = list_new(type5)  # Pages.
+    list_push(v1, list_new(type3))
+    return new type8(p1, p2, v1, list_new(type7))
+
+fn f16  # Write one line of text, its top left corner at (x, y) measured from the top left of the page.
+    in  p1: type8  # Document.
+    in  p2: int64  # Left.
+    in  p3: int64  # Top.
+    in  p4: text  # Line.
+    in  p5: int64  # Font size in points.
+    in  p6: int64  # 0 Helvetica, 1 Helvetica-Bold, 2 Courier.
+    in  p7: int64  # 0xRRGGBB.
+    out int64  # 0.
+    require and(less_equal(0, p6), less_equal(p6, 2)) else numeric_range
+    let v1: type1 = f9(p4)  # Codes.
+    return f13(p1, p2, p3, v1, 0, list_length(v1), p5, p6, p7)
+
+fn f17  # Width in points that draw_text would use, rounded up.
+    in  p1: text  # Line.
+    in  p2: int64  # Font size.
+    in  p3: int64  # 0, 1 or 2.
+    out int64  # Points.
+    let v1: type1 = f10(p3)  # Widths.
+    let v2: int64 = 0  # Thousandths.
+    for v3 in f9(p1):
+        v2 = add(v2, list_get(v1, v3))
+    return divide(add(multiply(v2, p2), 999), 1000)
+
+fn f18  # Write text wrapped to a width, breaking at spaces and line feeds; returns the y below it (line spacing is 6/5 of the size).
+    in  p1: type8  # Document.
+    in  p2: int64  # Left.
+    in  p3: int64  # Top.
+    in  p4: int64  # Available width in points.
+    in  p5: text  # Text.
+    in  p6: int64  # Font size.
+    in  p7: int64  # 0, 1 or 2.
+    in  p8: int64  # 0xRRGGBB.
+    out int64  # Next y.
+    require greater(p6, 0) else numeric_range
+    let v1: type1 = f9(p5)  # Codes.
+    let v2: type1 = f10(p7)  # Widths.
+    let v3: type1 = f12(v1, v2, divide(multiply(p4, 1000), p6))  # Starts and stops.
+    let v4: int64 = divide(multiply(p6, 6), 5)  # Line spacing.
+    let v5: int64 = p3  # Current line.
+    for v6 in range(0, divide(list_length(v3), 2)):
+        f13(p1, p2, v5, v1, list_get(v3, multiply(v6, 2)), list_get(v3, add(multiply(v6, 2), 1)), p6, p7, p8)
+        v5 = add(v5, v4)
+    return v5
+
+fn f19  # Draw a one point line.
+    in  p1: type8  # Document.
+    in  p2: int64  # Start.
+    in  p3: int64  # Start.
+    in  p4: int64  # End.
+    in  p5: int64  # End.
+    in  p6: int64  # 0xRRGGBB.
+    out int64  # 0.
+    let v1: text = f8(f6(p6), " RG 1 w ", f7(p2))  # Color, width, first x.
+    let v2: text = f8(f7(subtract(aggregate_get(p1, .height), p3)), "m ", f7(p4))  # First y, second x.
+    f3(f4(p1), f8(v1, v2, add(f7(subtract(aggregate_get(p1, .height), p5)), "l S\n")))
+    return 0
+
+fn f20  # Draw a rectangle, filled or only outlined.
+    in  p1: type8  # Document.
+    in  p2: int64  # Left.
+    in  p3: int64  # Top.
+    in  p4: int64  # Width.
+    in  p5: int64  # Height.
+    in  p6: int64  # 0xRRGGBB.
+    in  p7: int64  # 1 to fill, 0 for the outline.
+    out int64  # 0.
+    let v1: text = text_add(f7(p2), f7(subtract(subtract(aggregate_get(p1, .height), p3), p5)))  # Lower left corner.
+    let v2: text = f8(v1, text_add(f7(p4), f7(p5)), "re ")  # Path.
+    if equal(p7, 0):
+        f3(f4(p1), f8(f6(p6), " RG 1 w ", add(v2, "S\n")))
+    else:
+        f3(f4(p1), f8(f6(p6), " rg ", add(v2, "f\n")))
+    return 0
+
+fn f21  # Draw one row of a table with wrapped cells and black borders; returns the y below it.
+    in  p1: type8  # Document.
+    in  p2: int64  # Left.
+    in  p3: int64  # Top.
+    in  p4: type4  # Column widths in points.
+    in  p5: type2  # Cell texts, one per column.
+    in  p6: int64  # Font size.
+    in  p7: int64  # 0, 1 or 2.
+    out int64  # Next y.
+    require equal(list_length(p4), list_length(p5)) else bounds
+    let v1: int64 = divide(multiply(p6, 6), 5)  # Line spacing.
+    let v2: int64 = add(v1, 8)  # Row height.
+    let v3: type1 = f10(p7)  # Character widths.
+    for v4 in range(0, list_length(p4)):
+        let v5: type1 = f12(f9(list_get(p5, v4)), v3, divide(multiply(subtract(list_get(p4, v4), 8), 1000), p6))  # Lines of the cell.
+        let v6: int64 = add(multiply(divide(list_length(v5), 2), v1), 8)  # Height it needs.
+        if greater(v6, v2):
+            v2 = v6
+    let v7: int64 = p2  # Left of the cell.
+    for v8 in range(0, list_length(p4)):
+        let v9: int64 = list_get(p4, v8)  # Width.
+        f20(p1, v7, p3, v9, v2, 0, 0)
+        f18(p1, add(v7, 4), add(p3, 4), subtract(v9, 8), list_get(p5, v8), p6, p7, 0)
+        v7 = add(v7, v9)
+    return add(p3, v2)
+
+fn f22  # Decode a PNG into a picture.
+    in  p1: bytes  # File content.
+    out type6  # Picture.
+    let v1: int64 = 0  # Pixels.
+    let v2: int64 = 0  # Pixels.
+    let v3: int64 = 0  # Bits per sample.
+    let v4: int64 = 0  # Color type.
+    let v5: bytes = to_bytes("")  # Colors.
+    let v6: type3 = list_new(type3)  # Compressed image data.
+    let v7: int64 = 8  # Next chunk.
+    let v8: int64 = 0  # Whether the end was reached.
+    while and(equal(v8, 0), less(add(v7, 8), byte_length(p1))):
+        let v9: int64 = read_u32_be(p1, v7)  # Chunk length.
+        let v10: text = to_hex(byte_slice(p1, add(v7, 4), 4))  # Chunk type.
+        let v11: bytes = byte_slice(p1, add(v7, 8), v9)  # Content.
+        if equal(v10, "49484452"):
+            v1 = read_u32_be(v11, 0)
+            v2 = read_u32_be(v11, 4)
+            v3 = byte_at(v11, 8)
+            v4 = byte_at(v11, 9)
+            require equal(byte_at(v11, 12), 0) else binary_format
+        else:
+            if equal(v10, "504c5445"):
+                v5 = v11
+            else:
+                if equal(v10, "49444154"):
+                    list_push(v6, v11)
+                else:
+                    if equal(v10, "49454e44"):
+                        v8 = 1
+        v7 = add(add(v7, v9), 12)
+    require and(greater(v1, 0), greater(v2, 0)) else binary_format
+    require less_equal(v3, 8) else binary_format
+    let v12: bytes = f2(v6)  # All image data.
+    let v13: text = f8(add("/Width ", int_to_text(v1)), add(" /Height ", int_to_text(v2)), add(" /BitsPerComponent ", int_to_text(v3)))  # Size entries.
+    let v14: text = add(v13, " /Filter /FlateDecode")  # Common entries.
+    if less(v4, 4):
+        let v15: int64 = 1  # Samples per pixel.
+        let v16: text = "/DeviceGray"  # Color space.
+        if equal(v4, 2):
+            v15 = 3
+            v16 = "/DeviceRGB"
+        if equal(v4, 3):
+            require greater(byte_length(v5), 0) else binary_format
+            let v17: int64 = subtract(divide(byte_length(v5), 3), 1)  # Last color index.
+            v16 = f8(add("[/Indexed /DeviceRGB ", int_to_text(v17)), add(" <", to_hex(v5)), ">]")
+        let v18: text = f8(add("/DecodeParms << /Predictor 15 /Colors ", int_to_text(v15)), add(" /BitsPerComponent ", int_to_text(v3)), add(" /Columns ", int_to_text(v1)))  # Row filters.
+        let v19: text = f8(add("/ColorSpace ", v16), add(" ", v14), f8(" ", v18, " >>"))  # Entries.
+        return new type6(v19, v12, to_bytes(""), v1, v2)
+    require and(equal(v3, 8), or(equal(v4, 4), equal(v4, 6))) else binary_format
+    let v20: int64 = 2  # Samples per pixel with alpha.
+    if equal(v4, 6):
+        v20 = 4
+    let v21: bytes = i7222_2(v12)  # Filtered rows.
+    let v22: int64 = multiply(v1, v20)  # Bytes of a row.
+    require equal(byte_length(v21), multiply(v2, add(v22, 1))) else binary_format
+    let v23: int64 = buffer_new(multiply(v2, v22))  # Unfiltered.
+    for v24 in range(0, v2):
+        let v25: int64 = byte_at(v21, multiply(v24, add(v22, 1)))  # Filter of the row.
+        require less_equal(v25, 4) else binary_format
+        let v26: int64 = multiply(v24, v22)  # Start of the row.
+        let v27: int64 = add(multiply(v24, add(v22, 1)), 1)  # Start of its bytes.
+        for v28 in range(0, v22):
+            let v29: int64 = 0  # Same sample before.
+            let v30: int64 = 0  # Same sample above.
+            let v31: int64 = 0  # Before the one above.
+            if greater_equal(v28, v20):
+                v29 = buffer_get(v23, subtract(add(v26, v28), v20))
+            if greater(v24, 0):
+                v30 = buffer_get(v23, subtract(add(v26, v28), v22))
+                if greater_equal(v28, v20):
+                    v31 = buffer_get(v23, subtract(subtract(add(v26, v28), v22), v20))
+            let v32: int64 = 0  # Predicted value.
+            if equal(v25, 1):
+                v32 = v29
+            else:
+                if equal(v25, 2):
+                    v32 = v30
+                else:
+                    if equal(v25, 3):
+                        v32 = divide(add(v29, v30), 2)
+                    else:
+                        if equal(v25, 4):
+                            let v33: int64 = subtract(add(v29, v30), v31)  # Paeth.
+                            let v34: int64 = subtract(v33, v29)  # Distance.
+                            let v35: int64 = subtract(v33, v30)  # Distance.
+                            let v36: int64 = subtract(v33, v31)  # Distance.
+                            if less(v34, 0):
+                                v34 = subtract(0, v34)
+                            if less(v35, 0):
+                                v35 = subtract(0, v35)
+                            if less(v36, 0):
+                                v36 = subtract(0, v36)
+                            v32 = v31
+                            if and(less_equal(v34, v35), less_equal(v34, v36)):
+                                v32 = v29
+                            else:
+                                if less_equal(v35, v36):
+                                    v32 = v30
+            buffer_set(v23, add(v26, v28), bit_and(add(byte_at(v21, add(v27, v28)), v32), 255))
+    let v37: int64 = multiply(v1, v2)  # Pixels.
+    let v38: int64 = buffer_new(multiply(v37, subtract(v20, 1)))  # Color samples.
+    let v39: int64 = buffer_new(v37)  # Alpha samples.
+    for v40 in range(0, v37):
+        for v41 in range(0, subtract(v20, 1)):
+            buffer_set(v38, add(multiply(v40, subtract(v20, 1)), v41), buffer_get(v23, add(multiply(v40, v20), v41)))
+        buffer_set(v39, v40, buffer_get(v23, subtract(multiply(add(v40, 1), v20), 1)))
+    let v42: text = "/DeviceGray"  # Color space.
+    if equal(v20, 4):
+        v42 = "/DeviceRGB"
+    let v43: bytes = i7222_3(buffer_to_bytes(v38, 0, multiply(v37, subtract(v20, 1))))  # Compressed colors.
+    let v44: bytes = i7222_3(buffer_to_bytes(v39, 0, v37))  # Compressed alpha.
+    buffer_free(v23)
+    buffer_free(v38)
+    buffer_free(v39)
+    return new type6(f8("/ColorSpace ", v42, add(" ", v14)), v43, v44, v1, v2)
+
+fn f23  # Read the size of a JPEG, which PDF embeds as it is.
+    in  p1: bytes  # File content.
+    out type6  # Picture.
+    let v1: int64 = 2  # Next marker.
+    while less(add(v1, 9), byte_length(p1)):
+        require equal(byte_at(p1, v1), 255) else binary_format
+        let v2: int64 = byte_at(p1, add(v1, 1))  # Marker.
+        if and(greater_equal(v2, 192), less_equal(v2, 194)):
+            let v3: int64 = byte_at(p1, add(v1, 9))  # Channels.
+            require or(equal(v3, 1), equal(v3, 3)) else binary_format
+            let v4: text = "/DeviceGray"  # Color space.
+            if equal(v3, 3):
+                v4 = "/DeviceRGB"
+            let v5: int64 = read_u16_be(p1, add(v1, 7))  # Pixels.
+            let v6: int64 = read_u16_be(p1, add(v1, 5))  # Pixels.
+            let v7: text = f8(add("/Width ", int_to_text(v5)), add(" /Height ", int_to_text(v6)), " /BitsPerComponent 8 /Filter /DCTDecode")  # Size and filter.
+            return new type6(f8("/ColorSpace ", v4, add(" ", v7)), p1, to_bytes(""), v5, v6)
+        if equal(v2, 255):
+            v1 = add(v1, 1)
+        else:
+            v1 = add(add(v1, 2), read_u16_be(p1, add(v1, 2)))
+    require 0 else binary_format
+    return new type6("", p1, p1, 0, 0)
+
+fn f24  # Put a PNG or JPEG file in a box; width or height 0 keeps the proportions (both 0: one point per pixel).
+    in  p1: type8  # Document.
+    in  p2: int64  # Left.
+    in  p3: int64  # Top.
+    in  p4: int64  # Box width.
+    in  p5: int64  # Box height.
+    in  p6: text  # PNG or JPEG file.
+    out int64  # 0.
+    let v1: bytes = read_file(p6)  # Content.
+    require greater(byte_length(v1), 8) else binary_format
+    let v2: int64 = read_u16_be(v1, 0)  # First bytes.
+    let v3: type6 = new type6("", v1, v1, 0, 0)  # Picture.
+    if equal(v2, 35152):
+        v3 = f22(v1)
+    else:
+        require equal(v2, 65496) else binary_format
+        v3 = f23(v1)
+    let v4: int64 = p4  # Drawn width.
+    let v5: int64 = p5  # Drawn height.
+    if and(equal(v4, 0), equal(v5, 0)):
+        v4 = aggregate_get(v3, .width)
+        v5 = aggregate_get(v3, .height)
+    else:
+        if equal(v4, 0):
+            v4 = divide(multiply(aggregate_get(v3, .width), v5), aggregate_get(v3, .height))
+        else:
+            if equal(v5, 0):
+                v5 = divide(multiply(aggregate_get(v3, .height), v4), aggregate_get(v3, .width))
+    list_push(aggregate_get(p1, .images), v3)
+    let v6: text = f8(f7(v4), "0 0 ", f7(v5))  # Scale.
+    let v7: text = text_add(f7(p2), f7(subtract(subtract(aggregate_get(p1, .height), p3), v5)))  # Lower left corner.
+    let v8: text = add(int_to_text(subtract(list_length(aggregate_get(p1, .images)), 1)), " Do Q\n")  # Image.
+    f3(f4(p1), f8(add("q ", v6), v7, add("cm /I", v8)))
+    return 0
+
+fn f25  # Start the next object and remember where it begins.
+    in  p1: type3  # File pieces.
+    in  p2: type1  # Offset of every object.
+    in  p3: type1  # Holds the length written.
+    out int64  # Object number.
+    list_push(p2, list_get(p3, 0))
+    return list_length(p2)
+
+fn f26  # Add bytes to the file.
+    in  p1: type3  # File pieces.
+    in  p2: type1  # Holds the length written.
+    in  p3: bytes  # Bytes.
+    out int64  # 0.
+    list_push(p1, p3)
+    list_set(p2, 0, add(list_get(p2, 0), byte_length(p3)))
+    return 0
+
+fn f27  # Write an object holding a dictionary.
+    in  p1: type3  # File pieces.
+    in  p2: type1  # Offsets.
+    in  p3: type1  # Length.
+    in  p4: text  # Content.
+    out int64  # Object number.
+    let v1: int64 = f25(p1, p2, p3)  # Number.
+    f26(p1, p3, to_bytes(f8(add(int_to_text(v1), " 0 obj\n"), p4, "\nendobj\n")))
+    return v1
+
+fn f28  # Write an object holding a stream.
+    in  p1: type3  # File pieces.
+    in  p2: type1  # Offsets.
+    in  p3: type1  # Length.
+    in  p4: text  # Dictionary entries.
+    in  p5: bytes  # Stream.
+    out int64  # Object number.
+    let v1: int64 = f25(p1, p2, p3)  # Number.
+    let v2: text = f8(add(int_to_text(v1), " 0 obj\n<< "), p4, add(" /Length ", int_to_text(byte_length(p5))))  # Dictionary.
+    f26(p1, p3, to_bytes(add(v2, " >>\nstream\n")))
+    f26(p1, p3, p5)
+    f26(p1, p3, to_bytes("\nendstream\nendobj\n"))
+    return v1
+
+fn f29  # The bytes of the PDF file.
+    in  p1: type8  # Document.
+    out bytes  # File content.
+    let v1: type3 = list_new(type3)  # File pieces.
+    let v2: type1 = list_new(type1)  # Object offsets.
+    let v3: type1 = list_new(type1)  # Length written.
+    list_push(v3, 0)
+    f26(v1, v3, concat(to_bytes("%PDF-1.4\n%"), from_hex("e2e3cfd30a")))
+    let v4: int64 = list_length(aggregate_get(p1, .sheets))  # Pages.
+    let v5: int64 = list_length(aggregate_get(p1, .images))  # Images.
+    let v6: int64 = 0  # Images with transparency.
+    for v7 in aggregate_get(p1, .images):
+        if greater(byte_length(get(v7, type6.mask)), 0):
+            v6 = add(v6, 1)
+    let v8: int64 = add(6, add(v5, v6))  # Number of the first page object.
+    f27(v1, v2, v3, "<< /Type /Catalog /Pages 2 0 R >>")
+    let v9: type2 = list_new(type2)  # Page references.
+    for v10 in range(0, v4):
+        list_push(v9, add(int_to_text(add(v8, multiply(v10, 2))), " 0 R"))
+    let v11: text = f8(add("<< /Type /Pages /Count ", int_to_text(v4)), add(" /Kids [", list_join(v9, " ")), "] >>")  # Page tree.
+    f27(v1, v2, v3, v11)
+    f27(v1, v2, v3, "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>")
+    f27(v1, v2, v3, "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding >>")
+    f27(v1, v2, v3, "<< /Type /Font /Subtype /Type1 /BaseFont /Courier /Encoding /WinAnsiEncoding >>")
+    let v12: type2 = list_new(type2)  # Image resources.
+    let v13: int64 = 0  # Image index.
+    for v14 in aggregate_get(p1, .images):
+        let v15: text = ""  # Mask reference.
+        if greater(byte_length(get(v14, type6.mask)), 0):
+            let v16: text = f8("/Type /XObject /Subtype /Image /ColorSpace /DeviceGray /BitsPerComponent 8 /Filter /FlateDecode /Width ", int_to_text(get(v14, type6.width)), add(" /Height ", int_to_text(get(v14, type6.height))))  # Mask entries.
+            let v17: int64 = f28(v1, v2, v3, v16, get(v14, type6.mask))  # Transparency.
+            v15 = f8(" /SMask ", int_to_text(v17), " 0 R")
+        let v18: int64 = f28(v1, v2, v3, f8("/Type /XObject /Subtype /Image ", get(v14, type6.head), v15), get(v14, type6.data))  # Image.
+        list_push(v12, f8(add("/I", int_to_text(v13)), add(" ", int_to_text(v18)), " 0 R"))
+        v13 = add(v13, 1)
+    let v19: text = f8("<< /Font << /F1 3 0 R /F2 4 0 R /F3 5 0 R >> /XObject << ", list_join(v12, " "), " >> >>")  # Shared by all pages.
+    for v20 in range(0, v4):
+        let v21: int64 = add(v8, multiply(v20, 2))  # Number.
+        let v22: text = f8("<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ", f7(aggregate_get(p1, .width)), int_to_text(aggregate_get(p1, .height)))  # Page size.
+        let v23: text = f8("] /Resources ", v19, add(" /Contents ", int_to_text(add(v21, 1))))  # References.
+        f27(v1, v2, v3, f8(v22, v23, " 0 R >>"))
+        f28(v1, v2, v3, "", f2(list_get(aggregate_get(p1, .sheets), v20)))
+    let v24: int64 = list_get(v3, 0)  # Cross reference offset.
+    let v25: int64 = add(list_length(v2), 1)  # Objects including the free one.
+    f26(v1, v3, to_bytes(f8("xref\n0 ", int_to_text(v25), "\n0000000000 65535 f \n")))
+    for v26 in v2:
+        f26(v1, v3, concat(byte_slice(to_bytes(int_to_text(add(10000000000, v26))), 1, 10), to_bytes(" 00000 n \n")))
+    let v27: text = f8("trailer\n<< /Size ", int_to_text(v25), " /Root 1 0 R >>\nstartxref\n")  # Trailer.
+    f26(v1, v3, to_bytes(f8(v27, int_to_text(v24), "\n%%EOF\n")))
+    return f2(v1)
+
+fn f30  # Write the PDF to a file, replacing it.
+    in  p1: type8  # Document.
+    in  p2: text  # File.
+    out int64  # Size written.
+    let v1: bytes = f29(p1)  # Content.
+    replace_file(p2, v1)
+    return byte_length(v1)
+
+fn f31  # Show a file in the default viewer of the system, where it can be read and printed; returns the viewer's status.
+    in  p1: text  # File.
+    out int64  # Status.
+    let v1: text = "xdg-open"  # Opener.
+    if equal(environment("OS"), "Windows_NT"):
+        v1 = "explorer"
+    let v2: bytes = concat(concat(to_bytes(v1), from_hex("00")), concat(to_bytes(p1), from_hex("00")))  # Arguments.
+    return run(v2)
+
+export 1 f15
+export 2 f14
+export 3 f16
+export 4 f17
+export 5 f18
+export 6 f19
+export 7 f20
+export 8 f21
+export 9 f24
+export 10 f30
+export 11 f31
+export 12 f29

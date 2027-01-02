@@ -84,7 +84,9 @@ widget for a program's own drawing
 ([applications/chart.gub](../applications/chart.gub)) and a 2D scene of items
 that can be clicked, dragged and animated
 ([libraries/scene.gub](../libraries/scene.gub), ID 7219, on the timers of
-`widgets`); printing and accessibility are not built.
+`widgets`). Printing goes through PDF files
+([libraries/pdf.gub](../libraries/pdf.gub), ID 7221), which the system viewer
+can print; accessibility is not built.
 
 To see the demo on Windows, run
 `Windows-Validation\20261231-try-widgets\validate.ps1` from the project folder,
