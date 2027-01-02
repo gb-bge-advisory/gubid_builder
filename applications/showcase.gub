@@ -1,7 +1,7 @@
 program
-std s84_1 = 84:1 () -> "Count."  # Return the number of command-line arguments after the program name.
-std s84_2 = 84:2 ("Index.") -> "Argument."  # Return the command-line argument at a zero-based index after the program name.
-std s84_6 = 84:6 ("Number.") -> "Text."  # Format an integer as decimal text.
+std argument_count = 84:1 () -> "Count."  # Return the number of command-line arguments after the program name.
+std argument = 84:2 ("Index.") -> "Argument."  # Return the command-line argument at a zero-based index after the program name.
+std int_to_text = 84:6 ("Number.") -> "Text."  # Format an integer as decimal text.
 use "build/compiled-data/widgets.library.json"
     import i7213_72 = 72 (type8: record, _, _) -> _  # Add a framed container with a title that stacks its widgets from top to bottom.
     import i7213_73 = 73 (type8: record, _) -> _  # Add a container that stacks its widgets and scrolls them when they do not fit.
@@ -50,6 +50,8 @@ use "build/compiled-data/widgets.library.json"
     import i7213_58 = 58 (type8: record, _, _) -> _  # Let the user drag the rows of a list box to widgets that accept drops.
     import i7213_59 = 59 (type8: record, _, type2: function) -> _  # Accept dropped rows and files on a widget and run an action for each; on widget 0 the whole window accepts them.
     import i7213_60 = 60 (type8: record) -> _  # The dragged row or the path of the dropped file of the last drop.
+    import i7213_82 = 82 (type8: record, _) -> _  # Add a dock: an area that arranges titled panels at its left, right, top, bottom and center; add them with panel.
+    import i7213_83 = 83 (type8: record, _, _, _, _) -> _  # Add a titled panel to a dock; panels on one side share it as tabs, and the user can move, resize and close them.
 use "build/compiled-data/text.library.json"
     import i7206_1 = 1 (_, _) -> _  # The two texts, one after the other.
 use "build/compiled-data/picker.library.json"
@@ -134,17 +136,19 @@ fn f1  # Show every widget of the toolkit, one page per family; with --shot PATH
     let v50: int64 = i7218_1(v1, v45, "# Rich text\nHeadings, **bold**, `code` and [links](https://github.com/gb-bge-advisory/gubid_builder) in a small Markdown subset.\n## Lists\n- drag a row of the list onto the line above\n- drop a file from the desktop there\n- scroll this text with the mouse wheel\n", &f23:type2)  # Rich text.
     let v51: int64 = i7213_53(v1, v4, "Panels")  # Eighth page.
     let v52: int64 = f25(v51, v1, &f24:type2)  # Its widgets.
-    let v53: int64 = s84_1()  # Arguments.
-    let v54: int64 = 1  # Path argument.
-    let v55: int64 = 0  # Last result.
-    if greater(v53, 1):
-        while less(v54, v53):
-            v55 = i7213_14(v1, v4, subtract(v54, 1))
-            v55 = i7213_28(v1, s84_2(v54))
-            v54 = add(v54, 1)
+    let v53: int64 = i7213_53(v1, v4, "Dock")  # Ninth page.
+    let v54: int64 = f26(v1, v53)  # Its panels.
+    let v55: int64 = argument_count()  # Arguments.
+    let v56: int64 = 1  # Path argument.
+    let v57: int64 = 0  # Last result.
+    if greater(v55, 1):
+        while less(v56, v55):
+            v57 = i7213_14(v1, v4, subtract(v56, 1))
+            v57 = i7213_28(v1, argument(v56))
+            v56 = add(v56, 1)
     else:
-        v55 = i7213_21(v1)
-    v55 = i7213_2(v1)
+        v57 = i7213_21(v1)
+    v57 = i7213_2(v1)
     return 0
 
 fn f2  # Show what happened on the status line.
@@ -233,10 +237,10 @@ fn f17  # Report the chosen file.
 fn f18  # Do the chosen command.
     in  p15: int64  # Menu.
     out int64  # 0.
-    let v56: int64 = i7213_13(v1, p15)  # Command.
-    if equal(v56, 0):
+    let v58: int64 = i7213_13(v1, p15)  # Command.
+    if equal(v58, 0):
         return i7216_2(v1, v40, "")
-    if equal(v56, 1):
+    if equal(v58, 1):
         return i7213_34(v1, v37)
     return i7213_22(v1)
 
@@ -292,11 +296,29 @@ fn f25  # Fill the page with group boxes and a scrolling list of check boxes.
     let v4: int64 = 1  # Option.
     let v5: int64 = 0  # Added.
     while less_equal(v4, 20):
-        v5 = i7213_9(p2, v3, i7206_1("Option ", s84_6(v4)), 0, p3)
+        v5 = i7213_9(p2, v3, i7206_1("Option ", int_to_text(v4)), 0, p3)
         v4 = add(v4, 1)
     let v6: int64 = i7213_72(p2, v1, "How to use")  # Right box.
     let v7: int64 = i7213_6(p2, v6, "Turn the wheel over the list.")  # Hint.
     let v8: int64 = i7213_6(p2, v6, "Tab scrolls to hidden options.")  # Hint.
+    return 0
+
+fn f26  # Fill a page with panels around an editor.
+    in  p1: type8  # Window.
+    in  p2: int64  # Page.
+    out int64  # 0.
+    let v1: int64 = i7213_82(p1, p2)  # Panels.
+    let v2: int64 = i7213_83(p1, v1, "Files", 0, 170)  # Left.
+    let v3: int64 = i7213_6(p1, v2, "main.gub")  # Entry.
+    let v4: int64 = i7213_6(p1, v2, "library.gub")  # Entry.
+    let v5: int64 = i7213_83(p1, v1, "Outline", 0, 0)  # Shares the left side.
+    let v6: int64 = i7213_6(p1, v5, "fn main")  # Entry.
+    let v7: int64 = i7213_83(p1, v1, "Properties", 1, 150)  # Right.
+    let v8: int64 = i7213_9(p1, v7, "Read only", 0, &f14:type2)  # Option.
+    let v9: int64 = i7213_83(p1, v1, "Output", 3, 90)  # Bottom.
+    let v10: int64 = i7213_6(p1, v9, "Drag a panel title to move the panel.")  # Help.
+    let v11: int64 = i7213_83(p1, v1, "Editor", 4, 0)  # Center.
+    let v12: int64 = i7213_31(p1, v11, "Titles pick panels that share a side.\nDrag the inner edge of a side to resize it.", &f14:type2)  # Text.
     return 0
 
 entry f1

@@ -588,7 +588,8 @@ new body; existing nodes are named `fN`, `pN`, `vN`, `typeN` and `L7212:1`, and
 imported operations keep the `Lnn:n` form (standard operations show their names).
 The function keeps its ID and callers. Its body is replaced, so statements and
 variables get new IDs; inner functions that read its variables are rewritten
-with it. `delete fN` removes a function that nothing else calls (delete its inner
+with it. A change file declares under `use` only functions the database does not
+import yet (each declaration adds an import). `delete fN` removes a function that nothing else calls (delete its inner
 functions too if they read variables the new code drops). A function with owned
 lists shows them as `scope:` and `cleanup:` blocks, which change the same way.
 
@@ -1655,6 +1656,17 @@ A program names both libraries when it builds:
 | 79 | `is_selected(ui, id, row) -> int64` 1 when the row is selected |
 | 80 | `select_range(ui, id, first, last, on)` select (`on` 1) or unselect rows; the action is not run |
 | 81 | `status(ui, parent, text) -> int64` a status line with a rule above it; change it with `set_text` |
+| 82 | `dock(ui, parent) -> int64` an area, 480 by 320 at least and growing, that arranges panels at its four sides and center |
+| 83 | `panel(ui, dock, title, side, size) -> int64` a container with a title bar in a dock; `side` 0 left, 1 right, 2 top, 3 bottom, 4 center; `size` is the width or height of that side, 0 for the default |
+| 84 | `move_panel(ui, panel, side)` move a panel to another side and show it, also after it was closed |
+| 85 | `panel_side(ui, panel) -> int64` its side, -1 when closed |
+
+Panels on the same side share it and are picked by their titles; only the chosen
+one shows. The × of the title bar closes the chosen panel, dragging the inner
+edge of a side resizes it, and dragging a title to the left, right, top or
+bottom quarter, or the center, of the dock moves the panel there. A hidden or
+closed panel's side is given to the center. Panels cannot float outside the
+window.
 
 With several rows allowed, Ctrl+click (Command on macOS) toggles a row,
 Shift+click and Shift with the arrows select from the last chosen row, and

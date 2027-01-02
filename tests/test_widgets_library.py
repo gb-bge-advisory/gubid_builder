@@ -22,7 +22,7 @@ EXPORTS = ("new_ui", "close_ui", "column", "row", "grid", "label", "button", "fi
            "table_data", "canvas", "progress", "slider", "tabs", "tab", "spinbox", "split", "pane", "set_tip",
            "set_draggable", "set_drop", "drop_text", "drop_info", "set_pointer", "pointer", "tint",
            "add_timer", "set_timer", "set_follow", "pump", "set_model", "get_sort", "set_rows",
-           "group", "scroll_area", "image", "set_image")
+           "group", "scroll_area", "image", "set_image", "dock", "panel", "move_panel", "panel_side")
 TYPED = {"new_ui": {"result_type_as": "ui"}, "handle": {"parameter_types_as": [None, "event"]},
          "button": {"parameter_types_as": [None, None, None, "action"]},
          "listbox": {"parameter_types_as": [None, None, "words", None]},
@@ -40,6 +40,120 @@ TYPED = {"new_ui": {"result_type_as": "ui"}, "handle": {"parameter_types_as": [N
          "set_pointer": {"parameter_types_as": [None, None, "action"]},
          "set_model": {"parameter_types_as": [None, None, None, None, "source", "action"]},
          "menu": {"parameter_types_as": [None, None, None, "words", "action"]}}
+DOCK_CLIENT = """program
+use "out/compiled-data/widgets.library.json"
+    import new_ui = 1 (_, _, _) -> ui: record
+    import label = 6 (ui, _, _) -> _
+    import button = 7 (ui, _, _, action: function) -> _
+    import draw = 19 (ui) -> _
+    import handle = 20 (ui, event: record) -> _
+    import bounds = 23 (ui, _, _) -> _
+    import set_visible = 17 (ui, _, _) -> _
+    import dock = 82 (ui, _) -> _
+    import panel = 83 (ui, _, _, _, _) -> _
+    import move_panel = 84 (ui, _, _) -> _
+    import panel_side = 85 (ui, _) -> _
+
+fn say  # Print a name and numbers.
+    in name: text  # Name.
+    in a: int64  # First.
+    in b: int64  # Second.
+    out int64  # 0.
+    print(add(name, add(" ", add(int_to_text(a), add(" ", add(int_to_text(b), "\\n"))))))
+    return 0
+
+fn place  # Print where a widget is.
+    in u: ui  # Window.
+    in name: text  # Name.
+    in w: int64  # Widget.
+    out int64  # 0.
+    let first: int64 = say(name, bounds(u, w, 0), bounds(u, w, 1))  # Corner.
+    return say(name, bounds(u, w, 2), bounds(u, w, 3))
+
+fn send  # Give one pointer event to the window.
+    in u: ui  # Window.
+    in kind: int64  # Event kind.
+    in x: int64  # Column.
+    in y: int64  # Line.
+    out int64  # 0.
+    let button_number: int64 = 0  # Left button on press and release.
+    if not_equal(kind, 5):
+        button_number = 1
+    let running: int64 = handle(u, new event(kind, x, y, button_number, ""))  # Handled.
+    return 0
+
+fn drag  # Press at one point, move and release at another.
+    in u: ui  # Window.
+    in x: int64  # From column.
+    in y: int64  # From line.
+    in tx: int64  # To column.
+    in ty: int64  # To line.
+    out int64  # 0.
+    let done: int64 = send(u, 6, x, y)  # Pressed.
+    done = send(u, 5, tx, ty)
+    return send(u, 7, tx, ty)
+
+fn click_middle  # Click the middle of a widget.
+    in u: ui  # Window.
+    in w: int64  # Widget.
+    out int64  # 0.
+    let x: int64 = add(bounds(u, w, 0), divide(bounds(u, w, 2), 2))  # Column.
+    let y: int64 = add(bounds(u, w, 1), divide(bounds(u, w, 3), 2))  # Line.
+    return drag(u, x, y, x, y)
+
+fn hit  # Say which button was clicked.
+    in w: int64  # Button.
+    out int64  # 0.
+    return say("hit", w, 0)
+
+fn main  # Arrange panels, then use them with the pointer.
+    out int64  # Status.
+    let act: action = &hit  # Callback.
+    let u: ui = new_ui("Dock", 600, 400)  # Window.
+    let d: int64 = dock(u, 0)  # Dock.
+    let files: int64 = panel(u, d, "Files", 0, 150)  # Left.
+    let file_button: int64 = button(u, files, "f", act)  # In files.
+    let search: int64 = panel(u, d, "Search", 0, 0)  # Left too.
+    let search_button: int64 = button(u, search, "s", act)  # In search.
+    let output: int64 = panel(u, d, "Output", 3, 100)  # Bottom.
+    let editor: int64 = panel(u, d, "Editor", 4, 0)  # Center.
+    let text_line: int64 = label(u, editor, "text")  # Content.
+    let done: int64 = draw(u)  # Laid out.
+    done = place(u, "dock", d)
+    done = place(u, "files", files)
+    done = place(u, "output", output)
+    done = place(u, "editor", editor)
+    done = say("ids", file_button, search_button)
+    done = click_middle(u, search_button)
+    let x: int64 = add(bounds(u, files, 0), 14)  # First title.
+    let y: int64 = add(bounds(u, files, 1), 10)  # Title bar.
+    done = drag(u, x, y, x, y)
+    done = draw(u)
+    done = click_middle(u, file_button)
+    let edge: int64 = add(bounds(u, files, 0), bounds(u, files, 2))  # Inner edge of the left side.
+    done = drag(u, edge, 100, add(edge, 60), 100)
+    done = draw(u)
+    done = place(u, "wider", search)
+    done = drag(u, add(bounds(u, output, 0), 14), add(bounds(u, output, 1), 10), add(bounds(u, d, 0), subtract(bounds(u, d, 2), 20)), add(bounds(u, d, 1), 150))
+    done = draw(u)
+    done = say("moved", panel_side(u, output), panel_side(u, files))
+    done = place(u, "output", output)
+    done = drag(u, subtract(add(bounds(u, output, 0), bounds(u, output, 2)), 13), add(bounds(u, output, 1), 13), subtract(add(bounds(u, output, 0), bounds(u, output, 2)), 13), add(bounds(u, output, 1), 13))
+    done = draw(u)
+    done = say("closed", panel_side(u, output), 0)
+    done = place(u, "editor", editor)
+    done = move_panel(u, output, 2)
+    done = draw(u)
+    done = say("opened", panel_side(u, output), 0)
+    done = place(u, "output", output)
+    done = set_visible(u, search, 0)
+    done = draw(u)
+    done = click_middle(u, file_button)
+    done = say("after", panel_side(u, search), 0)
+    return 0
+
+entry main
+"""
 
 
 def var(name):
@@ -1391,6 +1505,34 @@ class WidgetsLibraryTests(unittest.TestCase):
                 for name in ("tip", "extras"):
                     Path(os.environ["GUBID_SHOTS"], f"{name}.png").write_bytes(
                         Path(directory, f"{name}.png").read_bytes())
+
+    def test_dock_panels_tabs_resize_move_and_close(self):
+        environment = {"CPATH": os.pathsep.join(filter(None, [str(ROOT / "libraries"),
+                                                               os.environ.get("CPATH")])),
+                       "SDL_VIDEO_DRIVER": "dummy", "SDL_RENDER_DRIVER": "software"}
+        with tempfile.TemporaryDirectory() as directory, mock.patch.dict(os.environ, environment):
+            workspace = Workspace(directory, build_gubid(Path(directory, "tool"), cc=CC, ar=AR))
+            workspace.library("graphics", committed("graphics"))
+            workspace.gubid("store-init", "widgets")
+            workspace.apply("widgets", committed("widgets"))
+            workspace.gubid("library-build", "widgets", "--name", "widgets", "--output", "out",
+                            "--library", GRAPHICS)
+            workspace.gubid("store-init", "app")
+            workspace.apply("app", DOCK_CLIENT)
+            lines = workspace.run_program("app", [MANIFEST, GRAPHICS]).splitlines()
+            self.assertEqual(lines, [
+                # The window has a 600x400 dock: 150 wide on the left, 100 high at the bottom.
+                "dock 12 12", "dock 576 376", "files 12 12", "files 150 276",
+                "output 12 288", "output 576 100", "editor 162 12", "editor 426 276", "ids 3 5",
+                # The last panel added to a side shows; its title bar picks the other one.
+                "hit 5 0", "hit 3 0",
+                # Dragging the inner edge 60 pixels widens the side; dragging a title moves a panel.
+                "wider 12 12", "wider 210 276", "moved 1 0", "output 368 12", "output 220 376",
+                # The close button hides a panel until move_panel opens it again on a side.
+                "closed -1 0", "editor 222 12", "editor 366 376", "opened 2 0",
+                "output 12 12", "output 576 160",
+                # Hiding the shown panel brings the other one back.
+                "hit 3 0", "after -1 0"])
 
     def test_layout_input_and_callbacks(self):
         environment = {"CPATH": os.pathsep.join(filter(None, [str(ROOT / "libraries"),

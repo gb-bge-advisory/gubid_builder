@@ -131,7 +131,8 @@ multi-selection, style colors), then a free PDF writer in GUBID (printing by
 opening the PDF), then 2D transforms and animations; start 3D with the SDL3 GPU
 interface when possible. Accessibility (screen readers) comes later. Done so
 far: the `dialogs` library (message box, input, color chooser), icons on
-buttons with a tool button, multi-selection and a status line.
+buttons with a tool button, multi-selection, a status line and dock panels.
+Next: the PDF writer.
 
 Priority before the rest of that list (user's answer, 2027-01-01): a compact
 text form of GUBID, close to what `function-show` prints, turned into batches by

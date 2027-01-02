@@ -75,8 +75,8 @@ lists, and files from the desktop) and a rich text view with links
 ([libraries/richtext.gub](../libraries/richtext.gub)). Tables can ask the
 program for only the rows they show (model/view);
 [applications/explorer.gub](../applications/explorer.gub) explores CSV files
-of 100,000 rows this way. Group boxes, scroll areas, images and anti-aliased
-vector paths (with gradients) are built too.
+of 100,000 rows this way. Group boxes, scroll areas, images, dock panels and
+anti-aliased vector paths (with gradients) are built too.
 
 Stage 5 has started with bar, line and pie charts
 ([libraries/charts.gub](../libraries/charts.gub), ID 7214) and a `canvas`

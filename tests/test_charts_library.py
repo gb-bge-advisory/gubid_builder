@@ -143,7 +143,7 @@ class ChartLibraryTests(unittest.TestCase):
                             *[part for manifest in manifests for part in ("--library", manifest)])
             executable = next(p for p in Path(directory, "out", "test-versions").iterdir()
                               if p.stem == "showcase" and p.suffix in ("", ".exe"))
-            pages = [f"page{number}.png" for number in range(1, 9)]
+            pages = [f"page{number}.png" for number in range(1, 10)]
             subprocess.run([executable, "--shot", *pages], cwd=directory, check=True, timeout=60)
             pictures = []
             for page in pages:
