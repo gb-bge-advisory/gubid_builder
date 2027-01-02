@@ -210,6 +210,76 @@ class TextFormTests(unittest.TestCase):
         self.assertEqual(self.run_built(), "7")
         self.assertNotIn("# Double.", self.workspace.gubid("functions", "program").stdout)
 
+    def test_linear_authoring(self):
+        # Sections come back to a marked place or to a function, in any order.
+        self.text_apply("""program
+fn main  # Run.
+    out int64  # Status.
+    let total: int64 = 0  # Sum.
+    for n in range(4):  # Number.
+        here body
+    here report
+    return 0
+
+more report
+    print(int_to_text(total))
+
+fn bump  # Add the bonus.
+    in value: int64  # Value.
+    in bonus: int64  # Bonus.
+    out int64  # Sum.
+    return add(value, 1)
+
+more body
+    total = add(total, bump(n, 9))
+
+more main
+    print(".")
+
+entry main
+""")
+        self.assertEqual(self.run_built(), "10.")
+
+        main, bump = self.function("Run."), self.function("Add the bonus.")
+        ids = self.workspace.gubid("function-show", "program", main[1:], "--ids").stdout
+        block = re.search(r"# block (\d+)", ids).group(1)
+        total = re.search(r"let (v\d+): int64", ids).group(1)
+        dot = re.search(r'print\("\."@.*\[(\d+) at', ids).group(1)
+        bonus = re.findall(r"in  (p\d+)", self.shown(bump))
+        if not bonus:
+            bonus = re.findall(r"in  (p\d+)", self.workspace.gubid("function-show", "program", bump[1:],
+                                                                 "--ids").stdout)
+        # Several edits of one block, numbered as listed; names are shared between them.
+        self.text_apply(f"""add {block} at 1
+    let scale: int64 = 10  # Scale.
+remove {dot}
+add {block} at 2
+    {total} = multiply({total}, scale)
+add {block} at 0
+    print("go ")
+parameter {bump} remove {bonus[1]}
+""")
+        self.assertEqual(self.run_built(), "go 100")
+        self.assertIn(f"{bump}(", self.shown(main))
+        self.workspace.gubid("check", "program")
+
+        # Steps by statement need only the plain listing.
+        shown = self.shown(main)
+        loop = re.search(r"for v\d+ in range.*\[(\d+)\]", shown).group(1)
+        start = re.search(r'print\("go "\).*\[(\d+)\]', shown).group(1)
+        self.text_apply(f"""after {start}
+    print("now ")
+into {loop}
+    {total} = add({total}, 1)
+before {start}
+    print("> ")
+""")
+        self.assertEqual(self.run_built(), "> go now 140")
+        for source, message in (("more nowhere\n    print(\".\")\n", "has no `here` line"),
+                                (f"add {block}\n    here gone\n", "write `more gone`"),
+                                (f"parameter {bump} remove {bonus[0]}\n", "still used in the body")):
+            self.assertIn(message, self.text_apply(source, check=False).stderr)
+
     def test_step_commands(self):
         self.text_apply(PROGRAM)
         main = self.function("Run.")

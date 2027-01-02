@@ -134,9 +134,13 @@ Read a database with `gubid find`, `gubid outline`, `gubid uses`, `gubid calls`
 (call tree) and `gubid flow` (lines that touch a variable), then
 `gubid function-show` only what you need. Make small changes with `gubid create`,
 `gubid add BLOCK "statement"` and `gubid remove STATEMENT`, or with
-`add`, `replace STATEMENT`, `condition STATEMENT value` and
-`parameter fN name: type = value` steps in one `gubid text-apply` text
-(`Human-AI/AuthoringGuide.md`). Follow the size rules in `Human-AI/CodingInGubid.md`. `gubid text-render`
+`add`, `before`/`after`/`into`/`else STATEMENT`, `replace STATEMENT`,
+`condition STATEMENT value` and
+`parameter fN name: type = value` or `parameter fN remove pM` steps in one
+`gubid text-apply` text (`Human-AI/AuthoringGuide.md`). Write a text in the order
+you think: `here NAME` marks a place filled later by `more NAME`, `more FUNCTION`
+comes back to a function, and one text may edit the same block several times
+(numbers always mean the listing you read). Follow the size rules in `Human-AI/CodingInGubid.md`. `gubid text-render`
 writes a whole program as text (to read or review it). The libraries and
 programs in `libraries/` and `applications/` are committed as that `.gub` text:
 build a database with `gubid store-init` and `gubid text-apply`, change it with

@@ -225,4 +225,5 @@ Earlier checkpoints are in
 | Release archive check | Passed; CI passed | The release workflow had failed since the Parquet library: the check did not know `parquet` and `pdf` use `compress`, and `three` needs graphics. Fixed and run locally on Linux |
 | Field assignment and `abs` in the text form | Passed; CI passed | `x.field = v` and `abs(x)` (int64 or float64); new textform test |
 | Package compiler check | Passed; CI passed | The workflow had failed since the `gubid` program gained the text form: the Python `tool-build` cannot compile it. `tool-build` now compiles the committed C seed; workflow steps run locally on Linux |
+| Linear authoring in the text form | Passed; CI pending | `here NAME` / `more NAME` and `more FUNCTION` to write in any order; many edits of one block in one text, numbered as listed; names shared between `add` sections; `before`/`after`/`into`/`else STATEMENT` (plain `function-show` is enough); `parameter fN remove pM` updating callers. New textform test (14 pass). Question file on a local coding server |
 

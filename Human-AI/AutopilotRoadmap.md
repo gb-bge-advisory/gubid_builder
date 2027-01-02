@@ -196,14 +196,27 @@ Done after the trial (all keep the IDs of what stays):
 - `less`, `greater` and the like on texts; `int64_maximum()` and
   `int64_minimum()`.
 
+Done after that (linear authoring: an AI writes in the order it reads the
+requirement):
+
+- `here NAME` / `more NAME` and `more FUNCTION` sections in any order;
+- many edits of one block in one text, all numbered as listed, with new names
+  shared between the sections of a function;
+- `before`, `after`, `into` and `else STATEMENT`, so plain `function-show` is
+  enough;
+- `parameter fN remove pM`, updating the callers.
+
 Still missing, in order of expected value:
 
-1. Steps on a function by what the code says instead of node numbers, or a
-   shorter `function-show --ids` (the ids make long lines hard to read).
-2. `min`, `max` and text helpers (`starts_with`, `trim`, `split`) as
+1. Report every error of a text at once, not only the first.
+2. Steps on a function by what the code says instead of node numbers.
+3. `min`, `max` and text helpers (`starts_with`, `trim`, `split`) as
    standard names without a `use` line. (`abs` and `x.field = v` were added.)
-3. Removing or reordering a parameter, and changing a result type, with the
-   callers.
+4. A stub for a function not written yet, so a program can be built and tried
+   while parts are missing, without writing a dummy `return`.
+5. Changing a result type, with the callers.
+6. Live sessions (call and patch a running program): see the question about a
+   local coding server.
 
 ## 0. Stabilize the current work
 

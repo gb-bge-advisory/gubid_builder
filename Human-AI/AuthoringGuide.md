@@ -668,8 +668,58 @@ parameter f1000012 limit: int64 = 100  # Largest accepted value.
 - `parameter fN name: type = value  # intention` adds a last parameter and
   passes `value` at every call, written for the caller. Later steps of the
   same text may use `name`. A function used as a value cannot change this way.
-- Change one statement of a block at a time: separate texts for two `add`,
-  `replace` or `remove` steps on the same block.
+- `before STATEMENT`, `after STATEMENT`, `into STATEMENT` (end of the block of
+  an `if`, `while` or `for`) and `else STATEMENT` put statements there. They
+  need only the `[N]` numbers of plain `function-show`, not `--ids`.
+- `parameter fN remove pM` drops a parameter and the argument every caller
+  passes. The body must not use it (rewrite the function otherwise).
+- One text may edit the same block many times. Every `at N` and every statement
+  number means the listing you read before the text, so nothing shifts while you
+  write. Edits at the same place keep the order of the text, and a statement can
+  be replaced or removed only once.
+- A name declared with `let` in one `add` is visible in the later `add` and
+  `replace` sections of the same function.
+
+## Write in the order you think
+
+A text need not be written from top to bottom. Leave a `here NAME` line where
+statements will go and write them later, anywhere in the same text, under
+`more NAME`. `more FUNCTION` adds statements to the end of a function of the
+text (before its final `return`), so you can start it, write a helper, and come
+back:
+
+```text
+program
+fn main  # Run.
+    out int64  # Status.
+    let total: int64 = 0  # Sum.
+    for n in range(4):  # Number.
+        here body
+    here report
+    return 0
+
+more report
+    print(int_to_text(total))
+
+fn twice  # Double a number.
+    in value: int64  # Value.
+    out int64  # Double.
+    return multiply(value, 2)
+
+more body
+    total = add(total, twice(n))
+
+entry main
+```
+
+- The lines of `more NAME` are placed where `here NAME` is, as if written there:
+  they see the variables declared above that place.
+- A `more NAME` section may contain its own `here` lines. Several `more NAME`
+  sections are joined in order.
+- Each `here NAME` needs a `more NAME`, and each `more` needs a `here` line or a
+  function of that name, so a misspelled name is reported.
+- A function may call one written later in the text.
+- `here` also works inside `add` and `replace` sections.
 
 To understand code without reading it all:
 
