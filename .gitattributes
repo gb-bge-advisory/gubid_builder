@@ -4,3 +4,4 @@ bootstrap/* linguist-generated=true -diff
 gubid/data/**/*.json text eol=lf
 # Libraries and applications as GUBID text, written by `gubid text-render`.
 *.gub text eol=lf
+*.parquet binary

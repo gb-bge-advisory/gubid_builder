@@ -1,0 +1,849 @@
+library 7225
+use "build/compiled-data/compress.library.json"
+    import inflate = 1 (_) -> _
+type type1 = list[text]  # Words.
+type type2 = list[int64]  # Numbers.
+
+fn f1  # The remainder of a division of numbers that are not negative.
+    in  p1: int64  # Value.
+    in  p2: int64  # Divisor.
+    out int64  # Remainder.
+    return subtract(p1, multiply(divide(p1, p2), p2))
+
+fn f2  # Read one byte and move past it; the reader is a position in a list.
+    in  p1: bytes  # Data.
+    in  p2: type2  # Position.
+    out int64  # Byte.
+    let v1: int64 = byte_at(p1, list_get(p2, 0))  # Byte.
+    list_set(p2, 0, add(list_get(p2, 0), 1))
+    return v1
+
+fn f3  # Read an unsigned variable length number.
+    in  p1: bytes  # Data.
+    in  p2: type2  # Position.
+    out int64  # Number.
+    let v1: int64 = 0  # Number.
+    let v2: int64 = 0  # Bits read.
+    let v3: int64 = 128  # Byte.
+    while greater_equal(v3, 128):
+        require less(v2, 63) else binary_format
+        v3 = f2(p1, p2)
+        v1 = bit_or(v1, bit_shift_left(bit_and(v3, 127), v2))
+        v2 = add(v2, 7)
+    return v1
+
+fn f4  # Read a signed (zigzag) number.
+    in  p1: bytes  # Data.
+    in  p2: type2  # Position.
+    out int64  # Number.
+    let v1: int64 = f3(p1, p2)  # Zigzag.
+    return bit_xor(bit_and(bit_shift_right(v1, 1), 9223372036854775807), subtract(0, bit_and(v1, 1)))
+
+fn f5  # Read the next field header of a Thrift struct: 0 at its end, else its kind, with the field number kept in the position list.
+    in  p1: bytes  # Data.
+    in  p2: type2  # Position and last field number.
+    out int64  # Kind.
+    let v1: int64 = f2(p1, p2)  # Header.
+    if equal(v1, 0):
+        return 0
+    let v2: int64 = bit_shift_right(v1, 4)  # Step from the last field.
+    if equal(v2, 0):
+        list_set(p2, 1, f4(p1, p2))
+    else:
+        list_set(p2, 1, add(list_get(p2, 1), v2))
+    return bit_and(v1, 15)
+
+fn f6  # Read the header of a list: its size, with the element kind kept in the position list.
+    in  p1: bytes  # Data.
+    in  p2: type2  # Position, field and element kind.
+    out int64  # Number of elements.
+    let v1: int64 = f2(p1, p2)  # Header.
+    list_set(p2, 2, bit_and(v1, 15))
+    let v2: int64 = bit_shift_right(v1, 4)  # Size.
+    if equal(v2, 15):
+        return f3(p1, p2)
+    return v2
+
+fn f7  # Move past a value of a Thrift kind.
+    in  p1: bytes  # Data.
+    in  p2: type2  # Position.
+    in  p3: int64  # Kind.
+    out int64  # 0.
+    if or(equal(p3, 1), equal(p3, 2)):
+        return 0
+    if equal(p3, 3):
+        let v1: int64 = f2(p1, p2)  # Byte.
+        return 0
+    if and(greater_equal(p3, 4), less_equal(p3, 6)):
+        let v2: int64 = f3(p1, p2)  # Number.
+        return 0
+    if equal(p3, 7):
+        list_set(p2, 0, add(list_get(p2, 0), 8))
+        return 0
+    if equal(p3, 8):
+        let v3: int64 = f3(p1, p2)  # Length.
+        list_set(p2, 0, add(list_get(p2, 0), v3))
+        return 0
+    if or(equal(p3, 9), equal(p3, 10)):
+        let v4: int64 = f6(p1, p2)  # Size.
+        let v5: int64 = list_get(p2, 2)  # Element kind.
+        for v6 in range(v4):
+            if or(equal(v5, 1), equal(v5, 2)):
+                let v7: int64 = f2(p1, p2)  # Flag.
+            else:
+                f7(p1, p2, v5)
+        return 0
+    if equal(p3, 11):
+        let v8: int64 = f3(p1, p2)  # Pairs.
+        if greater(v8, 0):
+            let v9: int64 = f2(p1, p2)  # Kinds.
+            for v10 in range(v8):
+                f7(p1, p2, bit_shift_right(v9, 4))
+                f7(p1, p2, bit_and(v9, 15))
+        return 0
+    require equal(p3, 12) else binary_format
+    let v11: int64 = list_get(p2, 1)  # Field of the outer struct.
+    list_set(p2, 1, 0)
+    let v12: int64 = f5(p1, p2)  # Kind.
+    while not_equal(v12, 0):
+        f7(p1, p2, v12)
+        v12 = f5(p1, p2)
+    list_set(p2, 1, v11)
+    return 0
+
+fn f8  # Read a struct, keeping the numbers of its fields 1 to 11 (booleans as 1 or 0); other values are skipped.
+    in  p1: bytes  # Data.
+    in  p2: type2  # Position.
+    out type2  # Value of each field number 0 to 11, -1 when absent; a struct field gives the position of its content.
+    let v1: type2 = list_new(type2)  # Values.
+    for v2 in range(12):
+        list_push(v1, -1)
+    let v3: int64 = list_get(p2, 1)  # Field of the outer struct.
+    list_set(p2, 1, 0)
+    let v4: int64 = f5(p1, p2)  # Kind.
+    while not_equal(v4, 0):
+        let v5: int64 = list_get(p2, 1)  # Field.
+        if greater_equal(v5, 12):
+            f7(p1, p2, v4)
+        else:
+            if equal(v4, 1):
+                list_set(v1, v5, 1)
+            else:
+                if equal(v4, 2):
+                    list_set(v1, v5, 0)
+                else:
+                    if and(greater_equal(v4, 4), less_equal(v4, 6)):
+                        list_set(v1, v5, f4(p1, p2))
+                    else:
+                        list_set(v1, v5, list_get(p2, 0))
+                        f7(p1, p2, v4)
+        v4 = f5(p1, p2)
+    list_set(p2, 1, v3)
+    return v1
+
+fn f9  # A reader at a position.
+    in  p1: int64  # Position.
+    out type2  # Position, field and element kind.
+    let v1: type2 = list_new(type2)  # Reader.
+    list_push(v1, p1)
+    list_push(v1, 0)
+    list_push(v1, 0)
+    return v1
+
+fn f10  # Read the text stored at a position: its length, then its bytes.
+    in  p1: bytes  # Data.
+    in  p2: int64  # Position.
+    out text  # Text.
+    let v1: type2 = f9(p2)  # Reader.
+    let v2: int64 = f3(p1, v1)  # Length.
+    return to_text(byte_slice(p1, list_get(v1, 0), v2))
+
+fn f11  # Keep the description of one column: name, type, whether values may be missing, meaning and decimal places.
+    in  p1: bytes  # Footer.
+    in  p2: type2  # Reader at a schema element.
+    in  p3: type1  # Column names.
+    in  p4: type2  # Type, optional, meaning and scale of each column.
+    out int64  # Number of child elements.
+    let v1: type2 = f8(p1, p2)  # Fields.
+    if greater(list_get(v1, 5), 0):
+        return list_get(v1, 5)
+    require and(greater_equal(list_get(v1, 1), 0), not_equal(list_get(v1, 3), 2)) else binary_format
+    list_push(p3, f10(p1, list_get(v1, 4)))
+    list_push(p4, list_get(v1, 1))
+    let v2: int64 = 0  # Optional.
+    if equal(list_get(v1, 3), 1):
+        v2 = 1
+    list_push(p4, v2)
+    let v3: int64 = 0  # Meaning: 0 plain, 1 date, 2 milliseconds, 3 microseconds, 4 nanoseconds, 5 decimal.
+    let v4: int64 = 0  # Scale.
+    if equal(list_get(v1, 6), 6):
+        v3 = 1
+    if equal(list_get(v1, 6), 9):
+        v3 = 2
+    if equal(list_get(v1, 6), 10):
+        v3 = 3
+    if equal(list_get(v1, 6), 5):
+        v3 = 5
+        v4 = list_get(v1, 7)
+    if greater_equal(list_get(v1, 10), 0):
+        let v5: type2 = f8(p1, f9(list_get(v1, 10)))  # Logical type.
+        if greater_equal(list_get(v5, 6), 0):
+            v3 = 1
+        if greater_equal(list_get(v5, 8), 0):
+            let v6: type2 = f8(p1, f9(list_get(v5, 8)))  # Timestamp.
+            let v7: type2 = f8(p1, f9(list_get(v6, 2)))  # Unit.
+            v3 = 2
+            if greater_equal(list_get(v7, 2), 0):
+                v3 = 3
+            if greater_equal(list_get(v7, 3), 0):
+                v3 = 4
+    list_push(p4, v3)
+    if less(v4, 0):
+        v4 = 0
+    list_push(p4, v4)
+    return 0
+
+fn f12  # Keep the codec, number of values and first page of every column chunk of a row group.
+    in  p1: bytes  # Footer.
+    in  p2: int64  # Position of the column list.
+    in  p3: type2  # Chunks: codec, values and position, three numbers each.
+    out int64  # Number of columns.
+    let v1: type2 = f9(p2)  # Reader.
+    let v2: int64 = f6(p1, v1)  # Columns.
+    for v3 in range(v2):
+        let v4: type2 = f8(p1, v1)  # Chunk.
+        require greater_equal(list_get(v4, 3), 0) else binary_format
+        let v5: type2 = f8(p1, f9(list_get(v4, 3)))  # Metadata.
+        let v6: int64 = list_get(v5, 9)  # First page.
+        if and(greater(list_get(v5, 11), 0), less(list_get(v5, 11), v6)):
+            v6 = list_get(v5, 11)
+        list_push(p3, list_get(v5, 4))
+        list_push(p3, list_get(v5, 5))
+        list_push(p3, v6)
+    return v2
+
+fn f13  # Read the footer of a file: column names and descriptions, and the chunks of all row groups.
+    in  p1: bytes  # File.
+    in  p2: type1  # Column names.
+    in  p3: type2  # Column descriptions.
+    in  p4: type2  # Chunks.
+    out int64  # Number of rows.
+    let v1: int64 = byte_length(p1)  # Size.
+    require greater_equal(v1, 12) else binary_format
+    require and(same_bytes(byte_slice(p1, 0, 4), from_hex("50415231")), same_bytes(byte_slice(p1, subtract(v1, 4), 4), from_hex("50415231"))) else binary_format
+    let v2: int64 = read_u32_le(p1, subtract(v1, 8))  # Footer size.
+    require less_equal(v2, subtract(v1, 12)) else binary_format
+    let v3: bytes = byte_slice(p1, subtract(subtract(v1, 8), v2), v2)  # Footer.
+    let v4: type2 = f8(v3, f9(0))  # Metadata.
+    require and(greater_equal(list_get(v4, 2), 0), greater_equal(list_get(v4, 4), 0)) else binary_format
+    let v5: type2 = f9(list_get(v4, 2))  # Schema reader.
+    let v6: int64 = f6(v3, v5)  # Elements, the root first.
+    let v7: int64 = f11(v3, v5, p2, p3)  # Children of the root.
+    require equal(v7, subtract(v6, 1)) else binary_format
+    for v8 in range(v7):
+        require equal(f11(v3, v5, p2, p3), 0) else binary_format
+    let v9: type2 = f9(list_get(v4, 4))  # Row group reader.
+    let v10: int64 = f6(v3, v9)  # Row groups.
+    for v11 in range(v10):
+        let v12: type2 = f8(v3, v9)  # Row group.
+        require equal(f12(v3, list_get(v12, 1), p4), v7) else binary_format
+    return list_get(v4, 3)
+
+fn f14  # Decompress Snappy data.
+    in  p1: bytes  # Compressed.
+    out bytes  # Data.
+    let v1: type2 = f9(0)  # Reader.
+    let v2: int64 = f3(p1, v1)  # Size.
+    require less_equal(v2, 1073741824) else binary_format
+    let v3: int64 = buffer_new(v2)  # Output.
+    let v4: int64 = 0  # Written.
+    let v5: int64 = byte_length(p1)  # Input size.
+    while less(list_get(v1, 0), v5):
+        let v6: int64 = f2(p1, v1)  # Tag.
+        let v7: int64 = add(bit_shift_right(v6, 2), 1)  # Length.
+        let v8: int64 = 0  # Distance of a copy.
+        let v9: int64 = bit_and(v6, 3)  # Kind.
+        if equal(v9, 0):
+            if greater(v7, 60):
+                let v10: int64 = subtract(v7, 60)  # Bytes of the length.
+                v7 = 0
+                for v11 in range(v10):
+                    v7 = bit_or(v7, bit_shift_left(f2(p1, v1), multiply(v11, 8)))
+                v7 = add(v7, 1)
+            require less_equal(add(v4, v7), v2) else binary_format
+            for v12 in range(v7):
+                buffer_set(v3, v4, f2(p1, v1))
+                v4 = add(v4, 1)
+        else:
+            if equal(v9, 1):
+                v7 = add(bit_and(bit_shift_right(v6, 2), 7), 4)
+                v8 = add(multiply(bit_shift_right(v6, 5), 256), f2(p1, v1))
+            else:
+                let v13: int64 = 2  # Bytes of the distance.
+                if equal(v9, 3):
+                    v13 = 4
+                for v14 in range(v13):
+                    v8 = bit_or(v8, bit_shift_left(f2(p1, v1), multiply(v14, 8)))
+            require and(greater(v8, 0), and(less_equal(v8, v4), less_equal(add(v4, v7), v2))) else binary_format
+            for v15 in range(v7):
+                buffer_set(v3, v4, buffer_get(v3, subtract(v4, v8)))
+                v4 = add(v4, 1)
+    require equal(v4, v2) else binary_format
+    let v16: bytes = buffer_to_bytes(v3, 0, v2)  # Result.
+    buffer_free(v3)
+    return v16
+
+fn f15  # Expand a page with its codec: 0 none, 1 Snappy, 2 gzip.
+    in  p1: bytes  # Page.
+    in  p2: int64  # Codec.
+    out bytes  # Content.
+    if equal(p2, 0):
+        return p1
+    if equal(p2, 1):
+        return f14(p1)
+    require equal(p2, 2) else binary_format
+    require and(equal(byte_at(p1, 0), 31), equal(byte_at(p1, 1), 139)) else binary_format
+    let v1: int64 = byte_at(p1, 3)  # Flags.
+    let v2: int64 = 10  # Start of the deflate stream.
+    if not_equal(bit_and(v1, 4), 0):
+        v2 = add(v2, add(2, add(byte_at(p1, v2), multiply(byte_at(p1, add(v2, 1)), 256))))
+    for v3 in range(2):
+        let v4: int64 = 8  # Flag of the name, then of the comment.
+        if equal(v3, 1):
+            v4 = 16
+        if not_equal(bit_and(v1, v4), 0):
+            while not_equal(byte_at(p1, v2), 0):
+                v2 = add(v2, 1)
+            v2 = add(v2, 1)
+    if not_equal(bit_and(v1, 2), 0):
+        v2 = add(v2, 2)
+    return inflate(byte_slice(p1, v2, subtract(subtract(byte_length(p1), v2), 8)))
+
+fn f16  # Read a run-length and bit-packed sequence of small numbers.
+    in  p1: bytes  # Data.
+    in  p2: int64  # Start.
+    in  p3: int64  # Bits of each number.
+    in  p4: int64  # How many.
+    out type2  # Numbers.
+    let v1: type2 = list_new(type2)  # Numbers.
+    let v2: type2 = f9(p2)  # Reader.
+    let v3: int64 = divide(add(p3, 7), 8)  # Bytes of a repeated value.
+    while less(list_length(v1), p4):
+        let v4: int64 = f3(p1, v2)  # Run header.
+        if equal(bit_and(v4, 1), 0):
+            let v5: int64 = 0  # Repeated value.
+            for v6 in range(v3):
+                v5 = bit_or(v5, bit_shift_left(f2(p1, v2), multiply(v6, 8)))
+            require greater(v4, 0) else binary_format
+            for v7 in range(bit_shift_right(v4, 1)):
+                if less(list_length(v1), p4):
+                    list_push(v1, v5)
+        else:
+            let v8: int64 = 0  # Bits held.
+            let v9: int64 = 0  # Number of bits held.
+            for v10 in range(multiply(bit_shift_right(v4, 1), 8)):
+                if less(list_length(v1), p4):
+                    while less(v9, p3):
+                        v8 = bit_or(v8, bit_shift_left(f2(p1, v2), v9))
+                        v9 = add(v9, 8)
+                    list_push(v1, bit_and(v8, subtract(bit_shift_left(1, p3), 1)))
+                    v8 = bit_shift_right(v8, p3)
+                    v9 = subtract(v9, p3)
+    return v1
+
+fn f17  # Write a number with leading zeros.
+    in  p1: int64  # Number, not negative.
+    in  p2: int64  # Digits.
+    out text  # Digits.
+    let v1: text = int_to_text(p1)  # Digits.
+    while less(byte_length(to_bytes(v1)), p2):
+        v1 = add("0", v1)
+    return v1
+
+fn f18  # Write a day counted from 1970-01-01 as YYYY-MM-DD.
+    in  p1: int64  # Days.
+    out text  # Date.
+    let v1: int64 = add(p1, 719468)  # Days from 0000-03-01.
+    let v2: int64 = v1  # Era.
+    if less(v2, 0):
+        v2 = subtract(v2, 146096)
+    v2 = divide(v2, 146097)
+    let v3: int64 = subtract(v1, multiply(v2, 146097))  # Day of the era.
+    let v4: int64 = divide(subtract(add(subtract(v3, divide(v3, 1460)), divide(v3, 36524)), divide(v3, 146096)), 365)  # Year of the era.
+    let v5: int64 = subtract(v3, subtract(add(multiply(365, v4), divide(v4, 4)), divide(v4, 100)))  # Day of the year.
+    let v6: int64 = divide(add(multiply(5, v5), 2), 153)  # Month from March.
+    let v7: int64 = add(subtract(v5, divide(add(multiply(153, v6), 2), 5)), 1)  # Day.
+    let v8: int64 = add(v6, 3)  # Month.
+    let v9: int64 = add(v4, multiply(v2, 400))  # Year.
+    if greater(v8, 12):
+        v8 = subtract(v8, 12)
+        v9 = add(v9, 1)
+    require greater_equal(v9, 0) else numeric_range
+    return add(f17(v9, 4), add("-", add(f17(v8, 2), add("-", f17(v7, 2)))))
+
+fn f19  # Divide and round down.
+    in  p1: int64  # Value.
+    in  p2: int64  # Positive divisor.
+    out int64  # Quotient.
+    let v1: int64 = divide(p1, p2)  # Truncated.
+    if less(multiply(v1, p2), p1):
+        return v1
+    if equal(multiply(v1, p2), p1):
+        return v1
+    return subtract(v1, 1)
+
+fn f20  # Write a whole number with its meaning: plain, date, timestamp or decimal.
+    in  p1: int64  # Stored number.
+    in  p2: int64  # Meaning.
+    in  p3: int64  # Decimal places.
+    out text  # Cell.
+    if equal(p2, 1):
+        return f18(p1)
+    if and(greater_equal(p2, 2), less_equal(p2, 4)):
+        let v1: int64 = 1000  # Units in a second.
+        if equal(p2, 3):
+            v1 = 1000000
+        if equal(p2, 4):
+            v1 = 1000000000
+        let v2: int64 = f19(p1, v1)  # Seconds.
+        let v3: int64 = subtract(p1, multiply(v2, v1))  # Fraction.
+        let v4: int64 = f19(v2, 86400)  # Days.
+        let v5: int64 = subtract(v2, multiply(v4, 86400))  # Seconds of the day.
+        let v6: text = add(f18(v4), add(" ", add(f17(divide(v5, 3600), 2), add(":", add(f17(f1(divide(v5, 60), 60), 2), add(":", f17(f1(v5, 60), 2)))))))  # Text.
+        if greater(v3, 0):
+            let v7: int64 = 3  # Digits.
+            if equal(p2, 3):
+                v7 = 6
+            if equal(p2, 4):
+                v7 = 9
+            v6 = add(v6, add(".", f17(v3, v7)))
+        return v6
+    if and(equal(p2, 5), greater(p3, 0)):
+        let v8: int64 = p1  # Value.
+        let v9: text = ""  # Sign.
+        if less(v8, 0):
+            v9 = "-"
+            v8 = subtract(0, v8)
+        let v10: bytes = to_bytes(f17(v8, add(p3, 1)))  # Digits.
+        let v11: int64 = subtract(byte_length(v10), p3)  # Whole digits.
+        return add(v9, add(to_text(byte_slice(v10, 0, v11)), add(".", to_text(byte_slice(v10, v11, p3)))))
+    return int_to_text(p1)
+
+fn f21  # Read a stored 32-bit floating point number.
+    in  p1: int64  # Its bits.
+    out float64  # Value.
+    let v1: int64 = bit_and(bit_shift_right(p1, 23), 255)  # Exponent.
+    let v2: int64 = bit_and(p1, 8388607)  # Fraction.
+    let v3: int64 = bit_shift_left(bit_shift_right(p1, 31), 63)  # Sign.
+    if equal(v1, 255):
+        return float_from_bits(bit_or(v3, bit_or(9218868437227405312, bit_shift_left(v2, 29))))
+    if equal(v1, 0):
+        let v4: float64 = float_from_bits(bit_or(v3, 3936146074321813504))  # Two to the -149, signed.
+        return multiply_float64(int64_to_float64(v2), v4)
+    return float_from_bits(bit_or(v3, bit_or(bit_shift_left(add(v1, 896), 52), bit_shift_left(v2, 29))))
+
+fn f22  # Keep a value on one line and in one cell.
+    in  p1: text  # Value.
+    out text  # Value with tabs and line ends as spaces.
+    let v1: type1 = type1.split(p1, "\t")  # Parts.
+    let v2: type1 = type1.split(type1.join(v1, " "), "\r")  # Lines.
+    let v3: type1 = type1.split(type1.join(v2, " "), "\n")  # Lines.
+    return type1.join(v3, " ")
+
+fn f23  # Decode plain values of a column into cells.
+    in  p1: bytes  # Values.
+    in  p2: int64  # Start.
+    in  p3: int64  # How many.
+    in  p4: type2  # Column descriptions.
+    in  p5: int64  # Column.
+    in  p6: type1  # Cells.
+    out int64  # 0.
+    let v1: int64 = list_get(p4, multiply(p5, 4))  # Type.
+    let v2: int64 = list_get(p4, add(multiply(p5, 4), 2))  # Meaning.
+    let v3: int64 = list_get(p4, add(multiply(p5, 4), 3))  # Scale.
+    let v4: int64 = p2  # Position.
+    for v5 in range(p3):
+        if equal(v1, 0):
+            let v6: int64 = byte_at(p1, add(p2, divide(v5, 8)))  # Bits.
+            if equal(bit_and(bit_shift_right(v6, f1(v5, 8)), 1), 1):
+                list_push(p6, "true")
+            else:
+                list_push(p6, "false")
+        elif equal(v1, 1):
+            list_push(p6, f20(read_i32_le(p1, v4), v2, v3))
+            v4 = add(v4, 4)
+        elif equal(v1, 2):
+            list_push(p6, f20(read_i64_le(p1, v4), v2, v3))
+            v4 = add(v4, 8)
+        elif equal(v1, 4):
+            list_push(p6, float_to_text(f21(read_u32_le(p1, v4))))
+            v4 = add(v4, 4)
+        elif equal(v1, 5):
+            list_push(p6, float_to_text(float_from_bits(read_i64_le(p1, v4))))
+            v4 = add(v4, 8)
+        else:
+            require equal(v1, 6) else binary_format
+            let v7: int64 = read_u32_le(p1, v4)  # Length.
+            list_push(p6, f22(to_text(byte_slice(p1, add(v4, 4), v7))))
+            v4 = add(v4, add(4, v7))
+    return 0
+
+fn f24  # Add the cells of a data page, missing values as empty cells.
+    in  p1: bytes  # Values after the levels.
+    in  p2: type2  # Definition level of each value, empty when none can be missing.
+    in  p3: int64  # Number of values.
+    in  p4: int64  # Encoding.
+    in  p5: type2  # Column descriptions.
+    in  p6: int64  # Column.
+    in  p7: type1  # Dictionary.
+    in  p8: type1  # Cells of the column.
+    out int64  # 0.
+    let v1: int64 = p3  # Present values.
+    if greater(list_length(p2), 0):
+        v1 = 0
+        for v2 in p2:
+            v1 = add(v1, v2)
+    let v3: type1 = list_new(type1)  # Present cells.
+    if equal(p4, 0):
+        f23(p1, 0, v1, p5, p6, v3)
+    elif or(equal(p4, 2), equal(p4, 8)):
+        if greater(v1, 0):
+            let v4: type2 = f16(p1, 1, byte_at(p1, 0), v1)  # Indices.
+            for v5 in v4:
+                list_push(v3, list_get(p7, v5))
+    else:
+        require and(equal(p4, 3), equal(list_get(p5, multiply(p6, 4)), 0)) else binary_format
+        let v6: type2 = f16(p1, 4, 1, v1)  # Booleans.
+        for v7 in v6:
+            if equal(v7, 1):
+                list_push(v3, "true")
+            else:
+                list_push(v3, "false")
+    let v8: int64 = 0  # Present cells used.
+    for v9 in range(p3):
+        if and(greater(list_length(p2), 0), equal(list_get(p2, v9), 0)):
+            list_push(p8, "")
+        else:
+            list_push(p8, list_get(v3, v8))
+            v8 = add(v8, 1)
+    return 0
+
+fn f25  # Read the pages of one column chunk.
+    in  p1: bytes  # File.
+    in  p2: type2  # Chunks.
+    in  p3: int64  # Chunk.
+    in  p4: type2  # Column descriptions.
+    in  p5: int64  # Column.
+    in  p6: type1  # Cells of the column.
+    out int64  # 0.
+    let v1: int64 = list_get(p2, multiply(p3, 3))  # Codec.
+    let v2: int64 = list_get(p2, add(multiply(p3, 3), 1))  # Values.
+    let v3: int64 = list_get(p2, add(multiply(p3, 3), 2))  # Position.
+    let v4: type1 = list_new(type1)  # Dictionary.
+    let v5: int64 = 0  # Values read.
+    let v6: int64 = list_get(p4, add(multiply(p5, 4), 1))  # Optional.
+    while less(v5, v2):
+        let v7: type2 = f9(v3)  # Reader.
+        let v8: type2 = f8(p1, v7)  # Page header.
+        let v9: int64 = list_get(v7, 0)  # Page start.
+        let v10: int64 = list_get(v8, 3)  # Stored size.
+        let v11: bytes = byte_slice(p1, v9, v10)  # Stored page.
+        v3 = add(v9, v10)
+        if equal(list_get(v8, 1), 2):
+            let v12: type2 = f8(p1, f9(list_get(v8, 7)))  # Dictionary header.
+            f23(f15(v11, v1), 0, list_get(v12, 1), p4, p5, v4)
+        elif equal(list_get(v8, 1), 0):
+            let v13: type2 = f8(p1, f9(list_get(v8, 5)))  # Data header.
+            let v14: bytes = f15(v11, v1)  # Page.
+            let v15: int64 = list_get(v13, 1)  # Values in the page.
+            let v16: type2 = list_new(type2)  # Levels.
+            let v17: int64 = 0  # Start of the values.
+            if equal(v6, 1):
+                let v18: int64 = read_u32_le(v14, 0)  # Size of the levels.
+                v16 = f16(v14, 4, 1, v15)
+                v17 = add(4, v18)
+            f24(byte_slice(v14, v17, subtract(byte_length(v14), v17)), v16, v15, list_get(v13, 2), p4, p5, v4, p6)
+            v5 = add(v5, v15)
+        elif equal(list_get(v8, 1), 3):
+            let v19: type2 = f8(p1, f9(list_get(v8, 8)))  # Data header, version 2.
+            let v20: int64 = list_get(v19, 1)  # Values in the page.
+            let v21: int64 = list_get(v19, 5)  # Size of the definition levels.
+            require equal(list_get(v19, 6), 0) else binary_format
+            let v22: type2 = list_new(type2)  # Levels.
+            if equal(v6, 1):
+                v22 = f16(v11, 0, 1, v20)
+            let v23: bytes = byte_slice(v11, v21, subtract(v10, v21))  # Values.
+            if not_equal(list_get(v19, 7), 0):
+                v23 = f15(v23, v1)
+            f24(v23, v22, v20, list_get(v19, 4), p4, p5, v4, p6)
+            v5 = add(v5, v20)
+        else:
+            require equal(list_get(v8, 1), 1) else binary_format
+    return 0
+
+fn f26  # Read a Parquet file of flat columns as a table: names, then one line per row, cells separated by tabs.
+    in  p1: text  # Path.
+    out text  # Table; missing values are empty cells.
+    let v1: bytes = read_file(p1)  # File.
+    let v2: type1 = list_new(type1)  # Column names.
+    let v3: type2 = list_new(type2)  # Column descriptions.
+    let v4: type2 = list_new(type2)  # Chunks.
+    let v5: int64 = f13(v1, v2, v3, v4)  # Rows.
+    let v6: int64 = list_length(v2)  # Columns.
+    let v7: type1 = list_new(type1)  # All cells, one column after another.
+    for v8 in range(v6):
+        let v9: int64 = v8  # Chunk.
+        while less(multiply(v9, 3), list_length(v4)):
+            f25(v1, v4, v9, v3, v8, v7)
+            v9 = add(v9, v6)
+        require equal(list_length(v7), multiply(add(v8, 1), v5)) else binary_format
+    let v10: type1 = list_new(type1)  # Lines.
+    let v11: type1 = list_new(type1)  # Cells of one line.
+    for v12 in v2:
+        list_push(v11, f22(v12))
+    list_push(v10, type1.join(v11, "\t"))
+    for v13 in range(v5):
+        let v14: type1 = list_new(type1)  # Cells.
+        for v15 in range(v6):
+            list_push(v14, list_get(v7, add(multiply(v15, v5), v13)))
+        list_push(v10, type1.join(v14, "\t"))
+    list_push(v10, "")
+    return type1.join(v10, "\n")
+
+fn f27  # Append one byte to a growing output: its length and buffer.
+    in  p1: type2  # Output.
+    in  p2: int64  # Byte.
+    out int64  # 0.
+    let v1: int64 = list_get(p1, 0)  # Length.
+    let v2: int64 = list_get(p1, 1)  # Buffer.
+    if greater_equal(v1, buffer_length(v2)):
+        buffer_resize(v2, add(multiply(v1, 2), 256))
+    buffer_set(v2, v1, p2)
+    list_set(p1, 0, add(v1, 1))
+    return 0
+
+fn f28  # Append bytes to the output.
+    in  p1: type2  # Output.
+    in  p2: bytes  # Bytes.
+    out int64  # 0.
+    for v1 in range(byte_length(p2)):
+        f27(p1, byte_at(p2, v1))
+    return 0
+
+fn f29  # A new empty output.
+    out type2  # Length and buffer.
+    let v1: type2 = list_new(type2)  # Output.
+    list_push(v1, 0)
+    list_push(v1, buffer_new(256))
+    return v1
+
+fn f30  # The bytes of an output, released.
+    in  p1: type2  # Output.
+    out bytes  # Content.
+    let v1: bytes = buffer_to_bytes(list_get(p1, 1), 0, list_get(p1, 0))  # Content.
+    buffer_free(list_get(p1, 1))
+    return v1
+
+fn f31  # Append a Thrift field header, the step from the last field being 1 to 15.
+    in  p1: type2  # Output.
+    in  p2: int64  # Step.
+    in  p3: int64  # Kind: 5 int32, 6 int64, 8 binary, 9 list, 12 struct.
+    out int64  # 0.
+    return f27(p1, add(multiply(p2, 16), p3))
+
+fn f32  # Append a number field.
+    in  p1: type2  # Output.
+    in  p2: int64  # Step.
+    in  p3: int64  # Kind.
+    in  p4: int64  # Number.
+    out int64  # 0.
+    f31(p1, p2, p3)
+    return f28(p1, encode_svarint(p4))
+
+fn f33  # Append a text value: its length and bytes.
+    in  p1: type2  # Output.
+    in  p2: text  # Text.
+    out int64  # 0.
+    f28(p1, encode_uvarint(byte_length(to_bytes(p2))))
+    return f28(p1, to_bytes(p2))
+
+fn f34  # Append a list header.
+    in  p1: type2  # Output.
+    in  p2: int64  # Size.
+    in  p3: int64  # Element kind.
+    out int64  # 0.
+    if less(p2, 15):
+        return f27(p1, add(multiply(p2, 16), p3))
+    f27(p1, add(240, p3))
+    return f28(p1, encode_uvarint(p2))
+
+fn f35  # Choose the type of a column from its cells: 2 whole numbers, 5 decimal numbers, 6 text.
+    in  p1: type1  # Cells.
+    out int64  # Type.
+    let v1: int64 = 2  # Type.
+    for v2 in p1:
+        if not_equal(v2, ""):
+            let v3: bytes = to_bytes(v2)  # Bytes.
+            let v4: int64 = 0  # First digit.
+            if equal(byte_at(v3, 0), 45):
+                v4 = 1
+            if and(greater(subtract(byte_length(v3), v4), 1), equal(byte_at(v3, v4), 48)):
+                if not_equal(byte_at(v3, add(v4, 1)), 46):
+                    return 6
+            if equal(v1, 2):
+                try:
+                    let v5: int64 = text_to_int(v2)  # Read.
+                catch exception:
+                    v1 = 5
+            if equal(v1, 5):
+                try:
+                    let v6: float64 = text_to_float(v2)  # Read.
+                catch exception:
+                    return 6
+    return v1
+
+fn f36  # Append the data page of one column, with its header, and give its size.
+    in  p1: type2  # File being written.
+    in  p2: type1  # Cells.
+    in  p3: int64  # Type.
+    out int64  # Size of header and page.
+    let v1: type2 = f29()  # Levels.
+    let v2: int64 = list_length(p2)  # Values.
+    let v3: int64 = 0  # Start of a run.
+    while less(v3, v2):
+        let v4: int64 = 1  # Level of the run.
+        if equal(list_get(p2, v3), ""):
+            v4 = 0
+        let v5: int64 = add(v3, 1)  # End of the run.
+        let v6: int64 = 1  # Same level.
+        while and(equal(v6, 1), less(v5, v2)):
+            let v7: int64 = 1  # Level.
+            if equal(list_get(p2, v5), ""):
+                v7 = 0
+            if equal(v7, v4):
+                v5 = add(v5, 1)
+            else:
+                v6 = 0
+        f28(v1, encode_uvarint(multiply(subtract(v5, v3), 2)))
+        f27(v1, v4)
+        v3 = v5
+    let v8: bytes = f30(v1)  # Levels.
+    let v9: type2 = f29()  # Page.
+    f28(v9, encode_u32_le(byte_length(v8)))
+    f28(v9, v8)
+    for v10 in p2:
+        if not_equal(v10, ""):
+            if equal(p3, 2):
+                f28(v9, encode_i64_le(text_to_int(v10)))
+            elif equal(p3, 5):
+                f28(v9, encode_i64_le(float_to_bits(text_to_float(v10))))
+            else:
+                f28(v9, encode_u32_le(byte_length(to_bytes(v10))))
+                f28(v9, to_bytes(v10))
+    let v11: bytes = f30(v9)  # Page.
+    let v12: int64 = list_get(p1, 0)  # Start.
+    f32(p1, 1, 5, 0)
+    f32(p1, 1, 5, byte_length(v11))
+    f32(p1, 1, 5, byte_length(v11))
+    f31(p1, 2, 12)
+    f32(p1, 1, 5, v2)
+    f32(p1, 1, 5, 0)
+    f32(p1, 1, 5, 3)
+    f32(p1, 1, 5, 3)
+    f27(p1, 0)
+    f27(p1, 0)
+    f28(p1, v11)
+    return subtract(list_get(p1, 0), v12)
+
+fn f37  # Write a table (names, then lines of cells separated by tabs) as a Parquet file; empty cells are missing values.
+    in  p1: text  # Path.
+    in  p2: text  # Table.
+    out int64  # Rows written.
+    let v1: type1 = type1.split(p2, "\n")  # Lines.
+    let v2: type1 = type1.split(list_get(v1, 0), "\t")  # Names.
+    let v3: int64 = list_length(v2)  # Columns.
+    let v4: type1 = list_new(type1)  # All cells, one row after another.
+    let v5: int64 = 0  # Rows.
+    let v6: int64 = 0  # Line.
+    for v7 in v1:
+        if and(greater(v6, 0), or(not_equal(v7, ""), less(v6, subtract(list_length(v1), 1)))):
+            let v8: type1 = type1.split(v7, "\t")  # Cells.
+            require equal(list_length(v8), v3) else bounds
+            for v9 in v8:
+                list_push(v4, v9)
+            v5 = add(v5, 1)
+        v6 = add(v6, 1)
+    let v10: type2 = f29()  # File.
+    f28(v10, from_hex("50415231"))
+    let v11: type2 = list_new(type2)  # Type, position and size of each column.
+    for v12 in range(v3):
+        let v13: type1 = list_new(type1)  # Cells of the column.
+        for v14 in range(v5):
+            list_push(v13, list_get(v4, add(multiply(v14, v3), v12)))
+        let v15: int64 = f35(v13)  # Type.
+        list_push(v11, v15)
+        list_push(v11, list_get(v10, 0))
+        list_push(v11, f36(v10, v13, v15))
+    let v16: int64 = list_get(v10, 0)  # Start of the footer.
+    f32(v10, 1, 5, 1)
+    f31(v10, 1, 9)
+    f34(v10, add(v3, 1), 12)
+    f31(v10, 4, 8)
+    f33(v10, "schema")
+    f32(v10, 1, 5, v3)
+    f27(v10, 0)
+    let v17: int64 = 0  # Column.
+    for v18 in v2:
+        let v19: int64 = list_get(v11, multiply(v17, 3))  # Type.
+        f32(v10, 1, 5, v19)
+        f32(v10, 2, 5, 1)
+        f31(v10, 1, 8)
+        f33(v10, v18)
+        if equal(v19, 6):
+            f32(v10, 2, 5, 0)
+        f27(v10, 0)
+        v17 = add(v17, 1)
+    f32(v10, 1, 6, v5)
+    f31(v10, 1, 9)
+    f34(v10, 1, 12)
+    f31(v10, 1, 9)
+    f34(v10, v3, 12)
+    let v20: int64 = 0  # Total size.
+    let v21: int64 = 0  # Column.
+    for v22 in v2:
+        let v23: int64 = list_get(v11, multiply(v21, 3))  # Type.
+        let v24: int64 = list_get(v11, add(multiply(v21, 3), 1))  # Position.
+        let v25: int64 = list_get(v11, add(multiply(v21, 3), 2))  # Size.
+        f32(v10, 2, 6, v24)
+        f31(v10, 1, 12)
+        f32(v10, 1, 5, v23)
+        f31(v10, 1, 9)
+        f34(v10, 2, 5)
+        f28(v10, encode_svarint(0))
+        f28(v10, encode_svarint(3))
+        f31(v10, 1, 9)
+        f34(v10, 1, 8)
+        f33(v10, v22)
+        f32(v10, 1, 5, 0)
+        f32(v10, 1, 6, v5)
+        f32(v10, 1, 6, v25)
+        f32(v10, 1, 6, v25)
+        f32(v10, 2, 6, v24)
+        f27(v10, 0)
+        f27(v10, 0)
+        v20 = add(v20, v25)
+        v21 = add(v21, 1)
+    f32(v10, 1, 6, v20)
+    f32(v10, 1, 6, v5)
+    f27(v10, 0)
+    f31(v10, 2, 8)
+    f33(v10, "gubid parquet")
+    f27(v10, 0)
+    let v26: int64 = subtract(list_get(v10, 0), v16)  # Footer size.
+    f28(v10, encode_u32_le(v26))
+    f28(v10, from_hex("50415231"))
+    replace_file(p1, f30(v10))
+    return v5
+
+export 1 f37
+export 2 f26

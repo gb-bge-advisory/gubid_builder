@@ -137,8 +137,9 @@ panels, the PDF writer (libraries `pdf` and `compress`) and 2D transforms
 exports 52-62, library `three`, application `viewer3d`) and tab rows that
 scroll with `<` and `>` when they are wider than their window.
 Joining texts already works with `add`, and the text form keeps no infix
-operators. Next: data connectors, starting with SQLite (`sql` library), then
-Parquet (question file `data-connectors.md`), then WebAssembly.
+operators. Data connectors are done: SQLite (library `sql`) and Parquet
+(library `parquet`, written in GUBID). Next: WebAssembly in the browser (a host
+page, then graphics), unless question file `data-connectors.md` says otherwise.
 
 Priority before the rest of that list (user's answer, 2027-01-01): a compact
 text form of GUBID, close to what `function-show` prints, turned into batches by

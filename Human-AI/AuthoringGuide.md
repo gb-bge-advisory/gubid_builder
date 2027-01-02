@@ -2038,6 +2038,28 @@ A failed call raises `other_io`; `error(db)` then says why. Put values in `?`
 rather than in the SQL text. To read a CSV file into a database, pass the
 `table` library's `from_csv` result to `insert`.
 
+## Read and write Parquet files
+
+[libraries/parquet.gub](../libraries/parquet.gub) (ID 7225, written in GUBID,
+no system dependency) reads and writes Parquet tables. It uses the `compress`
+library: build `compress` first, build `parquet` with
+`--library build/compiled-data/compress.library.json`, and give both manifests
+to the program's build.
+
+| Export | Function |
+|---|---|
+| 1 | `write(path, table) -> int64`: saves a table-format text (names, then one line per row, cells separated by tabs); returns the number of rows |
+| 2 | `read(path) -> text`: the file's rows as a table-format text |
+
+The writer makes one uncompressed row group; each column is stored as integers,
+numbers or text according to its cells, codes with a leading zero stay text and
+empty cells are null. The reader takes flat tables: uncompressed, Snappy or
+gzip; plain or dictionary encoded; data pages of both versions; booleans,
+integers, floats, texts, dates, timestamps and decimals stored as integers.
+Nulls read as empty cells, and tabs and line ends inside a value become spaces.
+Zstandard, nested or repeated columns, `INT96` and fixed-length values raise
+`binary_format`; a damaged file raises an error.
+
 ## A complete application: the data shell
 
 [applications/data_shell.gub](../applications/data_shell.gub) is a program
