@@ -2930,27 +2930,44 @@ fn f195  # Draw a progress bar or a slider.
     v7 = i7212_24(v1, v8, subtract(v4, 8), 16, 16, 8, v6)
     return i7212_24(v1, add(v8, 4), subtract(v4, 4), 8, 8, 4, f161(p1, 1))
 
-fn f196  # Draw tab titles over a line, the chosen one underlined.
+fn f196  # Draw tab titles over a line, the chosen one underlined, with arrows when they do not all fit.
     in  p1: type9  # User interface.
     in  p2: int64  # Tabs.
     in  p3: int64  # Text color.
     out int64  # 0.
     let v1: int64 = f8(p1)  # Window.
-    let v2: int64 = f16(p1, p2)  # Left of the title.
-    let v3: int64 = f17(p1, p2)  # Top.
-    let v4: int64 = f19(p1, p2)  # Height.
-    let v5: int64 = i7212_6(v1, v2, add(v3, subtract(v4, 1)), f18(p1, p2), 1, f161(p1, 2))  # Line.
-    let v6: int64 = 0  # Page.
-    let v7: int64 = 0  # Title width.
-    while less(v6, f24(p1, p2)):
-        v7 = f134(p1, p2, v6)
-        if equal(v6, f14(p1, p2)):
-            if equal(f6(p1, 0), p2):
-                v5 = i7212_24(v1, v2, v3, v7, subtract(v4, 4), 6, f161(p1, 7))
-            v5 = i7212_6(v1, v2, add(v3, subtract(v4, 3)), v7, 3, f161(p1, 5))
-        v5 = i7212_10(v1, add(v2, 12), add(v3, 5), f25(p1, p2, v6), p3, 16)
-        v2 = add(v2, v7)
-        v6 = add(v6, 1)
+    let v2: int64 = f304(p1, p2)  # Chosen page brought into view.
+    let v3: int64 = f16(p1, p2)  # Left.
+    let v4: int64 = f17(p1, p2)  # Top.
+    let v5: int64 = f19(p1, p2)  # Height.
+    let v6: int64 = f301(p1, p2)  # Room, or -1.
+    let v7: int64 = f303(p1, p2)  # Page.
+    let v8: int64 = v3  # Left of the title.
+    let v9: int64 = 0  # Title width.
+    let v10: int64 = 1  # Titles still fit.
+    v2 = i7212_6(v1, v3, add(v4, subtract(v5, 1)), f18(p1, p2), 1, f161(p1, 2))
+    while and(equal(v10, 1), less(v7, f24(p1, p2))):
+        v9 = f134(p1, p2, v7)
+        if and(greater_equal(v6, 0), and(greater(v8, v3), greater(add(v8, v9), add(v3, v6)))):
+            v10 = 0
+        else:
+            if equal(v7, f14(p1, p2)):
+                if equal(f6(p1, 0), p2):
+                    v2 = i7212_24(v1, v8, v4, v9, subtract(v5, 4), 6, f161(p1, 7))
+                v2 = i7212_6(v1, v8, add(v4, subtract(v5, 3)), v9, 3, f161(p1, 5))
+            v2 = i7212_10(v1, add(v8, 12), add(v4, 5), f25(p1, p2, v7), p3, 16)
+            v8 = add(v8, v9)
+            v7 = add(v7, 1)
+    if greater_equal(v6, 0):
+        let v11: int64 = add(v3, v6)  # Left of the arrows.
+        let v12: int64 = p3  # Color of the left arrow, pale at the start.
+        let v13: int64 = p3  # Color of the right arrow, pale at the end.
+        if equal(f303(p1, p2), 0):
+            v12 = f161(p1, 2)
+        if equal(f303(p1, p2), f302(p1, p2, v6)):
+            v13 = f161(p1, 2)
+        v2 = i7212_10(v1, add(v11, 5), add(v4, 4), "<", v12, 18)
+        v2 = i7212_10(v1, add(v11, 25), add(v4, 4), ">", v13, 18)
     return 0
 
 fn f197  # Draw the number of a spin box and its two arrows.
@@ -3895,18 +3912,27 @@ fn f244  # Show a page the user chose and run the action if it changed.
         let v1: int64 = f236(p1, p2)  # Told.
     return 0
 
-fn f245  # Choose the tab under the pointer.
+fn f245  # Choose the tab under the pointer, or scroll with the arrows.
     in  p1: type9  # User interface.
     in  p2: int64  # Tabs.
     in  p3: int64  # Pointer column.
     out int64  # 0.
     let v1: int64 = f16(p1, p2)  # Right of the titles seen.
-    let v2: int64 = 0  # Page.
-    while less(v2, f24(p1, p2)):
-        v1 = add(v1, f134(p1, p2, v2))
+    let v2: int64 = f301(p1, p2)  # Room, or -1.
+    let v3: int64 = f303(p1, p2)  # Page.
+    if and(greater_equal(v2, 0), greater_equal(p3, add(v1, v2))):
+        if less(p3, add(v1, add(v2, 20))):
+            if greater(v3, 0):
+                return f28(p1, p2, subtract(v3, 1))
+            return 0
+        if less(v3, f302(p1, p2, v2)):
+            return f28(p1, p2, add(v3, 1))
+        return 0
+    while less(v3, f24(p1, p2)):
+        v1 = add(v1, f134(p1, p2, v3))
         if less(p3, v1):
-            return f244(p1, p2, v2)
-        v2 = add(v2, 1)
+            return f244(p1, p2, v3)
+        v3 = add(v3, 1)
     return 0
 
 fn f246  # Let a list box or table keep several rows selected (Ctrl+click, Shift+click, Shift with arrows, Ctrl+A), or return to one row.
@@ -5178,6 +5204,70 @@ fn f300  # Shade the part of a dock where the dragged panel would go.
         v5 = divide(v5, 2)
         v6 = divide(v6, 2)
     return i7212_32(f8(p1), v3, v4, v5, v6, f161(p1, 5), 96)
+
+fn f301  # Room for tab titles when they do not all fit, two arrows taking the rest; -1 when they fit.
+    in  p1: type9  # User interface.
+    in  p2: int64  # Tabs.
+    out int64  # Pixels, or -1.
+    let v1: int64 = 0  # All titles.
+    let v2: int64 = 0  # Page.
+    while less(v2, f24(p1, p2)):
+        v1 = add(v1, f134(p1, p2, v2))
+        v2 = add(v2, 1)
+    if less_equal(v1, f18(p1, p2)):
+        return -1
+    return subtract(f18(p1, p2), 40)
+
+fn f302  # The first shown page when scrolled to the end.
+    in  p1: type9  # User interface.
+    in  p2: int64  # Tabs.
+    in  p3: int64  # Room for the titles.
+    out int64  # Page.
+    let v1: int64 = subtract(f24(p1, p2), 1)  # First page that fits with those after it.
+    let v2: int64 = f134(p1, p2, v1)  # Their width.
+    while greater(v1, 0):
+        v2 = add(v2, f134(p1, p2, subtract(v1, 1)))
+        if greater(v2, p3):
+            return v1
+        v1 = subtract(v1, 1)
+    return 0
+
+fn f303  # The first page whose title is shown.
+    in  p1: type9  # User interface.
+    in  p2: int64  # Tabs.
+    out int64  # Page.
+    let v1: int64 = f301(p1, p2)  # Room.
+    if less(v1, 0):
+        return 0
+    let v2: int64 = f302(p1, p2, v1)  # Last first page.
+    if greater(f15(p1, p2), v2):
+        return v2
+    return f15(p1, p2)
+
+fn f304  # Scroll the titles to a newly chosen page; the arrows may then move away from it.
+    in  p1: type9  # User interface.
+    in  p2: int64  # Tabs.
+    out int64  # 0.
+    let v1: int64 = add(f14(p1, p2), 1)  # Chosen page plus one.
+    if equal(v1, aggregate_get(f3(p1, p2), .left)):
+        return 0
+    let v2: int64 = f4(p1, p2, aggregate_set(f3(p1, p2), .left, v1))  # Seen.
+    let v3: int64 = f301(p1, p2)  # Room.
+    if less(v3, 0):
+        return 0
+    let v4: int64 = f14(p1, p2)  # Chosen page.
+    let v5: int64 = f303(p1, p2)  # First shown page.
+    if less(v4, v5):
+        return f28(p1, p2, v4)
+    let v6: int64 = 0  # Width from the first shown page to the chosen one.
+    let v7: int64 = v5  # Page.
+    while less_equal(v7, v4):
+        v6 = add(v6, f134(p1, p2, v7))
+        v7 = add(v7, 1)
+    while and(greater(v6, v3), less(v5, v4)):
+        v6 = subtract(v6, f134(p1, p2, v5))
+        v5 = add(v5, 1)
+    return f28(p1, p2, v5)
 
 export 1 f36
 export 2 f37

@@ -155,6 +155,64 @@ fn main  # Arrange panels, then use them with the pointer.
 entry main
 """
 
+TABS_CLIENT = """program
+use "out/compiled-data/widgets.library.json"
+    import new_ui = 1 (_, _, _) -> ui: record
+    import value_of = 13 (ui, _) -> _
+    import set_value = 14 (ui, _, _) -> _
+    import draw = 19 (ui) -> _
+    import handle = 20 (ui, event: record) -> _
+    import bounds = 23 (ui, _, _) -> _
+    import tabs = 52 (ui, _, action: function) -> _
+    import tab = 53 (ui, _, _) -> _
+
+fn click  # Click a point, draw again and print the chosen page.
+    in u: ui  # Window.
+    in t: int64  # Tabs.
+    in x: int64  # Column.
+    out int64  # 0.
+    let y: int64 = add(bounds(u, t, 1), 10)  # Title row.
+    let done: int64 = handle(u, new event(6, x, y, 1, ""))  # Pressed.
+    done = handle(u, new event(7, x, y, 1, ""))
+    done = draw(u)
+    print(add(int_to_text(value_of(u, t)), "\\n"))
+    return 0
+
+fn turned  # Nothing to do.
+    in w: int64  # Tabs.
+    out int64  # 0.
+    return 0
+
+fn main  # Scroll through more tabs than fit.
+    out int64  # Status.
+    let act: action = &turned  # Callback.
+    let u: ui = new_ui("Tabs", 240, 160)  # Window.
+    let t: int64 = tabs(u, 0, act)  # Tabs.
+    let page: int64 = tab(u, t, "Chapter one")  # Pages.
+    page = tab(u, t, "Chapter two")
+    page = tab(u, t, "Chapter three")
+    page = tab(u, t, "Chapter four")
+    page = tab(u, t, "Chapter five")
+    page = tab(u, t, "Chapter six")
+    let done: int64 = draw(u)  # Laid out.
+    let first: int64 = add(bounds(u, t, 0), 10)  # First shown title.
+    let right: int64 = add(bounds(u, t, 0), subtract(bounds(u, t, 2), 10))  # Right arrow.
+    let left: int64 = subtract(right, 20)  # Left arrow.
+    done = click(u, t, first)
+    done = click(u, t, right)
+    done = click(u, t, right)
+    done = click(u, t, first)
+    done = set_value(u, t, 5)
+    done = draw(u)
+    done = click(u, t, first)
+    for turn in range(6):
+        done = click(u, t, left)
+    done = click(u, t, first)
+    return 0
+
+entry main
+"""
+
 
 def var(name):
     return {"var": name}
@@ -1533,6 +1591,27 @@ class WidgetsLibraryTests(unittest.TestCase):
                 "output 12 12", "output 576 160",
                 # Hiding the shown panel brings the other one back.
                 "hit 3 0", "after -1 0"])
+
+    def test_tabs_that_do_not_fit_scroll(self):
+        environment = {"CPATH": os.pathsep.join(filter(None, [str(ROOT / "libraries"),
+                                                               os.environ.get("CPATH")])),
+                       "SDL_VIDEO_DRIVER": "dummy", "SDL_RENDER_DRIVER": "software"}
+        with tempfile.TemporaryDirectory() as directory, mock.patch.dict(os.environ, environment):
+            workspace = Workspace(directory, build_gubid(Path(directory, "tool"), cc=CC, ar=AR))
+            workspace.library("graphics", committed("graphics"))
+            workspace.gubid("store-init", "widgets")
+            workspace.apply("widgets", committed("widgets"))
+            workspace.gubid("library-build", "widgets", "--name", "widgets", "--output", "out",
+                            "--library", GRAPHICS)
+            workspace.gubid("store-init", "app")
+            workspace.apply("app", TABS_CLIENT)
+            values = list(map(int, workspace.run_program("app", [MANIFEST, GRAPHICS]).split()))
+            first, arrow, arrow_again, scrolled, shown_end = values[:5]
+            self.assertEqual((first, arrow, arrow_again), (0, 0, 0))  # Arrows do not choose.
+            self.assertEqual(scrolled, 2)  # Two arrows: the third title comes first.
+            self.assertGreater(shown_end, 2)  # Choosing the last page scrolls to it.
+            self.assertEqual(values[5:-1], [shown_end] * 6)  # Arrows back do not choose.
+            self.assertEqual(values[-1], 0)
 
     def test_layout_input_and_callbacks(self):
         environment = {"CPATH": os.pathsep.join(filter(None, [str(ROOT / "libraries"),

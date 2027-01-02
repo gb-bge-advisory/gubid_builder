@@ -1670,7 +1670,7 @@ A program names both libraries when it builds:
 | 49 | `canvas(ui, parent, paint)` an area the program draws itself |
 | 50 | `progress(ui, parent, value) -> int64` a bar filled from 0 to 100; `set_value` moves it |
 | 51 | `slider(ui, parent, low, high, value, action)` a value chosen by dragging, clicking, or the arrow, Home and End keys; the action runs when the user changes it |
-| 52 | `tabs(ui, parent, action) -> int64` a row of page titles; `get_value`/`set_value` give and choose the page; the action runs when the user chooses another one |
+| 52 | `tabs(ui, parent, action) -> int64` a row of page titles; `get_value`/`set_value` give and choose the page; the action runs when the user chooses another one; titles wider than the window scroll with `<` and `>` |
 | 53 | `tab(ui, tabs, title) -> int64` a new page (a column) to add widgets to; the first one is shown |
 | 54 | `spinbox(ui, parent, low, high, value, action)` a number changed by its arrows, the wheel, or the arrow, Page, Home and End keys; it stays within `low..high` |
 | 55 | `split(ui, parent, side, size) -> int64` two panes with a divider to drag (or move with the arrow keys); `side` 1 puts them side by side, 0 one above the other; `size` is the pixels of the first |
