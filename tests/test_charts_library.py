@@ -143,7 +143,7 @@ class ChartLibraryTests(unittest.TestCase):
                             *[part for manifest in manifests for part in ("--library", manifest)])
             executable = next(p for p in Path(directory, "out", "test-versions").iterdir()
                               if p.stem == "showcase" and p.suffix in ("", ".exe"))
-            pages = [f"page{number}.png" for number in range(1, 10)]
+            pages = [f"page{number}.png" for number in range(1, 11)]
             subprocess.run([executable, "--shot", *pages], cwd=directory, check=True, timeout=60)
             pictures = []
             for page in pages:
@@ -151,7 +151,7 @@ class ChartLibraryTests(unittest.TestCase):
                 if os.environ.get("GUBID_SHOTS"):
                     Path(os.environ["GUBID_SHOTS"], page).write_bytes(shot.read_bytes())
                 pictures.append(png_pixels(shot))
-            self.assertEqual((len(pictures[0][0]), len(pictures[0])), (640, 460))
+            self.assertEqual((len(pictures[0][0]), len(pictures[0])), (740, 460))
             for first, second in zip(pictures, pictures[1:]):
                 self.assertNotEqual(first, second)
             self.assertIn(SECOND, {value for row in pictures[4] for value in row})

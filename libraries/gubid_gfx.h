@@ -889,6 +889,93 @@ static inline int gfx_stroke_path(gubid_window *w, gubid_path *p, int64_t width,
     return failed;
 }
 
+/* Shifts every point of the path. */
+static inline int gfx_move_path(gubid_path *p, int64_t dx, int64_t dy) {
+    float x = gfx_coordinate(dx), y = gfx_coordinate(dy);
+    for (int i = 0; i < p->count; i++) {
+        p->points[i].x += x;
+        p->points[i].y += y;
+    }
+    return p->failed;
+}
+
+/* Scales around (cx, cy), in percent per axis; negative percents mirror. */
+static inline int gfx_scale_path(gubid_path *p, int64_t percent_x, int64_t percent_y, int64_t cx,
+                                 int64_t cy) {
+    float sx = gfx_coordinate(percent_x) / 100, sy = gfx_coordinate(percent_y) / 100;
+    float x = gfx_coordinate(cx), y = gfx_coordinate(cy);
+    for (int i = 0; i < p->count; i++) {
+        p->points[i].x = x + (p->points[i].x - x) * sx;
+        p->points[i].y = y + (p->points[i].y - y) * sy;
+    }
+    return p->failed;
+}
+
+/* Turns clockwise around (cx, cy). */
+static inline int gfx_rotate_path(gubid_path *p, int64_t degrees, int64_t cx, int64_t cy) {
+    float angle = (float)(degrees % 360) * SDL_PI_F / 180;
+    float c = SDL_cosf(angle), s = SDL_sinf(angle);
+    float x = gfx_coordinate(cx), y = gfx_coordinate(cy);
+    for (int i = 0; i < p->count; i++) {
+        float dx = p->points[i].x - x, dy = p->points[i].y - y;
+        p->points[i].x = x + dx * c - dy * s;
+        p->points[i].y = y + dx * s + dy * c;
+    }
+    return p->failed;
+}
+
+/* Adds the outlines of one line of text, its top left corner at (x, y), as figures of the path. */
+static inline int gfx_text_path(gubid_path *p, int64_t x, int64_t y, const char *text,
+                                int64_t size) {
+    const stbtt_fontinfo *font = gfx_get_font();
+    if (!font) return 1;
+    float scale = gfx_scale(size);
+    int ascent, descent, gap;
+    stbtt_GetFontVMetrics(font, &ascent, &descent, &gap);
+    float pen = gfx_coordinate(x), base = gfx_coordinate(y) + (float)ascent * scale;
+    const char *end = text + SDL_strlen(text);
+    while (text < end && !p->failed) {
+        Uint32 code = gfx_step(&text, end);
+        const char *after = text;
+        Uint32 next = after < end ? gfx_step(&after, end) : 0;
+        stbtt_vertex *vertices = NULL;
+        int count = stbtt_GetCodepointShape(font, (int)code, &vertices);
+        p->open = 0;
+        for (int i = 0; i < count; i++) {
+            const stbtt_vertex *v = &vertices[i];
+            float vx = pen + (float)v->x * scale, vy = base - (float)v->y * scale;
+            float ax = pen + (float)v->cx * scale, ay = base - (float)v->cy * scale;
+            if (v->type == STBTT_vmove) {
+                gfx_add_point(p, vx, vy, 1);
+            } else if (v->type == STBTT_vline) {
+                gfx_extend(p, vx, vy);
+            } else if (v->type == STBTT_vcurve) {
+                float sx = p->open ? p->points[p->count - 1].x : ax;
+                float sy = p->open ? p->points[p->count - 1].y : ay;
+                gfx_curve(p, sx + (ax - sx) * 2 / 3, sy + (ay - sy) * 2 / 3,
+                          vx + (ax - vx) * 2 / 3, vy + (ay - vy) * 2 / 3, vx, vy);
+            } else {
+                gfx_curve(p, ax, ay, pen + (float)v->cx1 * scale, base - (float)v->cy1 * scale, vx,
+                          vy);
+            }
+        }
+        stbtt_FreeShape(font, vertices);
+        pen += gfx_advance(code, next, scale);
+    }
+    p->open = 0;
+    return p->failed;
+}
+
+/* Draws an image turned clockwise around the middle of its rectangle. */
+static inline int gfx_draw_image_rotated(gubid_window *w, gubid_image *image, int64_t x, int64_t y,
+                                         int64_t width, int64_t height, int64_t degrees) {
+    SDL_FRect rect = gfx_rect(x, y, width, height);
+    if (image->window_number != gfx_window_number) return 1;
+    if (rect.w == 0 || rect.h == 0) return 0;
+    return !SDL_RenderTextureRotated(w->renderer, image->texture, NULL, &rect,
+                                     (double)(degrees % 360), NULL, SDL_FLIP_NONE);
+}
+
 static inline int64_t gfx_ticks(void) { return (int64_t)SDL_GetTicks(); }
 
 static inline int gfx_set_clipboard(const char *text) { return SDL_SetClipboardText(text) ? 0 : 1; }

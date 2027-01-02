@@ -1535,6 +1535,11 @@ gubid library-build graphics-source --name graphics
 | 44 | `stroke_path(window, path, width, color, alpha)` a wide anti-aliased line with round joins and ends |
 | 45 | `free_path(path)` |
 | 46 | `limit(window, x, y, width, height)` keep all drawing, even after `clip`, inside a rectangle; width -1 removes the limit |
+| 47 | `move_path(path, dx, dy)` shift every point of a path |
+| 48 | `scale_path(path, percent_x, percent_y, cx, cy)` scale around a point; a negative percent mirrors |
+| 49 | `rotate_path(path, degrees, cx, cy)` turn clockwise around a point |
+| 50 | `text_path(path, x, y, text, size)` add the letter outlines of one line, top left at (x, y), so text can be transformed and filled like a shape |
+| 51 | `draw_image_rotated(window, image, x, y, width, height, degrees)` |
 
 Positions in 28 to 31 are byte positions, and no copy of the text is made.
 Tabs are four spaces wide; line breaks draw nothing.

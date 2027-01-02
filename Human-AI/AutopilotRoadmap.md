@@ -132,8 +132,10 @@ opening the PDF), then 2D transforms and animations; start 3D with the SDL3 GPU
 interface when possible. Accessibility (screen readers) comes later. Done so
 far: the `dialogs` library (message box, input, color chooser), icons on
 buttons with a tool button, multi-selection, a status line, dock
-panels and the PDF writer (libraries `pdf` and `compress`).
-Next: 2D transforms and animations.
+panels, the PDF writer (libraries `pdf` and `compress`) and 2D transforms
+(graphics exports 47-51; scenes already glide with easing).
+Next: 3D with the SDL3 GPU interface. Known gap: a row of tabs wider than its
+window is cut off instead of scrolling.
 
 Priority before the rest of that list (user's answer, 2027-01-01): a compact
 text form of GUBID, close to what `function-show` prints, turned into batches by

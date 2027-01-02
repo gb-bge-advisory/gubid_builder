@@ -27,7 +27,8 @@ EXPORTS = ("open", "close", "next_event", "post_event", "clear", "fill_rect", "d
            "line_height", "fill_round_rect", "clip", "set_clipboard", "get_clipboard", "wrap_line",
            "span_width", "span_index", "draw_span", "shade", "path", "move_to", "line_to", "quad_to",
            "cubic_to", "close_path", "ellipse", "arc", "add_round_rect", "fill_path", "fill_gradient",
-           "stroke_path", "free_path", "limit")
+           "stroke_path", "free_path", "limit", "move_path", "scale_path", "rotate_path", "text_path",
+           "draw_image_rotated")
 FIELDS = ("kind", "x", "y", "button", "key")
 RED, GREEN, BLUE, WHITE, YELLOW = 0xFF0000, 0x00FF00, 0x0000FF, 0xFFFFFF, 0xFFFF00
 PROBE = """#include <SDL3/SDL.h>
@@ -246,6 +247,28 @@ def paths():
                  (140, 75), (110, 60), (30, 45), (50, 56), (50, 66), (1, 80), (98, 80)):
         show(x, y)
     do(call("save_png", window, {"text": "paths.png"}))
+    # Transforms: moved, scaled, turned and text paths, then the picture turned upside down.
+    do(call("clear", window, number(0)))
+    statements.append({"op": "assign", "as": "third", "variable": "shape", "value": call("path")})
+    path("add_round_rect", 0, 0, 10, 10, 0)
+    path("move_path", 20, 20)
+    fill(WHITE)
+    path("add_round_rect", 50, 10, 10, 10, 0)
+    path("scale_path", 200, 100, 50, 10)
+    fill(WHITE)
+    path("add_round_rect", 100, 50, 40, 10, 0)
+    path("rotate_path", 90, 100, 50)
+    fill(WHITE)
+    do(call("text_path", shape, number(0), number(40), {"text": "H"}, number(40)))
+    fill(RED)
+    for x, y in ((25, 25), (5, 5), (65, 15), (95, 80), (120, 55)):
+        show(x, y)
+    do(call("save_png", window, {"text": "turned.png"}))
+    local("turned", call("load_png", window, {"text": "turned.png"}))
+    do(call("clear", window, number(0)))
+    do(call("draw_image_rotated", window, {"var": "turned"}, number(0), number(0), number(200), number(100),
+            number(180)))
+    show(174, 74)
     do(call("close", window))
     return program(statements, [(name, MANIFEST, key) for key, name in enumerate(EXPORTS, 1)])
 
@@ -314,6 +337,9 @@ class GraphicsLibraryTests(unittest.TestCase):
             # Half-opaque white is gray; the stroke is 10 wide around its line.
             self.assertIn(seen[10], (0x7F7F7F, 0x808080, 0x818181))
             self.assertEqual(seen[11:13], [GREEN, 0])
+            self.assertEqual(seen[15:21], [WHITE, 0, WHITE, WHITE, 0, WHITE])
+            letter = png_pixels(Path(directory, "turned.png"))
+            self.assertIn(RED, {value for row in letter[40:80] for value in row[0:40]})
             left, right = seen[13:15]
             self.assertGreater(left & 255, left >> 16)
             self.assertGreater(right >> 16, right & 255)

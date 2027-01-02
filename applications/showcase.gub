@@ -52,6 +52,8 @@ use "build/compiled-data/widgets.library.json"
     import i7213_60 = 60 (type8: record) -> _  # The dragged row or the path of the dropped file of the last drop.
     import i7213_82 = 82 (type8: record, _) -> _  # Add a dock: an area that arranges titled panels at its left, right, top, bottom and center; add them with panel.
     import i7213_83 = 83 (type8: record, _, _, _, _) -> _  # Add a titled panel to a dock; panels on one side share it as tabs, and the user can move, resize and close them.
+    import i7213_65 = 65 (type8: record, _, type2: function) -> _  # Run an action every so many milliseconds while events are pumped.
+    import i7213_18 = 18 (type8: record, _, _) -> _  # Make a widget take the room left over, or not.
 use "build/compiled-data/text.library.json"
     import i7206_1 = 1 (_, _) -> _  # The two texts, one after the other.
 use "build/compiled-data/picker.library.json"
@@ -69,10 +71,25 @@ use "build/compiled-data/richtext.library.json"
 use "build/compiled-data/dates.library.json"
     import i7208_1 = 1 (_, _, _) -> _  # Make a date; a day that does not exist raises numeric_range.
     import i7208_8 = 8 (_) -> _  # Write a date as YYYY-MM-DD.
+use "build/compiled-data/graphics.library.json"
+    import i7212_33 = 33 () -> _  # Start an empty drawing path; release it with free_path.
+    import i7212_34 = 34 (_, _, _) -> _  # Start a new figure of a path at a point.
+    import i7212_35 = 35 (_, _, _) -> _  # Add a straight line to a point.
+    import i7212_38 = 38 (_) -> _  # Close the current figure with a line to its start.
+    import i7212_39 = 39 (_, _, _, _, _) -> _  # Add an ellipse as a figure of its own.
+    import i7212_42 = 42 (_, _, _, _) -> _  # Fill the figures of a path, anti-aliased.
+    import i7212_43 = 43 (_, _, _, _, _, _, _, _) -> _  # Fill a path with colors blending from one point to another.
+    import i7212_44 = 44 (_, _, _, _, _) -> _  # Draw a wide anti-aliased line along a path, with round joins and ends.
+    import i7212_45 = 45 (_) -> _  # Release a path.
+    import i7212_47 = 47 (_, _, _) -> _  # Shift every point of a path.
+    import i7212_48 = 48 (_, _, _, _, _) -> _  # Scale a path around a point, in percent per axis; negative percents mirror.
+    import i7212_49 = 49 (_, _, _, _) -> _  # Turn a path clockwise around a point.
+    import i7212_50 = 50 (_, _, _, _, _) -> _  # Add the outlines of one line of text to a path, its top left corner at (x, y), so that text can be turned, scaled and filled like any shape.
+type type9 = list[int64]  # Turning angle.
 
 fn f1  # Show every widget of the toolkit, one page per family; with --shot PATH..., only save a picture of page 1, 2, ... to each path.
     out int64  # Status.
-    let v1: type8 = i7213_1("GUBID showcase", 640, 460)  # Window.
+    let v1: type8 = i7213_1("GUBID showcase", 740, 460)  # Window.
     let v2: int64 = i7213_4(v1, 0)  # Menu bar.
     let v3: int64 = i7213_6(v1, 0, "Choose a page and try the widgets.")  # What happened last.
     let v4: int64 = i7213_52(v1, 0, &f3:type2)  # Pages.
@@ -138,17 +155,19 @@ fn f1  # Show every widget of the toolkit, one page per family; with --shot PATH
     let v52: int64 = f25(v51, v1, &f24:type2)  # Its widgets.
     let v53: int64 = i7213_53(v1, v4, "Dock")  # Ninth page.
     let v54: int64 = f26(v1, v53)  # Its panels.
-    let v55: int64 = argument_count()  # Arguments.
-    let v56: int64 = 1  # Path argument.
-    let v57: int64 = 0  # Last result.
-    if greater(v55, 1):
-        while less(v56, v55):
-            v57 = i7213_14(v1, v4, subtract(v56, 1))
-            v57 = i7213_28(v1, argument(v56))
-            v56 = add(v56, 1)
+    let v55: int64 = i7213_53(v1, v4, "Transforms")  # Tenth page.
+    let v56: int64 = f27(v1, v55)  # Its drawing.
+    let v57: int64 = argument_count()  # Arguments.
+    let v58: int64 = 1  # Path argument.
+    let v59: int64 = 0  # Last result.
+    if greater(v57, 1):
+        while less(v58, v57):
+            v59 = i7213_14(v1, v4, subtract(v58, 1))
+            v59 = i7213_28(v1, argument(v58))
+            v58 = add(v58, 1)
     else:
-        v57 = i7213_21(v1)
-    v57 = i7213_2(v1)
+        v59 = i7213_21(v1)
+    v59 = i7213_2(v1)
     return 0
 
 fn f2  # Show what happened on the status line.
@@ -237,10 +256,10 @@ fn f17  # Report the chosen file.
 fn f18  # Do the chosen command.
     in  p15: int64  # Menu.
     out int64  # 0.
-    let v58: int64 = i7213_13(v1, p15)  # Command.
-    if equal(v58, 0):
+    let v60: int64 = i7213_13(v1, p15)  # Command.
+    if equal(v60, 0):
         return i7216_2(v1, v40, "")
-    if equal(v58, 1):
+    if equal(v60, 1):
         return i7213_34(v1, v37)
     return i7213_22(v1)
 
@@ -319,6 +338,54 @@ fn f26  # Fill a page with panels around an editor.
     let v10: int64 = i7213_6(p1, v9, "Drag a panel title to move the panel.")  # Help.
     let v11: int64 = i7213_83(p1, v1, "Editor", 4, 0)  # Center.
     let v12: int64 = i7213_31(p1, v11, "Titles pick panels that share a side.\nDrag the inner edge of a side to resize it.", &f14:type2)  # Text.
+    return 0
+
+fn f27  # Fill a page with shapes and text that keep turning, to show path transforms.
+    in  p1: type8  # Window.
+    in  p2: int64  # Page.
+    out int64  # 0.
+    let v1: type9 = list_new(type9)  # Degrees turned so far.
+    list_push(v1, 30)
+    let v2: int64 = i7213_6(p1, p2, "Text and shapes are paths: they move, scale and turn, and stay smooth.")  # Help.
+    let v3: int64 = i7213_49(p1, p2, &f28:type2)  # Drawing.
+    let v4: int64 = i7213_18(p1, v3, 1)  # Fills the page.
+    let v5: int64 = i7213_65(p1, 40, &f29:type2)  # Animation.
+    return 0
+
+fn f28  # Paint the canvas.
+    in  p3: int64  # Canvas.
+    out int64  # 0.
+    let v6: int64 = i7213_25(p1)  # Window handle.
+    let v7: int64 = type9.get(v1, 0)  # Degrees.
+    let v8: int64 = add(i7213_23(p1, p3, 0), divide(i7213_23(p1, p3, 2), 2))  # Center column.
+    let v9: int64 = add(i7213_23(p1, p3, 1), divide(i7213_23(p1, p3, 3), 2))  # Center line.
+    let v10: int64 = 0  # Last result.
+    for v11 in range(0, 12):
+        let v12: int64 = i7212_33()  # One petal.
+        v10 = i7212_39(v12, add(v8, 95), v9, 40, 13)
+        v10 = i7212_49(v12, add(v7, multiply(v11, 30)), v8, v9)
+        v10 = i7212_42(v6, v12, 5547216, 110)
+        v10 = i7212_45(v12)
+    let v13: int64 = i7212_33()  # Text outline.
+    v10 = i7212_50(v13, subtract(v8, 80), subtract(v9, 28), "GUBID", 56)
+    v10 = i7212_49(v13, subtract(0, v7), v8, v9)
+    v10 = i7212_43(v6, v13, subtract(v8, 80), v9, 16737792, add(v8, 80), v9, 3381759)
+    v10 = i7212_45(v13)
+    let v14: int64 = i7212_33()  # Mirrored triangle.
+    v10 = i7212_34(v14, 0, 0)
+    v10 = i7212_35(v14, 60, 0)
+    v10 = i7212_35(v14, 0, 60)
+    v10 = i7212_38(v14)
+    v10 = i7212_48(v14, subtract(0, 100), 100, 0, 0)
+    v10 = i7212_47(v14, add(v8, 220), subtract(v9, 30))
+    v10 = i7212_44(v6, v14, 3, 8421504, 255)
+    v10 = i7212_45(v14)
+    return 0
+
+fn f29  # Turn a little.
+    in  p4: int64  # Timer.
+    out int64  # 0.
+    type9.set(v1, 0, remainder(add(type9.get(v1, 0), 2), 360))
     return 0
 
 entry f1

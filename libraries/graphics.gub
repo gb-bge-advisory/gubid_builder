@@ -352,6 +352,50 @@ fn f46  # Release a path.
     out int64  # 0.
     return c_call<int64>("gubid_gfx.h", "SDL3", "gfx_free_path", "status", "close:gubid_path", p1)
 
+fn f47  # Shift every point of a path.
+    in  p1: int64  # Path.
+    in  p2: int64  # Columns to the right.
+    in  p3: int64  # Lines down.
+    out int64  # 0.
+    return c_call<int64>("gubid_gfx.h", "SDL3", "gfx_move_path", "status", "handle:gubid_path", p1, "value", p2, "value", p3)
+
+fn f48  # Scale a path around a point, in percent per axis; negative percents mirror.
+    in  p1: int64  # Path.
+    in  p2: int64  # Width percent.
+    in  p3: int64  # Height percent.
+    in  p4: int64  # Center column.
+    in  p5: int64  # Center line.
+    out int64  # 0.
+    return c_call<int64>("gubid_gfx.h", "SDL3", "gfx_scale_path", "status", "handle:gubid_path", p1, "value", p2, "value", p3, "value", p4, "value", p5)
+
+fn f49  # Turn a path clockwise around a point.
+    in  p1: int64  # Path.
+    in  p2: int64  # Degrees.
+    in  p3: int64  # Center column.
+    in  p4: int64  # Center line.
+    out int64  # 0.
+    return c_call<int64>("gubid_gfx.h", "SDL3", "gfx_rotate_path", "status", "handle:gubid_path", p1, "value", p2, "value", p3, "value", p4)
+
+fn f50  # Add the outlines of one line of text to a path, its top left corner at (x, y), so that text can be turned, scaled and filled like any shape.
+    in  p1: int64  # Path.
+    in  p2: int64  # Left.
+    in  p3: int64  # Top.
+    in  p4: text  # Text.
+    in  p5: int64  # Pixels of one em, 4 to 256.
+    out int64  # 0.
+    return c_call<int64>("gubid_gfx.h", "SDL3", "gfx_text_path", "status", "handle:gubid_path", p1, "value", p2, "value", p3, "text", p4, "value", p5)
+
+fn f51  # Draw an image scaled to a rectangle and turned clockwise around its middle.
+    in  p1: int64  # Window.
+    in  p2: int64  # Image loaded in this window.
+    in  p3: int64  # Left.
+    in  p4: int64  # Top.
+    in  p5: int64  # Width.
+    in  p6: int64  # Height.
+    in  p7: int64  # Degrees.
+    out int64  # 0.
+    return c_call<int64>("gubid_gfx.h", "SDL3", "gfx_draw_image_rotated", "status", "handle:gubid_window", p1, "handle:gubid_image", p2, "value", p3, "value", p4, "value", p5, "value", p6, "value", p7)
+
 export 1 f1
 export 2 f2
 export 3 f3
@@ -398,3 +442,8 @@ export 43 f44
 export 44 f45
 export 45 f46
 export 46 f33
+export 47 f47
+export 48 f48
+export 49 f49
+export 50 f50
+export 51 f51

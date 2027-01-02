@@ -76,7 +76,9 @@ lists, and files from the desktop) and a rich text view with links
 program for only the rows they show (model/view);
 [applications/explorer.gub](../applications/explorer.gub) explores CSV files
 of 100,000 rows this way. Group boxes, scroll areas, images, dock panels and
-anti-aliased vector paths (with gradients) are built too.
+anti-aliased vector paths (with gradients) are built too. Paths, including
+text turned into paths, can be moved, scaled and rotated, and images can be
+drawn turned; the showcase's Transforms page animates this.
 
 Stage 5 has started with bar, line and pie charts
 ([libraries/charts.gub](../libraries/charts.gub), ID 7214) and a `canvas`
