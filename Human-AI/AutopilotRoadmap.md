@@ -200,12 +200,10 @@ Still missing, in order of expected value:
 
 1. Steps on a function by what the code says instead of node numbers, or a
    shorter `function-show --ids` (the ids make long lines hard to read).
-2. `x.field = v` for records (today `x = set(x, T.field, v)`).
-3. `min`, `max`, `abs` and text helpers (`starts_with`, `trim`, `split`) as
-   standard names without a `use` line.
-4. Removing or reordering a parameter, and changing a result type, with the
+2. `min`, `max` and text helpers (`starts_with`, `trim`, `split`) as
+   standard names without a `use` line. (`abs` and `x.field = v` were added.)
+3. Removing or reordering a parameter, and changing a result type, with the
    callers.
-5. Reading `text-apply` results: one short line per new name instead of JSON.
 
 ## 0. Stabilize the current work
 

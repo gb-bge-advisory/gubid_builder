@@ -49,7 +49,7 @@ jobs:
           "$compiler" build build/compiled-data/package-smoke.sqlite --name package-smoke --cc "$cc" --ar ar
           test "$("./build/test-versions/package-smoke$exe" | tr -d '\r')" = 305419896
           "$compiler" store-init build/smoke-program
-          "$compiler" tool-build --output build/smoke-tool
+          python -m gubid tool-build --output build/smoke-tool --cc "$cc"
           "build/smoke-tool/test-versions/gubid$exe" edit build/smoke-program add-node 4 "A block."
           "$compiler" store-check build/smoke-program
           "build/smoke-tool/test-versions/gubid$exe" store-init build/smoke-native

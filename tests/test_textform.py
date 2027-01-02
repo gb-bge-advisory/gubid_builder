@@ -317,6 +317,25 @@ entry main
         gubid("text-apply", "again", "again.gub")
         self.assertEqual(gubid("text-render", "again").stdout, rendered)
 
+    def test_field_assignment_and_abs(self):
+        self.text_apply("""program
+type rec = record  # Pair.
+    a: int64  # Count.
+    b: text  # Label.
+
+fn main  # Run.
+    out int64  # Status.
+    let r: rec = new rec(1, "x")  # Pair.
+    r.a = add(r.a, abs(subtract(0, 3)))
+    r.b = add(r.b, "y")
+    print(add(int_to_text(r.a), r.b))
+    print(float_to_text(abs(subtract_float64(1.5, 3.0))))
+    return 0
+
+entry main
+""")
+        self.assertEqual(self.run_built(), "4xy1.5")
+
     def test_outline_find_and_uses(self):
         self.text_apply(PROGRAM)
         main, twice = self.function("Run."), self.function("Double.")

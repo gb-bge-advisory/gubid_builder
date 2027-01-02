@@ -526,7 +526,9 @@ export 1 greet
   such as `add` and `less`, `T.push(x, v)` for a list or map type `T`,
   `new T(a, b)` for a record and `new T()` for an empty list or map, `x.field`,
   `set(x, T.field, v)`, `&f:T` for a function value, `invoke(f, a)` to call one
-  and `c_call<type>(...)`.
+  and `c_call<type>(...)`. `x.field = v` is the statement
+  `x = set(x, T.field, v)` for a variable `x`, and `abs(x)` is `absolute` or
+  `absolute_float64` by the type of `x`.
 - Standard operations need no declaration: call them by name, and
   `function-show` prints the same names. A `std name = L:N` line is only needed
   to give one another name. Integer, float and buffer names are:

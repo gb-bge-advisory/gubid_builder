@@ -27,8 +27,8 @@ status changes, and keep history elsewhere.
   GUBID: required for the first release (user, 2026-12-29,
   [Questions.md](Questions.md) 19), in slices of
   [CompilerInGubid.md](CompilerInGubid.md); all 10 slices done: it compiles
-  itself and `bootstrap/` builds it without Python (`tool-build` still uses
-  Python). The parts form one executable, `gubid`, with the commands
+  itself and `bootstrap/` builds it without Python (`tool-build` compiles that
+  seed). The parts form one executable, `gubid`, with the commands
   `store-init`, `check`, `compile`, `build`, `inspect`, `functions`,
   `function-show`, `edit`, `graph-apply` and `library-build`; `gubid build` writes and compiles an
   executable without Python and links user libraries (`--library`). A JSON reader and writer

@@ -1,17 +1,16 @@
 """Build the bundled GUBID libraries a database directory uses."""
 
 import json
+import os
 from pathlib import Path
 import re
+import subprocess
 
-from .build import _deploy_shared, _shared_name, _target, build, build_library
-from .interchange import import_json
+from .build import _deploy_shared, _shared_name, _target, build_library
 from .stdlib import ROOT, SOURCE_LIBRARIES, import_source
 
 
 STORE_LIBRARIES = (9, 10, 11, 18, 25, 81, 82, 83)
-# The libraries of the `gubid` program written in GUBID.
-TOOL_LIBRARIES = (7, *STORE_LIBRARIES[1:])
 
 
 def _source_order(libraries=STORE_LIBRARIES):
@@ -50,17 +49,22 @@ def build_store_libraries(output_root, name, *, cc="cc", ar="ar"):
 
 
 def build_gubid(output_root, name="gubid", *, cc="cc", ar="ar"):
-    """Build the `gubid` program written in GUBID and return its executable path.
+    """Compile the `gubid` program from the C seed of a source checkout and return its path.
 
-    It has the compile, build, inspect and edit commands.
+    The seed is the only current build of the program: its databases use
+    features the Python compiler does not compile. `ar` is not needed.
     """
-    root = Path(output_root)
-    _build_catalog_libraries(root, name, TOOL_LIBRARIES, cc=cc, ar=ar)
-    database = root / "compiled-data" / f"{name}-program.sqlite"
-    import_json(database, (ROOT.parent / "tools" / "gubid.json").read_text(encoding="utf-8"))
-    _, executable = build(database, name, cc=cc, ar=ar, output_root=root, linkage="shared",
-                          libraries=[root / "compiled-data" / f"{name}-{library}.library.json"
-                                     for library in TOOL_LIBRARIES])
+    if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_-]*", name):
+        raise ValueError("Build name must use only letters, digits, underscores or hyphens")
+    checkout = ROOT.parents[2]
+    if not (checkout / "bootstrap" / "sources.txt").is_file():
+        raise ValueError("tool-build needs a source checkout with the bootstrap directory")
+    executable = Path(output_root).resolve() / "test-versions" / (name + (".exe" if os.name == "nt" else ""))
+    if executable.exists():
+        raise FileExistsError(f"Build version {name!r} already exists")
+    executable.parent.mkdir(parents=True, exist_ok=True)
+    subprocess.run([cc, "-std=c99", "-O1", "-w", "-o", str(executable), "@bootstrap/sources.txt", "-lm"],
+                   cwd=checkout, check=True)
     return executable
 
 

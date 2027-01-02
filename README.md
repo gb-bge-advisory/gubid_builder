@@ -60,7 +60,9 @@ A change is one GUBID database transaction. `python3 -m gubid store-check
 program` verifies the whole stored database.
 
 The `gubid` program is written in GUBID. One executable has the commands that
-work without Python or SQLite:
+work without Python or SQLite. `tool-build` compiles it from the C in
+`bootstrap/`, as `cc -std=c99 -O2 -o gubid @bootstrap/sources.txt -lm` does
+without Python:
 
 ```sh
 python3 -m gubid tool-build --output build/tool
