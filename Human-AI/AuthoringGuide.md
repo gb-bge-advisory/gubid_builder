@@ -2017,6 +2017,27 @@ returned y and call `add_page`.
 The `compress` library exports `inflate` (1, raw DEFLATE), `unzlib` (2) and
 `zlib` (3); damaged input raises `binary_format`.
 
+## Read and write SQLite databases
+
+[libraries/sql.gub](../libraries/sql.gub) (ID 7224, written in GUBID) uses the
+system's SQLite (Debian `libsqlite3-dev`; MSYS2
+`mingw-w64-ucrt-x86_64-sqlite3`; included with macOS). Build it like the other
+libraries and give its manifest to the program's build.
+
+| Export | Function |
+|---|---|
+| 1 | `open(path) -> db`: opens or creates a database file; `":memory:"` keeps it in memory |
+| 2 | `close(db)` |
+| 3 | `error(db) -> text`: what went wrong in the last failed call |
+| 4 | `execute(db, sql, values) -> int64`: one statement; `values` (a list of texts) fill the `?` in order; returns the rows changed |
+| 5 | `script(db, sql)`: several statements separated by `;` |
+| 6 | `query(db, sql, values) -> text`: the rows as a table (names, then one line per row, cells separated by tabs), as the `table` library and widget `table` take; NULL is empty, tabs and line ends inside a value become spaces |
+| 7 | `insert(db, name, rows) -> int64`: adds a table-format text, creating the table when missing; columns of numbers compare as numbers, codes with a leading zero stay text, empty cells are NULL; all rows or none |
+
+A failed call raises `other_io`; `error(db)` then says why. Put values in `?`
+rather than in the SQL text. To read a CSV file into a database, pass the
+`table` library's `from_csv` result to `insert`.
+
 ## A complete application: the data shell
 
 [applications/data_shell.gub](../applications/data_shell.gub) is a program

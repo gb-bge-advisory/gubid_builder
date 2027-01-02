@@ -1,0 +1,224 @@
+library 7224
+std to_bytes = 3:10 ("") -> ""  # View UTF-8 text as its underlying bytes.
+std concat = 3:6 ("", "") -> ""  # Concatenate two byte sequences into a new sequence.
+std to_text = 3:11 ("") -> ""  # Validate bytes as UTF-8 and view them as text.
+std text_to_float = 84:14 ("") -> ""  # Read a decimal number with optional sign, fraction and exponent; reject anything else or a value too large.
+std same_bytes = 3:8 ("", "") -> ""  # Compare byte sequences for equality.
+std byte_length = 3:3 ("") -> ""  # Return the number of bytes, rejecting an unrepresentable length.
+type type1 = list[text]  # Words.
+
+fn f1  # Open a SQLite database file, creating it if missing; ":memory:" keeps it in memory.
+    in  p1: text  # Path.
+    out int64  # Database.
+    return c_call<int64>("sqlite3.h", "sqlite3", "sqlite3_open", "status", "text", p1, "out_handle:sqlite3")
+
+fn f2  # Close a database.
+    in  p1: int64  # Database.
+    out int64  # 0.
+    let v1: int64 = c_call<int64>("sqlite3.h", "sqlite3", "sqlite3_close", "status", "close:sqlite3", p1)  # Result.
+    return 0
+
+fn f3  # Say what went wrong in the last call that failed.
+    in  p1: int64  # Database.
+    out text  # Message.
+    return c_call<text>("sqlite3.h", "sqlite3", "sqlite3_errmsg", "text", "handle:sqlite3", p1)
+
+fn f4  # Prepare one statement.
+    in  p1: int64  # Database.
+    in  p2: text  # SQL.
+    out int64  # Statement.
+    return c_call<int64>("sqlite3.h", "sqlite3", "sqlite3_prepare_v2", "status", "handle:sqlite3", p1, "text", p2, "const:-1", "out_handle:sqlite3_stmt", "const:NULL")
+
+fn f5  # Give one ? of a statement a text value; positions start at 1.
+    in  p1: int64  # Statement.
+    in  p2: int64  # Position.
+    in  p3: text  # Value.
+    out int64  # 0.
+    let v1: int64 = c_call<int64>("sqlite3.h", "sqlite3", "sqlite3_bind_text", "status", "handle:sqlite3_stmt", p1, "value:int", p2, "data_length", p3, "const:SQLITE_TRANSIENT")  # Result.
+    return 0
+
+fn f6  # Give the ? of a statement their values, in order.
+    in  p1: int64  # Statement.
+    in  p2: type1  # Values.
+    out int64  # 0.
+    let v1: int64 = 1  # Position.
+    for v2 in p2:
+        let v3: int64 = f5(p1, v1, v2)  # Bound.
+        v1 = add(v1, 1)
+    return 0
+
+fn f7  # Run a prepared statement up to its next row; 1 when there is one, 0 at the end.
+    in  p1: int64  # Statement.
+    out int64  # 1 or 0.
+    let v1: int64 = c_call<int64>("sqlite3.h", "sqlite3", "sqlite3_step", "value", "handle:sqlite3_stmt", p1)  # Code: 100 row, 101 done.
+    if equal(v1, 100):
+        return 1
+    require equal(v1, 101) else other_io
+    return 0
+
+fn f8  # Release a statement.
+    in  p1: int64  # Statement.
+    out int64  # 0.
+    let v1: int64 = c_call<int64>("sqlite3.h", "sqlite3", "sqlite3_finalize", "value", "close:sqlite3_stmt", p1)  # Last result, already reported.
+    return 0
+
+fn f9  # Run one statement with its ? values; give the number of rows it changed.
+    in  p1: int64  # Database.
+    in  p2: text  # SQL.
+    in  p3: type1  # Values.
+    out int64  # Rows changed by an insert, update or delete.
+    let v1: int64 = f4(p1, p2)  # Statement.
+    try:
+        let v2: int64 = f6(v1, p3)  # Bound.
+        while equal(f7(v1), 1):
+            v2 = 0
+    catch exception:
+        let v3: int64 = f8(v1)  # Released.
+        require 0 else other_io
+    let v4: int64 = f8(v1)  # Released.
+    return c_call<int64>("sqlite3.h", "sqlite3", "sqlite3_changes", "value", "handle:sqlite3", p1)
+
+fn f10  # Run several statements separated by ;, without values.
+    in  p1: int64  # Database.
+    in  p2: text  # SQL.
+    out int64  # 0.
+    let v1: int64 = c_call<int64>("sqlite3.h", "sqlite3", "sqlite3_exec", "status", "handle:sqlite3", p1, "text", p2, "const:NULL", "const:NULL", "const:NULL")  # Result.
+    return 0
+
+fn f11  # Keep a value on one line and in one cell.
+    in  p1: text  # Value.
+    out text  # Value with tabs and line ends as spaces.
+    let v1: type1 = type1.split(p1, "\t")  # Parts.
+    let v2: type1 = type1.split(list_join(v1, " "), "\r")  # Lines.
+    let v3: type1 = type1.split(list_join(v2, " "), "\n")  # Lines.
+    return list_join(v3, " ")
+
+fn f12  # Read the cells of the current row, or the column names.
+    in  p1: int64  # Statement.
+    in  p2: int64  # Number of columns.
+    in  p3: int64  # 1 for the names.
+    out text  # Line of cells separated by tabs.
+    let v1: type1 = list_new(type1)  # Cells.
+    for v2 in range(0, p2):
+        if equal(p3, 1):
+            list_push(v1, f11(c_call<text>("sqlite3.h", "sqlite3", "sqlite3_column_name", "text", "handle:sqlite3_stmt", p1, "value:int", v2)))
+        else:
+            list_push(v1, f11(c_call<text>("sqlite3.h", "sqlite3", "sqlite3_column_text", "text", "handle:sqlite3_stmt", p1, "value:int", v2)))
+    return add(list_join(v1, "\t"), "\n")
+
+fn f13  # Run a query and give its rows as a table: column names, then one line per row, cells separated by tabs.
+    in  p1: int64  # Database.
+    in  p2: text  # SQL.
+    in  p3: type1  # Values of the ?.
+    out text  # Table; NULL is an empty cell.
+    let v1: int64 = f4(p1, p2)  # Statement.
+    let v2: type1 = list_new(type1)  # Lines.
+    try:
+        let v3: int64 = f6(v1, p3)  # Bound.
+        let v4: int64 = c_call<int64>("sqlite3.h", "sqlite3", "sqlite3_column_count", "value", "handle:sqlite3_stmt", v1)  # Columns.
+        list_push(v2, f12(v1, v4, 1))
+        while equal(f7(v1), 1):
+            list_push(v2, f12(v1, v4, 0))
+    catch exception:
+        let v5: int64 = f8(v1)  # Released.
+        require 0 else other_io
+    let v6: int64 = f8(v1)  # Released.
+    return list_join(v2, "")
+
+fn f14  # Write a name between double quotes.
+    in  p1: text  # Name.
+    out text  # Quoted name.
+    return add("\"", add(list_join(list_split(p1, "\""), "\"\""), "\""))
+
+fn f15  # Tell whether a cell reads as a number that keeps its writing: no leading zero.
+    in  p1: text  # Cell.
+    out int64  # 1 or 0.
+    let v1: int64 = 1  # Number.
+    try:
+        let v2: float64 = text_to_float(p1)  # Read.
+    catch exception:
+        v1 = 0
+    let v3: type1 = type1.split(p1, "0")  # Parts around zeros.
+    let v4: type1 = type1.split(p1, ".")  # Parts around the point.
+    if and(greater(list_length(v3), 1), equal(list_get(v3, 0), "")):
+        if and(greater(byte_length(to_bytes(p1)), 1), not(equal(list_get(v4, 0), "0"))):
+            v1 = 0
+    return v1
+
+fn f16  # Choose the type of a new column from its cells: numbers sort and compare as numbers.
+    in  p1: type1  # Lines of the table.
+    in  p2: int64  # Column.
+    out text  # NUMERIC or TEXT.
+    let v1: int64 = 0  # Line.
+    for v2 in p1:
+        if and(greater(v1, 0), not(equal(v2, ""))):
+            let v3: type1 = type1.split(v2, "\t")  # Cells.
+            if not(equal(list_get(v3, p2), "")):
+                if equal(f15(list_get(v3, p2)), 0):
+                    return "TEXT"
+        v1 = add(v1, 1)
+    return "NUMERIC"
+
+fn f17  # Insert the lines of a table with one prepared statement.
+    in  p1: int64  # Statement.
+    in  p2: type1  # Lines of the table, names first.
+    in  p3: int64  # Number of columns.
+    out int64  # Rows inserted.
+    let v1: int64 = 0  # Line.
+    let v2: int64 = 0  # Rows.
+    for v3 in p2:
+        if and(greater(v1, 0), not(equal(v3, ""))):
+            let v4: type1 = type1.split(v3, "\t")  # Cells.
+            require equal(list_length(v4), p3) else bounds
+            let v5: int64 = c_call<int64>("sqlite3.h", "sqlite3", "sqlite3_clear_bindings", "value", "handle:sqlite3_stmt", p1)  # Empty cells stay NULL.
+            let v6: int64 = 1  # Position.
+            for v7 in v4:
+                if not(equal(v7, "")):
+                    v5 = f5(p1, v6, v7)
+                v6 = add(v6, 1)
+            v5 = f7(p1)
+            v5 = c_call<int64>("sqlite3.h", "sqlite3", "sqlite3_reset", "value", "handle:sqlite3_stmt", p1)
+            v2 = add(v2, 1)
+        v1 = add(v1, 1)
+    return v2
+
+fn f18  # Add the rows of a table (names first, cells separated by tabs) to a database table, made if missing; all or nothing.
+    in  p1: int64  # Database.
+    in  p2: text  # Database table.
+    in  p3: text  # Rows.
+    out int64  # Rows inserted.
+    let v1: type1 = type1.split(p3, "\n")  # Lines.
+    let v2: type1 = type1.split(list_get(v1, 0), "\t")  # Names.
+    let v3: type1 = list_new(type1)  # Column definitions.
+    let v4: type1 = list_new(type1)  # Quoted names.
+    let v5: type1 = list_new(type1)  # Places for values.
+    let v6: int64 = 0  # Column.
+    for v7 in v2:
+        list_push(v3, add(f14(v7), add(" ", f16(v1, v6))))
+        list_push(v4, f14(v7))
+        list_push(v5, "?")
+        v6 = add(v6, 1)
+    let v8: int64 = f10(p1, "SAVEPOINT gubid_insert")  # Done.
+    let v9: int64 = 0  # Rows.
+    try:
+        v8 = f10(p1, add("CREATE TABLE IF NOT EXISTS ", add(f14(p2), add(" (", add(list_join(v3, ", "), ")")))))
+        let v10: int64 = f4(p1, add("INSERT INTO ", add(f14(p2), add(" (", add(list_join(v4, ", "), add(") VALUES (", add(list_join(v5, ", "), ")")))))))  # Statement.
+        try:
+            v9 = f17(v10, v1, v6)
+        catch exception:
+            v8 = f8(v10)
+            require 0 else other_io
+        v8 = f8(v10)
+    catch exception:
+        v8 = f10(p1, "ROLLBACK TO gubid_insert; RELEASE gubid_insert")
+        require 0 else other_io
+    v8 = f10(p1, "RELEASE gubid_insert")
+    return v9
+
+export 1 f1
+export 2 f2
+export 3 f3
+export 4 f9
+export 5 f10
+export 6 f13
+export 7 f18

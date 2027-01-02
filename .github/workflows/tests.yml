@@ -45,10 +45,10 @@ jobs:
         if: runner.os == 'Windows'
         with:
           msystem: UCRT64
-          install: mingw-w64-ucrt-x86_64-gcc mingw-w64-ucrt-x86_64-curl mingw-w64-ucrt-x86_64-tk mingw-w64-ucrt-x86_64-tzdata mingw-w64-ucrt-x86_64-sdl3
-      - name: Install libcurl, Tcl/Tk and a virtual display
+          install: mingw-w64-ucrt-x86_64-gcc mingw-w64-ucrt-x86_64-curl mingw-w64-ucrt-x86_64-tk mingw-w64-ucrt-x86_64-tzdata mingw-w64-ucrt-x86_64-sdl3 mingw-w64-ucrt-x86_64-sqlite3
+      - name: Install libcurl, Tcl/Tk, SQLite and a virtual display
         if: runner.os == 'Linux'
-        run: sudo apt-get update -qq && sudo apt-get install -y -qq libcurl4-openssl-dev tcl-dev tk xvfb libvulkan-dev mesa-vulkan-drivers
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq libcurl4-openssl-dev libsqlite3-dev tcl-dev tk xvfb libvulkan-dev mesa-vulkan-drivers
       # Ubuntu does not package SDL3; the tests use its dummy video driver, and for
       # 3D its GPU interface on Mesa's software Vulkan.
       - name: Build SDL3
