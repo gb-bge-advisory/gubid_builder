@@ -280,6 +280,55 @@ before {start}
                                 (f"parameter {bump} remove {bonus[0]}\n", "still used in the body")):
             self.assertIn(message, self.text_apply(source, check=False).stderr)
 
+    def test_standard_helpers_are_added_once(self):
+        self.text_apply("""program
+std say = 84:3
+
+fn main  # Run.
+    out int64  # Status.
+    let line: text = trim("  gubid is data \\n")  # Text.
+    say(line)
+    say(substring(line, find(line, "is"), 2))
+    let flags: int64 = add(multiply(starts_with(line, "gu"), 100), multiply(ends_with(line, "ta"), 10))  # Tests.
+    say(int_to_text(add(flags, add(find(line, "zz"), text_length(line)))))
+    say(int_to_text(add(min(7, 3), multiply(max(7, 3), 10))))
+    return 0
+
+entry main
+""")
+        self.assertEqual(self.run_built(), "gubid is datais12273")
+        main = self.function("Run.")
+        self.text_apply(f"""add {re.search(r"# block (\d+)", self.workspace.gubid(
+            "function-show", "program", main[1:], "--ids").stdout).group(1)} at 0
+    print(trim(" again "))
+    print(int_to_text(min(2, 9)))
+""")
+        self.assertTrue(self.run_built().startswith("again2gubid"))
+        listing = self.workspace.gubid("functions", "program").stdout
+        self.assertEqual(listing.count("Standard helper: a text without surrounding spaces"), 1)
+        self.assertEqual(listing.count("Standard helper: the smaller of two integers"), 1)
+
+    def test_result_type_step(self):
+        self.text_apply("""program
+
+fn size  # Give a size.
+    out int64  # Size.
+    return 3
+
+fn main  # Run.
+    out int64  # Status.
+    size()
+    return 0
+
+entry main
+""")
+        size = self.function("Give a size.")
+        returned = re.search(r"return 3.*\[(\d+)\]", self.shown(size)).group(1)
+        self.text_apply(f'result {size} text  # Size as text.\nvalue {returned} "three"\n')
+        self.assertIn('return "three"', self.shown(size))
+        self.assertIn("out text  # Size as text.", self.shown(size))
+        self.workspace.gubid("check", "program")
+
     def test_parameter_field_and_value_steps(self):
         self.text_apply("""program
 type item = record  # One item.

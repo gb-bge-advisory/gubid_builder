@@ -214,20 +214,26 @@ failed apply; the change needed 22 calls instead of about 55):
 - `value STATEMENT expression` and `field TYPE.name: type = value`;
 - the wrong-number-of-values message gives both numbers.
 
+Done after that:
+
+- `min`, `max`, `text_length`, `starts_with`, `ends_with`, `find`, `substring`
+  and `trim` without a `use` line, added to the program as GUBID functions on
+  first use (`split` was already a list operation);
+- `result fN type`.
+
 Still missing, in order of expected value:
 
 1. Report every error of a text at once, not only the first.
-2. Keep variable names between texts (asked in `autopilot_piloting/questions`).
+2. Variable numbers: applying a text already returns them; declaring ahead of
+   the value is asked in `autopilot_piloting/questions/variable-ids.md`.
 3. Steps on a function by what the code says instead of node numbers.
 4. `catch` added to an existing `try`, and moving an expression into a variable.
-5. `min`, `max` and text helpers (`starts_with`, `trim`, `split`, substring) as
-   standard names without a `use` line. (`abs` and `x.field = v` were added.)
+5. Reordering parameters (no effect on behaviour, low value).
 6. A stub for a function not written yet, so a program can be built and tried
    while parts are missing, without writing a dummy `return`.
-7. Changing a result type, with the callers.
-8. One command to build and run with given input, and runtime errors that name
+7. One command to build and run with given input, and runtime errors that name
    the statement.
-9. Live sessions (call and patch a running program), after the editing work
+8. Live sessions (call and patch a running program), after the editing work
    (approved by the user). No coding server for tool calls alone (user agreed).
 
 Scale requirement from the user: programs of thousands and thousands of

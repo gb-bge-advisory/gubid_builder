@@ -136,14 +136,18 @@ Read a database with `gubid find`, `gubid outline`, `gubid uses`, `gubid calls`
 `gubid add BLOCK "statement"` and `gubid remove STATEMENT`, or with
 `add`, `before`/`after`/`into`/`else STATEMENT`, `replace STATEMENT`,
 `condition STATEMENT value`, `value STATEMENT expression`,
-`field TYPE.name: type = value` and
+`field TYPE.name: type = value`, `result fN type` and
 `parameter fN name: type = value` or `parameter fN remove pM` steps in one
 `gubid text-apply` text (`Human-AI/AuthoringGuide.md`). One text can carry a
 whole change request: new parameters and fields together with the code that uses
 them. Write a text in the order
 you think: `here NAME` marks a place filled later by `more NAME`, `more FUNCTION`
 comes back to a function, and one text may edit the same block several times
-(numbers always mean the listing you read). Follow the size rules in `Human-AI/CodingInGubid.md`. `gubid text-render`
+(numbers always mean the listing you read). The answer's `aliases` give the
+number of every variable the text declared (`main.total: 1000027`): use `v1000027`
+in later texts without reading the function again. `min`, `max`, `trim`, `find`,
+`substring`, `starts_with`, `ends_with` and `text_length` work without any
+declaration. Follow the size rules in `Human-AI/CodingInGubid.md`. `gubid text-render`
 writes a whole program as text (to read or review it). The libraries and
 programs in `libraries/` and `applications/` are committed as that `.gub` text:
 build a database with `gubid store-init` and `gubid text-apply`, change it with

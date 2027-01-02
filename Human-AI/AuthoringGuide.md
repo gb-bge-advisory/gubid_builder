@@ -529,6 +529,12 @@ export 1 greet
   and `c_call<type>(...)`. `x.field = v` is the statement
   `x = set(x, T.field, v)` for a variable `x`, and `abs(x)` is `absolute` or
   `absolute_float64` by the type of `x`.
+- Standard helpers also need no declaration: `min(a, b)` and `max(a, b)`
+  (int64 or float64), and on texts `text_length`, `starts_with`, `ends_with`,
+  `find(text, wanted)` (byte position or -1), `substring(text, start, count)`
+  and `trim`. The first use adds an ordinary GUBID function (`std_min`, ...) to
+  the program; later texts reuse it. A function or `std` name of your own with
+  the same name wins. Positions are UTF-8 bytes.
 - Standard operations need no declaration: call them by name, and
   `function-show` prints the same names. A `std name = L:N` line is only needed
   to give one another name. Integer, float and buffer names are:
@@ -674,6 +680,9 @@ parameter f1000012 limit: int64 = 100  # Largest accepted value.
   cannot change this way.
 - `field TYPE.name: type = value  # intention` adds a last field to a record
   type and passes `value` to every `new` of it that stays.
+- `result fN type  # intention` changes the result type of a function. Change
+  each `return` with a `value` step in the same text; callers that use the
+  result as the old type are refused by the check, so rewrite them too.
 - `before STATEMENT`, `after STATEMENT`, `into STATEMENT` (end of the block of
   an `if`, `while` or `for`) and `else STATEMENT` put statements there. They
   need only the `[N]` numbers of plain `function-show`, not `--ids`.
